@@ -10,7 +10,7 @@ import { createVariableThemeContract } from '@session-chat/styles/variable-theme
  * Apply this class to the user card root so that hovering anywhere on the card
  * reveals the stop button. Keying the reveal to this dedicated empty marker
  * (rather than a structural class like cardRoot) isolates it from the
- * messageGroup/codeGroup hover reveals already present in descendant nodes,
+ * messageGroup hover reveal already present in descendant nodes,
  * preventing cross-nesting leakage — same pattern as the copy-button isolation.
  */
 export const userCardGroup = style({});
@@ -111,8 +111,8 @@ export const card = recipe({
  * Isolated reveal: opacity 0 by default; revealed only when `userCardGroup`
  * is hovered (`${userCardGroup}:hover &`). The reveal selector is on this
  * style itself (not a shared base), and keyed to the dedicated `userCardGroup`
- * marker, so it cannot leak to/from the messageGroup/codeGroup hover contexts
- * in descendant code blocks or sibling assistant messages.
+ * marker, so it cannot leak to/from the messageGroup hover context of sibling
+ * assistant messages.
  */
 export const stopButtonOverlay = style({
   position: 'absolute',

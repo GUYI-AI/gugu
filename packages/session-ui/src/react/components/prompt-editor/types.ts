@@ -218,6 +218,11 @@ export interface PromptEditorProps {
   /** Reports whether the mention picker is visible. */
   onMentionMenuOpenChange?: (open: boolean) => void;
   /**
+   * The box the @ and / menus are docked to instead of the caret (a phone's composer): as wide as it, against its edge,
+   * touch-list rows. Omitted: the menus open at the caret.
+   */
+  menuAnchorRef?: React.RefObject<HTMLElement | null>;
+  /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,
    * `mentionProvider` takes precedence.

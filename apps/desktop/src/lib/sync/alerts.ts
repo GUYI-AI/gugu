@@ -135,7 +135,7 @@ export function createCardListing(accountId: string, before: ReadonlyMap<string,
 
 /** What the list already holds, never asked for: a direct conversation's other person, who wrote a room's latest call (null
  * when this device does not know them; the line then shows the message alone), and whether a row's newest message is mine. */
-export type CardNames = { peer: (row: ChatItem) => string | null; caller: (row: ChatItem) => string | null; newestMine: (row: ChatItem) => boolean }
+type CardNames = { peer: (row: ChatItem) => string | null; caller: (row: ChatItem) => string | null; newestMine: (row: ChatItem) => boolean }
 
 /**
  * The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. In a room that is its

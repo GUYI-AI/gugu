@@ -35,7 +35,7 @@ const controlBase = style({
   },
 });
 globalStyle(`${controlBase} svg`, { pointerEvents: 'none', flexShrink: 0 });
-export const controlBaseGlyphSize = '1rem';
+const controlBaseGlyphSize = '1rem';
 globalStyle(`${controlBase} svg:not([class*='size-'])`, { width: controlBaseGlyphSize, height: controlBaseGlyphSize });
 
 // Pre-create sm size style for its svg override

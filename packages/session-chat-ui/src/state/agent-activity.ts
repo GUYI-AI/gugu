@@ -146,7 +146,7 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
 }
 
 /** Prepending older adjacent activity must not silently close the group being read. */
-export function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
+function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
   const old = new Map<string, string>();
   for (const row of previous) if (row.kind === 'agent-activity') {
     for (const event of (row.data as AgentActivityGroup).events) old.set(event.id, row.id);

@@ -5,12 +5,12 @@ import { BrowserWindow, MessageChannelMain, type IpcMain } from 'electron';
 import { registerRPCRouter } from '@shared/lib/ipc/rpc';
 import { NAMESPACE_ROUTES, windowChannels, type ChannelSide, type RoutedNamespace } from '@shared/lib/ipc/account-process-routes';
 import { createElectronHostIpc, setHostIpc } from './lib/host-ipc';
-import { rpcRouter } from './rpc';
+import { hostRpcRouter, type RpcRouter } from './rpc';
 
 type RouterTree = Record<string, Record<string, unknown>>;
 
 /** A row for every procedure of the routed namespaces: a procedure added to one of them does not compile without its side. */
-const routesOfRouter: { readonly [Namespace in RoutedNamespace]: { readonly [Procedure in keyof (typeof rpcRouter)[Namespace]]: ChannelSide } } =
+const routesOfRouter: { readonly [Namespace in RoutedNamespace]: { readonly [Procedure in keyof RpcRouter[Namespace]]: ChannelSide } } =
   NAMESPACE_ROUTES;
 
 /** The procedures of `router` at `channels`, in the router's shape; a channel naming no procedure throws. */
@@ -31,5 +31,5 @@ export function windowRouter(router: object, channels: readonly string[]): Route
 export function bootWindowHost(ipcMain: IpcMain): void {
   const hostIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain });
   setHostIpc(hostIpc);
-  registerRPCRouter(windowRouter(rpcRouter, windowChannels(routesOfRouter)), hostIpc.ipcMain);
+  registerRPCRouter(windowRouter(hostRpcRouter(), windowChannels(routesOfRouter)), hostIpc.ipcMain);
 }

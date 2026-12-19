@@ -78,7 +78,7 @@ import { clearStartFailure, recordStartFailure } from './start-failures';
  */
 
 type CreateSessionFailure = { code: string; message: string };
-export type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
+type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
 
 /**
  * 起这家 agent 的路上失败。原文是「模块解析不到」时(这台机器上的咕咕缺适配器,#6264),

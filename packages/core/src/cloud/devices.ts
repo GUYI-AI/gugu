@@ -242,6 +242,8 @@ function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
     ...normalizeReportedHostEnvironment(row),
     ...(row.assistant_home_setup === 1 ? { assistant_home_setup: 1 as const } : {}),
     ...(row.task_annotations === 1 ? { task_annotations: 1 as const } : {}),
+    ...(row.attention_events === 1 ? { attention_events: 1 as const } : {}),
+    ...(row.folder_watch === 1 ? { folder_watch: 1 as const } : {}),
     ...(row.server_confirmed_restart === true ? { server_confirmed_restart: true as const } : {}),
     ...(bootFailures.length ? { server_boot_failures: bootFailures } : {}),
     ...normalizeServerUpdate(row.server_update),

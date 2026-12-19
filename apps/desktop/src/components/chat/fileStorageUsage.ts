@@ -8,7 +8,8 @@ const log = rendererLogger('files/storage-usage')
 /**
  * One group's file storage against its limit, for the managers shown the notice: attachment changes keep the last
  * verified usage on screen while it is read again. Re-read every minute while shown (a placed file need not emit a chat
- * message); a failed read retries with backoff before it is reported.
+ * message); a failed read retries with backoff before it is reported. An installation without file transfer configured
+ * (no global `file_transfer_limits`, as a community install starts) refuses every read the same way: read once, then left.
  */
 export const fileStorageUsage = replica({
   name: 'file-storage-usage',
@@ -30,7 +31,12 @@ export const fileStorageUsage = replica({
   },
   // An attachment change while a slow read is retrying shares that read (❌ cancel it and start another).
   refreshJoinsRead: true,
-  retry: true,
+  retry: (_failures, error) => !notConfigured(error),
   retryDelay: (attempt) => Math.min(1_000 * 2 ** Math.min(attempt, 5), 30_000),
-  refreshEvery: 60_000,
+  refreshEvery: (_usage, error) => (notConfigured(error) ? false : 60_000),
 })
+
+/** The server's `file_transfer_not_configured` refusal (its hint, on the PostgREST error kept as `cause`): asking again changes nothing. */
+function notConfigured(error: Error | null): boolean {
+  return (error?.cause as { hint?: unknown } | undefined)?.hint === 'file_transfer_not_configured'
+}

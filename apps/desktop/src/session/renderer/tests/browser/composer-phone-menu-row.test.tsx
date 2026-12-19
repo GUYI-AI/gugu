@@ -31,7 +31,7 @@ it('fades messages into the input card, keeping the session row below the card a
   expect(fade.content).not.toBe('none')
   expect(parseFloat(fade.bottom), 'the fade ends at the input card top edge').toBeCloseTo(bar.offsetHeight, 0)
   expect(row.top, 'the menu row sits below the card').toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom - 1)
-  expect(row.height).toBe(40)
+  expect(row.height).toBe(32)
 
   const button = host.querySelector<HTMLButtonElement>('button.aui-thread-scroll-to-bottom')!.getBoundingClientRect()
   expect(button.bottom, 'jump-to-latest clears the input').toBeLessThanOrEqual(bar.getBoundingClientRect().top + 1)

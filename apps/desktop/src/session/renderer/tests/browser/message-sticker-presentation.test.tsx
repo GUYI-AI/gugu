@@ -79,10 +79,11 @@ it.each([
   expect(time.textContent?.trim()).toBeTruthy()
   expect(time.hasAttribute('data-inline')).toBe(false)
   expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.bottom)
-  const quote = markedBubble.querySelector('[data-chat-reply-quote] button')!
+  const quote = markedBubble.querySelector('[data-testid="message-reply-quote"]')!
   expect(markedBubble.querySelector('[data-testid="message-read-receipt"]')).toBeNull()
   const ring = harness.container.querySelector('#marked [data-testid="message-read-receipt"] svg')!
-  expect(ring.getBoundingClientRect().right).toBeLessThanOrEqual(quote.getBoundingClientRect().left)
+  expect(quote.getBoundingClientRect().bottom, 'the quote line sits above the sticker').toBeLessThanOrEqual(rect.top + 0.5)
+  expect(ring.getBoundingClientRect().right, 'the read ring stays outside the bubble').toBeLessThanOrEqual(markedBubble.getBoundingClientRect().left + 0.5)
   const reaction = harness.container.querySelector<HTMLButtonElement>('#marked [data-message-reactions] button')!
   expect(reaction).not.toBeNull()
   reaction.click()

@@ -43,7 +43,7 @@ function auxWindowOptions(backgroundColor: string): BrowserWindowConstructorOpti
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
-      // 会话里的浏览器页签、App 的页都是 <webview>。
+      // App 的页是 <webview>(浏览器页签是独立 Chrome 的画面,不用它)。
       webviewTag: true,
       // 同主窗:后台的窗也要照常跑(终端、App 页)。
       backgroundThrottling: false,

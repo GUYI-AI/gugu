@@ -37,10 +37,10 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import { PhoneLayer } from '@/mobile/PhoneLayer'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
-import { useAppActive, useReportChatOnScreen } from '@/lib/onScreenChat'
+import { useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
-import { ChatAreaPanel } from '../components/ChatAreaPanel'
+import { ActiveChatArea } from '../components/ActiveChatArea'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -131,12 +131,6 @@ interface MainLayoutProps {
 const ignoreShellCommit = () => {}
 
 // ── InnerLayout ────────────────────────────────────────────────────────────────
-
-/** The chat page counts as hidden while the window is not in front: only this reads window activity, not the shell. */
-function ActiveChatArea({ hidden, ...props }: ComponentProps<typeof ChatAreaPanel>) {
-  const active = useAppActive()
-  return <ChatAreaPanel {...props} hidden={hidden || !active} />
-}
 
 type TranslateShell = TFunction<'main'>
 type ShellToast = ReturnType<typeof useToast>['toast']

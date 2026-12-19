@@ -1,8 +1,21 @@
 [data-chat-composer-host] { container-type: inline-size; }
 .composer-notification { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 2px; color: var(--text-secondary); }
-/* On the phone capsule it is a row of its own, not one of the three key columns. */
-[data-phone-capsule] .composer-notification { grid-column: 1 / -1; }
-[data-phone-capsule] .composer-notification .composer-notification-label { max-width: none; }
+/* On the phone it is a 24px capsule in the key row, between the editor key and the microphone, as on the desktop:
+   the input area plus the keyboard stays within 5/9 of the screen. The composer gives a one-line draft that row too. */
+[data-phone-capsule] .composer-notification {
+  position: absolute; z-index: 2; left: 12px; bottom: 6px; min-height: 24px;
+  max-width: calc(100% - 12px - var(--gg-phone-draft-inline-end, 44px) - 8px);
+  padding: 0 2px; border-radius: 12px; background: var(--bg);
+}
+[data-phone-capsule][data-phone-multiline] .composer-notification { left: 44px; max-width: calc(100% - 44px - var(--gg-phone-draft-inline-end, 44px) - 8px); }
+/* Its keys are the 24px capsule itself, as drawn, not the composer's 44px toolbar keys. */
+[data-slot='composer'][data-phone-capsule] .composer-notification button.composer-notification-label {
+  min-width: 0; border: 0;
+  max-width: none; min-height: 24px; height: auto; padding: max(0px, calc((24px - var(--lh-caption)) / 2)) 6px; line-height: var(--lh-caption); white-space: nowrap;
+}
+[data-phone-capsule] .composer-notification-status { line-height: var(--lh-caption); }
+[data-phone-capsule] .composer-notification-stack { height: 24px; }
+[data-slot='composer'][data-phone-capsule] .composer-notification button.composer-notification-avatar { height: 24px; min-height: 24px; width: 20px; min-width: 20px; }
 .composer-notification-stack { display: flex; align-items: center; height: 32px; flex-shrink: 0; }
 .composer-notification .composer-notification-avatar { padding: 0; width: 24px; height: 32px; min-height: 32px; border-radius: var(--radius-capsule); background: transparent; position: relative; }
 .composer-notification-avatar + .composer-notification-avatar { margin-left: -11px; }

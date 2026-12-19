@@ -38,7 +38,7 @@ import {
   type ProcessDeviceCommandResult,
 } from './deviceCommands'
 import { resolveDeviceHostInfo, type DeviceKind } from './deviceHostInfo'
-import { registerGuguDevice, type DeviceRegistrationClient } from './deviceRegistration'
+import { publishDeviceRow, registerGuguDevice, type DeviceRegistrationClient, type PublishedDeviceRows } from './deviceRegistration'
 import { readServerConnectVia } from './serverConnectVia'
 import { machineDisplayName } from '../device/machineDisplayName'
 import type { DeviceHostInfo } from '../shared/types/deviceHost'
@@ -790,7 +790,7 @@ export async function syncDeviceHeartbeat(
   client: DeviceHeartbeatTableClient,
   options: DeviceHeartbeatOptions,
   env: NodeJS.ProcessEnv = process.env,
-  publishedCapabilities?: Map<string, string>,
+  published: PublishedDeviceRows = new Map(),
 ): Promise<void> {
   const now = (options.nowIso ?? nowIso)()
   const detectedCapabilities = await resolveDeviceCapabilities(
@@ -842,37 +842,10 @@ export async function syncDeviceHeartbeat(
     tier,
     capabilities,
   }
-  const presence = {
-    status: 'online' as const,
-    last_seen_at: now,
-    updated_at: now,
-    session_digest: resolveSessionDigest(options.sessionDigest)
-  }
-  const content = JSON.stringify(registration)
-  const write = async (register: boolean): Promise<DeviceHeartbeatResult> => {
-    if (register) {
-      await runDeviceOperation('device heartbeat write', timeouts.heartbeatUpsertMs,
-        (signal) => registerGuguDevice(client, { ...registration, session_digest: presence.session_digest },
-          { signal, expectedDeviceId: identity.deviceId }))
-      return { error: null }
-    }
-    return await runDeviceRequest('device heartbeat write', timeouts.heartbeatUpsertMs,
-      () => client.from('gugu_devices').update(presence).eq('device_id', identity.deviceId).select('runtimes:capabilities->runtimes'))
-  }
-  try {
-    const register = publishedCapabilities?.get(identity.deviceId) !== content
-    let result = await write(register)
-    // Presence updates must affect a registration; a cleared row/capability set needs a full atomic registration.
-    if (!result.error && Array.isArray(result.data) && result.data.length === 0) {
-      log.warn({ device: identity.deviceId.slice(-8), write: register ? 'register' : 'update' }, 'device heartbeat write affected 0 rows')
-    }
-    if (!result.error && !register && result.data?.[0]?.runtimes == null) result = await write(true)
-    if (result.error) throw new Error(result.error.message)
-    publishedCapabilities?.set(identity.deviceId, content)
-  } catch (error) {
-    publishedCapabilities?.delete(identity.deviceId)
-    throw error
-  }
+  await runDeviceOperation('device heartbeat write', timeouts.heartbeatUpsertMs,
+    (signal) => publishDeviceRow(client, published,
+      { ...registration, session_digest: resolveSessionDigest(options.sessionDigest) },
+      { nowIso: now, signal, expectedDeviceId: identity.deviceId }))
 }
 
 /**

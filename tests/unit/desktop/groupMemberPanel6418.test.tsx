@@ -98,7 +98,7 @@ beforeEach(() => {
   setAgentModelNameOverride('codex', 'gpt-5.4')
   setAgentEngineOverride('codex', 'codex')
   setAgentEngineOverride('claude', 'claude-code')
-  viewStateCache.forget('view:')
+  viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   harness = createReactHarness()
   // The view-state table is keyed by the signed-in account: a fresh one per case keeps one case's search words out of the next.
   publishRendererSession('SIGNED_IN', { user: { id: `view-${viewAccount++}` } } as never)

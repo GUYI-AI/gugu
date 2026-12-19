@@ -464,7 +464,7 @@ export default {
     },
     "mentionAll": "Everyone",
     "mentionNoMatch": "No matching members",
-    "mentionRoleHuman": "Person",
+    "mentionRoleHuman": "Member",
     "placeholder": "Write a message…",
     "mobilePlaceholder": "Write a message…",
     "removeAttachment": "Remove {{fileName}}",
@@ -901,15 +901,21 @@ export default {
     "unreadable": "Message can't be shown",
     "sendStatus": {
       "resend": "Resend",
-      "archived": "Recipient is archived. Not delivered.",
-      "removed": "Recipient was removed. Not delivered.",
-      "refused": "Not delivered.",
+      "archived": "archived, not delivered",
+      "removed": "removed, not delivered",
+      "refused": "not delivered",
       "failed": "Failed to send",
       "albumImagesFailed": "{{count}} not sent",
       "albumFilesFailed": "{{count}} not sent",
       "failedActions": "Failed message actions",
       "failedHint": "Failed to send. View message actions.",
       "undelivered": "instance not running, not delivered",
+      "named": {
+        "undelivered": "{{names}}: instance not running, not delivered",
+        "archived": "{{names}}: archived, not delivered",
+        "removed": "{{names}}: removed, not delivered",
+        "refused": "{{names}}: not delivered"
+      },
       "sending": "Sending",
       "failure": {
         "hostOffline": "The device running this agent is offline. The message will be sent automatically when the device is back online.",
@@ -995,9 +1001,15 @@ export default {
     "searchChats": "Search chats",
     "title": "Send to"
   },
+  "quoteLine": {
+    "sender": "<name>{{name}}</name>: ",
+    "gone": "Message no longer available",
+    "image": "[Image]",
+    "file": "[File] {{name}}",
+    "voice": "[Voice message]"
+  },
   "topic": {
-    "origin": "Original message",
-    "originBy": "Original message · {{name}}",
+    "origin": "Go to the original message",
     "memberSelf": "Me",
     "inviteTitle": "Invite to topic",
     "noInviteCandidates": "No more members are available to invite.",

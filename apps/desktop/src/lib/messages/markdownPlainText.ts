@@ -26,6 +26,13 @@ export function markdownPlainText(text: string, { chartLabel, resolveLink, chatI
     .trim()
 }
 
+/** The first line of code inside a fenced block, trimmed, for text that is only code; empty when there is none. */
+export function firstFencedLine(text: string): string {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const mask = fencedLineMask(lines.join('\n'))
+  return lines.find((line, index) => mask[index] && line.trim() && !/^ {0,3}(`{3,}|~{3,})/.test(line))?.trim() ?? ''
+}
+
 function withoutFencedBlocks(text: string, chartLabel?: string): string {
   const charts = new Map<number, string>();
   const mask = fencedLineMask(text, (index, info) => {

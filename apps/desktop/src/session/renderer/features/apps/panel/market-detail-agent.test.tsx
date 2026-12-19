@@ -37,7 +37,7 @@ vi.mock('@renderer/lib/ipc', async original => {
     listAgentInstallationStatus: async () => [f.override ?? { id: 'codex', ...installState(), used: { kind: 'auto' }, installations: [] } as unknown as AgentInstallationStatus],
     getSettings: async () => ({ value: f.config, defaults: {}, overrides: {} }),
     getInstallSourceVersions: async () => ({ sources: [] }),
-    install: f.install, setUsedInstallation: f.setUsed, update: f.update, cancelInstall: f.cancelInstall, getManagedVersions: async () => ({ currentVersion: '', versions: [] }),
+    install: f.install, setUsedInstallation: f.setUsed, update: f.update, cancelInstall: f.cancelInstall, getManagedVersions: async () => ({ currentVersion: '', versions: [], inUse: [] }),
   };
   return { ...actual, rpc: { ...actual.rpc, agents }, rpcOn: () => ({ agents }), events: { on: (channel: unknown, listener: (progress: unknown) => void) => {
     if (channel !== agentInstallProgressChannel) return () => {};

@@ -65,8 +65,15 @@ export type ChatCommands = {
   onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
   /** The containing surface's existing popup layer, outside the transcript pane. */
   popupContainer?: () => HTMLElement | undefined;
-  /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
-  onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
+  /** Mount the host's tooltip without coupling Solid to the host UI framework. */
+  onTooltipMount?: (target: { root: HTMLElement; text: string }) => void | (() => void);
+  /**
+   * A quoted message's words as the host writes every quoted line (a file, a picture, a voice message by its kind; a
+   * message that is gone says so), so the line a reply's bubble opens with reads as a chat's (@@@conversation-quote-line).
+   */
+  quoteLineText?: (content: string) => string;
+  /** Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side). */
+  onQuoteLineMount?: (target: { root: HTMLElement; sender: string | null; text: string; mine: boolean; label: string; onOpen?: () => void }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;

@@ -40,7 +40,7 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读（升哪个号：`turn-fold.ts` @@@version-knobs）。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
 const CLAUDE_RESUME_VERSION = 9;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {

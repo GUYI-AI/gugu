@@ -71,7 +71,7 @@ function prune(entries: NotificationEntry[], now = Date.now()): NotificationEntr
 }
 
 /** Whether a thing from this time is still kept (an older one is not written at all: it would be cut at once). */
-export function keeps(at: number, now = Date.now()): boolean {
+function keeps(at: number, now = Date.now()): boolean {
   return at === 0 || now - at <= KEEP_MS
 }
 

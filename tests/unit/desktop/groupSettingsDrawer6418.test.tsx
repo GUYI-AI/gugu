@@ -18,6 +18,7 @@ vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ..
 // The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
 vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
+import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../support/testHarness'
 
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
@@ -102,6 +103,8 @@ const SNAPSHOT: GroupCollabSnapshot = {
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
+  // The page stack is kept in the chat's workspace node: each test opens the panel afresh.
+  viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   getSettings.mockResolvedValue(settingsRow())
   vi.mocked(chatService.getAnnouncements).mockResolvedValue([])
 })
@@ -256,11 +259,17 @@ describe('settings held above the panel (the chat area): opening the panel reads
     onReload: vi.fn(async () => {}), onClose: vi.fn(), onSetNotificationLevel: vi.fn(async () => {}),
     onTogglePinned: vi.fn(async () => {}), onLeaveGroup: vi.fn(async () => {}),
   }
-  const renderHost = (open: boolean) => renderWithAppProviders(harness, createNode(Host, { ...baseProps, open } as never), {
-    auth: { id: 'owner-1' },
-    chat: { identitiesById: {}, getImRepository: async () => ({ putIdentities: vi.fn(async () => {}) }) as never },
-    contacts: { contacts: [] },
-  })
+  // Each open of the tab is a new one (its `at`, as ChatAreaPanel passes it): it starts at the first page.
+  let openings = 0, shown = false
+  const renderHost = (open: boolean) => {
+    const opening = open && !shown ? ++openings : openings
+    shown = open
+    return renderWithAppProviders(harness, createNode(Host, { ...baseProps, open, opening } as never), {
+      auth: { id: 'owner-1' },
+      chat: { identitiesById: {}, getImRepository: async () => ({ putIdentities: vi.fn(async () => {}) }) as never },
+      contacts: { contacts: [] },
+    })
+  }
   const rules = () => q('[data-testid="group-settings-rules"]')?.textContent ?? ''
 
   it.each([

@@ -4,7 +4,7 @@ import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from './groupTour'
 import type { TourLaunch } from './productTourTask'
 
 /** Recognize old saved positions without reconnecting the retired sidebar tour. */
-export const SIDEBAR_TOUR_STEPS = ['chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'] as const
+const SIDEBAR_TOUR_STEPS = ['chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'] as const
 type SidebarTourStep = (typeof SIDEBAR_TOUR_STEPS)[number]
 export const FIRST_AGENT_STEPS = [...GROUP_BUILD_STEPS, 'task', 'working', 'result'] as const
 export const INTERFACE_TOUR_STEPS = ['interfaceChats', 'interfaceResize', 'interfaceSplit', 'interfaceAvatar'] as const

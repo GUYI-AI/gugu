@@ -162,7 +162,8 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
         await render('g1')
         await openTopics()
         expect(topicChoices().map(row => row.dataset.topicId)).toEqual(['t1', 't2'])
-        expect(topicsMenu()?.querySelector('button[data-slot="icon-button"]')).toBeNull()
+        // No pin button on a topic row; the drawer's only icon button is its Close.
+        expect(topicChoices().filter(row => row.querySelector('button[data-slot="icon-button"]'))).toEqual([])
         await changePin('t2', true)
         await changePin('t1', false)
         expect(pinChat.mock.calls).toEqual([['t2', false], ['t1', true]])

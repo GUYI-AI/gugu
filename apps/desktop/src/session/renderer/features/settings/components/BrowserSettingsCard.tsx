@@ -7,6 +7,7 @@ import type { AppSettings } from '@shared/core/app-settings';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
+import { BrowserKernelSettingsConnected } from './BrowserKernelSettingsConnected';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
@@ -196,6 +197,7 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
         }
       />
 
+      <BrowserKernelSettingsConnected />
       <ImportLoginsRow
         profileId={isNamedBrowserProfileId(selectedDefault) ? selectedDefault : null}
         profileName={browserProfileLabel(selectedDefault, profiles, translate('browserSettings.isolatedPerTask'))}

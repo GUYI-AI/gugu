@@ -38,7 +38,7 @@ async function checkMenu() {
     const current = row()
     expect(current).not.toBeNull()
     expect(current.hidden).toBe(false)
-    expect(current.getBoundingClientRect().height).toBe(40)
+    expect(current.getBoundingClientRect().height).toBe(32)
   }, { timeout: 5000 })
 }
 

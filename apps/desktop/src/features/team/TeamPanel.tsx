@@ -68,7 +68,7 @@ const NAV = [
   { label: 'my', section: 'usage', icon: WalletCards },
 ] as const
 
-export function TeamNavItems({ admin, section, select }: { admin: boolean; section: TeamSection; select: (page: TeamSection) => void }) {
+function TeamNavItems({ admin, section, select }: { admin: boolean; section: TeamSection; select: (page: TeamSection) => void }) {
   const { t } = useTranslation('team'), billing = useCapability('billing')
   return NAV.filter(item => teamSectionOpen(item.section, admin, billing)).map(item => <div className="gg-team-nav-group" key={item.section}>
     {'label' in item && <div className="gg-team-nav-label">{t(item.label)}</div>}
@@ -77,7 +77,7 @@ export function TeamNavItems({ admin, section, select }: { admin: boolean; secti
   </div>)
 }
 
-export function TeamHeadCard({ selected, select }: { selected: boolean; select: () => void }) {
+function TeamHeadCard({ selected, select }: { selected: boolean; select: () => void }) {
   const { t, i18n } = useTranslation('team'), context = useTeamSession().context
   const reading = useReplica(teamDepartments, context ? [context.team_id, context.membership_revision] : null)
   const tree = valueOf(reading)

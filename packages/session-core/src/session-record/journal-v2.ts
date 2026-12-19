@@ -19,7 +19,7 @@ import { ownMessageId } from '../acp/native-prompt';
 export const JOURNAL_VERSION = 3;
 
 /** Which of an agent message's words a reference takes: its thinking, or its text. */
-export type JournalRefType = 'thinking' | 'text';
+type JournalRefType = 'thinking' | 'text';
 
 /**
  * A reference, as kept on the item shell it stands for (`_meta.guguRef`): `r` the identity key (`tool:<call id>`,
@@ -229,7 +229,7 @@ export type TranscriptPlace = {
 };
 
 /** `missing`: the references not found that may still be filled in (not `final`), as `key` or `key/type`. */
-export type ResolvedTurn = { readonly turn: TranscriptTurn; readonly missing: readonly string[] };
+type ResolvedTurn = { readonly turn: TranscriptTurn; readonly missing: readonly string[] };
 
 /** The transcript's items of the turns a journal turn covers, by identity key (`message:` keys also by type). */
 class RecordIndex {
@@ -330,7 +330,7 @@ function messageOf(shell: TranscriptItem, ref: JournalRef, found: readonly Trans
   return whole.length < (ref.len ?? 0) ? { item, short: true, had: whole.length } : { item };
 }
 
-export const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
+const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
 
 /**
  * What the fold saw, said as seen (owner 12-17: a line names no cause, only what was looked for and not found): no

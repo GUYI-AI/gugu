@@ -179,14 +179,18 @@ it('shows the Android-share destination chooser without sending anything on arri
   if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
     path: `__screenshots__/phone-2694-a/F66-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
   });
-  const search = page.elementLocator(sheet('share-intake-sheet')!.querySelector('[data-slot="search-field-input"]')!);
-  const clear = page.getByTestId('share-intake-search-clear');
-  await expect.element(clear).toBeDisabled();
+  const field = sheet('share-intake-sheet')!.querySelector<HTMLElement>('[data-slot="search-field"]')!;
+  const search = page.elementLocator(field.querySelector('[data-slot="search-field-input"]')!);
+  const fieldBox = field.getBoundingClientRect();
+  const sheetBox = sheet('share-intake-sheet')!.getBoundingClientRect();
+  expect(sheetBox.right - fieldBox.right).toBeCloseTo(fieldBox.left - sheetBox.left, 0);
+  expect(field.querySelector('button')).toBeNull();
   await search.fill('missing conversation');
-  await expect.element(clear).toBeEnabled();
+  const clear = page.elementLocator(field.querySelector('button')!);
   await clear.click();
   await expect.element(search).toHaveValue('');
+  await expect.element(search).toHaveFocus();
   await expect.element(row).toBeVisible();
-  await expect.element(clear).toBeDisabled();
+  expect(field.querySelector('button')).toBeNull();
   expect(onDone).not.toHaveBeenCalled();
 });

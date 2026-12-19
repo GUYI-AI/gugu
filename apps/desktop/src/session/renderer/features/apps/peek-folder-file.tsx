@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react';
 import { workspaceReachLabel } from '@renderer/features/sessions/workspace-backend/workspace-surface';
 import type { PeekTarget } from '@shared/extensions/app-runtime-protocol';
 import { OpenWithSystemButton } from '@renderer/features/sessions/file-view/open-with-system-button';
-import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WorkspaceFileView } from '@renderer/features/sessions/file-view/workspace-file-view';
 import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path';
-import { AppTabPane } from './app-tab-pane';
+import { AppSharedSlot } from './app-shared-slot';
+import { appViewStore } from './app-view-store';
 import { pickSessionOpener, type SessionOpener } from './open-with';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
@@ -28,6 +28,9 @@ export const PeekFolderFile = observer(function PeekFolderFile({ target, tabId, 
 
 function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: string; chatId?: string }) {
   const held = useHeldWorkspace(target);
+  // A peek's slot is gone with the peek: nothing can claim it again (a tab's is forgotten as the tab closes).
+  const session = workspaceSession(target.place);
+  useEffect(() => () => appViewStore.forgetSlot(session, tabId), [session, tabId]);
   const [opener, setOpener] = useState<SessionOpener | { failed: unknown } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -50,15 +53,16 @@ function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: strin
     );
   }
   if ('tabKind' in opener) {
-    const appId = parseExtensionTabKind(opener.tabKind)?.extensionId ?? opener.tabKind;
+    // Its page lives in the resident layer, as a tab's does: the page this peek is beside can move in the DOM (a session's
+    // page when another conversation is shown), and a webview moved there reloads.
+    const sessionId = session ?? undefined;
     return (
-      <AppTabPane
-        extensionId={appId}
+      <AppSharedSlot
         tabKind={opener.tabKind}
-        sessionId={workspaceSession(target.place)}
-        {...(workspaceSession(target.place) ? {} : { workspace: target.place.workspace })}
+        {...(sessionId ? { sessionId } : { workspace: target.place.workspace })}
         tabId={tabId}
         filePath={target.path}
+        inPeek
         {...(chatId ? { chatId } : {})}
       />
     );

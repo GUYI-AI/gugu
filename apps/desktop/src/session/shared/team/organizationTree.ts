@@ -7,11 +7,11 @@ export const ROOT_KEY = 'root', UNASSIGNED_KEY = 'unassigned'
 type Card = { key: string; parent: string | null; depth: number }
 export type BranchCard = Card & { kind: 'root' | 'department' | 'unassigned'; name: string; department: Department | null
   counts: DepartmentCounts; open: boolean; /** How many cards it holds. */ children: number }
-export type PersonCard = Card & { kind: 'person'; seat: ActiveSeat; unitId: string | null; agents: ActiveSeat['agents'] }
-export type MoreCard = Card & { kind: 'more'; unitId: string | null; count: number; /** Those people's agents, as far as the viewer can see them. */ agents: number }
+type PersonCard = Card & { kind: 'person'; seat: ActiveSeat; unitId: string | null; agents: ActiveSeat['agents'] }
+type MoreCard = Card & { kind: 'more'; unitId: string | null; count: number; /** Those people's agents, as far as the viewer can see them. */ agents: number }
 /** A department being named, before it exists. */
-export type DraftCard = Card & { kind: 'draft' }
-export type PendingCard = Card & { kind: 'pending' }
+type DraftCard = Card & { kind: 'draft' }
+type PendingCard = Card & { kind: 'pending' }
 export type OrganizationCard = BranchCard | PersonCard | MoreCard | DraftCard | PendingCard
 /** The first people placed directly in one department (or in none), how many there are, and how many agents they all have. */
 export type DirectPeople = { rows: ActiveSeat[]; total: number; agents: number }

@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { runDeviceRuntimeTick, syncDeviceHeartbeat, type DeviceRuntimeTickInput } from '@gugu/core/cloud/deviceRuntime'
 import { DeviceOperationTimeoutError } from '@gugu/core/cloud/deviceOperationTimeouts'
+import type { PublishedDeviceRows } from '@gugu/core/cloud/deviceRegistration'
 import { MemoryDeviceCommandClient, MemoryHeartbeatClient } from '../../../support/deviceRuntimeHarness'
 
 const OWNER = 'b13d392c-963e-4bae-a43b-b8e3d4cd2a54'
@@ -93,7 +94,7 @@ describe('device runtime tick phase ordering', () => {
       ),
     }))
     vi.spyOn(client, 'from').mockReturnValue({ ...table, update })
-    const capabilities = new Map<string, string>()
+    const capabilities: PublishedDeviceRows = new Map()
     const options = {
       userId: OWNER,
       deviceKind: 'desktop' as const,
@@ -115,6 +116,6 @@ describe('device runtime tick phase ordering', () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'online', last_seen_at: NOW }))
     expect(client.upserts).toHaveLength(2)
     expect(client.upserts[1]).toEqual(client.upserts[0])
-    expect(capabilities.get(DEVICE)).toBe(registered)
+    expect(capabilities.get(DEVICE)).toEqual(registered)
   })
 })

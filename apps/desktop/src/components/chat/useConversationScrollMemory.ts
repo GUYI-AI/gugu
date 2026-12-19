@@ -3,7 +3,8 @@ import { messageRowElement } from './messageAlbum'
 import { rendererLogger } from '../../lib/log'
 import { restoreLanding } from '../../lib/listLanding'
 import type { FlowListHandle, ListLanding } from '../../lib/flowList'
-import { clearViewState, readViewState, showConversation, writeViewState, type ViewPanel } from '../../lib/viewStateTable'
+import { showConversation } from '../../lib/viewStateTable'
+import { readWorkspace, writeWorkspace, type WorkspaceNode } from '../../lib/workspace/workspace'
 import type { UnreadLocatorCommit } from '../../lib/chatUnreadLocatorWindow'
 import { afterPaint } from '../../lib/afterPaint'
 import { isDom } from '@shared/dom-realm'
@@ -14,20 +15,20 @@ type ConversationViewportPosition =
   | { atBottom: true }
   | { atBottom: false; messageId: string; offset: number }
 
-// Where each viewport of a conversation was read to, per account, in the view-state table (panel `reading:<viewport>`): it
+// Where each viewport of a conversation was read to, in the chat's workspace node (field `reading:<viewport>`): it
 // survives a remount, switching away and a restart. Written on scroll, so an unchanged position is not written again.
 type Reading = { position: ConversationViewportPosition }
-const readingOf = (positionKey: string): ViewPanel => {
+const readingOf = (positionKey: string): [Exclude<WorkspaceNode, string>, string] => {
   const [viewportKey, chatId] = JSON.parse(positionKey) as [string, string]
-  return { conversation: chatId, panel: `reading:${viewportKey}` }
+  return [['chats', chatId], `reading:${viewportKey}`]
 }
 const positions = {
-  get: (positionKey: string) => readViewState<Reading>(readingOf(positionKey)).position,
+  get: (positionKey: string) => readWorkspace<Reading>(...readingOf(positionKey))?.position,
   set: (positionKey: string, position: ConversationViewportPosition) => {
-    const panel = readingOf(positionKey)
-    if (JSON.stringify(readViewState<Reading>(panel).position) !== JSON.stringify(position)) writeViewState<Reading>(panel, { position })
+    const [node, field] = readingOf(positionKey)
+    if (JSON.stringify(readWorkspace<Reading>(node, field)?.position) !== JSON.stringify(position)) writeWorkspace<Reading>(node, field, { position })
   },
-  delete: (positionKey: string) => clearViewState(readingOf(positionKey)),
+  delete: (positionKey: string) => writeWorkspace(...readingOf(positionKey), undefined),
 }
 
 interface UseConversationScrollMemoryOptions {

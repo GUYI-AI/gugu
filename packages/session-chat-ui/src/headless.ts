@@ -9,6 +9,6 @@ export { inputShown, pendingPromptTurn } from './state/pending-prompt';
 export { sessionFileChanges } from './state/file-change-summary';
 export { resolveConversationMessageReference } from './state/conversation-messages';
 export { connectSession, createChatState } from './state/chat-state';
-export { pinTopMode } from './state/scroll-mode';
+export { pinTopMode, type ScrollMode } from './state/scroll-mode';
 export { collectBackgroundCommandRoster, runningBackgroundTaskIds } from './lib/background-command-roster';
 export { collectSubagentRoster } from './lib/subagent-roster';

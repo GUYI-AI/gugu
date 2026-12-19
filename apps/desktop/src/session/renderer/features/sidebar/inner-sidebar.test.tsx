@@ -435,7 +435,7 @@ describe('inner sidebar', () => {
     expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat', false, undefined);
   });
 
-  it('the head row carries the group\'s chat-list mark: calls in the main chat and its topics as a red count, else a grey dot for main-chat news (shuxue 12-18)', async () => {
+  it('the head row carries the main chat\'s own mark: its calls as a red count, else a grey dot for its news; topics never add to it (shuxue 12-19)', async () => {
     const mark = () => host.querySelector<HTMLElement>('[data-inner-head="group"] .gg-avatar-unread-mark');
     // Opened on a topic: the main chat is not on screen, so its 3 calls are only reachable from the head row.
     publishChatSummaries([
@@ -447,12 +447,15 @@ describe('inner sidebar', () => {
     openChat('topic');
     openChat('group');
     await render();
-    // The same number as the group's line in the chat list (chatLineCalls): 3 here + 2 in its topic; a hidden topic and another group's do not count.
-    expect(mark()?.textContent).toBe('5');
+    // The main chat's own calls only: the topic's 2 are on the topic row (the group's chat-list line is the one that adds them up).
+    expect(mark()?.textContent).toBe('3');
     // News that does not call me in the main chat: the list row's grey dot.
     act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(2, 0) }]));
     expect(mark()?.dataset.shape).toBe('dot');
-    // News only in a topic, not calling me: the list row shows nothing, nor does the head (the topic row has its own dot).
+    // Calls only in topics, the main chat read: nothing on the head (the topic rows carry them).
+    act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(2) }]));
+    expect(mark()).toBeNull();
+    // News only in a topic, not calling me: nothing on the head either.
     act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(1, 0) }]));
     expect(mark()).toBeNull();
   });

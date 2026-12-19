@@ -381,15 +381,9 @@
   line-height: 1rem;
   padding-inline: 0;
 }
-.gg-phone-forward-picker .gg-phone-forward-search {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-inline: 8px;
-}
 .gg-phone-forward-picker [data-slot='search-field'] {
-  width: 166px;
-  max-width: 100%;
+  width: auto;
+  margin-inline: 8px;
   height: 36px;
   background: var(--hover);
   border-radius: var(--radius-capsule);

@@ -462,7 +462,7 @@ export default {
     },
     "mentionAll": "所有人",
     "mentionNoMatch": "没有匹配的成员",
-    "mentionRoleHuman": "人",
+    "mentionRoleHuman": "成员",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
     "removeAttachment": "移除 {{fileName}}",
@@ -898,8 +898,8 @@ export default {
     "unreadable": "消息无法显示",
     "sendStatus": {
       "resend": "重发",
-      "archived": "对方已归档、未送达",
-      "removed": "对方已移除、未送达",
+      "archived": "已归档、未送达",
+      "removed": "已移除、未送达",
       "refused": "未送达",
       "failed": "发送失败",
       "albumImagesFailed": "{{count}} 张未发出",
@@ -907,6 +907,12 @@ export default {
       "failedActions": "发送失败消息操作",
       "failedHint": "发送失败，点击查看消息操作",
       "undelivered": "所在实例未运行、未送达",
+      "named": {
+        "undelivered": "{{names}}：所在实例未运行、未送达",
+        "archived": "{{names}}：已归档、未送达",
+        "removed": "{{names}}：已移除、未送达",
+        "refused": "{{names}}：未送达"
+      },
       "sending": "发送中",
       "failure": {
         "hostOffline": "运行该智能体的设备离线，设备上线后将自动发送",
@@ -992,9 +998,15 @@ export default {
     "searchChats": "搜索对话",
     "title": "发送到"
   },
+  "quoteLine": {
+    "sender": "<name>{{name}}</name>：",
+    "gone": "原消息已不在",
+    "image": "[图片]",
+    "file": "[文件] {{name}}",
+    "voice": "[语音]"
+  },
   "topic": {
-    "origin": "原消息",
-    "originBy": "原消息 · {{name}}",
+    "origin": "跳到原消息",
     "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
     "noInviteCandidates": "暂无可邀请的成员。",

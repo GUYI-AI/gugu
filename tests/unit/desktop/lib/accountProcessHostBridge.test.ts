@@ -137,7 +137,7 @@ describe('account process host bridge', () => {
     // The account's: its Apps and their links, its layout memory, its task folder, its resource history, its idle reclamation.
     expect(accountProcessAnswers('extensions.openLink')).toBe(true)
     expect(accountProcessAnswers('extensions.list')).toBe(true)
-    expect(accountProcessAnswers('viewState.get')).toBe(true)
+    expect(accountProcessAnswers('viewState.restoreNavigation')).toBe(true)
     expect(accountProcessAnswers('app.getSessionHomeDir')).toBe(true)
     expect(accountProcessAnswers('resourceMonitor.history')).toBe(true)
     expect(accountProcessAnswers('sessions.reportSessionsOnScreen')).toBe(true)

@@ -17,7 +17,7 @@ import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
 import type { DeviceScopeNotice } from './device-scope-notice';
 import { headerConnectionState, headerConnectionWord } from './header-connection-state';
-import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore } from './device-scope-store';
+import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore, type MachineRoster } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
 import { useWakeCloudOnce } from './use-wake-cloud-once';
 
@@ -26,13 +26,23 @@ type SelectedRemoteDevice = {
   device: RemoteHostDevice;
 };
 
-/** 这个模块此刻看的是哪台别的机器;本机(或选的那台不在名下、桥没装好)= null。observer 里调。 */
-export function useSelectedRemoteDevice(store: DeviceScopeStore): SelectedRemoteDevice | null {
+/** The machine list the module pickers read (remoteHostsStore). Observable: read it in an observer or a reaction. */
+export const machineRoster: MachineRoster = {
+  get read() { return remoteHostsStore.hasReadDevices; },
+  has: (deviceId) => remoteHostsStore.hosts.has(deviceId),
+};
+
+/** Another machine is chosen and the machine list is not read yet: which machine the module is on is not known, nothing acts. */
+export const MACHINE_LIST_PENDING = 'pending' as const;
+
+/** 这个模块此刻看的是哪台别的机器;本机(或选的那台不在名下)= null;列表还没读到 = MACHINE_LIST_PENDING。observer 里调。 */
+export function useSelectedRemoteDevice(store: DeviceScopeStore): SelectedRemoteDevice | null | typeof MACHINE_LIST_PENDING {
   useEffect(() => remoteHostsStore.start(), []);
-  const deviceId = store.effective((id) => remoteHostsStore.hosts.has(id));
-  const device = deviceId === LOCAL_DEVICE_SCOPE ? null : remoteHostsStore.device(deviceId);
+  const deviceId = store.effective(machineRoster);
+  const device = deviceId === null || deviceId === LOCAL_DEVICE_SCOPE ? null : remoteHostsStore.device(deviceId);
   // #7199 模块顶上选了一台睡着的云电脑 = 要看它、在它上面做事:叫醒它(每次选中一次),醒了页面自己读出来。
   useWakeCloudOnce(device ? deviceId : null, device ? (device.cloudComputer === 'asleep' ? 'asleep' : 'other') : null);
+  if (deviceId === null) return MACHINE_LIST_PENDING;
   return device ? { deviceId, device } : null;
 }
 
@@ -58,7 +68,8 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
   return (
     <MachinePicker
       machines={machines}
-      selectedId={store.effective((id) => remoteHostsStore.hosts.has(id))}
+      // List not read yet: the chosen machine stays shown as chosen, ❌ this computer.
+      selectedId={store.effective(machineRoster) ?? store.selected}
       onSelect={(deviceId) => store.select(deviceId)}
       onAddMachine={remoteHostsStore.canAddMachine ? () => remoteHostsStore.openAddMachine() : undefined}
       offlineSelectable
@@ -82,8 +93,8 @@ export const DeviceScopeStatus = observer(function DeviceScopeStatus({
   store: DeviceScopeStore;
   withName?: boolean;
 }) {
-  const deviceId = store.effective((id) => remoteHostsStore.hosts.has(id));
-  const device = deviceId === LOCAL_DEVICE_SCOPE ? null : remoteHostsStore.device(deviceId);
+  const deviceId = store.effective(machineRoster);
+  const device = deviceId === null || deviceId === LOCAL_DEVICE_SCOPE ? null : remoteHostsStore.device(deviceId);
   const connection = device ? remoteHostsStore.connectionState(device.id) : null;
   const state = headerConnectionState(connection);
   const { t } = useTranslation('common');

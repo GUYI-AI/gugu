@@ -21,7 +21,7 @@ const permissionLog = rendererLogger('chat/settlement-approval')
  * The approvals this page answers itself, as the composer's approval card shows them: every pending one that is not a
  * question form, not a password ask (desktop: its own card) and answerable from here (`remoteSettlementGap`).
  */
-export function answerableApprovals(settlements: Readonly<Record<string, Settlement>>, runtime: SessionpageSessionSummary['runtime'], mobile: boolean): Settlement[] {
+function answerableApprovals(settlements: Readonly<Record<string, Settlement>>, runtime: SessionpageSessionSummary['runtime'], mobile: boolean): Settlement[] {
   return Object.values(settlements).filter(item => item.state === 'pending'
     && !(!mobile && passwordAskOf(item.origin))
     && !remoteSettlementGap(runtime, item.kind ?? 'permission', item.questions, item.origin)

@@ -7,7 +7,6 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { BrowserPageRuntime } from '../browser-page-runtime';
 import { createPageProtocol } from '../page-protocol';
 import { pageProtocolCdpTransport } from './page-protocol-cdp';
 import { pageProtocolBoundaryChecks } from './page-protocol-boundary-checks';
@@ -62,9 +61,9 @@ async function run() {
   port = (server.address() as { port: number }).port;
   const window = new BrowserWindow({ width: 1100, height: 800, show: false });
   const view = new WebContentsView({ webPreferences: { sandbox: true, partition: 'persist:page-protocol-probe' } });
-  const runtime = new BrowserPageRuntime(view);
-  runtime.moveTo(window); runtime.layout({ x: 0, y: 0, width: 1080, height: 760 }, true);
-  await runtime.navigate(`http://127.0.0.1:${port}/interactive`);
+  window.contentView.addChildView(view);
+  view.setBounds({ x: 0, y: 0, width: 1080, height: 760 });
+  await view.webContents.loadURL(`http://127.0.0.1:${port}/interactive`);
   const contents = view.webContents;
   const nativeSend = contents.debugger.sendCommand.bind(contents.debugger);
   contents.debugger.sendCommand = ((...args: Parameters<typeof nativeSend>) => {
@@ -76,7 +75,7 @@ async function run() {
   };
   const requireHere = createRequire(path.join(process.env.PAGE_PROBE_REPO!, 'package.json'));
   const { chromium } = createRequire(requireHere.resolve('@playwright/mcp'))('playwright-core') as typeof import('playwright-core');
-  /** Playwright driving this page through the page protocol, as a Browser Use App's program does through its lease. */
+  /** Playwright driving this page through the page protocol, as an App program does through its lease. */
   const driven = async (body: (page: import('playwright-core').Page) => Promise<void>) => {
     const transport = pageProtocolCdpTransport(contents);
     try {
@@ -105,14 +104,10 @@ async function run() {
   });
   for (const cause of ['surface failed', 'the page debugger is already in use']) await check(cause, async () => {
     const failureView = new WebContentsView({ webPreferences: { sandbox: true } });
-    const failurePage = new BrowserPageRuntime(failureView);
-    failurePage.moveTo(window);
-    const visible = failureView.setVisible.bind(failureView);
-    if (cause === 'surface failed') failureView.setVisible = () => { throw new Error(cause); };
-    else failureView.webContents.debugger.attach('1.3');
-    const transport = pageProtocolCdpTransport(failureView.webContents);
+    if (cause !== 'surface failed') failureView.webContents.debugger.attach('1.3');
+    const ready = cause === 'surface failed' ? Promise.reject(new Error(cause)) : Promise.resolve();
+    const transport = pageProtocolCdpTransport(failureView.webContents, ready);
     await new Promise<void>(resolve => setImmediate(resolve));
-    failureView.setVisible = visible;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const error = await Promise.race([
@@ -121,7 +116,7 @@ async function run() {
       ]);
       assert.ok(error.includes(cause), error);
       assert.equal(failureView.webContents.debugger.isAttached(), cause !== 'surface failed');
-    } finally { clearTimeout(timer); transport.close(); failurePage.close(); }
+    } finally { clearTimeout(timer); transport.close(); failureView.webContents.close(); }
   });
   await check('http-only-cookie-events', async () => {
     const lease = createPageProtocol(contents);
@@ -173,6 +168,6 @@ async function run() {
   await pageProtocolLoadingChecks(`http://127.0.0.1:${port}/`, check);
   await pageProtocolNavigationEventChecks(`http://127.0.0.1:${port}/`, check);
   process.stdout.write('PAGE_PROTOCOL_RESULT=' + JSON.stringify({ cases, commands }) + '\n');
-  runtime.close(); window.destroy(); server.closeAllConnections(); server.close();
+  view.webContents.close(); window.destroy(); server.closeAllConnections(); server.close();
 }
 void run().then(() => app.exit(0), error => { process.stderr.write(String(error) + '\n'); app.exit(1); });

@@ -18,10 +18,14 @@ export type StandaloneBrowserDriver<Page, Screen extends StandaloneProfilePage> 
   dispose(): Promise<void>;
 };
 type Installation = { executable: string; version: string };
+export type ProfileHost = (operation: (command: StandaloneHostCommand) => Promise<void>) => Promise<void>;
+export type PrepareProfile = (input: { partition: string; browserId: string; directory: string; withHost: ProfileHost }) => Promise<void>;
 type Options<Page, Screen extends StandaloneProfilePage> = {
   profilesRoot: string;
   installation(): Promise<Installation | null>;
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
+  /** Runs in the Chrome process a tab starts, before that tab's page opens; later tabs join without it. */
+  prepareProfile?: PrepareProfile;
 };
 type Reservation = { partition: string; opens: number; closes: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
 type Tab<Screen> = { url?: string; owner?: Reservation; screen?: Screen; unwatch?: () => void; delivered?: true };
@@ -33,7 +37,6 @@ type Entry<Page, Screen extends StandaloneProfilePage> = {
   closing?: boolean;
   exitFlight?: Promise<void>;
 };
-type ProfileHost = (operation: (command: StandaloneHostCommand) => Promise<void>) => Promise<void>;
 type OpenTab = { browserId: string; partition: string; url?: string; popup?: string; signal: AbortSignal };
 const PROFILE_TAB = 'profile-data:';
 const EXIT_TIMEOUT_MS = 15_000;
@@ -148,6 +151,12 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     if (this.partitionsByTab.get(browserId) === registration) this.partitionsByTab.delete(browserId);
   }
 
+  /** Run `operation` on this profile's Chrome in turn with its tabs; a profile that is not running is started for it. */
+  async withProfileHost(partition: string, operation: (command: StandaloneHostCommand) => Promise<void>): Promise<void> {
+    this.directoryFor(partition);
+    await this.serial(partition, () => this.withHost(partition, operation));
+  }
+
   /** Close the real tabs and process, mutate the idle profile, then reopen tabs at their previous URLs. */
   async resetProfile(partition: string, clean: (withHost: ProfileHost) => Promise<void>): Promise<void> {
     this.directoryFor(partition);
@@ -245,18 +254,28 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       entry = this.profiles.get(input.partition);
     }
     signal.throwIfAborted();
+    let started = false;
     if (!entry) {
       const installation = await this.options.installation();
       signal.throwIfAborted();
       if (!installation) throw new Error('The standalone browser is not installed');
       entry = { browser: this.options.create({ ...installation, profile: this.directoryFor(input.partition) }), tabs: new Map() };
       this.profiles.set(input.partition, entry);
+      started = true;
     }
     const previous = entry.tabs.get(input.browserId);
     const tab: Tab<Screen> = previous ?? { url: input.url, owner };
     entry.tabs.set(input.browserId, tab);
     if (owner) this.liveByTab.set(input.browserId, owner);
     try {
+      // The tab is already listed, so the preparation's temporary page closing keeps this process for it.
+      if (started && this.options.prepareProfile && !input.browserId.startsWith(PROFILE_TAB)) {
+        await this.options.prepareProfile({
+          partition: input.partition, browserId: input.browserId, directory: this.directoryFor(input.partition),
+          withHost: operation => this.withHost(input.partition, operation),
+        });
+        signal.throwIfAborted();
+      }
       const page = await entry.browser.pageFor(input.browserId, input.url, signal, input.popup);
       signal.throwIfAborted();
       if (!input.browserId.startsWith(PROFILE_TAB)) await this.watchLocation(entry.browser, input.browserId, tab, signal);
@@ -298,21 +317,30 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     } catch (error) { errors.push(error); }
     try {
       const entry = this.profiles.get(partition);
-      // A dead host reply may leave the same pipe unable to confirm page close.
-      // The temporary tab has an exclusive process; rely on confirmed process exit instead.
-      if (interrupted && entry?.tabs.has(id)) await this.stopProfile(partition, entry);
+      // @@@shared-host-process - a dead host reply may leave the pipe unable to confirm the temporary page closing. A
+      // process only this operation uses is stopped instead (its exit is confirmed). One that tabs share stays for them,
+      // the person's or the one being opened (a profile's preparation): only the operation fails, and the page goes with
+      // that process.
+      if (interrupted && entry?.tabs.has(id)) await this.endHostTab(partition, entry, id);
       else await this.closePage(partition, id);
     } catch (error) {
       errors.push(error);
       const entry = this.profiles.get(partition);
-      if (entry && !entry.closing) {
-        try { await this.stopProfile(partition, entry); } catch (failure) { errors.push(failure); }
+      if (entry && !entry.closing && entry.tabs.has(id)) {
+        try { await this.endHostTab(partition, entry, id); } catch (failure) { errors.push(failure); }
       }
     }
     throwErrors(errors, 'The temporary profile operation did not finish');
   }
 
-  private async closePage(partition: string, browserId: string): Promise<void> {
+  private async endHostTab(partition: string, entry: Entry<Page, Screen>, id: string): Promise<void> {
+    if ([...entry.tabs.keys()].every(browserId => browserId === id)) return this.stopProfile(partition, entry);
+    const tab = entry.tabs.get(id);
+    if (tab) this.forgetTab(entry, id, tab);
+    void entry.browser.closeSession(id).catch(() => undefined);
+  }
+
+    private async closePage(partition: string, browserId: string): Promise<void> {
     const entry = this.profiles.get(partition);
     if (!entry) return;
     if (entry.closing) return this.stopProfile(partition, entry);

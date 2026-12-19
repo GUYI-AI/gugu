@@ -71,7 +71,8 @@ test('Node host → actual native helper → Chromium decodes correlated video a
   cleanup.push(['close the fixture server', () => bounded('server close', new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }), 5000)])
   const profile = await mkdtemp(join(tmpdir(), 'projection-media-browser-'))
   cleanup.push(['remove the browser profile', () => rm(profile, { recursive: true, force: true })])
-  const args = ['--headless=new', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${profile}`]
+  // --use-mock-keychain keeps the browser off the macOS login keychain, as headless-viewer.ts does; no effect elsewhere.
+  const args = ['--headless=new', '--autoplay-policy=no-user-gesture-required', '--use-mock-keychain', `--user-data-dir=${profile}`]
   if (process.getuid?.() === 0) args.push('--no-sandbox')
   args.push(`http://127.0.0.1:${server.address().port}`)
   // Its own process group: stopping the browser stops its renderer, GPU and zygote processes too, which share its stderr.

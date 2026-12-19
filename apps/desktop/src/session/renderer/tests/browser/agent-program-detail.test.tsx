@@ -78,7 +78,7 @@ vi.mock('@renderer/lib/ipc', async original => {
       listIcons: async () => ({ codex: agentIcons.codex }),
       listAgentInstallationStatus: async () => [status(machine)],
       getInstallSourceVersions: async () => ({}),
-      getManagedVersions: async () => ({ currentVersion: '0.173.0', versions: ['0.173.0'] }),
+      getManagedVersions: async () => ({ currentVersion: '0.173.0', versions: ['0.173.0'], inUse: [] }),
       getSettings: async () => {
         const value = { extraArgs: machine === 'office' ? '--office' : '--local' };
         return { value, defaults: {}, overrides: value };

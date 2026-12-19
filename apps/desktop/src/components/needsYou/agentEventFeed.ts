@@ -8,7 +8,7 @@ import { ATTENTION_CURSOR_AHEAD, type AttentionEvent, type AttentionPage } from 
 const bellLog = rendererLogger('needs-you/agent-events')
 
 /** Reads a host's journal after `after` (null: this bell has not met it): `sessions.attentionEvents` on that device. */
-export type ReadJournal = (after: number | null) => Promise<AttentionPage>
+type ReadJournal = (after: number | null) => Promise<AttentionPage>
 
 /** The words of the event itself: the status it was, not what the session is now. */
 const wordsOf = (event: AttentionEvent) =>

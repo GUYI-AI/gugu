@@ -103,8 +103,8 @@ export class SessionPageStore {
     this.phase = null;
     this.failure = undefined;
     this.provisionProgressMessage = null;
-    // #6799 页签布局住在自己的键 session:<id>:tabs 里;聚合键 session:<id> 在新会话上常常从没写过(它的字段一次都
-    // 没变),❌ 拿聚合键的有无决定要不要恢复页签 —— 那样存好的页签 reload / 重开后没人读。
+    // #6799 页签布局在会话节点的 tabs 里;同一节点的 view 在新会话上常常从没写过(它的字段一次都没变),
+    // ❌ 拿 view 的有无决定要不要恢复页签 —— 那样存好的页签 reload / 重开后没人读。
     if (savedSnapshot) this.viewModel?.restoreSnapshot(savedSnapshot);
     else this.viewModel?.restoreTabs();
     this.viewModel?.initialize();

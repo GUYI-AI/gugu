@@ -51,7 +51,7 @@ export type ContinuedTurnCache = WeakMap<TranscriptTurn, WeakMap<TranscriptTurn,
  * afterwards to answer it starts with its own work, not with the completion (mac1 real window 2026-11-13: a 3 s
  * command finished inside a 12 s turn and its wake opened a second segment). That turn carries on too.
  */
-export function continuesPreviousTurn(turn: TranscriptTurn, previous: TranscriptTurn | undefined): boolean {
+function continuesPreviousTurn(turn: TranscriptTurn, previous: TranscriptTurn | undefined): boolean {
   if (turn.initiator !== 'agent' || (turn.trigger !== undefined && turn.trigger.kind !== 'agent')) return false;
   const first = (turn.items as readonly ChatItem[])[0];
   if (first === undefined) return false;
@@ -63,7 +63,7 @@ export function continuesPreviousTurn(turn: TranscriptTurn, previous: Transcript
 }
 
 /** Only a cleanly finished turn is continued: a stopped or failed one keeps its own ending. */
-export function canBeContinued(turn: TranscriptTurn): boolean {
+function canBeContinued(turn: TranscriptTurn): boolean {
   return turn.outcome === undefined || turn.outcome.kind === 'done';
 }
 

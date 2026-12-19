@@ -131,11 +131,17 @@ it('a card opens its page beside the list; its button and its quick prompts use 
 it('a search that hides the open card closes its page', async () => {
   await render();
   await until('the experts are listed', () => cards().length > 0);
+  const panel = () => host.querySelector('[data-testid=expert-market-panel]')!;
+  expect(panel().hasAttribute('data-browsing')).toBe(false);
   await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
   expect(host.querySelector('[data-testid=expert-market-page]')).not.toBeNull();
+  // An open card puts the panel on the shared list-and-page columns (@@@browse-columns in app-store.css).
+  expect(panel().classList.contains('mk-browse-pair')).toBe(true);
+  expect(panel().hasAttribute('data-browsing')).toBe(true);
   await render({ query: '护航' });
   await until('nothing matches among experts', () => !!host.querySelector('[data-testid=expert-market-empty]'));
   expect(host.querySelector('[data-testid=expert-market-page]')).toBeNull();
+  expect(panel().hasAttribute('data-browsing')).toBe(false);
 });
 
 it('reads a platform expert in the UI language where it has that language, and finds it by those words', async () => {

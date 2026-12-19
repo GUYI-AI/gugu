@@ -23,7 +23,7 @@ function cached(record: LocalAgentRecord | null, key: string): string {
 export const SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY = 'sessionpage_birth_group_join_failed'
 
 /** The chat a session was created in, and whether its agent holds a seat there. */
-export type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
+type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
 
 /**
  * Whether this session's agent sits in the chat it was created in — the one rule its opening context and session_get

@@ -9,6 +9,8 @@ import type { TranscriptTurn } from '@gugu/session-chat-ui';
 import { createReactHarness, renderWithAppProviders, deferred, clickElement } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { i18n } from '@/i18n/runtime';
+// The quote line is written in the messaging catalog, which the app registers at start (main.tsx).
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
@@ -99,25 +101,22 @@ it('loads the stored quote source through the phone host once and reveals that e
     return conversation({ timeline, onLoadOlder: async () => { if (timeline.hasOlder) await loadOlder(); } });
   }
   await mount(<Host />);
-  const quoteSelector = '[data-slot="conversation-quote"]';
+  const quoteSelector = '[data-slot="conversation-quote-line"] button.gg-one-line-quote-open';
   await until('phone history has its real scroll container', () => !!harness.container.querySelector('[data-chat-scroll]'));
   const history = harness.container.querySelector<HTMLElement>('[data-chat-scroll]')!;
   history.scrollTop = history.scrollHeight;
   history.dispatchEvent(new Event('scroll'));
-  await until('the stored quote excerpt has a reveal action', () => !!harness.container.querySelector(quoteSelector));
+  await until('the stored quote opens its bubble with a reveal action', () => !!harness.container.querySelector(quoteSelector));
+  const line = harness.container.querySelector<HTMLElement>(quoteSelector)!;
+  expect(line.querySelector('.gg-one-line-quote-name')?.textContent).toBe('User');
+  expect(line.querySelector('.gg-one-line-quote-words')?.textContent).toBe('Repeated original words');
+  expect(line.textContent).not.toContain('quoteLine.');
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   // Enable pagination after the initial top-edge layout, as a host metadata refresh would.
   await act(async () => publish({ ...latest, hasOlder: true }));
   loadOlder.mockClear();
-  await act(async () => {
-    const arrow = harness.container.querySelector<HTMLElement>(quoteSelector)!;
-    arrow.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
-    arrow.click();
-  });
-  await until('phone tap previews the stored quote', () => !!document.querySelector('[data-slot="conversation-quote-preview"]'));
-  expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toContain('Repeated original words');
-  expect(loadOlder, 'previewing alone does not fetch or navigate').not.toHaveBeenCalled();
-  await clickElement(document.querySelector<HTMLElement>('[data-slot="conversation-quote-preview"]')!);
+  // A tap on the quote line goes to the stored source straight away, as a chat bubble's quote line does.
+  await clickElement(harness.container.querySelector<HTMLElement>(quoteSelector)!);
   try {
     await until('quote requests its missing page', () => loadOlder.mock.calls.length > 0);
     const scroll = harness.container.querySelector<HTMLElement>('[data-chat-scroll]')!;

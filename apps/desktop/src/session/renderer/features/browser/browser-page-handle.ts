@@ -3,11 +3,7 @@ import type { BrowserPageLayout } from '@shared/browser-page-layout';
 import type { BrowserPageEvent, BrowserPageState } from '@shared/events/browserEvents';
 import type { BrowserWebviewAdapter, BrowserWebviewEventMap } from './browser-webview-types';
 
-/**
- * #7274 页签里那张网页在界面这边的代理。网页本身是主进程持有的 WebContentsView(browser-page-views.ts),
- * 界面读不到它:导航状态随主进程报来的每一条网页事件更新一份镜像(`state`),操作一律经 RPC 交给主进程。
- * 事件名与字段沿用原先 `<webview>` 的(did-navigate 带 url、did-fail-load 带 errorCode…),绑事件的那边不必分两套。
- */
+/** Main publishes the Chrome navigation state. Input focus stays in the projection surface. */
 export class BrowserPageHandle {
   private readonly target = new EventTarget();
   private state: BrowserPageState = { url: '', title: '', canGoBack: false, canGoForward: false };
@@ -79,7 +75,7 @@ export class BrowserPageHandle {
 
   /** 把窗口焦点交给网页(人点了页签、要在网页里打字)。 */
   focus(): void {
-    void rpc.browser.pageCommand({ browserId: this.browserId, command: 'focus' });
+    this.element.querySelector('textarea')?.focus({ preventScroll: true });
   }
 
   async loadURL(url: string): Promise<void> {

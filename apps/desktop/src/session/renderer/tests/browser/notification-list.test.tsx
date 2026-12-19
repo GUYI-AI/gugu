@@ -43,7 +43,7 @@ const tasks = vi.hoisted(() => Array.from({ length: 100 }, (_, index) => ({ conv
   status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true, lastInteractedAt: new Date(Date.now() - index * 1000).toISOString() })))
 vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
   markNeedsYouSessionSeen: markSeen,
-  useNeedsYouSessions: () => ({ error: null, hosts: [{ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, sessions: tasks }],
+  useNeedsYouSessions: () => ({ error: null, hosts: [{ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, journal: true, sessions: tasks }],
     rows: tasks.map(session => ({ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, session })) }),
 }))
 // The host's journal: each task's wait, once, after the cursor this bell already holds for it (seeded below).

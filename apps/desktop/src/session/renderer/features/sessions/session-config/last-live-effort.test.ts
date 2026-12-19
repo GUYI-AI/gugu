@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const table = new Map<string, unknown>();
 vi.mock('@/lib/viewStateTable', () => ({
-  readInterface: (name: string) => table.get(name),
-  writeInterface: (name: string, value: unknown) => {
-    if (value === undefined) table.delete(name);
-    else table.set(name, value);
+  readViewState: ({ panel }: { panel: string }) => table.get(panel) ?? {},
+  writeViewState: ({ panel }: { panel: string }, patch: Record<string, unknown>) => {
+    const next = Object.fromEntries(Object.entries({ ...(table.get(panel) as object), ...patch }).filter(([, value]) => value !== undefined));
+    if (Object.keys(next).length) table.set(panel, next);
+    else table.delete(panel);
   },
 }));
 
@@ -39,7 +40,7 @@ describe('last live effort (#3973)', () => {
     const model = viewStateModelOf(key);
     expect(model?.name).toBe('last live effort');
     for (let i = 0; i < 40; i++) rememberLiveEffort(id(100 + i), 'medium');
-    expect(JSON.stringify({ value: table.get('last-live-effort') }).length + key.length).toBeLessThanOrEqual(model!.maxBytes);
+    expect(JSON.stringify(table.get('ui:last-live-effort')).length + key.length).toBeLessThanOrEqual(model!.maxBytes);
   });
 });
 
@@ -64,6 +65,6 @@ describe('picked effort (gugu-dev#1579)', () => {
     const model = viewStateModelOf(key);
     expect(model?.name).toBe('last live effort');
     for (let i = 0; i < 40; i++) rememberPickedEffort(id(100 + i), 'xhigh');
-    expect(JSON.stringify({ value: table.get('picked-effort') }).length + key.length).toBeLessThanOrEqual(model!.maxBytes);
+    expect(JSON.stringify(table.get('ui:picked-effort')).length + key.length).toBeLessThanOrEqual(model!.maxBytes);
   });
 });

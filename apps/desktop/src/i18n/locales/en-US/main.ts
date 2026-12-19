@@ -709,6 +709,8 @@ export default {
       "notificationsChat": "Chat message notifications",
       "notificationsChatAria": "Enable chat message notifications",
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
+      "notificationsErrorGroup": "{{count}} agents hit an error",
+      "notificationsErrorGroupMore": "{{names}} and {{count}} more",
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Things waiting on you and recent alerts show up here." },
       "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",

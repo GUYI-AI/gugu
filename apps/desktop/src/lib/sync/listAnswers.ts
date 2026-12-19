@@ -13,7 +13,7 @@ type Alias = { chat_id: string; peer_user_id: string | null; alias: string | nul
 /** The fact a name of mine is kept under. A direct conversation's is its other side's, wherever that person is drawn. */
 export const aliasKey = (alias: Pick<Alias, 'chat_id' | 'peer_user_id'>): string => alias.peer_user_id ? `alias:person:${alias.peer_user_id}` : `alias:group:${alias.chat_id}`
 
-export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
+type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
 
 /** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. `joined_seq`, `last_read_seq`: its join point (0: taken before join points were kept) and read, as open_chat's. */
 export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string

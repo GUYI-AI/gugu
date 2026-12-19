@@ -1,7 +1,7 @@
 import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { getDependencyManager } from '../dependencies/dependency-managers';
 import { hostDependencyStore } from '../dependencies/host-dependency-store';
-import { cleanupManagedAgentVersions, readManagedAgentVersions } from '../dependencies/managed-agent-versions';
+import { readManagedAgentVersions } from '../dependencies/managed-agent-versions';
 
 async function targetFor(id: DependencyId) {
   const manager = await getDependencyManager();
@@ -14,5 +14,4 @@ async function targetFor(id: DependencyId) {
 
 export const managedVersionActions = {
   getManagedVersions: async (id: DependencyId) => readManagedAgentVersions(await targetFor(id)),
-  cleanupManagedVersions: async (id: DependencyId, versions: string[]) => cleanupManagedAgentVersions(await targetFor(id), versions),
 };

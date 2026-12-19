@@ -4,7 +4,7 @@ import { THUMB_EDGE } from './stickerLimits'
 export const MOTION_MS = 2000, MOTION_PIXELS = 8 * 1024 * 1024
 import { MotionError } from '@gugu/core/shared/ui/stickerAnimation'
 export { MotionError, MOTION_FRAMES, sourceFrames } from '@gugu/core/shared/ui/stickerAnimation'
-export type FrameDecoder = {
+type FrameDecoder = {
   tracks: { ready: Promise<void>; selectedTrack: { frameCount: number } | null }
   decode(opts: { frameIndex: number; completeFramesOnly: true }): Promise<{ image: VideoFrame }>
   close(): void

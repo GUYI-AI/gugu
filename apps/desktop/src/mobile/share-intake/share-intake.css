@@ -108,16 +108,11 @@
   line-height: inherit;
   color: var(--fg);
 }
-:root[data-phone-root] .gg-phone-share-picker [data-share-intake-search] {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-block: 16px 0;
-  margin-inline-start: 8px;
-}
 :root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] {
+  width: auto;
+  margin-block: 16px 0;
+  margin-inline: 8px;
   min-height: 44px;
-  width: min(201px, calc(100% - 48px));
   padding-inline: 16px;
   border-color: transparent;
   border-radius: 100px;
@@ -128,11 +123,6 @@
 }
 :root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] > svg {
   display: none;
-}
-:root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear {
-  background: transparent;
-  color: var(--muted-fg);
-  opacity: 1;
 }
 :root[data-phone-root] .gg-phone-share-picker [role='listbox'] {
   border-block-start: 0;
@@ -151,7 +141,3 @@
   color: var(--fg);
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg path { stroke-width: 1.75; }
-:root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear svg {
-  width: 24px;
-  height: 24px;
-}

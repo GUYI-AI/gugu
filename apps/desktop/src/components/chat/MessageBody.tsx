@@ -78,7 +78,7 @@ function MessageBodyContent({
   const { t } = useTranslation('messaging')
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
   if (card?.type === 'app-install') return <AppInstallCardView card={card} message={msg} time={time} mobile={compact} />
-  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} />
+  if (card?.type === 'question') return <QuestionCardView card={card} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} />
   if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} star={star} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
   if (msg.content_type === 'widget') return <WidgetBubble message={msg} />
   if (msg.content_type === 'attachment') {

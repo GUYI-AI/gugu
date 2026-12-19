@@ -712,7 +712,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
   } = props;
   const {
     canSubmit, disabled, isWorking, inlineImages, receiveEditor, receiveInput,
-    handlePastedText, handleSubmit,
+    handlePastedText, handleSubmit, phoneCapsule, rootRef,
   } = state;
   const { queueEdit } = state.queue;
   const { viewInlineImage, removeInlineImages } = state.files;
@@ -731,6 +731,8 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       hostDropTypes={onDataDropped ? dataDropTypes : undefined}
       onSubmit={shouldHandleSubmitAttempt ? handleSubmit : undefined}
       onMentionInsert={onMentionInsert}
+      // On a phone the menus sit right over the composer, as wide as it, never under the keyboard or its own row.
+      menuAnchorRef={phoneCapsule ? rootRef : undefined}
       mentionProvider={mentionProvider}
       renderMentionIcon={renderMentionIcon}
       queryMentions={queryMentions}

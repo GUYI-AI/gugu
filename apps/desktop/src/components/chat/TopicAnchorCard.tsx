@@ -3,6 +3,7 @@ import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { ChevronRight, MessageSquare } from '@/lib/icons'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
+import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
 import { Chip } from '../ui/Chip'
 import { topicAnchorLine } from './topicAnchorModels'
 import './phone-topic-anchor.css'
@@ -40,6 +41,15 @@ const TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperties> = 
     display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2,
     padding: `0 14px 4px ${TOPIC_ANCHOR_BUBBLE_INDENT}px`,
   },
+}
+// Phone: the same column as the bubble above it (MessageBubble's phone row). Its own side clears the row padding and the
+// 44px avatar slot; the far side keeps what the bubble column leaves free (phoneRest, of which the avatar slot is part).
+// The chip fits its text inside that column, at the bubble's edge, never across the whole row.
+const PHONE_ANCHOR_NEAR = `calc(${layout.rowPadX.phone + layout.avatarGap.phone}px + var(--msg-avatar-gutter-touch))`
+const PHONE_ANCHOR_FAR = `calc(${layout.rowPadX.phone + layout.column.phoneRest - layout.avatarGap.phone}px - var(--msg-avatar-gutter-touch))`
+const PHONE_TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperties> = {
+  mine: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', paddingInline: `${PHONE_ANCHOR_FAR} ${PHONE_ANCHOR_NEAR}` },
+  theirs: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingInline: `${PHONE_ANCHOR_NEAR} ${PHONE_ANCHOR_FAR}` },
 }
 // 封顶 —— 横铺一整行就是「另一条消息」的形状了。
 const TOPIC_ANCHOR_MAX_WIDTH = 320
@@ -79,7 +89,7 @@ export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent,
       data-testid="topic-anchor-card"
       data-topic-anchor-side={isMine ? 'mine' : 'theirs'}
       data-phone-topic-anchor={mobile || undefined}
-      style={mobile ? undefined : TOPIC_ANCHOR_WRAP_STYLE[isMine ? 'mine' : 'theirs']}
+      style={(mobile ? PHONE_TOPIC_ANCHOR_WRAP_STYLE : TOPIC_ANCHOR_WRAP_STYLE)[isMine ? 'mine' : 'theirs']}
     >
       {topics.map((topic) => (
         <TopicAnchorRow

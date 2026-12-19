@@ -34,7 +34,7 @@ export function ComposerAgentLoading({ title }: { title: string }) {
   );
 }
 
-export interface AgentGroup {
+interface AgentGroup {
   label: string;
   items: ComposerAgentOption[];
 }

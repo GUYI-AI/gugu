@@ -21,7 +21,7 @@ import { customModelApiUrl, numberSharedLabels, type CustomModelConnection } fro
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import { vendorName } from '@/i18n/vendorName';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
-import { useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
+import { MACHINE_LIST_PENDING, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { modelImportSource, modelImportOrigin } from './model-import-source';
@@ -55,9 +55,12 @@ function withLatestCatalog(connection: CustomModelConnection, connections: Custo
 
 const AvailableCustomModelsGroup = observer(function AvailableCustomModelsGroup({ addRequested, onAddClose, providedModels }: AddRequest) {
   const { theme } = useTheme();
-  const selected = useSelectedRemoteDevice(settingsDeviceStore);
+  const picked = useSelectedRemoteDevice(settingsDeviceStore);
+  const selected = picked === MACHINE_LIST_PENDING ? null : picked;
   const machine = selected?.deviceId ?? null;
   const host = useMemo(() => machineLibraryHost(selected ? { deviceId: selected.deviceId, deviceLabel: selected.device.label, online: selected.device.isOnline, lastSeenAt: selected.device.lastSeenAt, hostKind: selected.device.hostKind } : null), [selected]);
+  // The chosen machine is not known yet (machine list not read): its models are not shown as this computer's.
+  if (picked === MACHINE_LIST_PENDING) return null;
   return <SessionUiTheme theme={theme} skin>
     <LibraryHostProvider value={host} key={host.key}><CustomModels machine={machine} addRequested={addRequested} onAddClose={onAddClose} providedModels={providedModels} /></LibraryHostProvider>
   </SessionUiTheme>;

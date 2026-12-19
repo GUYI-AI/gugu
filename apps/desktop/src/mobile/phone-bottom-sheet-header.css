@@ -23,9 +23,12 @@
 .gg-phone-bottom-sheet-title-row[data-leading] {
   grid-template-columns: var(--control-h-touch) minmax(0, 1fr) var(--control-h-touch);
 }
+/* The title's first line is centred on the 44px keys beside it (Close, and a leading Back): one line sits level with
+   them, a longer title wraps on below without moving its first line. */
 .gg-phone-bottom-sheet-title-row > h2 {
   min-inline-size: 0;
   margin: 0;
+  padding-block-start: max(0px, calc((var(--control-h-touch) - var(--lh-prose-phone)) / 2));
   color: var(--fg);
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);

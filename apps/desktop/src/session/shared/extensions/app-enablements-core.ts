@@ -8,7 +8,7 @@ import { appKey, type AppIdentity } from './app-identity';
  * with them. Read with the person's own token: a chat's members read its rows; a person writes only their own. A row goes
  * away by itself when its person leaves the chat (the foreign key cascades). Never read by any App verb (125 10-05).
  */
-export interface AppEnablement {
+interface AppEnablement {
   chatId: string;
   userId: string;
   app: AppIdentity;

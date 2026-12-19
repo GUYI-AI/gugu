@@ -16,7 +16,7 @@ import type { AuxWindow, AuxWindowBounds } from './aux-windows';
  * 省掉开窗、载入、抄样式那一段(轻窗基线 12-02:Mac 约 45 ms,Windows 约 150 ms 以上),拿走以后再备下一扇。
  * 只备一扇,所有单独成窗(会话、对话、App、页签、看图)共用;网页版的窗是浏览器开的、一开就露着,不备。
  */
-export type PreparedWindow = { win: Window; name: string; root: HTMLElement; layer: HTMLElement; dispose: () => void };
+type PreparedWindow = { win: Window; name: string; root: HTMLElement; layer: HTMLElement; dispose: () => void };
 
 let nextName = 1;
 let spare: PreparedWindow | null = null;

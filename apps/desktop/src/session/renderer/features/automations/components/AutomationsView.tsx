@@ -7,7 +7,7 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
 import { automationsDeviceStore, deviceScopeTrayDevices, LOCAL_DEVICE_SCOPE } from '@renderer/features/remote-hosts/device-scope-store';
-import { DeviceScopePicker, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
+import { DeviceScopePicker, MACHINE_LIST_PENDING, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { machineAcceptsWork, orderMachines } from '@renderer/features/remote-hosts/machine-choice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -64,7 +64,10 @@ export const AutomationsView = observer(function AutomationsView() {
     }))
   ), locale);
   // 进来只看一台(默认本机),别的机器在分组标题的选择器里切过去;没选中的机器不读、也不报它离线。
-  const selectedRemote = useSelectedRemoteDevice(automationsDeviceStore);
+  const picked = useSelectedRemoteDevice(automationsDeviceStore);
+  // Another machine is chosen and the machine list is not read yet: its automations are not shown or created as this computer's.
+  const pending = picked === MACHINE_LIST_PENDING;
+  const selectedRemote = pending ? null : picked;
   const machine = machines.find(({ id }) => id === (selectedRemote?.deviceId ?? LOCAL_DEVICE_SCOPE)) ?? machines.find(({ isLocal }) => isLocal)!;
   const readable = !machine.isLocal && machine.isOnline && !machine.cloudComputer;
   const [reading] = useReplicas(automationsModel, readable ? [[machine.id] as [string]] : []);
@@ -97,6 +100,7 @@ export const AutomationsView = observer(function AutomationsView() {
   const targetDevice = target && !target.isLocal ? remoteHostsStore.device(target.id) : null;
 
   function openCreateDrawer(template?: BuiltinAutomationTemplate) {
+    if (pending) return;
     setParams({ automationId: undefined, automationDeviceId: undefined });
     setCreation({ deviceId: machine.id, template });
   }
@@ -114,13 +118,13 @@ export const AutomationsView = observer(function AutomationsView() {
             <AutomationsHeader searchInputRef={searchRef} search={search} onSearchChange={setSearch} onNewAutomation={() => openCreateDrawer()} />
             <div className="mt-4 space-y-3">
               <MachineConnectionNotice content="automations" issues={machineIssues} onRetry={retryMachineLists} />
-              <DeviceAutomationProviders key={machine.id} device={selectedRemote?.device ?? null}>
+              {!pending && <DeviceAutomationProviders key={machine.id} device={selectedRemote?.device ?? null}>
                 <AutomationDeviceGroup
                   picker={<DeviceScopePicker store={automationsDeviceStore} />}
                   search={search}
                   emptyState={<AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />}
                 />
-              </DeviceAutomationProviders>
+              </DeviceAutomationProviders>}
             </div>
           </div>
         </div>

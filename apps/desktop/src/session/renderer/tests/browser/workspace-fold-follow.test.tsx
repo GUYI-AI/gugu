@@ -9,7 +9,7 @@ import { createReactHarness } from '../../../../../../../tests/support/testHarne
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
-import { writeInterface } from '@/lib/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
