@@ -1,3 +1,5 @@
+import { SHARED_BEAT_ANIMATIONS } from './running-glyph'
+
 /** Desktop keeps backgroundThrottling disabled; the host reports minimize/tray visibility. */
 export const ANIMATION_WINDOW_SEEN_EVENT = '__window_seen'
 
@@ -72,18 +74,19 @@ function syncClocks(root: Document | Element): void {
 }
 
 /**
- * @@@shared-beat - every looping CSS animation runs on the document clock, so stepped motion changes on one shared beat:
- * a frame per beat however many are on screen, where independent clocks would each add their own. It is set the moment
- * the loop starts, for every loop of the document, wherever it was created (a mount, a row coming back into view, a
- * removed animation put back): joining from each component's own mount path missed some (running glyphs
- * started 60-95 s into the page sat at their own phases, 15 changes a second instead of 4). Stepping the clock with
- * `currentTime` leaves `animation-play-state` in charge of pausing, which `startTime` would take over.
+ * @@@shared-beat - the stepped loops (running-glyph.ts names them) run on the document clock, so they change on one shared
+ * beat: a frame per beat however many are on screen, where independent clocks would each add their own. It is set the
+ * moment the loop starts, wherever it was created (a mount, a row coming back into view, a removed animation put back):
+ * joining from each component's own mount path missed some (running glyphs started 60-95 s into the page sat at their own
+ * phases, 15 changes a second instead of 4). Stepping the clock with `currentTime` leaves `animation-play-state` in charge
+ * of pausing, which `startTime` would take over.
  */
 function joinSharedBeat(event: AnimationEvent): void {
+  // By name only. ❌ Asking each animation that starts whether it loops: a streamed reply starts a fade per letter, and
+  // reading their computed style forced a style recalculation for each (74 in 5 s of a reply streaming in), as asking
+  // for their animations had forced a document-wide animation update (seconds with 1,180 words at once).
+  if (!SHARED_BEAT_ANIMATIONS.has(event.animationName)) return
   const target = event.target as Element
-  // Only a loop has a beat to join. Asking for animations costs a document-wide animation update per call (~20 ms
-  // with a reply's 1,180 words fading in, so seconds when they all start at once); the computed style says loop or not.
-  if (!getComputedStyle(target, event.pseudoElement || null).animationIterationCount.includes('infinite')) return
   // A ::before / ::after loop is the element's animation with that pseudo-element (subtree lists them).
   for (const animation of target.getAnimations?.({ subtree: true }) ?? []) {
     const effect = animation.effect as KeyframeEffect | null
