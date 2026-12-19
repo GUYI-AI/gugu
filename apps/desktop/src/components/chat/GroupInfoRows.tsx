@@ -16,8 +16,7 @@ import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
 import { Bot, ChevronRight, Folder, Pencil, Tag } from '@/lib/icons'
-import { useReplica, valueOf } from '../../lib/replica'
-import { groupBotList } from './useGroupBots'
+import { useGroupBotCount } from './useGroupBots'
 
 // 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
 
@@ -70,14 +69,6 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, to
   )
 }
 
-/** The mobile info page's shortcut to this chat's shared files tab. */
-/** 「机器人 3 个」(gugu-dev#2745):本群在座的机器人数,读到之前不写数。 */
-export function useGroupBotCount(chatId: string): string | undefined {
-  const { t } = useTranslation('messaging')
-  const bots = valueOf(useReplica(groupBotList, [chatId]))
-  return bots ? t('group.bots.count', { count: bots.filter((bot) => bot.seated).length }) : undefined
-}
-
 /** 手机群信息页:「设备与文件夹」和它下面的「机器人」两行。 */
 export function GroupFoldersAndBotsRows({ chatId, folderSummary, onOpenFolders, onOpenBots }: {
   chatId: string; folderSummary: ReactNode; onOpenFolders: () => void; onOpenBots: () => void
@@ -95,6 +86,7 @@ export function GroupBotsRow({ chatId, onOpen }: { chatId: string; onOpen: () =>
   return <DetailsRow icon={<Bot />} label={t('group.bots.title')} testId="group-settings-bots" chevron end={useGroupBotCount(chatId)} onClick={onOpen} />
 }
 
+/** The mobile info page's shortcut to this chat's shared files tab. */
 export function GroupChatFolderRow({ chatId }: { chatId: string }) {
   return <SettingsNavRow icon={<Folder size={20} aria-hidden />} title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
 }

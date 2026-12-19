@@ -46,6 +46,6 @@ export function GroupSidePages({ page, chatId, groupName, snapshot, viewer, read
       onOpen={(botId) => push(botPage(botId))} onConnect={connect} />
   }
   if (page.startsWith('bot-connect:')) return <GroupBotConnect chatId={chatId} bots={bots} botId={page.slice('bot-connect:'.length)} head={head} bodyStyle={bodyStyle} />
-  return <GroupBotSettings chatId={chatId} groupName={groupName} bots={bots} botId={page.slice('bot:'.length)} viewer={viewer}
+  return <GroupBotSettings groupName={groupName} bots={bots} botId={page.slice('bot:'.length)} viewer={viewer}
     head={head} bodyStyle={bodyStyle} onConnect={connect} onDeleted={pop} />
 }

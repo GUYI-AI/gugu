@@ -81,6 +81,14 @@ function withProfileDetails(member: ActiveMemberProfile['member'], details: Pick
     : member
 }
 
+/** gugu-dev#2745 A group bot's card: its creator's 「设置」 opens its page in the group info. */
+function useCardBot(chatId: string | null | undefined, memberId: string, viewer: string | undefined, close: () => void) {
+  const bot = useGroupBot(chatId, memberId)
+  const openBotSettings = bot && chatId && bot.ownerUserId === viewer ? () => { close(); openInfoTab(chatId, `bot:${bot.id}`) } : undefined
+  return { bot, openBotSettings }
+}
+
+
 export function MemberProfilePopover({
   profile,
   onClose: _onClose,
@@ -126,9 +134,7 @@ export function MemberProfilePopover({
   const ariaLabel = t('profile.profileDialog', { name: shownName })
   const findMessages = searchChatId ? () => { _onClose(); searchInChat(searchChatId, { userId: profile.member.id, name: displayName }) } : undefined
   const mentionAgent = useAgentCardMention(searchChatId, profile.member.type === 'agent' ? profile.member.id : null, () => { _onClose(); profile.closeForMention?.() })
-  // gugu-dev#2745 A group bot's card: its creator's 「设置」 opens its page in the group info.
-  const bot = useGroupBot(profile.member.profileScope === 'group' ? searchChatId : null, memberId)
-  const openBotSettings = bot && searchChatId && bot.ownerUserId === user?.id ? () => { _onClose(); openInfoTab(searchChatId, `bot:${bot.id}`) } : undefined
+  const { bot, openBotSettings } = useCardBot(profile.member.profileScope === 'group' ? searchChatId : null, memberId, user?.id, _onClose)
   const card = <MemberProfileCard member={enrichedMember} onOpenChat={onOpenChat} onMentionAgent={mentionAgent} onWhisper={onWhisper} onFindMessages={findMessages} editControls={editControls} aliasControls={aliasControls} fill={mobile}
     bot={bot} onOpenBotSettings={openBotSettings} />
   const memberData = { 'data-profile-member-id': profile.member.id, 'data-profile-member-type': profile.member.type, 'data-profile-member-role': profile.member.role }

@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
@@ -44,6 +45,13 @@ export function useGroupBotMap(chatId: string | null): ReadonlyMap<string, Group
   const home = useBotHome(chatId)
   const bots = valueOf(useReplica(groupBotList, home ? [home] : null))
   return new Map((bots ?? []).map((bot) => [bot.id, bot]))
+}
+
+/** 「机器人 3 个」(gugu-dev#2745):本群在座的机器人数,读到之前不写数。 */
+export function useGroupBotCount(chatId: string): string | undefined {
+  const { t } = useTranslation('messaging')
+  const bots = valueOf(useReplica(groupBotList, [chatId]))
+  return bots ? t('group.bots.count', { count: bots.filter((bot) => bot.seated).length }) : undefined
 }
 
 /** The bot behind this member of this group, or null (not a bot, or the list is not read yet). */

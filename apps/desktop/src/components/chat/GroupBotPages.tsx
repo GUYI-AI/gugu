@@ -245,8 +245,7 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
 }
 
 /** 设置: the creator's page. 收到什么 is the group managers' to change; the creator sees it like everyone else. */
-export function GroupBotSettings({ chatId, groupName, bots, botId, viewer, head, bodyStyle, onConnect, onDeleted }: {
-  chatId: string
+export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodyStyle, onConnect, onDeleted }: {
   groupName: string | null
   bots: GroupBotsState
   botId: string
