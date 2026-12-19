@@ -43,8 +43,8 @@ function senderPrompt(input: SessionInput): PendingPrompt {
   return { ...senderFields(input), held: true, delivery: senderInputDelivery(input) }
 }
 
-/** The sender's copy of one ordinary input, until its host first names it: its row, or (`emitsInserts`, a host that draws
- * the messages it holds in the timeline) its message there. From then on the host's is its one owner and this copy draws
+/** The sender's copy of one ordinary input, until its host draws it: its row, or (`emitsInserts`, a host that draws the
+ * messages it holds in the timeline) its message there. From then on the host's is its one owner and this copy draws
  * nothing. */
 export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
   host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean): PendingPrompt | null {
@@ -54,10 +54,11 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
-  // Its sender row ended (the host acknowledged it), its host row not seen yet: on a host that draws it in the timeline the
-  // copy holds its place, receiving, until the host names it. Elsewhere the host's answer was the last word: a message it
-  // took at once has no row, and nothing would ever take the copy over.
-  const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery && !hosted(previous.id)
+  // Its sender row ended (the host acknowledged it): on a host that draws it in the timeline the copy holds its place,
+  // receiving, until the timeline shows it. Its host row says nothing of that: it comes by another channel, before the
+  // timeline does, and dropping the copy then leaves its place empty until the timeline arrives. Elsewhere the host's
+  // answer was the last word: a message it took at once has no row, and nothing would ever take the copy over.
+  const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery
     && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
     ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
   return prompt && !inputShown(prompt.id, turns) ? prompt : null
