@@ -22,12 +22,17 @@ vi.mock('@renderer/features/settings/agents-page/AgentDetailModal', () => ({ Age
 vi.mock('@renderer/features/sessions/session-config/use-composer-model-options', () => ({
   openMembershipPage: () => openMembershipPage(),
 }));
+// The catalog is read again after it was seeded: the backend answers what was seeded.
+const catalogAnswer = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock('@/lib/agentModelSelection', async (original) => ({
+  ...await original<object>(), fetchPlatformModelCatalog: async () => catalogAnswer.rows,
+}));
 
 import { SessionStartFailedView } from './session-start-failed-view';
 import type { SessionStartupFailure } from './stores/session-startup-failures';
 import { notifyManager } from '@tanstack/react-query';
 import { queryClient } from '@/lib/replica';
-import { seedPlatformCatalog } from '@renderer/tests/platform-catalog-fixture';
+import { accountCatalogRows, seedPlatformCatalog } from '@renderer/tests/platform-catalog-fixture';
 // Deliver query results in the same task they resolve in, so a test's flush sees them.
 notifyManager.setScheduler((callback) => callback());
 
@@ -37,6 +42,7 @@ const ROWS = [
   { id: 'glm-5.3', displayName: 'GLM-5.3', protocol: 'openai-responses' as const, requiresMembership: true },
 ];
 const CATALOG = { models: [], sessionSelection: { modelId: 'glm-5.3' } };
+catalogAnswer.rows = accountCatalogRows(ROWS);
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
