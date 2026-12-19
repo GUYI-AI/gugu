@@ -74,7 +74,8 @@ GlitchTip configuration and credentials stay server-side.
 The request uses Node fetch without the signed-in Chromium session/cookie jar,
 refuses redirects and has a five-second timeout. The deployment must separately
 verify GlitchTip compatibility and enforce the server-side field contract. The
-intake forwards no client IP or request headers, so GlitchTip events carry no IP.
+intake forwards no client IP or request headers, so GlitchTip events carry no client IP
+(GlitchTip may add only the receiver's masked infrastructure IP).
 The edge access log is separate: as for every public route, nginx records the
 client IP, time and request path for `/v1/beta-errors` (query values masked, no
 headers or body) and keeps it for 190 days under the network-log retention
