@@ -267,6 +267,20 @@ describe('Realtime dictation', () => {
     expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription')
     expect(s.readyState).toBe(3)
   })
+  it.each([
+    [{ type: 'insufficient_quota', code: 'credit_balance_exhausted', message: 'do not expose this' }, 'credit_balance_exhausted'],
+    [{ type: 'insufficient_quota', message: 'do not expose this' }, 'insufficient_quota'],
+  ])('names an upstream credit refusal, which no retry can fix (%o)', async (error, reason) => {
+    const f = fixture(); const s = await ready(f); say(f); await drain()
+    s.event('error', { error })
+    expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription', reason)
+    expect(s.readyState).toBe(3)
+  })
+  it('keeps a failed transcription item an ordinary failure, whatever its error names', async () => {
+    const f = fixture(); const s = await ready(f); say(f); await drain()
+    s.event('conversation.item.input_audio_transcription.failed', { item_id: 'one', content_index: 0, error: { type: 'insufficient_quota', code: 'credit_balance_exhausted' } })
+    expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription')
+  })
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
     let resolve: ((connection: { socket: Socket; model: string; release(): void }) => void) | undefined
     const connect = vi.fn(() => new Promise<{ socket: Socket; model: string; release(): void }>(done => { resolve = done }))

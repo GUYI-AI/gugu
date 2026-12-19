@@ -85,6 +85,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.failed = true
       cancel(false)
     }
+    // The voice service itself has no upstream credit: retrying cannot help. Name its code; the draft is kept above.
+    if (reason === 'insufficient_quota' || reason === 'credit_balance_exhausted') {
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.serviceUnavailable'),
+        description: () => translate('voice.serviceUnavailableDescription', { code: reason }) })
+      return
+    }
     // The service has no voice route here: retrying cannot help, so say only that.
     if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
     if (kind === 'device-free-credits-full') {
