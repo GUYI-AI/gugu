@@ -40,6 +40,9 @@ it.skipIf(!executable)('gives an agent CSS-pixel pictures of a page shown at 2x'
     try {
       const unclipped = await protocol.send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       expect(size(unclipped.data)).toEqual([400, 700]);
+      // The whole page, as CDP's full-page capture asks for it: all 3000 CSS pixels of it, at one pixel each.
+      const whole = await protocol.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }) as { data: string };
+      expect(size(whole.data)).toEqual([400, 3000]);
       // Clipped by the agent: passed as it asked, so it is what Chrome gives for that clip.
       const clip = { format: 'png', clip: { x: 0, y: 300, width: 100, height: 50, scale: 1 } };
       const clipped = await protocol.send('Page.captureScreenshot', clip) as { data: string };

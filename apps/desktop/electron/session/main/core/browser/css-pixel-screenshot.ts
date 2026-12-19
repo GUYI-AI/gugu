@@ -12,16 +12,23 @@ const PROBE_SIDE = 100;
  * 400×800 page at 2x came out 800×1600 (measured on Chrome 155). A small corner is captured at scale 1 and its pixel
  * width divided by its CSS width.
  *
- * A capture the agent clipped itself is passed as asked: its own `clip.scale` already says what it wants.
+ * A capture the agent clipped itself is passed as asked: its own `clip.scale` already says what it wants. One that asks
+ * for the whole page (`captureBeyondViewport`) is clipped to the page's content instead of its viewport.
+ * Pinch zoom is not undone: the picture is of the layout viewport, as it was before.
  */
 export async function cssPixelScreenshot(command: Command, params: Record<string, unknown> = {}): Promise<{ data: string }> {
   if (params.clip) return await command('Page.captureScreenshot', params) as { data: string };
-  const { cssLayoutViewport: { pageX: x, pageY: y, clientWidth: width, clientHeight: height } } =
-    await command('Page.getLayoutMetrics') as { cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } };
-  const side = Math.min(PROBE_SIDE, width, height);
-  const probe = await command('Page.captureScreenshot', { format: 'png', clip: { x, y, width: side, height: side, scale: 1 } }) as { data: string };
-  const pixelsPerCss = pngWidth(probe.data) / side;
-  return await command('Page.captureScreenshot', { ...params, clip: { x, y, width, height, scale: 1 / pixelsPerCss } }) as { data: string };
+  const { cssLayoutViewport: view, cssContentSize: content } = await command('Page.getLayoutMetrics') as {
+    cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number };
+    cssContentSize: { x: number; y: number; width: number; height: number };
+  };
+  const side = Math.min(PROBE_SIDE, view.clientWidth, view.clientHeight);
+  const probe = await command('Page.captureScreenshot', { format: 'png', clip: { x: view.pageX, y: view.pageY, width: side, height: side, scale: 1 } }) as { data: string };
+  const scale = side / pngWidth(probe.data);
+  const area = params.captureBeyondViewport === true
+    ? { x: content.x, y: content.y, width: content.width, height: content.height }
+    : { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight };
+  return await command('Page.captureScreenshot', { ...params, clip: { ...area, scale } }) as { data: string };
 }
 
 /** A PNG's width, from its header (the IHDR chunk is first). */

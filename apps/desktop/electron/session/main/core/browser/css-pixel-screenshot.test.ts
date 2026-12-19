@@ -15,6 +15,7 @@ function chrome({ pixels, layout }: { pixels: number; layout: number }) {
     if (method === 'Page.getLayoutMetrics') return {
       cssLayoutViewport: { pageX: 0, pageY: 500, clientWidth: 400, clientHeight: 800 },
       layoutViewport: { pageX: 0, pageY: 500, clientWidth: 400 * layout, clientHeight: 800 * layout },
+      cssContentSize: { x: 0, y: 0, width: 400, height: 3000 },
     };
     if (method !== 'Page.captureScreenshot') throw new Error(`Unexpected ${method}`);
     const clip = params.clip as { width: number; scale: number } | undefined;
@@ -38,6 +39,12 @@ describe('an agent\'s picture of a page is in CSS pixels', () => {
     const plain = chrome({ pixels: 1, layout: 1 });
     await cssPixelScreenshot(plain, { format: 'jpeg', quality: 80 });
     expect(plain.mock.calls.at(-1)![1]).toEqual({ format: 'jpeg', quality: 80, clip: { x: 0, y: 500, width: 400, height: 800, scale: 1 } });
+  });
+
+  it('pictures the whole page when the agent asks beyond the viewport', async () => {
+    const command = chrome({ pixels: 2, layout: 1 });
+    await cssPixelScreenshot(command, { format: 'png', captureBeyondViewport: true });
+    expect(command.mock.calls.at(-1)![1]).toEqual({ format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 400, height: 3000, scale: 0.5 } });
   });
 
   it('passes a capture the agent clipped itself as it asked', async () => {
