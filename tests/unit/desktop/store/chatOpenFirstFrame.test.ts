@@ -105,6 +105,11 @@ vi.mock('../../../../apps/desktop/src/lib/imRepository', async (importOriginal) 
 })
 // 消息窗落盘会顺带补发送者身份;这里不连网。
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
+// A conversation not in the inbox is asked whether it is a topic the reader may open (chat.chats): none is here.
+vi.mock('../../../../apps/desktop/src/lib/groups/readableTopic', async () => {
+  const { replica } = await import('../../../../apps/desktop/src/lib/replica')
+  return { readableTopic: replica({ name: 'readableTopic', scope: 'account', networkRead: async () => null }) }
+})
 vi.mock('../../../../apps/desktop/src/lib/chatUnreadLocatorMessages', () => ({
   getUnreadLocatorWindow: async () => ({ anchorRows: [msgA1], forwardRows: [], reachedTail: true, tailSeq: 1 }),
 }))

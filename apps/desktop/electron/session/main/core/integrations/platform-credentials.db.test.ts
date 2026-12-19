@@ -1025,9 +1025,13 @@ describe('credentials the platform keeps, before the installation answers capabi
     expect(await refreshing).toBe(false);
     expect(await registry.listAccounts('amap')).toHaveLength(1);
     expect(b.service.custody('amap')).toBe('platform');
-    const connected = await b.service.connect('amap', { apiKey: GOOD });
-    expect(connected).not.toHaveProperty('keepHere');
-    expect(connected).toMatchObject({ success: false, errorType: 'service_unavailable' });
+    // Connecting asks the installation again; it is still out of reach (this used to be a real request failing).
+    vi.stubGlobal('fetch', async () => { throw new TypeError('fetch failed'); });
+    try {
+      const connected = await b.service.connect('amap', { apiKey: GOOD });
+      expect(connected).not.toHaveProperty('keepHere');
+      expect(connected).toMatchObject({ success: false, errorType: 'service_unavailable' });
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('a community answer known before the refresh asks no platform at all', async () => {

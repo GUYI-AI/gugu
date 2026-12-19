@@ -156,6 +156,8 @@ vi.mock('../../../../apps/desktop/src/store/devices', async () => {
 })
 
 vi.mock('../../../../apps/desktop/src/components/UpdateBanner', () => ({ UpdateBanner: () => null }))
+// It asks the backend who is signed in (auth.getUser); this test is about which account the shell activates.
+vi.mock('../../../../apps/desktop/src/components/LoginMethodChangeNotice', () => ({ LoginMethodChangeNotice: () => null }))
 vi.mock('../../../../apps/desktop/src/pages/LoginPage', () => ({ LoginPage: () => createNode('div', null, 'login') }))
 
 vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({

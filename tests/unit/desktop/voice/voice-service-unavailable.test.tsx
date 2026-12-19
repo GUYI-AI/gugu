@@ -17,6 +17,15 @@ vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.
 vi.mock('@/lib/notices', () => ({ notify: fakes.notify, dismissNotice: vi.fn() }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => ({ voiceInputLanguage: 'auto' }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async () => ({ stop: async () => {} }) }))
+// The file transcriber asks the backend for a ticket as dictation starts; this test is about the live socket's error, with
+// the ticket service out of reach as it always was here (it used to be the real request failing).
+vi.mock('@/lib/voice/segment-transcription', async (original) => {
+  const { VoiceAccessError } = await import('@/lib/voice/voice-access')
+  return { ...await original<object>(), segmentTranscriber: () => ({
+    open: async () => { throw new VoiceAccessError('gateway_unreachable', true) },
+    transcribe: async () => { throw new VoiceAccessError('gateway_unreachable', true) },
+  }) }
+})
 
 const sockets: VoiceSocket[] = []
 const retain = vi.fn(() => true)
