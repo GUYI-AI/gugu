@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clickElement, createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { StandaloneSurfaceState } from './standalone-browser-surface-lifetime';
@@ -23,7 +23,8 @@ vi.mock('../settings/components/BrowserKernelSettingsConnected', () => ({ Browse
 
 import { BrowserPageSurface } from './browser-page-surface';
 
-const harness = createReactHarness();
+let harness: ReturnType<typeof createReactHarness>;
+beforeEach(() => { harness = createReactHarness(); });
 afterEach(() => { harness.cleanup(); lifetimes.length = 0; });
 
 it('says the page crashed, and reopens it through a new mount at the address it was at', async () => {
