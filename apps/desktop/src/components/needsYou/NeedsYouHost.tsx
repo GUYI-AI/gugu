@@ -208,10 +208,12 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       </div>
       <GrowingList scroller={scroller} count={items.length} getKey={index => { const item = items[index]!; return item.kind === 'group' ? item.key : item.entry.key }} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
         const item = items[index]!
-        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
-        const { entry, member } = item
+        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
+        const { entry, folded = [], member } = item
         const group = member ? items.find(other => other.kind === 'group' && other.key === member) : undefined
-        return <NotificationRow entry={entry} member={!!member} mobile={mobile} onOpen={() => { if (group?.kind === 'group') readGroup(group.entries.filter(other => other !== entry)); openEntry(entry) }} />
+        // An agent's line reads the older errors folded into it, and a member reads its whole group.
+        const alsoRead = group?.kind === 'group' ? group.entries : folded
+        return <NotificationRow entry={entry} member={!!member} repeats={folded.length + 1} mobile={mobile} onOpen={() => { if (alsoRead.length) readGroup(alsoRead.filter(other => other !== entry)); openEntry(entry) }} />
       }} />
     </div>}
   </>
