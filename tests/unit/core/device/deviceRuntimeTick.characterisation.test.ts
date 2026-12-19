@@ -87,10 +87,10 @@ describe('device runtime tick phase ordering', () => {
   test('re-registers a device when a cached presence update finds no row', async () => {
     const client = new MemoryHeartbeatClient()
     const table = client.from('gugu_devices')
-    const update = vi.fn((value: Parameters<typeof table.update>[0]) => ({
+    const update = vi.fn((value: Parameters<typeof table.update>[0], _options?: { count: 'exact' }) => ({
       eq: (column: 'device_id', deviceId: string) => Object.assign(
         table.update(value).eq(column, deviceId),
-        { select: async () => ({ error: null, data: [] }) },
+        { not: async () => ({ error: null, count: 0 }) },
       ),
     }))
     vi.spyOn(client, 'from').mockReturnValue({ ...table, update })
@@ -113,7 +113,7 @@ describe('device runtime tick phase ordering', () => {
 
     await syncDeviceHeartbeat(client, options, {}, capabilities)
     expect(update).toHaveBeenCalledOnce()
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'online', last_seen_at: NOW }))
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'online', last_seen_at: NOW }), { count: 'exact' })
     expect(client.upserts).toHaveLength(2)
     expect(client.upserts[1]).toEqual(client.upserts[0])
     expect(capabilities.get(DEVICE)).toEqual(registered)

@@ -14,7 +14,7 @@ import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { chat, device, displayIdentity, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMobileWorkspaceCatalog'
 import '@/i18n/registerMessagingCatalog'
@@ -115,21 +115,21 @@ it('searches the real existing task sidebar and routes duplicate display names b
     && !!harness?.container.querySelector('[data-testid="phone-session-sidebar-controls"][data-anchor-chat="I-existing-room"]'))
   await openActualAgentPicker()
   const panel = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
-  // The drawer's list scrolls under its title, its search field kept at the top.
+  // The drawer's rows scroll under its title and its search, which stay.
   const list = () => panel().querySelector<HTMLElement>('.gg-phone-room-menu-list')!
   const search = () => panel().querySelector<HTMLElement>('.gg-menu-search')!
   const field = () => search().querySelector<HTMLInputElement>('input')!
   await until('real catalog rows in the actual sidebar', () => panel()?.querySelectorAll('[data-testid="phone-sidebar-agent"]').length === 35)
-  expect(list().firstElementChild).toBe(search())
-  expect(getComputedStyle(search()).position).toBe('sticky')
+  expect(search().nextElementSibling).toBe(list())
+  await waitForEntranceSettled(panel())
+  const stands = search().getBoundingClientRect().top
   expect(field().placeholder).toBe('搜索')
   expect(header()?.textContent).toContain('受控来源群')
   expect(document.body.textContent).not.toMatch(/agentWatch\.|shell\./)
   list().scrollTop = 400
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   expect(list().scrollTop).toBeGreaterThan(0)
-  expect(search().getBoundingClientRect().top).toBeGreaterThanOrEqual(list().getBoundingClientRect().top - 1)
-  expect(search().getBoundingClientRect().top).toBeLessThanOrEqual(list().getBoundingClientRect().top + 12)
+  expect(search().getBoundingClientRect().top).toBe(stands)
   await page.elementLocator(field()).fill('同名')
   await until('duplicate names remain distinct catalog entries', () => panel().querySelectorAll('[data-testid="phone-sidebar-agent"]').length === 2)
   expect(panel().querySelector('[data-session-id="I-session-0"]')).not.toBeNull()

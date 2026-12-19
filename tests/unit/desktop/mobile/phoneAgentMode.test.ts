@@ -80,8 +80,8 @@ beforeEach(() => {
   test.read.mockResolvedValue({ data: { capabilities: { host_kind: 'phone', runtimes: ['pi'], host_runtime_capability: 1, keep: 'unchanged' } }, error: null })
   const updateQuery = {
     eq: test.updateEq,
-    // A heartbeat's presence update reads the row's runtimes back, as PostgREST answers that select.
-    select: () => ({ then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => test.updated().then((value: { error: unknown }) => ({ ...value, data: value.error ? null : [{ runtimes: [] }] })).then(resolve, reject) }),
+    // A heartbeat's presence update counts the rows that still list runtimes, as PostgREST answers count=exact.
+    not: () => ({ then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => test.updated().then((value: { error: unknown }) => ({ ...value, count: value.error ? null : 1 })).then(resolve, reject) }),
     then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => test.updated().then(resolve, reject),
   }
   test.updateEq.mockReturnValue(updateQuery)
