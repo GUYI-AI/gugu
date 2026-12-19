@@ -760,6 +760,8 @@ it('renders the server-derived marker of a normal forward without sending a clai
   await vi.waitFor(() => expect(forwarded).toHaveBeenCalledOnce())
   expect(forwarded.mock.calls[0]![1]).toBe('forward')
   expect(forwarded.mock.calls[0]![2][0]).toMatchObject({ source_message_id: 'source', chat_id: 'chat-1' })
+  // Naming no one is left out for the server (NULL, as any message with no @), not written as [] that addresses no one.
+  expect((forwarded.mock.calls[0]![2][0] as Record<string, unknown>).to_user_ids).toBeUndefined()
   expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
   f.wiring.dispose()

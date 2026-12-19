@@ -178,6 +178,8 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   // attachments/share: a message naming a folder file — every file message_send sends (a file_path is placed first).
   const shareBodies: Array<Record<string, unknown>> = []
   let shareError: Error | null = null
+  // Failures of the next share requests, one each, in order: a TypeError is a lost request, anything else is answered.
+  const shareFailures: Error[] = []
   // What place made, as share reads it back to write the message's envelope.
   const placed = new Map<string, { name: string; type: string; size: number; staging?: string }>()
   let staged = 0
@@ -225,6 +227,9 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   }
   const shareFake = asSend(async (args) => {
     shareBodies.push(args)
+    const failure = shareFailures.shift() ?? shareError
+    if (failure instanceof TypeError) throw failure
+    if (failure instanceof AttachmentsError) return new Response(JSON.stringify({ error: failure.code, message: failure.reason }), { status: failure.status })
     if (shareError) return new Response(JSON.stringify({ error: 'denied', message: shareError.message }), { status: 403 })
     const item = placed.get(String(args.item_id)) ?? { name: 'deck.pdf', type: 'application/pdf', size: 123 }
     const row = {
@@ -343,7 +348,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   const attachments = testAttachmentUploads(deps.attachmentsEndpoint)
   Object.assign(deps, { attachments })
   return {
-    attachments, setGroupPrompt: (v: string | null) => { currentGroupPrompt = v }, failCommit: (error: Error) => { commitError = error }, loseCommitAnswers: (n: number) => { lostAnswers = n }, commitBodies, placeBodies, failPlace: (error: { status: number; error: string; message: string }) => { placeError = error }, shareBodies, failShare: (error: Error) => { shareError = error }, attachmentRequests, deps, calls }
+    attachments, setGroupPrompt: (v: string | null) => { currentGroupPrompt = v }, failCommit: (error: Error) => { commitError = error }, loseCommitAnswers: (n: number) => { lostAnswers = n }, commitBodies, placeBodies, failPlace: (error: { status: number; error: string; message: string }) => { placeError = error }, shareBodies, failShare: (error: Error) => { shareError = error }, failNextShares: (...errors: Error[]) => { shareFailures.push(...errors) }, attachmentRequests, deps, calls }
 }
 /**
  * A device that keeps its files publishes into a folder by its id: workspace_mkdir_as answers the folder at a path, made
@@ -528,6 +533,8 @@ function toolRequiresChatId(schema: Record<string, unknown> | null | undefined):
   const properties = schema.properties as Record<string, Record<string, unknown>> | undefined
   return Array.isArray(schema.required) && schema.required.includes('chat_id') && properties?.chat_id !== undefined
 }
+// gugu-supabase 20261219225000: the database's refusal of a group or topic message that is no reply and names no one.
+const namesNoOneWords = 'Name the members you need a response from in to_user_ids; to just inform without waking anyone, pass [].'
 // #2383 收件人合不合格由库判:从来不是成员的 id,库带 hint recipient_not_member 拒掉整条(gugu-supabase#240)。
 const recipientNotMember = (ids: string[]) => restWriteError('INSERT messages', 400,
   JSON.stringify({ code: 'P0001', message: 'recipient_not_member', hint: 'recipient_not_member', details: ids.join(',') }))
@@ -1936,6 +1943,31 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: user:ghost. Members you can address: ')
     expect(text(r)).toMatch(/user:alice\)?\. Send again to one of these addresses\./)
     expect(h.calls.inserts).toHaveLength(0)
+    await client.close()
+  })
+  // A group or topic message that is no reply and names no one: the agent reads the database's words as they are.
+  test('a message that names no one: isError with the database\'s words, nothing more', async () => {
+    const h = harness(['agent-1', 'alice'])
+    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '22023', message: namesNoOneWords, hint: 'recipients_required', details: null })) }
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'done' } })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe(`error: ${namesNoOneWords}`)
+    await client.close()
+  })
+  test('a file that names no one: isError with the database\'s words, as attachments passes them on', async () => {
+    const h = harness(['agent-1', 'alice'])
+    h.failShare(new AttachmentsError('share', 400, 'recipients_required', namesNoOneWords))
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', file: `gugu-file://${W_FILE}` } })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe(`error: ${namesNoOneWords}`)
+    await client.close()
+  })
+  test('message_send says the rule it is held to', async () => {
+    const client = await connect(harness(['agent-1']).deps)
+    const { tools } = await client.listTools()
+    expect(tools.find((tool) => tool.name === 'message_send')?.description).toContain('a message that is not a reply names whom it wakes in to_user_ids, or passes [] to inform without waking anyone; leaving it out is refused.')
     await client.close()
   })
   test.each([
@@ -3360,6 +3392,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       for (const value of [id, png, privateUrl]) expect(sent).not.toContain(value)
       expect(h.placeBodies).toMatchObject([{ file_name: 'sticker.png', folder: '附件', as_user_id: 'agent-1', chat_id }])
       expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look', is_sticker: true }])
+      // A lost request, then the refusal of a sticker that names no one: the refusal says none was sent, never 'uncertain'.
+      h.failNextShares(new TypeError('fetch failed'), new AttachmentsError('share', 400, 'recipients_required', namesNoOneWords))
+      const namesNoOne = await run('message_send', { chat_id, sticker_name: 'Cat' })
+      expect(namesNoOne.isError).toBe(true)
+      expect(text(namesNoOne)).toBe(`error: ${namesNoOneWords}`)
+      // The refused sticker was placed and asked twice; the refusals below place and ask nothing more.
+      expect([h.placeBodies.length, h.shareBodies.length]).toEqual([2, 3])
       gallery.push({ id: otherId, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png })
       expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('Multiple stickers')
       const before = requests.length
@@ -3373,8 +3412,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       account = 'owner-2'
       expect(text(await run('sticker_catalog'))).toContain('owner changed')
       expect(requests).toHaveLength(before)
-      expect(h.placeBodies).toHaveLength(1)
-      expect(h.shareBodies).toHaveLength(1)
+      expect(h.placeBodies).toHaveLength(2)
+      expect(h.shareBodies).toHaveLength(3)
     } finally { await client.close() }
   })
 

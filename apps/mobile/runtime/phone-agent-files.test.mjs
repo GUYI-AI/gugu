@@ -407,6 +407,19 @@ test('a retry after a refused send names the file already placed: no second plac
   } finally { await fx.close() }
 })
 
+test('a file that names no one is refused in the database\'s own words, nothing more', async () => {
+  const fx = await fixture()
+  try {
+    const words = 'Name the members you need a response from in to_user_ids; to just inform without waking anyone, pass [].'
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => String(url).endsWith('/attachments/share')
+      ? new Response(JSON.stringify({ error: 'recipients_required', message: words }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+      : endpoint.fetch(url, options) })
+    await assert.rejects(sender(fx, async () => undefined).execute('first', { chat_id: chatId, file_path: fx.artifact.data.file_path }),
+      (error) => error.message === words)
+  } finally { await fx.close() }
+})
+
 test('download_file takes one file or message link; anything else queries nothing', async () => {
   const fx = await fixture()
   try {
