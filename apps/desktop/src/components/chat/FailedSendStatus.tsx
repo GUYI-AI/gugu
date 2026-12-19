@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
-import { messageForUser } from '@/lib/userFacingError'
+import { failureWords } from '../failure/FailureLine'
 
 /** Shared failed-message disclosure, including the existing touch menu. */
 export function FailedSendStatus({ reason, label, onRetry, onDiscard, phone }: {
@@ -9,7 +9,7 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard, phone }: {
 }) {
   const { t } = useTranslation('messaging')
   const [open, setOpen] = useState(false)
-  const failureReason = messageForUser(reason ?? '')
+  const failureReason = reason ? failureWords(reason) : ''
   const run = (action: () => void) => { setOpen(false); action() }
   return <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
     <DropdownMenu.Trigger type="button" data-testid="message-send-failed" aria-label={t('message.sendStatus.failedHint')}

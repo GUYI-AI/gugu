@@ -115,12 +115,7 @@ export default {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
     },
-    "loadFailedBody": "无法加载聊天记录，这并不表示没有消息。请重试。",
-    "loadFailedCopy": "复制",
-    "loadFailedDetails": "查看详情",
-    "loadFailedHideDetails": "收起详情",
     "loadFailedRetry": "重试",
-    "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
     "loadingMessages": "正在读取消息…",
     "management": {
@@ -924,7 +919,7 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "offscreenFailure": "「{{chatName}}」中的消息未送达，回到该对话可重试或丢弃",
+    "notDelivered": "「{{chatName}}」中的消息未送达",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"

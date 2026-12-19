@@ -1,7 +1,7 @@
 import { endedDelivery, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { lifeHoldIsFailure, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { messageForUser } from '../userFacingError'
+import { failureWords } from '@/components/failure/FailureLine'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */
@@ -11,10 +11,10 @@ export function settledHostRow(view: LifeView | null | undefined, messageId: str
 
 function deliveryReceipt(row: LifeView['pending']['items'][number], view: LifeView): NonNullable<PendingPrompt['delivery']> {
   if (row.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
-    error: row.failure ? messageForUser(row.failure) : undefined }
+    error: row.failure ? failureWords(row.failure) : undefined }
   // A failed start is said once, by the session; what it holds stays queued (`rowDelivery`).
   if (lifeHoldIsFailure(view.hold) && view.awaitsPerson && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' }
-  if (row.state === 'failed') return { state: 'failed', retryable: row.resendable === true, error: messageForUser(row.failure ?? '') }
+  if (row.state === 'failed') return { state: 'failed', retryable: row.resendable === true, error: failureWords(row.failure ?? '') }
   // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
   if (row.state === 'accepted') return { state: 'accepted' }
   return { state: 'receiving' }

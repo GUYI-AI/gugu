@@ -4,7 +4,6 @@ import { bindRoomsFor } from '../../../support/rosterCells'
 import { ExtPanel } from '../../../../apps/desktop/src/components/agentsettings/AgentSharePane'
 import { GroupInviteActions } from '../../../../apps/desktop/src/components/chat/GroupInviteShare'
 import { GroupInviteRow } from '../../../../apps/desktop/src/components/contacts/GroupInvite'
-import { MessageLoadFailure } from '../../../../apps/desktop/src/components/chat/MessageLoadFailure'
 import { platform } from '../../../../apps/desktop/src/platform'
 import { clickElement, contactWithProfile, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
 import { openImRepository, provideImRepositoryOpener } from '../../../../apps/desktop/src/lib/imRepository'
@@ -53,12 +52,5 @@ describe('copy actions preserve the refusal', () => {
     await clickElement(harness.container.querySelector('[data-testid="group-invite-copy-link"]')!)
     expect(toast).toHaveBeenCalledWith('复制失败', 'error', reason)
   })
-  it('shows the clipboard refusal when copying message-load details', async () => {
-    const toast = vi.fn()
-    vi.spyOn(platform, 'writeClipboardText').mockRejectedValue(error)
-    await renderWithAppProviders(harness, createNode(MessageLoadFailure, { error: new Error('history unavailable'), onRetry: async () => {}, inline: false }), { toast })
-    await clickElement(harness.container.querySelector('[data-testid="chat-load-details-toggle"]')!)
-    await clickElement(harness.container.querySelector('[data-testid="chat-load-details-copy"]')!)
-    expect(toast).toHaveBeenCalledWith('复制失败', 'error', reason)
-  })
+
 })

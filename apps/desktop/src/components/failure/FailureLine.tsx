@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { messageForUser, serverDenial } from '@/lib/userFacingError'
 import { FAILURE_INSET, FAILURE_SEPARATOR, failureAction, failureBadge, failureDetail, failurePreview, failureRaw, failureRule } from '@gugu/session-chat-ui/failure-line'
 
 export type FailureAction = { label: string; run: () => void; testId?: string }
@@ -19,4 +20,14 @@ export function FailureLine({ word, raw, action, className }: { word: string; ra
     </button>
     {action ? <button type="button" data-testid={action.testId} className={failureAction} onClick={action.run}>{action.label}</button> : null}
   </div>
+}
+
+/** An error's own words, as raised: what a failure line says. */
+export function rawError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** What a failure says: the error as raised; a refusal Gugu's server names by its code is Gugu's own, in Gugu's words. */
+export function failureWords(error: unknown): string {
+  return serverDenial(error) ? messageForUser(error) : rawError(error)
 }

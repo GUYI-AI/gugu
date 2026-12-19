@@ -115,12 +115,7 @@ export default {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
     },
-    "loadFailedBody": "Could not load the chat history. This does not mean the chat is empty. Try again.",
-    "loadFailedCopy": "Copy",
-    "loadFailedDetails": "Details",
-    "loadFailedHideDetails": "Hide details",
     "loadFailedRetry": "Retry",
-    "loadFailedStale": "Could not load the latest messages. Showing messages loaded earlier.",
     "loadFailedTitle": "Could not load this chat",
     "loadingMessages": "Loading messages…",
     "management": {
@@ -927,7 +922,7 @@ export default {
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",
     "deliveryTimeout": "Delivery timed out after {{seconds}}s because the network stopped responding",
-    "offscreenFailure": "A message in “{{chatName}}” was not delivered. Return to that conversation to retry or discard it.",
+    "notDelivered": "A message in “{{chatName}}” was not delivered",
     "chatById": "Conversation {{id}}",
     "recipientMissing": "The recipient is no longer available. The message was not sent.",
     "sendFailed": "Could not send"
