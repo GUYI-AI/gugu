@@ -106,6 +106,16 @@ function recheckOnInput(hold: Hold | null): boolean {
   return hold.recheckOnInput === true || name === 'ProviderSessionMissing' || (typeof data === 'string' && data.includes('"type":"provider_session_missing"'))
 }
 
+/**
+ * The wait before the n-th retry of something that failed for a passing reason (a start, a wake): 30 s, doubling, at most
+ * 30 min. One schedule for every retry of a session's start, so a cause that persists costs a few starts an hour, not a storm.
+ */
+export const RETRY_FIRST_MS = 30_000
+export const RETRY_MAX_MS = 30 * 60_000
+export function retryBackoffMs(failures: number): number {
+  return Math.min(RETRY_FIRST_MS * 2 ** (Math.max(1, failures) - 1), RETRY_MAX_MS)
+}
+
 /** Retry an outage-held batch when the backend returns, unless a person must resolve the failure. */
 export function shouldStartAfterOutage(state: Life, q: PendingView): boolean {
   return state.kind === 'failed' && state.hold.reason === 'start-failed' && !awaitsPerson(state.hold) && q.queued.some(seq => !heldRow(stopOf(state), q, seq))
