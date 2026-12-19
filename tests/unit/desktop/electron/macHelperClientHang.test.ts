@@ -35,8 +35,15 @@ describe('mac helper client while a keychain read waits', () => {
     return { helper: createMacHelperClient({ binary, missingMessage: 'missing', log }), logged }
   }
 
+  // The helper starts on its first call: over 2 s on a busy CI Mac. Started here, so no time or limit below includes it.
+  async function started() {
+    const made = client()
+    await made.helper.call('system.ping', {}, { timeoutMs: 30_000 })
+    return made
+  }
+
   it('answers another call at once while a keychain read hangs', async () => {
-    const { helper } = client()
+    const { helper } = await started()
     try {
       const keychain = helper.call('keychain.genericPassword', { service: 'Chrome Safe Storage', account: 'Chrome' }, { timeoutMs: 600_000 })
       keychain.catch(() => {})
@@ -49,7 +56,7 @@ describe('mac helper client while a keychain read waits', () => {
   })
 
   it('after Cancel, drops the late reply and logs none of it', async () => {
-    const { helper, logged } = client()
+    const { helper, logged } = await started()
     try {
       const cancel = new AbortController()
       const keychain = helper.call('keychain.genericPassword', { service: 'Chrome Safe Storage', account: 'Chrome' }, { signal: cancel.signal, timeoutMs: 600_000 })
