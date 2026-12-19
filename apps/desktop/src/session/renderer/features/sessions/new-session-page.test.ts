@@ -238,7 +238,7 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
 });
 
 // The creation block remembers the last computer and folder in the account's own settings (no backend here).
-const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; path?: string } }));
+const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; path?: string }, error: null as Error | null }));
 vi.mock('./open-folder-project', () => ({ openFolderProject: vi.fn() }));
 // The folder dialog: the person cancels it unless a case answers otherwise.
 const folderDialog = vi.hoisted(() => ({ open: vi.fn(async (): Promise<string | null> => null) }));
@@ -264,7 +264,7 @@ vi.mock('@/lib/supabase', () => ({
   chatDb: { rpc: async () => ({ data: [], error: null }) },
 }));
 vi.mock('./group-agent-folder', () => ({
-  useGroupFolderMemory: () => ({ userId: 'tester', memory: { state: 'value', value: folderMemory.value, error: null } }),
+  useGroupFolderMemory: () => ({ userId: 'tester', memory: folderMemory.error ? { state: 'error', error: folderMemory.error } : { state: 'value', value: folderMemory.value, error: null } }),
   rememberGroupFolder: folderMemory.remember,
   retryGroupFolderMemory: vi.fn(),
 }));
@@ -1158,6 +1158,23 @@ describe('NewSessionPage', () => {
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
       folderMemory.value = undefined;
+    }
+  });
+
+  // Review 12-18, one answer for both pages (useAgentPlaces().waiting): a remembered folder that could not be read is said
+  // with its retry and gives no default, but a folder picked by hand, and its send, do not wait for it.
+  it('a remembered folder that could not be read is said, chooses nothing, and does not hold the send', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-1', created_at: '2026-12-03T09:00:00Z' }];
+    folderMemory.error = new Error('settings down');
+    mocks.prompt = 'Explain the folder';
+    try {
+      await renderPage();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取此对话上次使用的文件夹，请重试。');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    } finally {
+      folderMemory.error = null;
     }
   });
 

@@ -20,7 +20,7 @@ import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { sameFolder, usableFirst } from './agent-folder-default';
-import { useAgentPlaces } from './agent-place';
+import { MemoryReadFailed, useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
@@ -120,7 +120,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   useEnsureMounted(target ? [target] : []);
   const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target, draftKey } : null);
   // No folder yet is not pending: the person may write and press send, and is asked then (askFolder).
-  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice));
+  const pending = Boolean(waiting || browse.browsing || (path && !choice));
   // A send with no folder opens the existing menu, even with no usable folders or a newly added computer.
   // It answers whether one was chosen; the send waits for it (NewSessionComposer), and a cancel leaves the words as they are.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -245,11 +245,6 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
       ...(expert && !catalog && { isContextPending: true }),
     },
   };
-}
-
-function MemoryReadFailed({ shown, retry }: { shown: boolean; retry: () => void }) {
-  const { translate } = useSessionMessages();
-  return shown ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={retry}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
 }
 
 /**

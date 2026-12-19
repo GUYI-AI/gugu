@@ -58,7 +58,7 @@ import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
-import { AgentPlaceTriggerContent, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { AgentPlaceTriggerContent, MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import '../../components/session-watch/session-flow-catalog'
@@ -205,12 +205,8 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   // Nothing to start in: said above the input, which stays (a send asks for the folder).
   const placeNotice = !loading && error && devices.length === 0 ? (
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
-  ) : place.readFailed ? (
-    // The desktop's words and retry for the same failure (MemoryReadFailed).
-    <Button variant="ghost" size="sm" className="gg-aw-create-blocker" data-testid="phone-task-place-read-failed" onClick={place.retry}>
-      {translateSessionMessage('sessionDispatch.projectMemoryFailed')}
-    </Button>
-  ) : place.unavailable && !loading && !error ? <>
+  ) : place.readFailed ? <MemoryReadFailed shown retry={place.retry} />
+  : place.unavailable && !loading && !error ? <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
     {!agentCardGroup && <PhoneHostSetupEntry />}
   </> : null

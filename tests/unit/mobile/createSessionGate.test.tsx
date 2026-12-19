@@ -229,7 +229,7 @@ describe('phone first-send host readiness', () => {
     prepareCodex(true)
     settingsRead.read = async () => { throw new Error('settings down') }
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
-    const failed = () => form().querySelector<HTMLButtonElement>('[data-testid="phone-task-place-read-failed"]')
+    const failed = () => form().querySelector<HTMLButtonElement>('[data-testid="place-read-failed"]')
     await until('the failure', () => !!failed())
     expect(failed()!.textContent).toBe('无法读取此对话上次使用的文件夹，请重试。')
     const trigger = form().querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
@@ -239,6 +239,22 @@ describe('phone first-send host readiness', () => {
     await act(async () => { failed()!.click() })
     await until('read again', () => !failed() && trigger.textContent === 'This phone · build')
     expect(trigger.getAttribute('aria-label')).toBe('This phone · build')
+  })
+
+  // The same answer on the phone: with the read failed, a folder picked by hand sends; it does not depend on the memory.
+  it('with the remembered folder unread after a failure, a folder picked by hand still sends', async () => {
+    prepareCodex(true)
+    settingsRead.read = async () => { throw new Error('settings down') }
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await until('the failure', () => !!form().querySelector('[data-testid="place-read-failed"]'))
+    await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-place"]')!.click() })
+    await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="phone-task-folder"]')!.click() })
+    await write('Look at the build')
+    await until('send ready', () => !send().disabled)
+    await act(async () => { send().click() })
+    await until('created', () => rpc.create.mock.calls.length > 0)
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
   })
 
   // A place still being read is not guessed (the desktop's rule): the trigger holds the unknown slot and no computer's

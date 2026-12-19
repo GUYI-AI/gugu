@@ -3,6 +3,7 @@ import { myMounts, useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { ChevronDown, Folder } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { Unknown } from '@/components/ui/Unknown';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { agentFolderPlaces, defaultFolder, sameFolder } from './agent-folder-default';
 import { retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
@@ -61,6 +62,11 @@ export function useAgentPlaces({ chatId, memoryKey, required, devices, initialDe
     mounts,
     places,
     available,
+    /**
+     * The one answer both pages use for whether the choice and the send wait: only while the place is unread. A read
+     * that failed (`readFailed`) holds back the default, ❌ a folder picked by hand or its send: that folder does not
+     * depend on what is remembered (review 12-18).
+     */
     waiting,
     readFailed,
     // The read that failed is read again; one that is fine is left as it is.
@@ -82,4 +88,10 @@ export function AgentPlaceTriggerContent({ label }: { label: string | null }) {
     {label === null ? <Unknown className="w-20" /> : <span className="truncate">{label}</span>}
     <ChevronDown className="size-3 shrink-0" aria-hidden />
   </>;
+}
+
+/** A place read that failed, said with its retry (`useAgentPlaces().readFailed` / `retry`): the desktop's and the phone's. */
+export function MemoryReadFailed({ shown, retry }: { shown: boolean; retry: () => void }) {
+  const { translate } = useSessionMessages();
+  return shown ? <button type="button" className="mb-1 px-2 text-xs underline" data-testid="place-read-failed" onClick={retry}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
 }
