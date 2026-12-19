@@ -88,6 +88,18 @@ export function turnEnded(sessionId: string, turn: TranscriptTurn): void {
   for (const listener of listeners) listener(sessionId);
 }
 
+const settledListeners = new Set<(sessionId: string, turn: TranscriptTurn) => void>();
+
+/** A turn its runtime committed, as the journal gets it (`turnAsDrawn`): the open timelines draw its ending from now. */
+export function turnSettled(sessionId: string, turn: TranscriptTurn): void {
+  for (const listener of settledListeners) listener(sessionId, turn);
+}
+
+export function onTurnSettled(listener: (sessionId: string, turn: TranscriptTurn) => void): () => void {
+  settledListeners.add(listener);
+  return () => settledListeners.delete(listener);
+}
+
 /** From host start: a message is placed when the host holds it, whether or not anybody reads the session. */
 export function watchSessionInserts(): () => void {
   const stop = onSessionLifeView((view) => { hold(view.sessionId, view); });
