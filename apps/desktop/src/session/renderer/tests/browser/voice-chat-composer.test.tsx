@@ -362,6 +362,60 @@ it.each([
   await until('same mic stops listening', () => !mic.hasAttribute('data-listening'))
 })
 
+it.each([
+  { mobile: true, lines: 3, phrases: 30 }, { mobile: false, lines: 7, phrases: 60 },
+])('keeps the newest dictated words in view until the user scrolls away (phone=$mobile)', async ({ mobile, lines, phrases }) => {
+  await page.viewport(mobile ? 390 : 1024, 844)
+  const socket = new FakeSocket(false), editor = createRef<PromptEditorRef>()
+  host = document.body.appendChild(document.createElement('div'))
+  if (mobile) host.setAttribute('data-phone-shell', '')
+  host.style.cssText = 'position:fixed;inset:auto 12px 8px;'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><VoiceChatComposer mobile={mobile} editorApiRef={editor} onSubmit={vi.fn()}
+    phoneChatActions={mobile ? () => <PhoneComposerExpressionButton open={false} disabled={false} onClick={() => {}} /> : undefined}
+    createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose: vi.fn() })} /></SessionLocalizationProvider>)
+  const mic = () => host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  await until('composer mounted', () => !!editor.current && !!mic())
+  await page.elementLocator(mic()).click()
+  await until('live capture', () => !!capture.audio && socket.sent.includes('session.update'))
+  capture.audio!(speech(), .5)
+  const box = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
+  let said = ''
+  const say = async (text: string) => {
+    said += text
+    socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'long', content_index: 0, delta: text })
+    await until('words painted', () => host!.querySelector('.gugu-dictation-partial')?.textContent === said)
+    await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  }
+  /** How far the last line reaches past the visible part of the box. */
+  const below = () => {
+    const range = document.createRange(); range.selectNodeContents(host!.querySelector('[contenteditable]')!)
+    return [...range.getClientRects()].at(-1)!.bottom - (box.getBoundingClientRect().top + box.clientTop + box.clientHeight)
+  }
+  const words = '录音的时候一直能看到刚刚说的话，'
+  for (let spoken = 0; spoken < phrases; spoken++) { await say(words); expect(below()).toBeLessThan(1) }
+  expect(box.scrollHeight).toBeGreaterThan(box.clientHeight * 2)
+  expect(Math.round(box.clientHeight / parseFloat(getComputedStyle(box.querySelector('[contenteditable]')!).lineHeight))).toBe(lines)
+
+  box.scrollTop = 10
+  await say(words); await say(words)
+  expect(box.scrollTop).toBe(10)
+
+  box.scrollTop = box.scrollHeight
+  for (let spoken = 0; spoken < 4; spoken++) { await say(words); expect(below()).toBeLessThan(1) }
+
+  // Stop turns the words into the draft and the final replaces them. Neither moves what the user is reading.
+  box.scrollTop = 10
+  const stop = mobile ? mic() : host.querySelector('[data-slot="voice-stop-glyph"]')!.closest('button')!
+  await page.elementLocator(stop).click()
+  await until('the commit', () => socket.sent.includes('input_audio_buffer.commit') && editor.current?.getText() === said)
+  expect(box.scrollTop).toBe(10)
+  socket.event('input_audio_buffer.committed', { item_id: 'long' })
+  socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'long', content_index: 0, transcript: said + '完。' })
+  await until('the final', () => editor.current?.getText() === said + '完。')
+  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  expect(box.scrollTop).toBe(10)
+})
 it.each(['no_credits', 'credits_exhausted'])('shows the conversation quota words and action for a refused voice ticket (%s)', async code => {
   await i18n.changeLanguage('zh-CN')
   const disposed = vi.fn(), openSettings = vi.fn()
