@@ -4,7 +4,7 @@ import { requestUnreadMessageReveal, type CapturedUnreadEntry, type Conversation
 import { callStops, callStopsAhead, startCallStops, takeCallStop, withLiveCalls, type CallStopCursor } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { openingCalls } from '@/lib/messages/openingCalls'
-import { isAppActive, useAppActive } from '@/lib/onScreenChat'
+import { useAppActive } from '@/lib/onScreenChat'
 import { useReplica, valueOf } from '@/lib/replica'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { messageRowElement } from './messageAlbum'
@@ -22,7 +22,6 @@ type Input = MentionJumpScope & {
   /** This opening's first unread, for the plain pill: the ×, and the stops, end it too. */
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
-  isAtBottomRef: RefObject<boolean>
   /** The list has landed where this opening puts it: rows passing by before that are not seen. */
   landed: boolean
   scrollerRef: RefObject<HTMLElement | null>
@@ -53,20 +52,18 @@ function keepUnmountedCalls() {
 /**
  * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor): the
  * server's calls after what the list had read as it opened (@@@opening-calls), and the ones that land while it is
- * open unless they land in view. Until the server answers there is no pill. Each press goes to the next of them in order.
+ * open. Until the server answers there is no pill. Each press goes to the next of them in order.
  * Only a call seen on screen stops being one, or the pill's × ends them all (and the entry): reaching the bottom does not,
  * however it got there (a scroll, a send or reply taking the list down, 「back to latest」). Jumping does not run the
  * first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, conversationOpening, entry, messages, presented, isAtBottomRef, landed, scrollerRef, onError } = input
+  const { accountId, chatId, conversationOpening, entry, messages, presented, landed, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
-  const presentedRef = useRef(presented)
-  presentedRef.current = presented
 
   // Another conversation starts empty; each opening starts from what the list had read as it opened. The stops outlive
   // the entry: the pill's first unread consumes it once seen. The panel mounted again in the same opening takes the
@@ -85,13 +82,8 @@ export function useMentionJump(input: Input) {
   // the one before.
   const current = !!cursor && cursor.chatId === chatId && (!conversationOpening || conversationOpening.chatId !== chatId || conversationOpening.generation === cursor.generation)
   const stops = current ? callStops(cursor, answer) : null
-  useEffect(() => watchLiveCalls((calls) => {
-    // A call landing at the bottom I am reading is seen as it lands: taken like any call seen on screen, so the
-    // opening's answer, read again later, does not bring it back.
-    const seen = presentedRef.current && isAtBottomRef.current && isAppActive()
-    setCursor(current => current && (seen ? calls.reduce((cursor, call) => call.chatId === cursor.chatId ? takeCallStop(cursor, call.seq) : cursor, current)
-      : withLiveCalls(current, calls)))
-  }), [isAtBottomRef])
+  // A call landing while the panel is up is a stop like any other: seen on screen (the rule below), it is taken.
+  useEffect(() => watchLiveCalls((calls) => setCursor(current => current && withLiveCalls(current, calls))), [])
 
   // × ends this opening's stops, not the opening: the cursor keeps its generation, so calls landing after it still count.
   const dismiss = useCallback(() => {

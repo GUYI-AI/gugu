@@ -141,8 +141,8 @@ it.each([1100,375])('off-tail live call during reveal with refreshed list at %i'
   expect(pill()?.textContent).toContain('1 mention')
 })
 
-// @@@row-placement: a mention landing at the bottom I am reading is read there. It was never one of the opening's
-// mentions, so reading it takes none of them away: the pill still reaches both (Dot's review of #5453).
+// @@@row-placement: a mention landing at the bottom I am reading is read there, taken as any mention seen on screen.
+// Reading it takes none of the opening's mentions away: the pill still reaches both (Dot's review of #5453).
 it.each([1100,375])('a new mention read at the bottom leaves the opening\'s mentions at %i', async width=>{
   const {entry,show,list}=await open(width,2,21)
   expect(pill()?.textContent).toContain('2 mentions')
