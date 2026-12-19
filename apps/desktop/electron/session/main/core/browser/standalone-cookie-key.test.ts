@@ -45,6 +45,15 @@ describe('whether the standalone Chrome holds its cookie key', () => {
       .rejects.toMatchObject({ name: 'CookieKeyError', reason: 'undetermined' });
   });
 
+  it('ends the wait at once when the person cancels, without a verdict', async () => {
+    const cancel = new AbortController();
+    const command = chrome('Cannot find histogram');
+    const waiting = requireCookieKey(command, { limitMs: 60_000, pollMs: 60_000, signal: cancel.signal });
+    await vi.waitFor(() => expect(command).toHaveBeenCalledOnce());
+    cancel.abort(new Error('cancelled by the person'));
+    await expect(waiting).rejects.toThrow('cancelled by the person');
+  });
+
   it('passes on any other failure of the connection as it is', async () => {
     await expect(requireCookieKey(chrome('Target closed'), { limitMs: 1_000 })).rejects.toThrow('Target closed');
   });

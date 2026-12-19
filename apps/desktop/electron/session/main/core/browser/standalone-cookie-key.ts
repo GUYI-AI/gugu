@@ -42,13 +42,17 @@ export class CookieKeyError extends Error {
   }
 }
 
-/** Throws unless this Chrome holds its cookie key; waits while Chrome is still deciding, up to `limitMs`. */
+/**
+ * Throws unless this Chrome holds its cookie key; waits while Chrome is still deciding, up to `limitMs`. `signal` is the
+ * person's Cancel: the wait ends with its abort reason.
+ */
 export async function requireCookieKey(
-  command: StandaloneHostCommand, options: { limitMs: number; pollMs?: number; now?: () => number },
+  command: StandaloneHostCommand, options: { limitMs: number; pollMs?: number; now?: () => number; signal?: AbortSignal },
 ): Promise<void> {
   const now = options.now ?? Date.now;
   const deadline = now() + options.limitMs;
   for (;;) {
+    options.signal?.throwIfAborted();
     const sum = await recordedSum(command);
     if (sum !== null) {
       if (COOKIE_KEY_HISTOGRAM.available(sum)) return;
@@ -57,7 +61,7 @@ export async function requireCookieKey(
     if (now() >= deadline) {
       throw new CookieKeyError('undetermined', `The browser did not say whether it can store logins (${COOKIE_KEY_HISTOGRAM.name} never appeared)`);
     }
-    await new Promise(resolve => setTimeout(resolve, options.pollMs ?? POLL_MS));
+    await abortableSleep(options.pollMs ?? POLL_MS, options.signal);
   }
 }
 
@@ -73,4 +77,13 @@ async function recordedSum(command: StandaloneHostCommand): Promise<number | nul
   const sum = reply.histogram?.sum;
   if (typeof sum !== 'number') throw new Error(`${COOKIE_KEY_HISTOGRAM.name} came back without a sum`);
   return sum;
+}
+
+function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const done = () => { signal?.removeEventListener('abort', stop); resolve(); };
+    const timer = setTimeout(done, ms);
+    const stop = () => { clearTimeout(timer); reject(signal!.reason); };
+    signal?.addEventListener('abort', stop, { once: true });
+  });
 }

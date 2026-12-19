@@ -5,7 +5,7 @@ import { getCookies } from '@steipete/sweet-cookie';
 import { log } from '@main/lib/logger';
 import { browserProfilePartition, isNamedBrowserProfileId } from '@shared/browser';
 import { browserPool } from './browser-page-views';
-import { readKeychainThroughHelper } from './browser-keychain-reader';
+import { keychainReads } from './browser-keychain-reader';
 import {
   chromiumProfileOption,
   chromiumUserDataRoot,
@@ -41,7 +41,7 @@ type DefaultBrowserInfo = { name: string; supported: boolean };
 
 type CookieImportResult =
   | { ok: true; browser: string; imported: number; skipped: number; partial: 'keychain' | 'app-bound' | 'disk-access' | null }
-  | { ok: false; browser: string; reason: 'unsupported-browser' | 'cookie-key' | 'cookie-key-undetermined' | CookieReadFailure; detail?: string };
+  | { ok: false; browser: string; reason: 'unsupported-browser' | 'cookie-key' | 'cookie-key-undetermined' | 'keychain-timeout' | 'cancelled' | CookieReadFailure; detail?: string };
 
 function userDataRoot(source: CookieSource): string | null {
   return chromiumUserDataRoot(source, process.platform, { home: homedir(), localAppData: process.env.LOCALAPPDATA });
@@ -63,8 +63,35 @@ async function chromiumProfileFor(source: CookieSource): Promise<{ chromeProfile
   return chromiumProfileOption(source, process.platform, root, localState ? lastUsedChromiumProfile(localState) : null);
 }
 
+/** The import running now, if any: one at a time on this computer. */
+let running: { cancel: AbortController; keychain: ReturnType<typeof keychainReads> } | null = null;
+
+/** Polled by the settings while an import runs: true while macOS's keychain dialogs wait for the person. */
+export function cookieImportStatus(): { waitingForKeychain: boolean } {
+  return { waitingForKeychain: running?.keychain.waiting ?? false };
+}
+
+/**
+ * The person's Cancel: ends a keychain read still waiting at the dialogs, or the wait for the standalone Chrome to say
+ * whether it holds its cookie key (its own keychain dialog); the import then reports `cancelled`, having written nothing.
+ */
+export function cancelCookieImport(): void {
+  running?.cancel.abort();
+}
+
 export async function importDefaultBrowserCookies(profileId: string): Promise<CookieImportResult> {
   if (!isNamedBrowserProfileId(profileId)) throw new Error(`not a browser profile you can import into: ${profileId}`);
+  if (running) throw new Error('A login import is already running');
+  const cancel = new AbortController();
+  running = { cancel, keychain: keychainReads(cancel.signal) };
+  try {
+    return await importWith(profileId, running.keychain, cancel.signal);
+  } finally {
+    running = null;
+  }
+}
+
+async function importWith(profileId: string, keychain: ReturnType<typeof keychainReads>, cancel: AbortSignal): Promise<CookieImportResult> {
   const { name } = defaultBrowser();
   const source = name ? cookieSourceForBrowserName(name) : null;
   if (!source) return { ok: false, browser: name, reason: 'unsupported-browser' };
@@ -76,10 +103,13 @@ export async function importDefaultBrowserCookies(profileId: string): Promise<Co
     browsers: [source.backend],
     ...(source.backend === 'chrome' ? { chromiumBrowser: source.chromium } : {}),
     ...profile,
-    macKeychainPassword: readKeychainThroughHelper,
-    // macOS 钥匙串会弹系统授权框,人要输密码:给足时间,❌ 默认的几秒就判失败。
+    // macOS: the read waits for the person at the keychain dialogs, up to its own limit (browser-keychain-reader.ts).
+    macKeychainPassword: keychain.read,
+    // sweet-cookie uses this only for Windows DPAPI now; it keeps the 120 s it had.
     timeoutMs: 120_000,
   });
+  if (keychain.ended === 'cancelled') return { ok: false, browser: name, reason: 'cancelled' };
+  if (keychain.ended === 'timeout') return { ok: false, browser: name, reason: 'keychain-timeout' };
   log.info('Cookie import: read the default browser', {
     browser: name,
     profile: profile.chromeProfile ?? profile.edgeProfile ?? null,
@@ -97,8 +127,9 @@ export async function importDefaultBrowserCookies(profileId: string): Promise<Co
   try {
     // Held outside the profile's queue: the key check may wait minutes for the person at Chrome's keychain dialog.
     written = await writeProfileCookies(operation => browserPool().holdProfileHost(partition, operation), mapped,
-      { keepExisting: false, keyLimitMs: COOKIE_KEY_DECISION_LIMIT_MS });
+      { keepExisting: false, keyLimitMs: COOKIE_KEY_DECISION_LIMIT_MS, signal: cancel });
   } catch (error) {
+    if (cancel.aborted) return { ok: false, browser: name, reason: 'cancelled' };
     // The standalone Chrome could not keep what it would be given (standalone-cookie-key.ts): nothing was written.
     if (!(error instanceof CookieKeyError)) throw error;
     log.warn('Cookie import: the standalone browser has no cookie key', { browser: name, profileId, reason: error.reason });

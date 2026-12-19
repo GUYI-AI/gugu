@@ -14,15 +14,15 @@ const COMMAND_TIMEOUT_MS = 15_000;
  * Nothing is written unless this Chrome holds its cookie key (standalone-cookie-key.ts): without it every cookie would
  * stay in memory and be gone at the next start, while Chrome still answers that it set them. The check and the writes use
  * one host, so they see the same Chrome process (a restarted one would ask the keychain again); `keyLimitMs` is how long
- * the check may wait for Chrome to decide.
+ * the check may wait for Chrome to decide, and `signal` ends that wait (the person's Cancel).
  */
 export async function writeProfileCookies(
-  withHost: ProfileHost, cookies: readonly CdpCookieParam[], options: { keepExisting: boolean; keyLimitMs: number },
+  withHost: ProfileHost, cookies: readonly CdpCookieParam[], options: { keepExisting: boolean; keyLimitMs: number; signal?: AbortSignal },
 ): Promise<CookieWriteResult> {
   const result = { written: 0, skipped: 0, kept: 0 };
   if (!cookies.length) return result;
   await withHost(async command => {
-    await requireCookieKey(command, { limitMs: options.keyLimitMs });
+    await requireCookieKey(command, { limitMs: options.keyLimitMs, ...(options.signal ? { signal: options.signal } : {}) });
     let present = new Set<string>();
     if (options.keepExisting) {
       const urls = [...new Set(cookies.map(cookie => cookie.url))];

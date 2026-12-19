@@ -64,6 +64,7 @@ describe('window host (accounts in their own processes)', () => {
   it('answers the desktop\'s browser procedures the window entry provided (Chrome install, login import, data clearing)', async () => {
     bootWindowHost(ipcMain as never)
     for (const channel of ['browser.kernelStatus', 'browser.kernelAction', 'browser.defaultBrowser', 'browser.importDefaultBrowserCookies',
+      'browser.importStatus', 'browser.cancelImport',
       'browser.clearData', 'browser.clearProfileStorage', 'browser.clearBrowsingData']) expect(handled.has(channel)).toBe(true)
     await expect(handled.get('browser.kernelStatus')!({ sender: { id: 1, once: vi.fn(), on: vi.fn() } })).resolves.toEqual({ state: 'installed' })
     expect(kernelStatus).toHaveBeenCalledOnce()
