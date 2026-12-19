@@ -40,6 +40,15 @@ it.skipIf(!executable)('gives an agent CSS-pixel pictures of a page shown at 2x'
     try {
       const unclipped = await protocol.send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       expect(size(unclipped.data)).toEqual([400, 700]);
+      // The capture reads the viewport in an isolated world: the same one every time, so captures add no contexts.
+      const worlds: string[] = [];
+      const listen = (_event: unknown, method: string, params: { context?: { name?: string; auxData?: { type?: string } } }) => {
+        if (method === 'Runtime.executionContextCreated' && params.context?.auxData?.type === 'isolated') worlds.push(params.context.name ?? '');
+      };
+      page.debugger.on('message', listen as never);
+      await page.debugger.sendCommand('Runtime.enable');
+      expect(worlds).toEqual(['gugu-css-pixel-picture']);
+      await protocol.send('Page.captureScreenshot', { format: 'png' });
       // The whole page, as CDP's full-page capture asks for it: all 3000 CSS pixels of it, at one pixel each.
       const whole = await protocol.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }) as { data: string };
       expect(size(whole.data)).toEqual([400, 3000]);
@@ -48,6 +57,8 @@ it.skipIf(!executable)('gives an agent CSS-pixel pictures of a page shown at 2x'
       const clipped = await protocol.send('Page.captureScreenshot', clip) as { data: string };
       const direct = await page.debugger.sendCommand('Page.captureScreenshot', clip) as { data: string };
       expect(size(clipped.data)).toEqual(size(direct.data));
+      expect(worlds).toEqual(['gugu-css-pixel-picture']);
+      page.debugger.removeListener('message', listen as never);
     } finally { protocol.close('done'); }
 
     // The picture that goes with a person's comment on the page.
