@@ -182,6 +182,18 @@ describe('dispatchFromApp (the shared answer)', () => {
     expect(sent).toEqual({ to: { chat: TOPIC } });
   });
 
+  it('preselect (85): the sheet ticks the one the call names, else the page session\'s; it is for the sheet only', async () => {
+    const { platform, asked } = phone();
+    await dispatchFromApp(platform, 'context', { text: 'fix', offer: ['agent-in-chat'], preselect: `user:${AGENT}` }, { chat, preselect: 'user:page-session-agent' });
+    expect(asked.at(-1)).toMatchObject({ preselect: `user:${AGENT}` });
+    await dispatchFromApp(platform, 'context', { text: 'fix', offer: ['agent-in-chat'], preselect: AGENT }, { chat, preselect: null });
+    expect(asked.at(-1)).toMatchObject({ preselect: `user:${AGENT}` });
+    await dispatchFromApp(platform, 'context', { text: 'fix', offer: ['agent-in-chat'] }, { chat, preselect: 'user:page-session-agent' });
+    expect(asked.at(-1)).toMatchObject({ preselect: 'user:page-session-agent' });
+    expect(() => dispatchCallOf({ text: 'fix', preselect: 7 })).toThrow(/preselect is one of your agents/);
+    expect(() => dispatchCallOf({ text: 'fix', preselect: `user:${AGENT}`, to: { agent: `user:${AGENT}` } })).toThrow(/preselect is for gugu's sheet/);
+  });
+
   it('cancelled in the sheet: nothing goes, the App hears so', async () => {
     const { platform } = phone(null);
     const before = rpcs.length;

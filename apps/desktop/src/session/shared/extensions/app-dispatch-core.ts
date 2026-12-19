@@ -87,6 +87,18 @@ export interface DispatchCall {
   key?: string;
   spawn: DispatchSpawn;
   offers: readonly DispatchOffer[] | null;
+  /** 85: the agent the sheet ticks to begin with, when it is one of the sheet's rows (`preselectOf`). */
+  preselect: string | null;
+}
+
+/**
+ * The agent a sheet ticks to begin with (`dispatch` 85, `pickAgent` 31): one of the person's agents, `user:<uuid>` or its
+ * bare uuid. The sheet ticks it only when it lists it; otherwise nothing is ticked, as without it (DispatchSheet).
+ */
+function preselectOf(value: unknown): string | null {
+  if (!named(value)) return null;
+  if (typeof value !== 'string' || !value) invalid('preselect is one of your agents: its user:<uuid>');
+  return personId(value.replace(/^user:/, ''));
 }
 
 export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
@@ -102,6 +114,7 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
   checkAgentOptions(args, draft, to);
   const spawn = spawnOf(args.spawn);
   const offers = offersOf(args, to);
+  if (named(args.preselect) && to) invalid('preselect is for gugu\'s sheet: leave out to');
   return {
     text,
     draft,
@@ -114,6 +127,7 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
     ...(typeof args.key === 'string' ? { key: args.key } : {}),
     spawn,
     offers,
+    preselect: preselectOf(args.preselect),
   };
 }
 
@@ -215,7 +229,7 @@ export interface DispatchAsk {
   pills: string[];
   /** The chat the page is drawn for, and who is in it: the rows of `agent-in-chat` / `person-in-chat`. */
   chat: { id: string; name: string; members: { id: string; name: string; kind: 'human' | 'agent'; avatar?: string }[] } | null;
-  /** The agent ticked to begin with and listed first among the person's: the page's own session's, or the one the call names. */
+  /** The agent ticked to begin with and listed first among the person's: the one the call names, else the page's own session's. */
   preselect: string | null;
   /** For a draft: the person's agents with a session on this computer — the only composers a draft can go into. */
   local?: string[];
@@ -242,8 +256,7 @@ export function pickAgentAsk(args: Record<string, unknown>): DispatchAsk {
     return value;
   };
   const pick = { title: word('title'), subject: word('subject'), body: word('body'), action: word('action'), search: word('search'), empty: word('empty') };
-  const preselect = typeof args.preselect === 'string' ? personId(args.preselect.replace(/^user:/, '')) : null;
-  return { pick, draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect, visible: false };
+  return { pick, draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect: preselectOf(args.preselect), visible: false };
 }
 
 /** A completed pick can also authorize the requested write with the picked agent's bare id. */
