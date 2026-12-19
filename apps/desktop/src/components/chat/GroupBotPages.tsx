@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
-import { Bot, Check, Copy, Pen, Plus } from '@/lib/icons'
+import { Bot, Check, Copy, Pencil, Plus } from '@/lib/icons'
 import { isImeComposing } from '@/lib/ime'
 import { formatRelativeTime } from '@/i18n/format'
 import { Avatar } from '../Avatar'
@@ -13,7 +13,7 @@ import { WebhookDialog } from './GroupWebhookPages'
 import { SettingsNavRow, SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions, groupBotLink, groupBotPollLine, isOwnBot, type GroupBot } from '../../lib/groups/groupBots'
+import { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions, groupBotPollLine, isOwnBot, type GroupBot } from '../../lib/groups/groupBots'
 import { groupBotList, type GroupBotsState } from './useGroupBots'
 
 // gugu-dev#2745 群详情 → 机器人:列表(还没有 / 有几个 / 满 10 个)、新建框、接入页(等第一次来取 / 已接通)、设置页。
@@ -215,7 +215,7 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
           <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={36} isAgent />
           <div style={rowTextStyle}>
             <div>{bot.name}</div>
-            {waiting ? <div style={statusLineStyle} data-testid="group-bot-waiting"><Pen size={12} />{t('group.bots.waitingFor', { name: bot.name })}</div>
+            {waiting ? <div style={statusLineStyle} data-testid="group-bot-waiting"><Pencil size={12} />{t('group.bots.waitingFor', { name: bot.name })}</div>
               : <div style={statusLineStyle} data-testid="group-bot-linked"><span style={linkedStyle} className="inline-flex items-center gap-1"><Check size={12} />{t('group.bots.linked')}</span>
                 {' · '}{t('group.bots.polledAgo', { time: formatRelativeTime(bot.lastPolledAt, { mode: 'elapsed' }) })}</div>}
           </div>
@@ -344,13 +344,4 @@ export function GroupBotSettings({ chatId, groupName, bots, botId, viewer, head,
       ) : null}
     </>
   )
-}
-
-/** A bot's state in a word, for the places that only hint at it (@ picker, profile card). */
-export function useGroupBotLinkLabel() {
-  const { t } = useTranslation('messaging')
-  return (bot: GroupBot, now: number): string | null => {
-    const link = groupBotLink(bot, now)
-    return link === 'linked' ? null : link === 'disabled' ? t('group.bots.disabledLine') : link === 'waiting' ? t('group.bots.notLinked') : groupBotPollLine(t, bot, now)
-  }
 }

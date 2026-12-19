@@ -654,6 +654,11 @@ export default {
     "renameHintTopic": "编辑话题名",
     "renamePlaceholderTopic": "话题名称",
     "bots": {
+      "settings": "设置",
+      "runsOn": "运行设备",
+      "external": "外部接入",
+      "listenPassiveShort": "只收 @ 和回复",
+      "listenActiveShort": "所有新消息",
       "title": "机器人",
       "count": "{{count}} 个",
       "add": "新建",
@@ -907,6 +912,12 @@ export default {
   "message": {
     "myAgentTag": "我的智能体",
     "removedMemberName": "{{name}}（已移除）",
+    "botStep": {
+      "waiting": "等{{name}}来取",
+      "taken": "{{name}}已取走",
+      "expired": "{{name}}一直没来取，这条已过期"
+    },
+    "botTag": "机器人",
     "webhookTag": "Webhook",
     "webhookCardBody": "这条消息来自外部系统。回复不会发给该系统。",
     "webhookCardManage": "在群管理里查看",

@@ -70,6 +70,9 @@ import { ChevronRight } from '../../lib/icons'
 import type { RoomCollabError } from '../../hooks/useRoomCollab'
 import { AwaitingNetwork } from '../connection/LinkDown'
 import { Unknown } from '../ui/Unknown'
+import { Chip } from '../ui/Chip'
+import { useGroupBotMap } from './useGroupBots'
+import type { GroupBot } from '../../lib/groups/groupBots'
 // gugu-dev#181「我的 agent」那一行的折叠箭头:放在计数后面,分区名留在和行、搜索、标题同一条左边线上。
 const myAgentsChevronStyle = (open: boolean): React.CSSProperties => ({
   width: 14, height: 14, flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined,
@@ -123,10 +126,13 @@ function ListenModeToggle({
   value,
   onChange,
   busy,
+  bot,
 }: {
   value: ListenMode
   onChange?: (mode: ListenMode) => void
   busy?: boolean
+  /** A group bot says it as 收到什么 (gugu-dev#2745): 只收 @ 和回复 / 所有新消息. */
+  bot?: boolean
 }) {
   const { t } = useTranslation(['messaging', 'contacts'])
   const editable = !!onChange
@@ -143,7 +149,8 @@ function ListenModeToggle({
         onClick={editable ? (event) => { event.stopPropagation(); onChange?.(next) } : undefined}
         style={listenModeToggleStyle(editable)}
       >
-        {t(value === 'passive' ? 'profile.listenModes.passive' : 'profile.listenModes.proactive', { ns: 'contacts' })}
+        {bot ? t(value === 'passive' ? 'group.bots.listenPassiveShort' : 'group.bots.listenActiveShort')
+          : t(value === 'passive' ? 'profile.listenModes.passive' : 'profile.listenModes.proactive', { ns: 'contacts' })}
       </Button>
     </Hint>
   )
@@ -160,6 +167,7 @@ function MemberRow({
   trailing,
   profile,
   actions,
+  bot,
 }: {
   memberId: string
   identity: Identity | undefined
@@ -172,11 +180,14 @@ function MemberRow({
   /** 这一行是资料卡的 Trigger(再点同一行就关;开着时行是选中色),群和话题都是。没有资料(名册里这个人的身份还没到)时为 null:普通行。 */
   profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null
   actions?: ReactNode
+  /** 「机器人」 by the name (gugu-dev#2745). */
+  bot?: boolean
 }) {
   // 名册里有这个 id、身份却没跟上来 —— 这是数据层该出而没出的值,照 GroupMemberAvatarRow 的做法喊出来,
   // ❌ 不静默补一个「未知用户」。
   const diagnostic = identity ? null : resolveOrLoud(undefined, `member list identity ${memberId}`)
   const shownName = useShownAgentName({ name: identity?.display_name ?? diagnostic ?? '', createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
+  const { t } = useTranslation('messaging')
   const mobileRoleBelow = useMobileShell() && !isAgent && Boolean(roleLabel)
   const role = roleLabel ? <span data-member-role={memberId} style={MEMBER_ROW_ROLE_STYLE}>{roleLabel}</span> : null
   const rowData = { 'data-member-row': memberId, 'data-member-kind': isAgent ? 'agent' : 'human' }
@@ -186,6 +197,7 @@ function MemberRow({
       title={<span data-member-name={memberId}>{shownName}</span>}
       accessory={(
         <>
+          {bot ? <Chip appearance="filled" data-member-bot-tag={memberId}>{t('message.botTag')}</Chip> : null}
           <ArchivedAgentLabel status={statusBadge} />
           {!mobileRoleBelow && role}
         </>
@@ -249,6 +261,8 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const othersAgents = useMemo(() => agentIds.filter((id) => identities[id] && identities[id].owner_user_id !== user?.id), [agentIds, identities, user?.id])
   useReadShownProfiles(othersAgents)
   const agentStatuses = useAgentDisplayStatuses(agentIds)
+  // gugu-dev#2745 Which of these agents are the group's bots (a topic's are its group's).
+  const bots = useGroupBotMap(chatId)
   const agentModels = useAgentModelNames(agentIds)
   const agentEngines = useAgentEngineTypes(agentIds)
   const shownAgent = useShownAgentStatus() // #7199 角标 / 资料画的那一格:宿主闲时收回着 ≠ 不在线
@@ -321,7 +335,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
   const renderAgentRow = (member: UnifiedMember) => memberListAgentRow(member, {
     identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
-    roleLabel, resolveEditControls, shownAgent, group,
+    roleLabel, resolveEditControls, shownAgent, group, bots, t,
   })
 
   return (
@@ -398,8 +412,10 @@ function visibleMemberRoster(
 }
 
 function memberListAgentRow(member: UnifiedMember, {
-  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group,
+  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t,
 }: MemberRowLabels & {
+  bots: ReadonlyMap<string, GroupBot>
+  t: MemberListTranslate
   agentStatuses: ReturnType<typeof useAgentDisplayStatuses>
   roleLabel: (role: GroupMemberRole) => string | null
   resolveEditControls: ReturnType<typeof useListenModeEditControls>
@@ -410,6 +426,7 @@ function memberListAgentRow(member: UnifiedMember, {
   const identity = identities[agent.id]
   const device = deviceLabel(agent.id)
   const engine = engineLabel(agent)
+  const bot = bots.get(agent.id)
   const controls = identity
     ? resolveEditControls(toAgentProfile(
         agent,
@@ -428,13 +445,16 @@ function memberListAgentRow(member: UnifiedMember, {
       statusBadge={shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses))}
       profile={group.profileTrigger(agent.id)}
       actions={group.rowActions(agent.id)}
+      bot={!!bot}
       metaCells={joinMeta([
         // 自己的 agent 已在「我的 agent」组里,不再写一遍主人。
         identity?.owner_user_id === currentUserId ? null : <span key="owner" data-agent-meta="owner"><AgentOwnerLabel ownerUserId={identity?.owner_user_id} ownerDisplayName={identity ? agentOwnerDisplayName(identity, identities) : null} /></span>,
+        // 机器人没有引擎、模型、设备:它在别处运行,写「外部接入 · 来自哪里」。
+        bot ? <span key="bot" data-agent-meta="bot-origin">{[t('group.bots.external'), bot.origin].filter(Boolean).join(' · ')}</span> : null,
         // 取不到就整格不渲染 —— 空得看得出来,❌ 没有「未知引擎」这种占位。
-        engine ? <span key="engine" data-agent-meta="engine">{engine}</span> : null,
-        agentModels[agent.id] ? <span key="model" data-agent-meta="model">{agentModels[agent.id]}</span> : null,
-        device ? <span key="device" data-agent-meta="device">{device}</span> : null,
+        engine && !bot ? <span key="engine" data-agent-meta="engine">{engine}</span> : null,
+        agentModels[agent.id] && !bot ? <span key="model" data-agent-meta="model">{agentModels[agent.id]}</span> : null,
+        device && !bot ? <span key="device" data-agent-meta="device">{device}</span> : null,
       ])}
       trailing={(
         <>
@@ -444,6 +464,7 @@ function memberListAgentRow(member: UnifiedMember, {
               ? (mode) => { void controls.onChangeListenMode?.(mode) }
               : undefined}
             busy={controls?.busy}
+            bot={!!bot}
           />
           {controls?.editError ? <div role="alert" data-listen-mode-error={agent.id} style={MEMBER_ROW_ERROR_STYLE}>{controls.editError}</div> : null}
         </>

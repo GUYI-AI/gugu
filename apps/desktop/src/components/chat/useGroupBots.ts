@@ -5,6 +5,7 @@ import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
 import { currentGroupBots, type GroupBot } from '../../lib/groups/groupBots'
 import { identityDb } from '../../lib/supabase'
+import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
 
@@ -25,11 +26,35 @@ export const myBotList = replica({
   read: async (_owner: string) => currentGroupBots().mine(),
 })
 
+/** A bot sits in its group and that group's topics: a topic's bots are its group's list. */
+function useBotHome(chatId: string | null | undefined): string | null {
+  return useChatStoreSelect((store) => {
+    if (!chatId) return null
+    const chat = store.chats.find((entry) => entry.id === chatId)
+    return chat?.kind === 'topic' && chat.source_chat_id ? chat.source_chat_id : chatId
+  })
+}
+
 /** This group's bots by id; empty until read (a name shows no badge rather than a guessed one). */
 export function useGroupBotMap(chatId: string | null): ReadonlyMap<string, GroupBot> {
-  const bots = valueOf(useReplica(groupBotList, chatId ? [chatId] : null))
+  const home = useBotHome(chatId)
+  const bots = valueOf(useReplica(groupBotList, home ? [home] : null))
   return new Map((bots ?? []).map((bot) => [bot.id, bot]))
 }
+
+/** The bot behind this member of this group, or null (not a bot, or the list is not read yet). */
+export function useGroupBot(chatId: string | null | undefined, userId: string | null | undefined): GroupBot | null {
+  const home = useBotHome(chatId)
+  const bots = valueOf(useReplica(groupBotList, home && userId ? [home] : null))
+  return bots?.find((bot) => bot.id === userId) ?? null
+}
+
+/**
+ * Whether this agent is a bot, as far as any group's list was read (outside render: permission checks). A bot is one in
+ * every chat it sits in (its group, that group's topics), so any list that has it says so.
+ */
+export const isGroupBot = (userId: string) =>
+  groupBotList.entries().some((entry) => valueOf(entry.reading)?.some((bot) => bot.id === userId) ?? false)
 
 export type GroupBotsState = ReturnType<typeof useGroupBots>
 

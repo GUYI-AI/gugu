@@ -657,6 +657,11 @@ export default {
     "renameHintTopic": "Rename topic",
     "renamePlaceholderTopic": "Topic name",
     "bots": {
+      "settings": "Settings",
+      "runsOn": "Runs on",
+      "external": "External",
+      "listenPassiveShort": "@ and replies",
+      "listenActiveShort": "Everything",
       "title": "Bots",
       "count": "{{count}}",
       "add": "New",
@@ -910,6 +915,12 @@ export default {
   "message": {
     "myAgentTag": "my agent",
     "removedMemberName": "{{name}} (removed)",
+    "botStep": {
+      "waiting": "Waiting for {{name}} to fetch it",
+      "taken": "{{name}} fetched it",
+      "expired": "{{name}} never fetched it; it has expired"
+    },
+    "botTag": "Bot",
     "webhookTag": "Webhook",
     "webhookCardBody": "An external system posted this message through a webhook. Replies do not reach that system.",
     "webhookCardManage": "View in group management",

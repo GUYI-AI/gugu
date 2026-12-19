@@ -39,6 +39,7 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { useLinkHome } from './messageLink'
+import { useGroupBotMap } from './useGroupBots'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
 // #1163 perf — 在父层为单条消息预算「发送/已读态」(primitive 字符串)，下传给 memo 化的 MessageBubble，
@@ -193,6 +194,7 @@ type RowView = {
   groupedWithNext: boolean
   sendState: MessageSendState | undefined
   undeliveredTo: string | undefined
+  botSteps: string | undefined
   readReceiptRead: number | undefined
   readReceiptTotal: number | undefined
   memberProfile: MemberProfileCardModel | null
@@ -217,9 +219,25 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // @@@row-by-id - a row is handed its id only and selects its own view from the list's store (@@@select-store). The list
 // derives every row's view in one pass and keeps the previous view object of a row whose fields did not change, so a
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
+const BOT_KEEP_MS = 24 * 60 * 60 * 1000
+
+/**
+ * `<bot>:<step>` for each bot my message woke: waiting (等X来取), taken (X已取走: its read position passed the message,
+ * which is how getUpdates confirms), expired (not fetched in the 24 hours the Bot API keeps it).
+ */
+function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs: Readonly<Record<string, number>>, now: number): string | undefined {
+  if (!bots.size || msg.seq <= 0 || msg.retracted_at || !msg.wakes) return undefined
+  const steps = msg.wakes.filter((agentId) => bots.has(agentId)).map((botId) => {
+    const step = (readSeqs[botId] ?? 0) >= msg.seq ? 'taken' : now - Date.parse(msg.created_at) > BOT_KEEP_MS ? 'expired' : 'waiting'
+    return `${botId}:${step}`
+  })
+  return steps.length ? steps.join(',') : undefined
+}
+
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
-function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
+function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, bots: ReadonlySet<string>): Map<string, RowView> {
+  const now = Date.now()
   const views = new Map<string, RowView>()
   // Every phone conversation draws today's first normal message with its bubble clock only.
   const phoneToday = props.mobile ? new Date() : undefined
@@ -242,7 +260,9 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
       groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.join(','),
+      // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
+      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId)).join(',') || undefined,
+      botSteps: msg.is_mine ? botStepsOf(msg, bots, props.memberReadSeqs, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -344,6 +364,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       onReaction={handlers.onReaction}
       sendState={view.sendState}
       undeliveredTo={view.undeliveredTo}
+      botSteps={view.botSteps}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
       // #2098 owner 定:已读回执逐条显示(每条本人消息都挂环),非只末条。气泡内已按 is_mine + read>0 门控。
@@ -562,6 +583,10 @@ export function MessageList({
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.
   const memberProfiles = useStructurallyShared(rowProps.memberProfiles)
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
+  // The group's bots (gugu-dev#2745): the messages that wake one say whether it has fetched them yet.
+  const botMap = useGroupBotMap(rowProps.messages[0]?.chat_id ?? null)
+  const botKey = [...botMap.keys()].sort().join(',')
+  const botIds = useMemo(() => new Set(botKey ? botKey.split(',') : []), [botKey])
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
@@ -570,9 +595,9 @@ export function MessageList({
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({
-    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows()), currentRows(), held, rowProps.messages),
+    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows(), botIds), currentRows(), held, rowProps.messages),
     shared,
-  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared])
+  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared, botIds])
   rowStore.publish(listView)
   useLayoutEffect(() => { rowStore.notify() }, [listView, rowStore])
   // The rows already seen are reported again when what decides whether a read counts changes: the window coming back to the
