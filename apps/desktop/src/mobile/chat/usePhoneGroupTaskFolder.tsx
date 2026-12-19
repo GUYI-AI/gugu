@@ -27,6 +27,12 @@ function startLocation(chosen: Place | null, rowOf: (deviceId: string) => Create
   return { machine: rowOf(deviceId), cwd: path, placeReady: !!path }
 }
 
+/** As the desktop's (agent-creation-block): the place decides; undefined while the mounts are not read yet. */
+function placeHasFolder(chosen: Place | null, mountsRead: boolean): boolean | undefined {
+  if (chosen) return !isPhone(chosen) && Boolean(chosen.folder.path)
+  return mountsRead ? false : undefined
+}
+
 /**
  * Where a new task starts, in a group or not — the desktop's rule (agent-creation-block, owner 12-06: one component): the
  * folder decides the computer. The folders offered are `agentFolderPlaces`'; one whose computer does not take work now
@@ -69,8 +75,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     machine,
     onlineComputer: onlineComputers[0],
     cwd,
-    /** As the desktop's (agent-creation-block): the place decides; undefined while the mounts are not read yet. */
-    hasFolder: chosen ? Boolean(cwd) : reading.state === 'unknown' ? undefined : false,
+    hasFolder: placeHasFolder(chosen, reading.state !== 'unknown'),
     where: chosen && placeWords(chosen, machine, machineLabel, collisionParent),
     collisionParent,
     placeReady,
