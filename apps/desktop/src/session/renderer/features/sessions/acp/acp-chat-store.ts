@@ -413,6 +413,7 @@ export class AcpChatStore {
       // A new object on every transcript sync (`transcriptRevision`): compared by value, or the composer redraws with every
       // streamed chunk of the agent's reply.
       affordances: computed.struct,
+      committedTurns: computed,
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
@@ -652,6 +653,16 @@ export class AcpChatStore {
    */
   get runningBackgroundTaskIds(): readonly string[] | null {
     return this.session ? this._runtimeBackgroundTaskIds : [];
+  }
+
+  /**
+   * The finished turns, for a mobx reader: a new array only when one of them changed (`_seedFromTimeline` seeds only then),
+   * so a streamed reply, which syncs the transcript per chunk, does not reach it. The array is solid-js state: read through
+   * `transcriptRevision`, the dependency its writers bump.
+   */
+  get committedTurns(): readonly TranscriptTurn[] {
+    void this.transcriptRevision;
+    return this.chatState.transcript.state.committedTurns;
   }
 
   /** 没挂着活会话 = 一个都不在跑。 */
@@ -2377,6 +2388,8 @@ export class AcpChatStore {
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
   loadOlderHistory(until?: string): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, until); }
+  /** The list drew a page it was handed (`historyManagedByHost` false): the finished turns changed, and their readers hear it. */
+  olderTurnsShown(): void { runInAction(() => this._syncMessageCount()); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 

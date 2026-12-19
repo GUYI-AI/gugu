@@ -610,6 +610,21 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('tells its finished turns only when one of them changed, not per transcript sync', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    let told = 0;
+    const stop = reaction(() => store.committedTurns, () => { told++; });
+    for (let chunk = 0; chunk < 5; chunk++) runInAction(() => { store.transcriptRevision++; });
+    expect(told).toBe(0);
+    store.chatState.transcript.history.seed([...store.chatState.transcript.state.committedTurns, turn('finished', 9)]);
+    runInAction(() => { store.transcriptRevision++; });
+    expect(told).toBe(1);
+    stop();
+    store.dispose();
+  });
+
   it('an upload holds the transcript slot; later ordinary and manual inputs each wait visibly once', async () => {
     const { store } = storeFor();
     store.bootstrap();
