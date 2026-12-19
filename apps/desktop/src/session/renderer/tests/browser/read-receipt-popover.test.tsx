@@ -9,6 +9,8 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerContactsCatalog';
 import '@/styles/tokens.css';
+import type { ActiveMemberProfile, MemberProfileHandle } from '@/components/memberProfileModels';
+import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 
 const { ReadReceiptPopover } = await import('@/components/ReadReceiptPopover');
 const { Popover } = await import('@/components/ui/Popover');
@@ -31,10 +33,15 @@ const names = () => [...panel()!.querySelectorAll('.gg-list-row-title')].map((n)
 const scroller = () => panel()!.firstElementChild as HTMLElement;
 
 // The chat's profile card, drawn as the name it was opened for (the real card is MemberProfilePopover, by the host).
-const profileCard = Popover.createHandle<{ member: { id: string; displayName: string } }>();
-const profileOf = (id: string) => ({ handle: profileCard, payload: { member: { id, displayName: `card ${id}` } } }) as never;
-const cardLayer = createElement(Popover.Root, { handle: profileCard, modal: false }, ({ payload }: { payload?: { member: { displayName: string } } }) =>
-  payload ? createElement(Popover.Portal, null, createElement(Popover.Positioner, null, createElement(Popover.Popup, { 'data-testid': 'profile-card' }, payload.member.displayName))) : null);
+const profileCard: MemberProfileHandle = Popover.createHandle<ActiveMemberProfile>();
+const profileOf = (id: string) => ({ handle: profileCard, payload: { member: { id, displayName: `card ${id}` } as MemberProfileCardModel } });
+const cardLayer = (
+  <Popover.Root handle={profileCard} modal={false}>
+    {({ payload }) => payload ? (
+      <Popover.Portal><Popover.Positioner><Popover.Popup data-testid="profile-card">{payload.member.displayName}</Popover.Popup></Popover.Positioner></Popover.Portal>
+    ) : null}
+  </Popover.Root>
+);
 
 async function open(readers: Member[], unreaders: Member[]) {
   const handle = Popover.createHandle<string>();
