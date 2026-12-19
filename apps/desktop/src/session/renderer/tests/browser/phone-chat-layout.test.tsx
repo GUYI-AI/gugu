@@ -40,6 +40,9 @@ import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
 const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
+// The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
+// failed read, which the page says and chooses nothing for.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/lib/messageIngest', async original => {
   const existing = await original<typeof import('@/lib/messageIngest')>()
   return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>

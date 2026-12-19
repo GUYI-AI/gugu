@@ -26,6 +26,9 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 const fixture = vi.hoisted(() => ({ theme: 'light' as 'light' | 'dark' }))
+// The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
+// failed read, which the page says and chooses nothing for.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/store/theme', async original => ({ ...await original<object>(),
   useTheme: () => ({ theme: fixture.theme, preference: fixture.theme, setTheme: vi.fn() }) }))
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } })
