@@ -1,8 +1,9 @@
 import { Extension, type Editor } from '@tiptap/core'
-import { Plugin, PluginKey, Selection, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
-interface Retained { from: number; to: number; text: string; edited: boolean }
+/** `end` is past anything the user has typed right behind the segment. */
+interface Retained { from: number; to: number; end: number; text: string; edited: boolean }
 interface PartialDictation { segments: readonly string[]; anchor?: number; retained?: Retained[] }
 const partialKey = new PluginKey<PartialDictation | null>('dictation-partial')
 
@@ -31,6 +32,31 @@ function changes(before: string, after: string) {
   }
   return found
 }
+/**
+ * Write a segment's final over its preview, and `later`, words of segments that never had one, behind it.
+ * In a segment the user edited, only the end that the preview never showed is written, and only if it clearly follows
+ * the last words on screen. Words the user deleted, or may have typed themselves, are not written again.
+ */
+function correct(tr: Transaction, { from, to, end, text, edited }: Retained, final: string, later: string) {
+  if (edited && from === to) return
+  const typed = tr.doc.textBetween(to, end), mark = /^\p{P}/u.test(typed)
+  const unmarked = (words: string) => mark ? words.replace(/\p{P}+$/u, '') : words
+  const found = changes(text, /\p{P}$/u.test(text) ? final : unmarked(final))
+  let unseen = found[0]?.from === text.length ? found.shift()!.text : ''
+  if (edited) {
+    const follows = tr.doc.textBetween(from, to).endsWith(text.slice(-2)) && (!found.length || found[0].to <= text.length - 2)
+    if (!follows) unseen = ''
+    found.length = 0
+  }
+  unseen = unmarked(unseen + later)
+  if (typed && unseen.startsWith(typed)) tr.insertText(unseen.slice(typed.length), end)
+  else if (unseen && (mark || !typed || !unseen.includes(typed[0]))) tr.insertText(unseen, to)
+  // Last one first keeps the earlier positions valid. Writing only what differs leaves the caret in place.
+  for (const change of found) {
+    if (change.text) tr.insertText(change.text, from + change.from, from + change.to)
+    else tr.delete(from + change.from, from + change.to)
+  }
+}
 function previewOf(state: EditorState) {
   const partial = partialKey.getState(state)
   return partial?.retained ? '' : partial?.segments.join('') ?? ''
@@ -50,11 +76,11 @@ export const Dictation = Extension.create({
           if (next !== undefined) return next
           if (previous?.anchor === undefined) return previous
           const anchor = transaction.mapping.map(previous.anchor)
-          return { ...previous, anchor, retained: previous.retained?.map(({ from, to, text, edited }) => {
+          return { ...previous, anchor, retained: previous.retained?.map(({ from, to, end: typedTo, text, edited }) => {
             const start = transaction.mapping.map(from, 1), end = transaction.mapping.map(to, -1)
             // The length also catches a line break, which textBetween leaves out.
             const same = end - start === text.length && transaction.doc.textBetween(start, end) === text
-            return { text, from: start, to: Math.max(start, end), edited: edited || !same }
+            return { text, from: start, to: Math.max(start, end), end: Math.max(start, transaction.mapping.map(typedTo, 1)), edited: edited || !same }
           }) }
         },
       },
@@ -98,7 +124,8 @@ export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end
       if (!preview?.segments.some(Boolean) || preview.retained) return false
       const anchor = preview.anchor ?? editor.state.doc.content.size - 1
       let to = anchor
-      const retained = preview.segments.map(text => ({ text, from: to, to: to += text.length, edited: false }))
+      const shown = preview.segments.slice(0, preview.segments.findLastIndex(Boolean) + 1)
+      const retained = shown.map(text => ({ text, from: to, to: to += text.length, end: to, edited: false }))
       editor.view.dispatch(editor.state.tr.insertText(preview.segments.join(''), anchor).setMeta(partialKey, { ...preview, anchor, retained }))
       return true
     },
@@ -113,16 +140,9 @@ export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end
         return
       }
       const { retained } = preview
-      // Words captured while the microphone was stopping follow the last retained segment.
-      const rest = segments.slice(retained.length).join('')
-      if (rest) tr.insertText(rest, retained.at(-1)!.to)
-      // Last one first keeps the earlier positions valid. Writing only what differs leaves the caret in place.
-      for (const [index, { from, text, edited }] of [...retained.entries()].reverse()) {
-        if (edited) continue
-        for (const change of changes(text, segments[index])) {
-          if (change.text) tr.insertText(change.text, from + change.from, from + change.to)
-          else tr.delete(from + change.from, from + change.to)
-        }
+      const last = retained.length - 1
+      if (retained.some(({ from, to }) => from < to)) {
+        for (let index = last; index >= 0; index--) correct(tr, retained[index], segments[index], index === last ? segments.slice(last + 1).join('') : '')
       }
       editor.view.dispatch(tr)
     },

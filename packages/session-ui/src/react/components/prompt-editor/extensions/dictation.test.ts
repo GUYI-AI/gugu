@@ -137,3 +137,69 @@ it('writes nothing when the finals match the preview, and removes a segment that
   other.voice.append(['第一段，', '', '第三'])
   expect(other.editor.getText()).toBe('左第一段，第三右')
 })
+
+/** A retained preview in an otherwise empty draft. */
+function stopped(...segments: string[]) {
+  const editor = new Editor({ extensions: [StarterKit, Dictation], content: '<p></p>' })
+  editors.push(editor)
+  const voice = beginDictation(editor, 'caret')
+  voice.partial(segments)
+  voice.retain()
+  const length = segments.join('').length
+  const type = (text: string, from = length + 1, to = from) => { editor.view.dispatch(editor.state.tr.insertText(text, from, to)) }
+  return { editor, voice, type, remove: (from: number, to: number) => { editor.view.dispatch(editor.state.tr.delete(from, to)) } }
+}
+
+it('adds the words the preview never showed behind a segment the user edited', () => {
+  const { editor, voice, type } = stopped('前一段。', '都是设计师和艺术领域的人')
+  type('OK', 10, 11)
+  editor.commands.setTextSelection(12)
+  const edited = editor.getText()
+  expect(edited).toBe('前一段。都是设计师OK艺术领域的人')
+  voice.append(['前一段。', '都是设计师和艺术领域的人在看。', '停下时的话。'])
+  expect(editor.getText()).toBe(edited + '在看。停下时的话。')
+  expect(editor.state.selection.from).toBe(12)
+})
+
+it.each([
+  { name: 'cleared the box', from: 1, to: 11, left: '' },
+  { name: 'deleted the last segment', from: 5, to: 11, left: '前一段。' },
+])('writes no late words after the user $name', ({ from, to, left }) => {
+  const { editor, voice, remove } = stopped('前一段。', '艺术领域的人')
+  remove(from, to)
+  voice.append(['前一段。', '艺术领域的人在看。', '停下时的话。'])
+  expect(editor.getText()).toBe(left)
+})
+
+it.each([
+  { typed: '。', final: '艺术领域的人。', text: '艺术领域的人。' },
+  { typed: '。', final: '艺术领域的人在看。', text: '艺术领域的人在看。' },
+  { typed: '！', final: '艺术领域的人在看。', text: '艺术领域的人在看！' },
+  { typed: '。', final: '艺术领域的仁。', text: '艺术领域的仁。' },
+  { typed: '在看', final: '艺术领域的人在看。', text: '艺术领域的人在看。' },
+  { typed: '看到了', final: '艺术领域的人在看。', text: '艺术领域的人看到了' },
+  { typed: '（待查）', final: '艺术领域的人在看。', text: '艺术领域的人在看（待查）' },
+  { typed: '谢谢', final: '艺术领域的人在看。', text: '艺术领域的人在看。谢谢' },
+])('neither repeats nor splits what the user typed at the end ($typed, $final)', ({ typed, final, text }) => {
+  const { editor, voice, type } = stopped('艺术领域的人')
+  for (const [index, char] of [...typed].entries()) type(char, 7 + index)
+  voice.append([final])
+  expect(editor.getText()).toBe(text)
+})
+
+it.each([
+  { name: 'the final ends in other words', final: '艺术领域的认在看。' },
+  { name: 'only the last character lines up', final: '艺术领域，还有很多人在看。' },
+])('keeps an edited segment as it is when $name', ({ final }) => {
+  const { editor, voice, type } = stopped('艺术领域的人')
+  type('X', 1, 2)
+  voice.append([final])
+  expect(editor.getText()).toBe('X术领域的人')
+})
+
+it('keeps an edited segment as it is when the user changed its last words', () => {
+  const { editor, voice, type } = stopped('艺术领域的人')
+  type('们', 6, 7)
+  voice.append(['艺术领域的人在看。'])
+  expect(editor.getText()).toBe('艺术领域的们')
+})

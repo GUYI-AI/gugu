@@ -134,6 +134,7 @@ it.each([
   { mobile: false, action: 'live' }, { mobile: true, action: 'live' },
   { mobile: false, action: 'outside' }, { mobile: true, action: 'outside' },
   { mobile: false, action: 'stall' }, { mobile: true, action: 'stall' },
+  { mobile: false, action: 'edit and send' }, { mobile: true, action: 'edit and send' },
 ])('Stop leaves the draft editable and sendable while the file is pending (phone=$mobile, $action)', async ({ mobile, action }) => {
   await page.viewport(mobile ? 390 : 1024, 844)
   const socket = new FakeSocket(false), sent = vi.fn(), dispose = vi.fn()
@@ -182,17 +183,20 @@ it.each([
     editable.editor.commands.insertContentAt({ from: 1, to: 1 }, '前')
   }
   if (action === 'edit') editable.editor.commands.insertContentAt({ from: 1, to: 3 }, '手写')
-  if (action === 'send') {
+  if (action === 'edit and send') editable.editor.commands.insertContentAt({ from: 1, to: 2 }, '改')
+  if (action.endsWith('send')) {
     await page.elementLocator(send()!).click()
     await until('preview sent', () => sent.mock.calls.length === 1)
-    expect(sent.mock.calls[0][0]).toBe('半句')
+    expect(sent.mock.calls[0][0]).toBe(action === 'send' ? '半句' : '改句')
     expect(transcribe.mock.calls[0][2].aborted).toBe(true)
+    if (action === 'edit and send') editor.current!.setText('下一条')
   }
-  if (action !== 'live') complete('完整句')
+  if (action !== 'live') complete(action === 'edit and send' ? '完整句，还有后面的话' : '完整句')
   await until('capture released', () => dispose.mock.calls.length === 1)
-  const expected = new Map([['send', ''], ['edit', '手写'], ['outside', '前完整句后']])
+  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  const expected = new Map([['send', ''], ['edit and send', '下一条'], ['edit', '手写'], ['outside', '前完整句后']])
   expect(editor.current?.getText()).toBe(expected.get(action) ?? '完整句')
-  expect(sent).toHaveBeenCalledTimes(action === 'send' ? 1 : 0)
+  expect(sent).toHaveBeenCalledTimes(action.endsWith('send') ? 1 : 0)
 })
 it('cancels a pending upload and preserves the visible draft when the document is hidden', async () => {
   let late!: (text: string) => void
