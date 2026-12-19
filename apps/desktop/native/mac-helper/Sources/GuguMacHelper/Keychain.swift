@@ -1,5 +1,6 @@
 // Keychain: read one generic password in this process, for importing logins from a Chromium browser (its "<Browser> Safe
-// Storage" secret). Reading it here instead of through /usr/bin/security makes macOS ask once, in Gugu's name.
+// Storage" secret). Reading it here instead of through /usr/bin/security makes macOS's dialogs name Gugu. They still come
+// twice in a row: the item is another program's, and macOS checks its access list and then its partition list.
 // The secret goes back only in the reply; it is never written to stderr, an error message or details.
 import Foundation
 import Security

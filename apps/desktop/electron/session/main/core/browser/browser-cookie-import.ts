@@ -28,9 +28,9 @@ import { writeProfileCookies } from './standalone-cookie-write';
  * 配置再导一次。一次性快照,❌ 同步;只导 cookie,❌ 密码。
  *
  * 读 cookie 全交给 `@steipete/sweet-cookie`(解密、Windows DPAPI、先拷贝快照再读);macOS 钥匙串里那把「Safe Storage」由咕咕的
- * 原生助手在进程内读(browser-keychain-reader.ts,补丁加的 `macKeychainPassword`):系统只问一次、以咕咕的名义问。它只按站点读,
+ * 原生助手在进程内读(browser-keychain-reader.ts,补丁加的 `macKeychainPassword`):系统以咕咕的名义问(连着两次,见那里)。它只按站点读,
  * 一个真实配置有上千个站点,逐个拼进一条 SQL 会超出 SQLite 的表达式深度(1000,实测)⇒ 打了一个补丁:
- * 来源写 `https://*` 就读全部(patches/@steipete__sweet-cookie@0.4.4.patch),整个配置只读一次、钥匙串只问一次。
+ * 来源写 `https://*` 就读全部(patches/@steipete__sweet-cookie@0.4.4.patch),整个配置只读一次、钥匙串只读一次。
  *
  * 写进独立 Chrome 的那份配置:经它自己的连接 `Network.setCookies`(没在跑就为这一次拉起),由 Chrome 自己加密落盘,
  * ❌ 碰它的 cookie 库和钥匙串。同名同域同路径的照样覆盖(和在原浏览器里登录一次一样)。

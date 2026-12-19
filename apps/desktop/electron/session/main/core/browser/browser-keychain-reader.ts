@@ -2,8 +2,8 @@ import type { MacHelperClient } from '../../../../device-actions/native/mac-help
 
 /**
  * Reading a browser's "Safe Storage" secret on macOS goes through Gugu's own Mac helper (native/mac-helper Keychain.swift,
- * SecItemCopyMatching), not `security find-generic-password`: macOS then asks once, in Gugu's name, where `security` made it
- * ask twice in the name "security".
+ * SecItemCopyMatching), not `security find-generic-password`, so macOS's dialogs name Gugu instead of "security". It still
+ * asks twice in a row: the item belongs to the browser, and macOS checks its access list and then its partition list.
  *
  * The desktop's main provides the helper (main.ts); the cookie import is reached from the window's entry alone, so the
  * server never reaches this. The secret only passes through: never logged, never in an error, never returned to the page.
