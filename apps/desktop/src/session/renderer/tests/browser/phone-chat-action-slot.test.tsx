@@ -946,7 +946,8 @@ it.each(['unknown', 'hidden'])('cancels a timed-out tray fall in the first resiz
   const keyboard = (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
   if (ime === 'hidden') await keyboard(false)
   await page.elementLocator(u.expression()).click()
-  await until('full expression tray before the late keyboard', () => panel()?.offsetHeight === 296)
+  // Its real height, ❌ offsetHeight: rounded, that says 296 a moment before the tray is up, and the editor is still on its way.
+  await until('full expression tray before the late keyboard', () => panel()?.getBoundingClientRect().height === 296)
   const top = u.input.getBoundingClientRect().top
   await page.elementLocator(u.expression()).click()
   await until('the no-resize timeout starts the fall', () => panel()?.dataset.phonePanelMotion === 'falls')
