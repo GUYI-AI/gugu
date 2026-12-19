@@ -81,6 +81,7 @@ function disposeEntry(entry: TimelineEntry): void {
   }
   entry.pendingWatch = null;
   entry.stopIndex?.();
+  entry.stopLive?.();
   entry.timeline.dispose();
 }
 
@@ -222,7 +223,7 @@ function registerOpenedTimeline(
     attachInteractive(entry, row);
     if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
-  catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
+  catch (error) { entries.delete(conversationId); disposeEntry(entry); throw error; }
   return entry;
 }
 
