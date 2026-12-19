@@ -307,6 +307,16 @@ describe('local-session taskpage delivery owner', () => {
     })).resolves.toBe(false)
   })
 
+  // An agent no session takes on this machine answered by throwing; the reader disclosed that as a
+  // failed delivery it could not record, re-pulled the same rows and re-posted the same notice on every retry.
+  it('answers not-live for an agent no session takes here, as for an owner with no conversation bound', async () => {
+    const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget])
+
+    expect(router.deliveryTargetFor('agent-nobody')).toBeNull()
+    await expect(router.injectForAgentWithCompletion('agent-nobody', { id: 'pull-unowned', text: 'hello' })).resolves.toBe('not-live')
+    await expect(router.injectForAgent('agent-nobody', { id: 'pull-unowned-2', text: 'hello' })).resolves.toBe('not-live')
+  })
+
   it('atomically replaces live and offline owners across both agent and conversation indexes', () => {
     registerOfflineLocalSessionDelivery('agent-a', {
       sessionId: 'conv-a',
