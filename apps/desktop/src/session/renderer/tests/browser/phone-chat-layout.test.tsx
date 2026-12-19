@@ -458,6 +458,10 @@ it.each([
   const caption = sheet.getByTestId('phone-task-target-caption').element()
   expect(caption.contains(destination)).toBe(false)
   expect(destination.getBoundingClientRect().bottom).toBeLessThanOrEqual(caption.getBoundingClientRect().top)
+  // The model's words keep about half the caption (191 of 388 px on a 412 phone; ❌ 69 px, 「Codex · G…」, beside a 「Post to」).
+  await until('the model is named beside the place', () => caption.querySelector('[data-testid="phone-task-target-model"]') !== null)
+  const model = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
+  expect(model.getBoundingClientRect().width).toBeGreaterThanOrEqual(caption.getBoundingClientRect().width * 0.45)
   await until('the online group computer is read through the real create page', () => f18.options.mock.calls.length > 0)
   expect(f18.options).toHaveBeenCalledWith(f18.hostId)
   await until('the selected online harness lists its models', () => f18.models.mock.calls.length > 0)
