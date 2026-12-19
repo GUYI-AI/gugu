@@ -66,6 +66,16 @@ async function open(readers: Member[], unreaders: Member[], card = { layer: card
   return { nodes: panel()!.querySelectorAll('*').length };
 }
 
+// The chat's real card for m2, my own agent (MessageMemberProfileLayer draws it the same way).
+async function openWithRealCard() {
+  const realCard: MemberProfileHandle = Popover.createHandle<ActiveMemberProfile>();
+  const agent: MemberProfileCardModel = { id: 'm2', displayName: '设计助手', avatar: null, email: null, type: 'agent', ownerUserId: 'owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' };
+  await open([member(1)], [member(2, 'offline')], {
+    layer: <MemberProfileRoot handle={realCard}>{(profile) => <MemberProfilePopover profile={profile} onClose={() => realCard.close()} />}</MemberProfileRoot>,
+    profileOf: () => ({ handle: realCard, payload: { member: agent, preferredSide: 'left' } }),
+  }, { auth: { id: 'owner' }, contacts: { contacts: [contactWithProfile({ id: 'm2', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' })] } });
+}
+
 describe('read receipt list', () => {
   it('is one column: read above unread, card as wide as its names', async () => {
     await open([member(1), member(2), { ...member(3), displayName: '测试号与票务（P4 分流） 2' }], range(4, 2));
@@ -88,15 +98,10 @@ describe('read receipt list', () => {
     await until('a second press closes it', () => !document.querySelector('[data-testid="profile-card"]'));
   });
 
-  // The chat's real card (MessageMemberProfileLayer draws it the same way): a press in it is outside this list, and closing
-  // the list would take away the row the card hangs from (the card then closes, or jumps to the window's corner).
+  // A press in the card is outside this list, and closing the list would take away the row the card hangs from (the card
+  // then closes, or jumps to the window's corner).
   it('stays open, and the card in place, while the card is used', async () => {
-    const realCard: MemberProfileHandle = Popover.createHandle<ActiveMemberProfile>();
-    const agent: MemberProfileCardModel = { id: 'm2', displayName: '设计助手', avatar: null, email: null, type: 'agent', ownerUserId: 'owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' };
-    await open([member(1)], [member(2, 'offline')], {
-      layer: <MemberProfileRoot handle={realCard}>{(profile) => <MemberProfilePopover profile={profile} onClose={() => realCard.close()} />}</MemberProfileRoot>,
-      profileOf: () => ({ handle: realCard, payload: { member: agent, preferredSide: 'left' } }),
-    }, { auth: { id: 'owner' }, contacts: { contacts: [contactWithProfile({ id: 'm2', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' })] } });
+    await openWithRealCard();
     // Real presses throughout: Base UI dismisses on the pointer sequence a real press makes.
     await userEvent.click(panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!);
     const card = () => document.querySelector<HTMLElement>('[data-profile-card]');
@@ -121,14 +126,19 @@ describe('read receipt list', () => {
     await until('a press outside closes the list', () => !panel());
   });
 
-  // The phone draws the same list (ChatAreaPanel renders this one popover on both shells) and opens the same card, as a
-  // phone member row does (MemberListPanel): only the card's own layer differs (a bottom sheet, MemberProfileRoot).
-  it('opens the card from a row on the phone too', async () => {
+  // The phone draws the same list (ChatAreaPanel renders this one popover on both shells) and opens the same card, a bottom
+  // sheet that hangs from no row (MemberProfileRoot). The list gives way to it, as the phone room's agent menu does: left
+  // open, the list (--z-popover) would sit over the sheet.
+  it('gives way to the card sheet on the phone', async () => {
     await page.viewport(390, 844);
-    await open([member(1)], []);
+    await openWithRealCard();
     expect(panel()!.getBoundingClientRect().width).toBeLessThanOrEqual(304);
-    panel()!.querySelector<HTMLElement>('[data-receipt-member="m1"]')!.click();
-    await until('the card opened on the phone', () => document.querySelector('[data-testid="profile-card"]')?.textContent === 'card m1');
+    await userEvent.click(panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!);
+    const sheet = () => document.querySelector<HTMLElement>('.gg-sheet-content [data-profile-member-id="m2"]');
+    await until('the card sheet opened and the list closed', () => !!sheet() && !panel());
+    await new Promise((done) => setTimeout(done, 300));
+    const box = sheet()!.getBoundingClientRect();
+    expect(sheet()!.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 40))).toBe(true);
   });
 
   it('shows one 全部已读 section when nobody is left unread', async () => {

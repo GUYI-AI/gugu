@@ -41,7 +41,7 @@ type Line =
 /** What opens a member's profile card from a row: the chat's card (`Popover.Trigger` handle and payload), null if none. */
 export type ReceiptProfileOf = (memberId: string) => { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null
 
-function MemberRow({ member, mobile, profile }: { member: ReadReceiptMember; mobile: boolean; profile: ReturnType<ReceiptProfileOf> }) {
+function MemberRow({ member, mobile, profile, closeList }: { member: ReadReceiptMember; mobile: boolean; profile: ReturnType<ReceiptProfileOf>; closeList: () => void }) {
   const identity = useAvatarIdentity(member.isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: member.isAgent ? identity?.created_at ?? undefined : undefined })
   const { t } = useTranslation('messaging')
@@ -50,9 +50,10 @@ function MemberRow({ member, mobile, profile }: { member: ReadReceiptMember; mob
       subtitle={member.undelivered ? <span title={t('agent.turnFailure.undelivered')}>{t('message.sendStatus.undelivered')}</span> : undefined} />
   )
   // 名字放不下时才截断；悬停给全名。开着资料卡时 Base UI 挂 data-popup-open,.gg-row 给它选中色。
+  // 手机的资料卡是底部面板,不挂在行上:名单让给它(❌ 名单在 --z-popover,压在面板上),同手机群里的智能体菜单。
   return profile
     ? <Popover.Trigger handle={profile.handle} payload={profile.payload} nativeButton={false} data-receipt-member={member.id}
-        render={<div className="gg-list-row gg-row" title={name} />}>{content}</Popover.Trigger>
+        onClick={mobile ? closeList : undefined} render={<div className="gg-list-row gg-row" title={name} />}>{content}</Popover.Trigger>
     : <div className="gg-list-row" title={name} data-receipt-member={member.id}>{content}</div>
 }
 
@@ -83,7 +84,7 @@ export function ReadReceiptPopover({
       {({ payload }) => {
         const receipt = payload ? receiptOf(payload) : null
         // key = 消息:换一条消息,展开状态和滚动位置都从头来。
-        return receipt ? <ReadReceiptList key={payload} readers={receipt.readers} unreaders={receipt.unreaders} profileOf={profileOf} testId={testId} /> : null
+        return receipt ? <ReadReceiptList key={payload} readers={receipt.readers} unreaders={receipt.unreaders} profileOf={profileOf} closeList={() => handle.close()} testId={testId} /> : null
       }}
     </Popover.Root>
   )
@@ -108,10 +109,11 @@ function linesOf(readers: ReadReceiptMember[], unreaders: ReadReceiptMember[], e
   return lines
 }
 
-function ReadReceiptList({ readers, unreaders, profileOf, testId }: {
+function ReadReceiptList({ readers, unreaders, profileOf, closeList, testId }: {
   readers: ReadReceiptMember[]
   unreaders: ReadReceiptMember[]
   profileOf: ReceiptProfileOf
+  closeList: () => void
   testId?: string
 }) {
   const { t } = useTranslation('messaging')
@@ -130,7 +132,7 @@ function ReadReceiptList({ readers, unreaders, profileOf, testId }: {
   })
 
   const lineNode = (line: Line) => {
-    if (line.kind === 'member') return <MemberRow member={line.member} mobile={mobile} profile={profileOf(line.member.id)} />
+    if (line.kind === 'member') return <MemberRow member={line.member} mobile={mobile} profile={profileOf(line.member.id)} closeList={closeList} />
     if (line.kind === 'more') {
       return (
         <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setExpanded((previous) => new Set(previous).add(line.group))}>
