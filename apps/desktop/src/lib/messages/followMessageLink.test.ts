@@ -11,7 +11,8 @@ const { openIn, notify, extensionsOpenLink } = vi.hoisted(() => ({ openIn: vi.fn
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openIn, openPath: vi.fn(), showItemInFolder: vi.fn() }, extensions: { openLink: extensionsOpenLink } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 
-const { followLink, followMessageLink } = await import('../guguLinks')
+const { followLink } = await import('../guguLinks')
+const { followMessageLink } = await import('./followMessageLink')
 
 afterEach(() => vi.clearAllMocks())
 

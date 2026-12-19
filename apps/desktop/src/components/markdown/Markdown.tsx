@@ -32,7 +32,8 @@ import { GroupFileName } from './GroupFileName'
 const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.FilePicture })))
 const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
-import { besideLink, followMessageLink } from '../../lib/guguLinks'
+import { besideLink } from '../../lib/guguLinks'
+import { followMessageLink } from '../../lib/messages/followMessageLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'

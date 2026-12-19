@@ -1,5 +1,6 @@
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
-import { followMessageLink, openLinkTarget, OpenSuperseded } from '../guguLinks'
+import { openLinkTarget, OpenSuperseded } from '../guguLinks'
+import { followMessageLink } from './followMessageLink'
 import { chatService } from '../chat'
 import { getCurrentAuthUserId } from '../supabase'
 import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'

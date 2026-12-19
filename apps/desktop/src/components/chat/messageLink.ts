@@ -1,5 +1,5 @@
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
-import { localFileUrlPath, showLocalPath } from '@/lib/guguLinks'
+import { localFileUrlPath, showLocalPath } from '@/lib/messages/followMessageLink'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
 import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
