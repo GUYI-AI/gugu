@@ -1,9 +1,8 @@
-import { defaultBrowser, importDefaultBrowserCookies } from '@main/core/browser/browser-cookie-import';
 import { inspectBrowserAnnotation } from './browser-annotation';
 import { isAnnotationConversation, type AnnotationConversation } from '@shared/browser-annotation';
 import { agentBrowserStateOf } from '@main/core/browser/agent-browser-state';
 import {
-  destroyBrowserPage, watchBrowserPage, copyBrowserScreenshot, clearBrowserData,
+  destroyBrowserPage, watchBrowserPage, copyBrowserScreenshot,
   focusBrowserHost,
   measureBrowserPage,
   mountBrowserPage,
@@ -14,25 +13,16 @@ import {
   type BrowserPageCommand,
 } from '@main/core/browser/browser-page-views';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
-import { clearPartitionBrowsingData, listPersistedBrowserPartitions } from './browser-partition-cleanup';
 import { showWatchedBrowserContextMenu, controlRemoteSessionAppPage, sendRemoteSessionAppPage, unwatchRemoteSessionAppPage, watchRemoteSessionAppPage } from '@main/core/browser/remote-session-app-page';
 import type { SessionAppPageControl } from '@shared/browser-session-app-page';
 import { isBrowserPartition } from '@main/core/browser/webview-security';
-import { appSettingsService } from '@main/core/settings/settings-service';
-import {
-  browserProfilePartition,
-  DEFAULT_BROWSER_PROFILE_ID,
-  isBrowserDataClearKind, isNamedBrowserProfileId,
-  isBrowsingDataKind,
-  type BrowserDataClearKind,
-} from '@shared/browser';
 import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
-import type { BrowserKernelAction } from '@shared/browser-kernel';
-import { standaloneKernelService } from './standalone-kernel-service';
 
+/**
+ * The browser procedures every host answers. The desktop's own (Chrome install, login import, data clearing) are in
+ * browser-desktop-controller.ts, registered only where a window entry provides them (desktop-browser-host.ts).
+ */
 export const browserController = createRPCController({
-  kernelStatus: () => standaloneKernelService().status(),
-  kernelAction: (action: BrowserKernelAction) => standaloneKernelService().action(action),
   /** Whether an Agent holds this page and is operating it now; a tab asks when it comes on screen (events fire on change). */
   agentState: (browserId: string) => ({ state: agentBrowserStateOf(browserId) }),
   /** `sessionId`:页签开在哪条会话里(#7191 会话的 agent 据此找到自己的页签);新建任务的草稿面板不带。 */
@@ -87,62 +77,8 @@ export const browserController = createRPCController({
 
   getActiveBrowser: () => ({ browserId: browserWebContentsRegistry.getActiveBrowser() }),
 
-  /** #7191 系统默认浏览器是哪一家、能不能从它导入登录(设置里那个按钮的文案用)。 */
-  defaultBrowser: () => defaultBrowser(),
-
-  /** #7191「从默认浏览器导入登录」:它的全部 cookie 一次导进这份浏览器配置。 */
-  importDefaultBrowserCookies: async (profileId: string) => {
-    try {
-      return await importDefaultBrowserCookies(profileId);
-    } catch (error) {
-      return { ok: false as const, browser: defaultBrowser().name, reason: 'other' as const, detail: error instanceof Error ? error.message : String(error) };
-    }
-  },
-
   captureScreenshot: async (browserId: string) => ({
     success: await copyBrowserScreenshot(browserId),
   }),
 
-  clearData: async (browserId: string, kind: BrowserDataClearKind) => {
-    if (!isBrowserDataClearKind(kind)) {
-      return { success: false as const, error: 'Invalid browser data clear kind' };
-    }
-    const partition = browserWebContentsRegistry.partition(browserId);
-    if (!partition) return { success: false };
-    await clearBrowserData(partition, kind === 'storage' ? 'all' : kind);
-    return { success: true };
-  },
-
-  clearProfileStorage: async (profileId: string) => {
-    if (!isNamedBrowserProfileId(profileId)) return { success: false };
-    await clearBrowserData(browserProfilePartition(profileId), 'all');
-    return { success: true };
-  },
-
-  clearBrowsingData: async (kind: string) => {
-    if (!isBrowsingDataKind(kind)) {
-      return { success: false as const, error: 'Invalid browsing data kind' };
-    }
-    // A profile's own old partition is cleared by clearBrowserData; the rest are retired partitions no profile owns.
-    const partitions = await collectBrowserPartitions();
-    for (const partition of await listPersistedBrowserPartitions()) {
-      if (!partitions.includes(partition)) await clearPartitionBrowsingData(partition, kind);
-    }
-    for (const partition of partitions) await clearBrowserData(partition, kind);
-    return { success: true };
-  },
 });
-
-// Explicit browsing-data controls include legacy on-disk partitions too. Their
-// retirement never authorizes startup deletion of cookies or unsaved site data.
-async function collectBrowserPartitions(): Promise<string[]> {
-  const browserSettings = await appSettingsService.get('browser');
-  const partitions = new Set<string>([browserProfilePartition(DEFAULT_BROWSER_PROFILE_ID)]);
-  for (const profile of browserSettings.profiles) {
-    partitions.add(browserProfilePartition(profile.id));
-  }
-  for (const partition of browserWebContentsRegistry.registeredPartitions) {
-    partitions.add(partition);
-  }
-  return [...partitions];
-}

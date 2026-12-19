@@ -1,6 +1,5 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, session } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { getMainWindow } from '@main/app/window';
 import { events } from '@main/lib/events';
@@ -9,11 +8,11 @@ import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import { browserSessionAppPagePacketChannel, browserDownloadFailedChannel, browserLoginMigrationChannel, browserPageCrashedChannel, browserPageEventChannel, browserOpenInNewTabChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
 import { BROWSER_PAGE_MEASURE_SCRIPT, parseBrowserPageLayout } from '@shared/browser-page-layout';
 import { readSessionAppPageControl, type SessionAppPageControl } from '@shared/browser-session-app-page';
-import { normalizeBrowserZoomFactor, type BrowsingDataKind } from '@shared/browser';
+import { normalizeBrowserZoomFactor } from '@shared/browser';
 import { agentBrowserStateOf } from './agent-browser-state';
 import { heldTaskPage } from './held-task-page';
 import { browserWebContentsRegistry as tabs } from './browser-webcontents-registry';
-import { isBrowserPartition, validateBrowserPageMount } from './webview-security';
+import { validateBrowserPageMount } from './webview-security';
 import { connectSessionAppPageScreen } from './session-app-page-screen';
 import { watchTaskPageConnection } from './remote-session-app-page';
 import { showStandaloneBrowserContextMenu, type StandaloneMenuPoint } from './standalone-context-menu';
@@ -22,9 +21,8 @@ import { wireStandalonePageFeatures } from './standalone-page-features';
 import { manageDownloads } from './standalone-downloads';
 import { standaloneKernelService } from './standalone-kernel-service';
 import { createServerSessionBrowser, type PageTarget } from './server-session-browser';
-import { clearStandaloneChrome155Data } from './standalone-chrome155-data-removal';
 import { browserAddress, prepareBrowserRequests, tabAddress } from './browser-profile-session';
-import { clearOldElectronPartition, defaultPartitionsDir } from './browser-partition-cleanup';
+import { defaultPartitionsDir } from './browser-partition-cleanup';
 import { electronLoginMigration } from './electron-login-migration';
 
 export function resolveBrowserHostWindow(windowName: string): BrowserWindow | null {
@@ -142,20 +140,12 @@ export async function disposeBrowserPages() {
   pool = undefined;
 }
 
-export async function clearBrowserData(partition: string, kind: BrowsingDataKind) {
-  if (!isBrowserPartition(partition)) return;
-  await clearOldElectronPartition(partition, kind);
-  const profiles = browserPool();
-  if (!existsSync(profiles.directoryFor(partition)) && !profiles.livePartitions.includes(partition)) return;
-  const installation = await standaloneKernelService().installation();
-  if (!installation) throw new Error('Install Chrome to clear browsing data');
-  try { await clearStandaloneChrome155Data(profiles, partition, kind, installation.version); }
-  finally {
-    for (const browserId of hosts.keys()) {
-      const page = tabs.target(browserId);
-      if (page && tabs.partition(browserId) === partition) {
-        events.emit(browserPageEventChannel, { browserId, type: 'reconnected', detail: {}, state: page.state() });
-      }
+/** The tabs showing `partition` load again: its data was cleared under them (browser-data-clear.ts). */
+export function announcePartitionReconnected(partition: string) {
+  for (const browserId of hosts.keys()) {
+    const page = tabs.target(browserId);
+    if (page && tabs.partition(browserId) === partition) {
+      events.emit(browserPageEventChannel, { browserId, type: 'reconnected', detail: {}, state: page.state() });
     }
   }
 }

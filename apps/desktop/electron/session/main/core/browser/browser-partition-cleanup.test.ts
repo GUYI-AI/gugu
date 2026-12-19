@@ -116,16 +116,16 @@ describe('explicit browsing-data cleanup', () => {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
       '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
       '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
-      '@main/core/browser/browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'] } },
-      '@main/core/browser/browser-page-views': { clearBrowserData: clear },
+      './browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'] } },
+      './browser-data-clear': { clearBrowserData: clear },
       './browser-partition-cleanup': { clearPartitionBrowsingData: legacy, listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
     };
-    const entry = join(__dirname, 'controller.ts');
+    const entry = join(__dirname, 'browser-desktop-controller.ts');
     const compiled = ts.transpileModule(readFileSync(entry, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     });
     const requireBuiltin = createRequire(import.meta.url);
-    const module = { exports: {} as { browserController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
+    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
     // Vite supplies import.meta.env in the app; the CommonJS VM receives the same environment explicitly.
     runInNewContext(compiled.outputText.replaceAll('import.meta.env', 'testImportMetaEnv'), {
       testImportMetaEnv: { DEV: false },
@@ -134,7 +134,7 @@ describe('explicit browsing-data cleanup', () => {
       module, exports: module.exports,
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(await module.exports.browserController.clearBrowsingData('all')).toEqual({ success: true });
+    expect(await module.exports.browserDesktopController.clearBrowsingData('all')).toEqual({ success: true });
     const targets = clear.mock.calls.map(([partition]) => partition);
     // A profile's own old partition is cleared by clearBrowserData with it, not a second time here.
     expect(legacy.mock.calls).toEqual(persisted.filter(partition => !targets.includes(partition)).map(partition => [partition, 'all']));

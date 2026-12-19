@@ -388,6 +388,8 @@ jobs:
         with:
           profile: desktop
       - run: pnpm build:app:ci
+      - name: Check the gugu-server chunks against the modules its package installs
+        run: node scripts/checks/check-server-runtime-modules.mts
       - run: pnpm rebuild:native
   # Immutable callees choose the mac1 CI runners for same-repository PRs; forks stay hosted.
   # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job

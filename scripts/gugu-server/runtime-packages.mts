@@ -11,9 +11,10 @@
 // server 包的 app/node_modules 以前只装原生模块那四个,这几个一个都没有 —— 远端机器上建通用会话当场
 // `Cannot find module …claude-agent-acp…`。
 // ⇒ 与桌面同一条路:它们也进 app/node_modules;❌ 不另起「首次使用再下载」的第三条路。
-import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { builtinModules, createRequire } from 'node:module'
 import { join, sep } from 'node:path'
+import { serverChunks } from './server-chunks.mts'
 
 /** 主进程 external 的原生模块:按 Node ABI 装(桌面那份是 Electron ABI,不能混用)。 */
 export const NATIVE_EXTERNAL_PACKAGES: readonly string[] = ['better-sqlite3', 'node-pty', '@parcel/watcher', 'ws']
@@ -94,7 +95,7 @@ export function runtimeResolvedSpecifiers(source: string): Set<string> {
 /**
  * 两类运行时现解析的模块都必须解析到**包自己的** app/node_modules 里:
  *  - 声明的 package 桥(ADAPTER_BRIDGE_ENTRIES)与配对表(APP_ROOT_PACKAGE_FILES),从应用根解析 —— 与宿主同一种解析法;
- *  - dist-electron 里其余字面量的 `.resolve("<包>/…")`,从所在 chunk 解析。
+ *  - server 包带的那些 chunk(server-chunks.mts serverChunks)里其余字面量的 `.resolve("<包>/…")`,从所在 chunk 解析。
  * ⚠️ 只看 chunk 里的字面量不够:#6394 起桥的说明符是宿主按声明拼出来的,chunk 里不再有字面量,
  *    只扫 chunk 的闸会一个都查不到、静默放行。
  * ⚠️ 只看「能不能解析」也不够:构建时 stage 在仓库目录下面,Node 会一路往上找到仓库根的 node_modules,
@@ -122,8 +123,7 @@ export function assertRuntimeSpecifiersResolve(appDir: string): string[] {
   const fromAppRoot = createRequire(join(appDir, 'package.json'))
   for (const specifier of ADAPTER_BRIDGE_ENTRIES) check(fromAppRoot, specifier, 'acp.bridge')
   for (const specifier of APP_ROOT_PACKAGE_FILES) check(fromAppRoot, specifier, 'app root')
-  for (const file of readdirSync(distDir)) {
-    if (!/\.(c|m)?js$/.test(file)) continue
+  for (const file of serverChunks(distDir).files) {
     const path = join(distDir, file)
     const specifiers = runtimeResolvedSpecifiers(readFileSync(path, 'utf8'))
     if (specifiers.size === 0) continue

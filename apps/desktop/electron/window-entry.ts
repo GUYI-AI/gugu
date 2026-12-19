@@ -4,4 +4,9 @@
 // bundled into a shared chunk that runs first, and main reads the kind while it loads (createDeviceHeartbeatHost).
 // build-electron-app.mts checks the built main.js for this order.
 process.env.GUGU_DEVICE_KIND = 'desktop'
-void import('./main')
+// @@@desktop-browser-host - Only this entry provides the desktop's browser procedures (Chrome install, login import, data
+// clearing); the server's entry loads the same main without them, so its package never carries that code.
+void import('./session/main/core/browser/desktop-browser-host').then(({ hostDesktopBrowser }) => {
+  hostDesktopBrowser(() => import('./session/main/core/browser/browser-desktop-controller'))
+  return import('./main')
+})
