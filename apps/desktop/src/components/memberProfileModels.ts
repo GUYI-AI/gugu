@@ -3,6 +3,7 @@ import type { Identity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { Popover } from './ui/Popover'
 import { messageReferencedUserIds } from '../lib/messages/messageReferencedUserIds'
+import { isDom } from '@shared/dom-realm'
 
 export type MemberProfileSide = 'left' | 'right'
 
@@ -11,6 +12,13 @@ export type MemberProfileSide = 'left' | 'right'
 export type ActiveMemberProfile = { member: MemberProfileCardModel; preferredSide?: MemberProfileSide; closeForMention?: () => void }
 /** One profile card per host; every avatar / member row that opens it is a `Popover.Trigger handle={…} payload={…}`. */
 export type MemberProfileHandle = ReturnType<typeof Popover.createHandle<ActiveMemberProfile>>
+/**
+ * In a profile card (`data-profile-card`) or a sheet (the phone's card, a share sheet the card opened). A layer a card was
+ * opened from (a receipt list) keeps itself on such a press: closing it would unmount the row the card hangs from.
+ */
+export function isInProfileCard(target: EventTarget | null): boolean {
+  return isDom(target, 'Element') && target.closest('[data-profile-card], .gg-sheet-content') !== null
+}
 /** What a message list needs to make its avatars open the host's card. */
 export type MemberProfileOpener = { handle: MemberProfileHandle }
 

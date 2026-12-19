@@ -165,7 +165,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
     : view === 'receipt' || view === 'allReadReceipt' ? <>
       <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28, alignSelf: 'start', height: 20 }}>已读 14</button>} />
       <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: view === 'allReadReceipt' ? [] : receiptMembers(2, 14) })}
-        testId="message-read-receipt-panel" />
+        profileOf={() => null} testId="message-read-receipt-panel" />
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
       chat({ id: 'target-b', name: '样例讨论', kind: 'group' }),
