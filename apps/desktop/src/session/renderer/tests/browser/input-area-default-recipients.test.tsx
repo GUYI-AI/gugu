@@ -15,8 +15,9 @@ import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 
-// A cited link or a comment on someone's words addresses no one: the only RPC the composer calls here is the audience
-// preview. A comment on a chat folder file carries the file to the preview, where the server answers with its default.
+// Whom a draft that names no one goes to. A cited link or a comment on someone's words addresses no one: the only RPC
+// the composer calls here is the audience preview. A comment on a chat folder file goes to the server's default, and the
+// preview sends the annotations the send carries so the server reads the same files.
 const rpcs = vi.hoisted(() => [] as string[])
 const previews = vi.hoisted(() => [] as Record<string, unknown>[])
 vi.mock('@/lib/supabase', async (original) => {
@@ -26,7 +27,8 @@ vi.mock('@/lib/supabase', async (original) => {
     if (fn === 'preview_message_notifications') {
       previews.push(args)
       // The server's default for a file comment: the file's last agent editor (cite-writer) and the active agent.
-      return Promise.resolve({ data: args.p_file_item_ids ? {
+      const files = (args.p_annotations as { fileItemId?: string }[] | null ?? []).filter(a => a.fileItemId)
+      return Promise.resolve({ data: files.length ? {
         directed: true, everyone: false, everyoneAccepted: true, recipientIds: ['cite-agent', 'cite-writer'],
         activeIds: ['cite-agent'], agentIds: ['cite-agent', 'cite-writer'], rawActiveCount: 1, blockedCount: 0,
       } : {
@@ -160,9 +162,9 @@ it('a comment on a chat folder file with no @ goes to the server default, and th
   const send = page.getByRole('button', { name: 'Send message', exact: true })
   const audience = page.getByTestId('composer-notification')
   await until('the comment can be sent alone', () => send.elements().length === 1 && !(send.element() as HTMLButtonElement).disabled)
-  // The preview asks about the file the comment is on, and shows whom the server's default notifies, not "no agents".
+  // The preview carries the comment as sent, file included, and shows whom the server's default notifies, not "no agents".
   await until('the default audience is shown', () => audience.elements().length === 1 && audience.element().getAttribute('data-kind') === 'directed')
-  expect(previews.at(-1)).toMatchObject({ p_chat_id: 'file-comment-room', p_to_user_ids: null, p_file_item_ids: [item] })
+  expect(previews.at(-1)).toMatchObject({ p_chat_id: 'file-comment-room', p_to_user_ids: null, p_annotations: [{ fileItemId: item }] })
   await send.click()
   await until('sent', () => onSend.mock.calls.length === 1)
   // The send names no one itself: the server applies the same default to the file the comment carries.

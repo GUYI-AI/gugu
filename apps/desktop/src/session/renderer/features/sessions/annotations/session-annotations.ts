@@ -155,14 +155,6 @@ function annotationFileItemId(item: AnnotationSelection): string | undefined {
   return item.kind === 'file' ? parseGroupFileLink(item.file.target)?.itemId : undefined;
 }
 
-/**
- * The chat folder files a draft's comments are on: what the send carries as `fileItemId` and what the composer's preview
- * asks about, so both get the server's one default for a message that names no one.
- */
-export function annotationFileItemIds(items: readonly SessionAnnotation[]): string[] {
-  return [...new Set(items.flatMap(item => annotationFileItemId(item) ?? []))].sort();
-}
-
 type PromptKey = Extract<keyof typeof enUSAnnotationMessages, `annotations.prompt.${string}`>;
 const PROMPT_KIND = { diff: 'annotations.prompt.diff', file: 'annotations.prompt.file', message: 'annotations.prompt.message' } as const;
 function promptCopy(locale: SupportedLocale) {
