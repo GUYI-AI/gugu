@@ -51,11 +51,14 @@ const BOT_KEEP_MS = 24 * 60 * 60 * 1000
 
 /**
  * `<bot>:<step>` for each bot my message woke: waiting (等X来取), taken (X已取走: its read position passed the message,
- * which is how getUpdates confirms), expired (not fetched in the 24 hours the Bot API keeps it).
+ * which is how getUpdates confirms), expired (not fetched in the 24 hours the Bot API keeps it). A bot seated again after
+ * the message (removed, added back) has a new read position that says nothing about it: no step (`joins`, as the
+ * message's recipients count them).
  */
-export function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs: Readonly<Record<string, number>>, now: number): string | undefined {
+export function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs: Readonly<Record<string, number>>,
+  joins: Readonly<Record<string, number>> | undefined, now: number): string | undefined {
   if (!bots.size || msg.seq <= 0 || msg.retracted_at || !msg.wakes) return undefined
-  const steps = msg.wakes.filter((agentId) => bots.has(agentId)).map((botId) => {
+  const steps = msg.wakes.filter((agentId) => bots.has(agentId) && (joins?.[agentId] ?? -1) < msg.seq).map((botId) => {
     const step = (readSeqs[botId] ?? 0) >= msg.seq ? 'taken' : now - Date.parse(msg.created_at) > BOT_KEEP_MS ? 'expired' : 'waiting'
     return `${botId}:${step}`
   })

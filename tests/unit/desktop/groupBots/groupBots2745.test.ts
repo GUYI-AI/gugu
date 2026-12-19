@@ -29,16 +29,21 @@ describe('a message\'s steps for the bots it woke', () => {
   const sent = (overrides = {}) => message({ seq: 10, is_mine: true, wakes: ['bot-1', 'agent-1'], created_at: ago(MIN), ...overrides })
   it('waiting until the bot\'s read position passes the message, then taken; expired after the 24 hours it is kept', () => {
     const bots = new Set(['bot-1'])
-    expect(botStepsOf(sent(), bots, { 'bot-1': 9 }, NOW)).toBe('bot-1:waiting')
-    expect(botStepsOf(sent(), bots, { 'bot-1': 10 }, NOW)).toBe('bot-1:taken')
-    expect(botStepsOf(sent({ created_at: ago(25 * HOUR) }), bots, {}, NOW)).toBe('bot-1:expired')
+    expect(botStepsOf(sent(), bots, { 'bot-1': 9 }, undefined, NOW)).toBe('bot-1:waiting')
+    expect(botStepsOf(sent(), bots, { 'bot-1': 10 }, undefined, NOW)).toBe('bot-1:taken')
+    expect(botStepsOf(sent({ created_at: ago(25 * HOUR) }), bots, {}, undefined, NOW)).toBe('bot-1:expired')
   })
   it('no steps for a message that woke no bot, an unsent one or a retracted one', () => {
     const bots = new Set(['bot-1'])
-    expect(botStepsOf(sent({ wakes: ['agent-1'] }), bots, {}, NOW)).toBeUndefined()
-    expect(botStepsOf(sent({ seq: 0 }), bots, {}, NOW)).toBeUndefined()
-    expect(botStepsOf(sent({ retracted_at: ago(0) }), bots, {}, NOW)).toBeUndefined()
-    expect(botStepsOf(sent(), new Set(), {}, NOW)).toBeUndefined()
+    expect(botStepsOf(sent({ wakes: ['agent-1'] }), bots, {}, undefined, NOW)).toBeUndefined()
+    expect(botStepsOf(sent({ seq: 0 }), bots, {}, undefined, NOW)).toBeUndefined()
+    expect(botStepsOf(sent({ retracted_at: ago(0) }), bots, {}, undefined, NOW)).toBeUndefined()
+    expect(botStepsOf(sent(), new Set(), {}, undefined, NOW)).toBeUndefined()
+  })
+  it('no step for a bot added back after the message: its new read position does not speak for it', () => {
+    const bots = new Set(['bot-1'])
+    expect(botStepsOf(sent(), bots, { 'bot-1': 0 }, { 'bot-1': 23 }, NOW)).toBeUndefined()
+    expect(botStepsOf(sent(), bots, { 'bot-1': 9 }, { 'bot-1': 4 }, NOW)).toBe('bot-1:waiting')
   })
 })
 

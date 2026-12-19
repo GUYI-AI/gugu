@@ -248,7 +248,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId)).join(',') || undefined,
-      botSteps: msg.is_mine ? botStepsOf(msg, bots, props.memberReadSeqs, now) : undefined,
+      botSteps: msg.is_mine ? botStepsOf(msg, bots, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
