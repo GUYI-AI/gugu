@@ -115,6 +115,7 @@ await mkdir(testHome);
 vi.mocked(homedir).mockReturnValue(testHome);
 
 const { appService } = await import('./service');
+const { PathNotOnThisComputer } = await import('./file-handlers');
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
 
@@ -268,6 +269,43 @@ describe('AppService.openIn', () => {
       expect(mocks.showItemInFolder).toHaveBeenCalledWith(file);
       expect(mocks.openPath).not.toHaveBeenCalled();
       expect(mocks.exec).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a path that is not on this computer is said to be missing, and nothing is shown', async () => {
+    const dir = await makeTempDir();
+    try {
+      const error = await appService.openIn({ app: 'finder', path: join(dir, 'gone') }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(PathNotOnThisComputer);
+      expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+      expect(mocks.openPath).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a relative path is refused, never resolved against the app\'s own folder', async () => {
+    await expect(appService.openIn({ app: 'finder', path: 'Applications' })).rejects.toThrow(/absolute/);
+    expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+    expect(mocks.openPath).not.toHaveBeenCalled();
+  });
+
+  it('a macOS app (a folder that runs) is only shown, never opened — also through a link to it', async () => {
+    const dir = await makeTempDir();
+    const bundle = join(dir, 'Tool.app');
+    const renamed = join(dir, 'Renamed');
+    const link = join(dir, 'Shortcut');
+    try {
+      await mkdir(join(bundle, 'Contents'), { recursive: true });
+      await writeFile(join(bundle, 'Contents', 'Info.plist'), '<plist/>');
+      await mkdir(join(renamed, 'Contents'), { recursive: true });
+      await writeFile(join(renamed, 'Contents', 'Info.plist'), '<plist/>');
+      await symlink(bundle, link);
+      for (const target of [bundle, renamed, link]) await appService.openIn({ app: 'finder', path: target });
+      expect(mocks.showItemInFolder.mock.calls).toEqual([[bundle], [renamed], [link]]);
+      expect(mocks.openPath).not.toHaveBeenCalled();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

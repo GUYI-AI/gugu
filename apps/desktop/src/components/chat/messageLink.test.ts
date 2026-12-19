@@ -19,7 +19,7 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openFile } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }))
 
-const { placedFile, senderFilePlace } = await import('./messageLink')
+const { messageLinkActions, placedFile, senderFilePlace } = await import('./messageLink')
 const { openFileWith } = await import('@renderer/lib/local-file-actions')
 
 afterEach(() => { directory.devices = []; directory.live = {}; directory.rows = []; vi.clearAllMocks() })
@@ -55,4 +55,17 @@ it('offers 打开方式 › for a file in home or in a working copy outside home
   expect(placedFile(place, '/Users/me/clip.mp4')).toEqual({ path: '/Users/me/clip.mp4', openWith: { path: '/Users/me/clip.mp4', workspace } })
   expect(placedFile(place, '/srv/elsewhere.txt')).toEqual({ path: '/srv/elsewhere.txt' })
   expect(placedFile({ ...place, local: false }, 'src/a.txt')).toEqual({ path: '/Volumes/Work/project/src/a.txt' })
+})
+
+it('offers 打开方式 › for a file: link in the message menu, without asking where its sender runs', async () => {
+  const link = document.createElement('a')
+  link.setAttribute('href', 'file:///Applications/')
+  const placeOf = vi.fn(() => null)
+  const copy = vi.fn()
+  const actions = messageLinkActions(link, placeOf, copy, work => work)
+  expect(placeOf).not.toHaveBeenCalled()
+  expect(actions.linkKind).toBe('path')
+  actions.onCopyLink?.()
+  expect(copy).toHaveBeenCalledWith('/Applications')
+  expect(actions.openWith).toEqual({ path: '/Applications' })
 })

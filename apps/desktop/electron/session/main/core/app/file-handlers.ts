@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { shell } from 'electron';
@@ -78,9 +78,30 @@ async function probeOf(name: string): Promise<string> {
   return path;
 }
 
-/** One file of this computer to the program picked: a `fileOpeners` row, or `DEFAULT_PROGRAM`. A folder opens in the file manager. */
+/** The path a request names is not on this computer: the renderer says so in its own words. */
+export class PathNotOnThisComputer extends Error {
+  constructor(readonly path: string) {
+    super(`Not on this computer: ${path}`);
+  }
+}
+
+/** A folder that runs when opened: a macOS app or other bundle (`Contents/Info.plist`), whatever it is named. */
+async function isRunnableBundle(realDirectory: string): Promise<boolean> {
+  if (extname(realDirectory).toLowerCase() === '.app') return true;
+  return stat(join(realDirectory, 'Contents', 'Info.plist')).then(() => true, () => false);
+}
+
+/**
+ * One file of this computer to the program picked: a `fileOpeners` row, or `DEFAULT_PROGRAM`. The file manager opens a
+ * folder and selects anything else — a program too (a macOS .app is a folder that runs, also through a link: openPath would
+ * run it). A path that is not here is said so (PathNotOnThisComputer), ❌ handed on to fail without a word.
+ */
 export async function handOff(path: string, opener: string, platform: NodeJS.Platform = process.platform): Promise<void> {
-  const folder = (await stat(path)).isDirectory();
+  if (!isAbsolute(path)) throw new Error('Path must be absolute');
+  const real = await realpath(path).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' || error.code === 'ENOTDIR' ? new PathNotOnThisComputer(path) : error;
+  });
+  const folder = (await stat(real)).isDirectory() && !(await isRunnableBundle(real));
   if (opener === DEFAULT_PROGRAM || (folder && opener === FILE_MANAGER)) {
     const error = await shell.openPath(path);
     if (error) throw new Error(error);

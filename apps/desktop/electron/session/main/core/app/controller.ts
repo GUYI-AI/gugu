@@ -5,7 +5,7 @@ import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
-import { fileOpeners } from './file-handlers';
+import { fileOpeners, PathNotOnThisComputer } from './file-handlers';
 import { appService } from './service';
 
 export const appController = createRPCController({
@@ -83,9 +83,10 @@ export const appController = createRPCController({
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);
-      return { success: true };
+      return { success: true as const };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
+      // `missing`: the path is not on this computer — the renderer says that, not the system's words.
+      return { success: false as const, error: error instanceof Error ? error.message : String(error), missing: error instanceof PathNotOnThisComputer };
     }
   },
   /** The rows of 「打开方式 ›」 (@@@file-openers): a file of this computer, or a chat file by its name. */
