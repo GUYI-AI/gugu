@@ -19,6 +19,7 @@ import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
 import { announceLiveCalls, watchLiveCalls, liveCallsOf } from '@/lib/messages/liveCalls'
 import { readNextCalls } from '@/lib/messages/nextCalls'
+import { openingCalls } from '@/lib/messages/openingCalls'
 import { attachChatLine } from '@/lib/chatLineChannel'
 import { conversationOpened, heldConversationEv, readConversationEvent } from '@/lib/conversationChannel'
 vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn() }))
@@ -155,6 +156,53 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   expect(pill()?.textContent).toContain('1 mention')
   await clickTo(21)
   expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
+})
+
+// The opening's answer is read again once its cache lapses (the pill gone a while, the panel back in the same opening).
+// A mention read as it landed at the bottom was seen: the server now lists it after the opening's read position, and
+// it still does not come back. One that landed while the panel was away still shows, alone.
+const m41 = () => message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})
+// Lines after it that push it out of view, as a busy group does.
+const after41 = () => Array.from({length:20},(_,i)=>message({id:'m'+(42+i),seq:42+i,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Line '+(42+i)+'. '+'A long line in a busy group. '.repeat(3),to_user_ids:[]}))
+const readAgain = (entry:CapturedUnreadEntry) => act(async()=>{ await openingCalls.refresh('group', undefined, entry.generation) })
+it.each([1100,375])('a mention read as it landed at the bottom stays seen when the answer is read again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,[...list,m41()])
+  await until('the new mention is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
+  await settled()
+  await show(entry,[...list,m41(),...after41()])
+  await until('pushed out of view',()=>!!rect(61)&&!sees(41))
+  await settled()
+  await show()
+  server.calls=[7,21,41]
+  await readAgain(entry)
+  await show(entry,[...list,m41(),...after41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledTimes(2)
+  expect(pill()?.textContent).toContain('2 mentions')
+})
+it.each([1100,375])('a mention that landed while the panel was away still shows when the answer is read again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  await show()
+  announceLiveCalls([{chatId:'group',seq:41}])
+  server.calls=[7,21,41]
+  await readAgain(entry)
+  await show(entry,[...list,m41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledTimes(2)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(41)
   expect(pill()).toBeNull()
 })
 
@@ -312,6 +360,24 @@ it.each([1100,375])('a mention seen in passing leaves the one not yet seen at %i
   await clickTo(21)
   expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
+})
+
+// A mention on screen with its top cut off, too little of it to count as seen: reaching it moves up, so the pill points up.
+it.each([1100,375])('points up at a mention whose top is cut off at %i', async width=>{
+  await open(width,1,0)
+  await until('m7 mounted above',()=>{if(rect(7))return true;viewport().scrollTop-=viewport().clientHeight;return false})
+  // Leave 40% of m7 showing at the top edge: its top above the view, under the 60% a read needs.
+  await until('m7 straddles the top',()=>{
+    const row=rect(7),view=viewport().getBoundingClientRect()
+    const shown=row?row.bottom-view.top:0
+    if(row&&row.top<view.top&&shown>0&&shown<row.height*0.6) return true
+    if(row) viewport().scrollTop+=row.top+row.height*0.6-view.top
+    return false
+  })
+  await settled()
+  expect(rect(7)!.top).toBeLessThan(viewport().getBoundingClientRect().top)
+  expect(pill()?.textContent).toContain('↑')
+  expect(pill()?.textContent).toContain('1 mention')
 })
 
 // @@@row-placement: a mention that came into view on the way up was seen there, as its read was; no pill sends the reader back.

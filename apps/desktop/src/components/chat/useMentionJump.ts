@@ -30,7 +30,7 @@ type Input = MentionJumpScope & {
 }
 
 /**
- * What the 「↑ New messages」 pill shows while calls are left: how many, and whether the next is below the view. `count`
+ * What the 「↑ New messages」 pill shows while calls are left: how many, and whether reaching the next moves down (it does not start above the view). `count`
  * null: the server has not answered for this opening's calls, and no pill is drawn (neither a number nor the plain one).
  */
 export type MentionPill = { count: number | null; below: boolean; busy: boolean; onJump: () => void; onDismiss: () => void }
@@ -86,9 +86,11 @@ export function useMentionJump(input: Input) {
   const current = !!cursor && cursor.chatId === chatId && (!conversationOpening || conversationOpening.chatId !== chatId || conversationOpening.generation === cursor.generation)
   const stops = current ? callStops(cursor, answer) : null
   useEffect(() => watchLiveCalls((calls) => {
-    // A call landing at the bottom I am reading is seen as it lands.
-    if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
-    setCursor(current => current && withLiveCalls(current, calls))
+    // A call landing at the bottom I am reading is seen as it lands: taken like any call seen on screen, so the
+    // opening's answer, read again later, does not bring it back.
+    const seen = presentedRef.current && isAtBottomRef.current && isAppActive()
+    setCursor(current => current && (seen ? calls.reduce((cursor, call) => call.chatId === cursor.chatId ? takeCallStop(cursor, call.seq) : cursor, current)
+      : withLiveCalls(current, calls)))
   }), [isAtBottomRef])
 
   // × ends this opening's stops, not the opening: the cursor keeps its generation, so calls landing after it still count.
@@ -121,8 +123,8 @@ export function useMentionJump(input: Input) {
     const stops = new Set(ahead ? ahead.split(' ').map(Number) : [])
     if (stop !== undefined) stops.add(stop)
     const known = placedRef.current.seqs
-    const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where) => {
-      if (seq === stop) setBelow(where !== 'above')
+    const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where, topCut) => {
+      if (seq === stop) setBelow(!topCut)
       if (watching && where === 'seen') setCursor(current => current && takeCallStop(current, seq))
       const since = settleRef.current?.since
       const fresh = !known.has(seq) || (!!since && !since.has(seq))
