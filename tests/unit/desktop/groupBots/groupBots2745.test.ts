@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { botStepsOf, groupBotLink, groupBotMentionHint } from '../../../../apps/desktop/src/lib/groups/groupBots'
+import { botStepsOf, groupBotLink, groupBotMentionHint, wakesOnlyBots } from '../../../../apps/desktop/src/lib/groups/groupBots'
 import { canEditAgentListenMode } from '../../../../apps/desktop/src/lib/groups/groupMemberPermissions'
 import { pickerModel } from '../../../../apps/desktop/src/components/member-picker/memberPickerModel'
 import { contactWithProfile, message } from '../../../support/testHarness'
@@ -74,5 +74,15 @@ describe('adding members lists only this group\'s removed bots, under 外部接�
     const none = model([])
     expect(none.agents.map((entry) => entry.contact.id)).toEqual(['agent-1'])
     expect(none.sources.some((source) => source.kind === 'external')).toBe(false)
+  })
+})
+
+describe('a message that woke bots only shows their steps, not the read ring', () => {
+  it('bots only: no ring; a bot and an agent, or nobody: the ring stays', () => {
+    const bots = new Set(['bot-1', 'bot-2'])
+    expect(wakesOnlyBots({ wakes: ['bot-1', 'bot-2'] }, bots)).toBe(true)
+    expect(wakesOnlyBots({ wakes: ['bot-1', 'agent-1'] }, bots)).toBe(false)
+    expect(wakesOnlyBots({ wakes: [] }, bots)).toBe(false)
+    expect(wakesOnlyBots({}, bots)).toBe(false)
   })
 })

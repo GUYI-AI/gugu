@@ -7,7 +7,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
-import { botStepsOf } from '@/lib/groups/groupBots'
+import { botStepsOf, wakesOnlyBots } from '@/lib/groups/groupBots'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
@@ -231,7 +231,8 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const msg = row.message
     const album = albums.get(msg.id)
     const counted = album ? { ...msg, seq: newestDelivered(album).seq } : msg // read as far as its last file
-    const readReceipt = computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
+    // A message that woke bots only shows their steps, not the read ring (gugu-dev#2745, 月魁 12-19).
+    const readReceipt = wakesOnlyBots(msg, bots) ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，

@@ -1,4 +1,6 @@
 import { useRosterCells } from '@/lib/rosterChanges'
+import { useMyBot } from '../chat/useGroupBots'
+import { BotContactCard } from './BotContactCard'
 import { Unknown } from '../ui/Unknown'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
@@ -162,7 +164,13 @@ function HumanDetail({
   )
 }
 
-function AgentDetail({
+/** gugu-dev#2745 The viewer's own group bot opens as a bot: no device, presence, sharing or work directory. */
+function AgentDetail(props: Parameters<typeof AgentDetailPage>[0]) {
+  const bot = useMyBot(props.contact.id)
+  return bot ? <BotContactCard contact={props.contact} bot={bot} /> : <AgentDetailPage {...props} />
+}
+
+function AgentDetailPage({
   contact,
   phoneDirectory,
   humanContacts,

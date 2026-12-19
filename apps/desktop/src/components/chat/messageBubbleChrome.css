@@ -36,7 +36,7 @@
 /* 触屏没有悬停:手指点一下会被当成悬停,标签冒出来又只剩几个字。主人看名片。 */
 @media (hover: none) { .msg-sender > [data-message-agent-owner] { display: none; } }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
-.msg-sender > [data-message-webhook-tag] { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
+.msg-sender > :is([data-message-webhook-tag], [data-message-bot-tag]) { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
 /* 时间:标注字号的灰字,钉在气泡右下角。 */
 .msg-time {

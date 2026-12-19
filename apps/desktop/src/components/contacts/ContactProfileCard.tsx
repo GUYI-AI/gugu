@@ -1,4 +1,6 @@
 import { displayName } from '@/lib/contactDisplayName'
+import { useMyBot } from '../chat/useGroupBots'
+import { BotContactCard } from './BotContactCard'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -67,7 +69,13 @@ function sharedAgentRequestAction(
   }
 }
 
-export function AgentContactProfileCard({
+/** gugu-dev#2745 The viewer's own group bot opens as a bot (BotContactCard); every other agent as below. */
+export function AgentContactProfileCard(props: Parameters<typeof AgentProfileCard>[0]) {
+  const bot = useMyBot(props.contact.id)
+  return bot ? <BotContactCard contact={props.contact} bot={bot} /> : <AgentProfileCard {...props} />
+}
+
+function AgentProfileCard({
   contact,
   onSwitchToChat,
   onShare,

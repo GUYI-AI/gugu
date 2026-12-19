@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
-import { Bot, Check, Copy, Pencil, Plus } from '@/lib/icons'
+import { Bot, CheckCircle, Copy, Plus } from '@/lib/icons'
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { isImeComposing } from '@/lib/ime'
 import { formatRelativeTime } from '@/i18n/format'
 import { Avatar } from '../Avatar'
@@ -116,7 +117,7 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
                   onKeyDown={own ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open() } } : undefined}>
                   <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={36} isAgent />
                   <div style={rowTextStyle}>
-                    <div className="flex items-center gap-[6px]">{bot.name}
+                    <div className="flex items-center gap-[6px] font-medium">{bot.name}
                       {bot.pending ? <Chip appearance="filled" data-testid="group-bot-pending">{t('groupInvite.pendingApproval', { ns: 'contacts' })}</Chip> : null}</div>
                     <div style={rowLineStyle}>{line(bot)}</div>
                   </div>
@@ -220,9 +221,9 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
         <div style={statusCardStyle}>
           <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={36} isAgent />
           <div style={rowTextStyle}>
-            <div>{bot.name}</div>
-            {waiting ? <div style={statusLineStyle} data-testid="group-bot-waiting"><Pencil size={12} />{t('group.bots.waitingFor', { name: bot.name })}</div>
-              : <div style={statusLineStyle} data-testid="group-bot-linked"><span style={linkedStyle} className="inline-flex items-center gap-1"><Check size={12} />{t('group.bots.linked')}</span>
+            <div className="truncate font-medium">{bot.name}</div>
+            {waiting ? <div style={statusLineStyle} data-testid="group-bot-waiting"><LoadingIndicator size="inline" />{t('group.bots.waitingFor', { name: bot.name })}</div>
+              : <div style={statusLineStyle} data-testid="group-bot-linked"><span style={linkedStyle} className="inline-flex items-center gap-1"><CheckCircle size={12} />{t('group.bots.linked')}</span>
                 {' · '}{t('group.bots.polledAgo', { time: formatRelativeTime(bot.lastPolledAt, { mode: 'elapsed' }) })}</div>}
           </div>
         </div>
@@ -272,7 +273,7 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
     void (field === 'origin' ? bots.setOrigin(bot, next) : bots.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next }))
   }
   const field = (name: 'name' | 'origin' | 'bio', label: string, value: string, max?: number) => (
-    <Field.Root className="mt-1">
+    <Field.Root>
       <Field.Label>{label}</Field.Label>
       <Field.Input data-testid={`group-bot-${name}`} maxLength={max} disabled={!own} value={drafts[name] ?? value}
         onChange={(event) => setDrafts((current) => ({ ...current, [name]: event.target.value }))} onBlur={() => commit(name)}
@@ -306,9 +307,12 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
           <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={48} isAgent />
           {own ? <PictureButton onPick={(file) => { void bots.setAvatar(bot, file) }} /> : null}
         </div>
-        {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
-        {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
-        {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
+        {/* The create dialog's spacing: a field's title sits with its own input, not the one above. */}
+        <div className="flex flex-col gap-4">
+          {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
+          {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
+          {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
+        </div>
 
         <div style={settingsSectionLabelStyle}>{t('group.bots.connect')}</div>
         <div style={recordStyle}>

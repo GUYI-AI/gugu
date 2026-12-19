@@ -81,7 +81,7 @@ type MemberPickerProps = PickerSelection & {
   underlineMobileSources?: boolean
   phoneCreateGroup?: boolean
   /** gugu-dev#2745 This group's removed bots (adding members): listed under 外部接入; the viewer's other bots nowhere. */
-  returningBots?: ReadonlySet<string>
+  returningBots?: ReadonlyMap<string, string | null>
 }
 
 export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots }: MemberPickerProps) {
@@ -97,7 +97,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const live = useLiveDeviceSessions()
   const [openedAt] = useState(() => Date.now())
   const myBots = valueOf(useReplica(myBotList, []))
-  const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: returningBots ?? new Set<string>() }), [myBots, returningBots])
+  const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set(returningBots?.keys()) }), [myBots, returningBots])
 
   const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots }),
@@ -251,7 +251,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const id = row.entry.contact.id
         return (
           <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
-            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} bot={bots.returning.has(id)} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
+            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />
@@ -353,7 +353,8 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   locked: boolean
   where: string | null
   note?: ReactNode
-  bot: boolean
+  /** A group bot coming back (外部接入): 「name · where it runs」 and its 机器人 tag. */
+  bot: { origin: string | null } | null
   onToggle: () => void
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
 }) {
@@ -364,7 +365,8 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   const { status, presence } = useAgentDisplayStatus(isAgent ? contact.id : null)
   const { tone, label } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = displayName(contact)
-  const nameText = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
+  const marked = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
+  const nameText = bot?.origin ? <>{marked}{metadataSeparator()}{bot.origin}</> : marked
   const hint = () => note
     ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
     ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)

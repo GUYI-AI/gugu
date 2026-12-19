@@ -64,3 +64,7 @@ export function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs
   })
   return steps.length ? steps.join(',') : undefined
 }
+
+/** It woke someone, and only bots: its bubble says their steps instead of a read ring. */
+export const wakesOnlyBots = (msg: Pick<MessageItem, 'wakes'>, bots: ReadonlySet<string>) =>
+  !!msg.wakes?.length && msg.wakes.every((agentId) => bots.has(agentId))

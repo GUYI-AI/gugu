@@ -45,7 +45,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   // gugu-dev#2745 A bot removed from this group can only come back here (外部接入); one waiting for approval is not removed.
   const { bots } = useGroupBots(chatId)
   const removedBots = useMemo(() => new Map((bots ?? []).filter((bot) => !bot.seated && !bot.pending).map((bot) => [bot.id, bot])), [bots])
-  const returningBots = useMemo(() => new Set(removedBots.keys()), [removedBots])
+  const returningBots = useMemo(() => new Map([...removedBots].map(([id, bot]) => [id, bot.origin])), [removedBots])
 
   const add = async (ids: string[]): Promise<string[] | void> => {
     setBusy(true)
@@ -82,7 +82,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   // Not read yet: an agent's line is a placeholder, ❌ its usual line that then turns into「审批中」.
   const botNote = (id: string) => {
     const bot = removedBots.get(id)
-    return bot ? [bot.origin, groupBotPollLine(t, bot, Date.now())].filter(Boolean).join(' · ') : undefined
+    return bot ? groupBotPollLine(t, bot, Date.now()) : undefined
   }
   const agentNote = (id: string) => botNote(id) ?? (requests.state === 'unknown' ? <Unknown className="w-16" />
     : requests.state !== 'value' ? undefined

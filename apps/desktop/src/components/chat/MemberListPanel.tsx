@@ -149,7 +149,7 @@ function ListenModeToggle({
         onClick={editable ? (event) => { event.stopPropagation(); onChange?.(next) } : undefined}
         style={listenModeToggleStyle(editable)}
       >
-        {bot ? t(value === 'passive' ? 'group.bots.listenPassiveShort' : 'group.bots.listenActiveShort')
+        {bot ? t(value === 'passive' ? 'group.bots.listenPassive' : 'group.bots.listenActive')
           : t(value === 'passive' ? 'profile.listenModes.passive' : 'profile.listenModes.proactive', { ns: 'contacts' })}
       </Button>
     </Hint>

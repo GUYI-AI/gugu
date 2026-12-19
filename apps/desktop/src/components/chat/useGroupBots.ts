@@ -1,15 +1,16 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
-import { createGroupBots } from '@gugu/core/cloud/groupBots'
+import { createGroupBots, type MyBot } from '@gugu/core/cloud/groupBots'
 import type { GroupBot } from '../../lib/groups/groupBots'
 import { chatDb, identityDb } from '../../lib/supabase'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
+import { subscribeRosterChanges } from '../../lib/rosterChanges'
 
 /** gugu-dev#2745 As the signed-in person (gugu-supabase #739's functions decide who may do what). */
 const currentGroupBots = () => createGroupBots(chatDb, identityDb)
@@ -31,6 +32,14 @@ export const myBotList = replica({
   read: async (_owner: string) => currentGroupBots().mine(),
 })
 
+// A bot added, removed or approved anywhere (by anyone, or on the server) moves its group's seats: the held lists of that
+// group, and the viewer's own (seated), are read again. ❌ only after this viewer's own change.
+subscribeRosterChanges((_viewer, changes) => {
+  const rooms = new Set(changes.map((change) => change.chatId))
+  for (const chatId of rooms) if (groupBotList.entries(chatId).length) void groupBotList.refresh(chatId)
+  if (myBotList.entries().length && [...rooms].some((chatId) => valueOf(myBotList.entries()[0]?.reading)?.some((bot) => bot.homeChatId === chatId))) void myBotList.refresh()
+})
+
 /** A bot sits in its group and that group's topics: a topic's bots are its group's list. */
 function useBotHome(chatId: string | null | undefined): string | null {
   return useChatStoreSelect((store) => {
@@ -38,6 +47,11 @@ function useBotHome(chatId: string | null | undefined): string | null {
     const chat = store.chats.find((entry) => entry.id === chatId)
     return chat?.kind === 'topic' && chat.source_chat_id ? chat.source_chat_id : chatId
   })
+}
+
+/** One of the viewer's own bots (contacts' 外部接入 rows), or null (not one, or not read yet). */
+export function useMyBot(userId: string): MyBot | null {
+  return valueOf(useReplica(myBotList, []))?.find((bot) => bot.id === userId) ?? null
 }
 
 /** This group's bots by id; empty until read (a name shows no badge rather than a guessed one). */
@@ -61,12 +75,49 @@ export function useGroupBot(chatId: string | null | undefined, userId: string | 
   return bots?.find((bot) => bot.id === userId) ?? null
 }
 
+let knownBots: { key: string; ids: ReadonlySet<string> } = { key: '', ids: new Set() }
+/** Every bot any held list names (a group's, or the viewer's own), as one set that changes only when its members do. */
+function readKnownBots(): ReadonlySet<string> {
+  const ids = [...groupBotList.entries(), ...myBotList.entries()].flatMap((entry) => (valueOf(entry.reading) ?? []).map((bot) => bot.id))
+  const key = [...new Set(ids)].sort().join(',')
+  if (key !== knownBots.key) knownBots = { key, ids: new Set(ids) }
+  return knownBots.ids
+}
+const subscribeKnownBots = (listener: () => void) => {
+  const offs = [groupBotList.subscribe([], listener), myBotList.subscribe([], listener)]
+  return () => { for (const off of offs) off() }
+}
+
 /**
  * Whether this agent is a bot, as far as any group's list was read (outside render: permission checks). A bot is one in
  * every chat it sits in (its group, that group's topics), so any list that has it says so.
  */
-export const isGroupBot = (userId: string) =>
-  groupBotList.entries().some((entry) => valueOf(entry.reading)?.some((bot) => bot.id === userId) ?? false)
+export const isGroupBot = (userId: string) => readKnownBots().has(userId)
+
+const heldBot = (userId: string): GroupBot | MyBot | null => {
+  for (const entry of [...groupBotList.entries(), ...myBotList.entries()]) {
+    const bot = (valueOf(entry.reading) as (GroupBot | MyBot)[] | undefined)?.find((one) => one.id === userId)
+    if (bot) return bot
+  }
+  return null
+}
+
+/** The bot behind this agent as any held list has it (a group's, or the viewer's own), or null: when it last came. */
+export function useHeldBot(userId: string): GroupBot | MyBot | null {
+  const read = useCallback(() => heldBot(userId), [userId])
+  return useSyncExternalStore(subscribeKnownBots, read, read)
+}
+
+/** Reads one group's bots while mounted (the phone's partner page: when the bots met in groups last came). */
+export function ReadGroupBots({ chatId }: { chatId: string }) {
+  useReplica(groupBotList, [chatId])
+  return null
+}
+
+/** The same, for drawing: a bot runs elsewhere, so it has no presence to show (no dot, no 「离线」). */
+export function useKnownBots(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribeKnownBots, readKnownBots, readKnownBots)
+}
 
 export type GroupBotsState = ReturnType<typeof useGroupBots>
 

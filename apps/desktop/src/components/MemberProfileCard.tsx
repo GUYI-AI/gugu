@@ -340,8 +340,9 @@ function profileHeader(
         />
       </div>
       <div className={profileHeaderTextClass} style={{ flex: 1, minWidth: 0 }}>
-        {isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}
-        {bot ? <Chip appearance="filled" className="self-start" data-profile-bot-tag="true">{botTag}</Chip> : null}
+        {/* A bot's name is changed on its settings page (gugu-dev#2745); its 机器人 tag sits by the name. */}
+        {bot ? <div className="flex min-w-0 items-center gap-2"><span className={profileNameClass}>{shownName}</span><Chip appearance="filled" className="shrink-0" data-profile-bot-tag="true">{botTag}</Chip></div>
+          : isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}
         {/* One metadata line, the same cells-with-gap idiom as the agent's row in the member list. */}
         {isAgent ? (
           <div data-profile-agent-meta className={profileAgentMetaClass}>
@@ -464,6 +465,8 @@ function profileListenMode(
     <div className={profileListenClass}>
       <div className="flex h-8 items-center gap-3">
         <div className={profileListenLabelClass}>{bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}</div>
+        {/* A bot's 收到什么 is said, not switched, on its card: whoever may change it does so on its settings page. */}
+        {bot ? <span data-profile-bot-receives={member.id}>{rosterUnknown ? <Unknown /> : t(listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive', { ns: 'messaging' })}</span> : (
         <div className={profileListenSegmentClass} role="group" aria-label={listenHeading}>
           {rosterUnknown ? <Unknown /> : LISTEN_MODES.map((mode) => (
             <Hint key={mode} label={t(`group.memberList.listen.${mode}Hint`, { ns: 'messaging' })} side="top">
@@ -475,12 +478,11 @@ function profileListenMode(
                 style={{ cursor: canEditListenMode ? 'pointer' : 'default' }}
                 onClick={canEditListenMode ? () => { void editControls?.onChangeListenMode?.(mode) } : undefined}
               >
-                {bot ? t(mode === 'passive' ? 'group.bots.listenPassiveShort' : 'group.bots.listenActiveShort', { ns: 'messaging' })
-                  : mode === 'passive' ? t('profile.listenModes.passive') : t('profile.listenModes.proactive')}
+                {mode === 'passive' ? t('profile.listenModes.passive') : t('profile.listenModes.proactive')}
               </button>
             </Hint>
           ))}
-        </div>
+        </div>)}
       </div>
       {/* 只接了档位的卡(消息头像 / 话题)没有下面那块管理区,没改成的原因就写在分段下面。 */}
       {!showEdits && editControls?.editError ? (

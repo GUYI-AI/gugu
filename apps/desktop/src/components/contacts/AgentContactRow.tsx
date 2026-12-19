@@ -12,6 +12,10 @@ import { ListRow } from '../ui/ListRow'
 import { SelectionCheckbox } from './ContactSearch'
 import { ContactRowContextMenu, ContactRowDeleteButton, type ContactRowMenuActions } from './ContactRowActions'
 import { ct, rowKeyActivate } from './contactsPanelStyles'
+import { metadataSeparator } from '@/i18n/format'
+import { useHeldBot, useMyBot } from '../chat/useGroupBots'
+import { groupBotPollLine } from '@/lib/groups/groupBots'
+import { useTranslation } from 'react-i18next'
 
 function rowAvatarSize(mobile: boolean, override?: number): number | 'md' | 'sm' {
   return override ?? (mobile ? 'md' : 'sm')
@@ -50,6 +54,10 @@ export const AgentContactRow = memo(function AgentContactRow({
   const { allowsLiveActions } = agentContactPresentation(status)
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   const shownName = useShownAgentName({ name: displayName(contact), createdAt: selectionMode ? undefined : contact.created_at ?? undefined })
+  // gugu-dev#2745 A bot: 「小M · Muse」 (where the viewer's own runs), and when it last came where a status would be.
+  const origin = useMyBot(contact.id)?.origin
+  const bot = useHeldBot(contact.id)
+  const { t: mt } = useTranslation('messaging')
   const menu: ContactRowMenuActions | undefined = removeLabel === undefined ? undefined : {
     removeLabel, contact, isPinned: pinned, notifMuted,
     onStartChat: actions.onStartChat ? () => actions.onStartChat?.(contact) : undefined,
@@ -80,14 +88,15 @@ export const AgentContactRow = memo(function AgentContactRow({
             <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={rowAvatarSize(mobile, avatarSize)} isAgent agentStatus={tone ?? undefined} />
           </>
         }
-        title={shownName}
+        title={origin ? `${shownName}${metadataSeparator()}${origin}` : shownName}
         accessory={
           <>
             {allowsLiveActions && hasProfile(contact) && contact.agent_public ? <Chip>{ct('panel.shared')}</Chip> : null}
           </>
         }
         meta={
-          <span className={agentContactRowStatusClass(tone)}>{statusLabel}</span>
+          bot ? <span className={agentContactRowStatusClass(null)}>{groupBotPollLine(mt, bot, Date.now())}</span>
+            : <span className={agentContactRowStatusClass(tone)}>{statusLabel}</span>
         }
         onClick={activate}
         onKeyDown={rowKeyActivate(activate)}
