@@ -49,7 +49,6 @@ function fakeCloud() {
     from: (table) => {
       let filters = []
       let patch
-      let columns
       let counted = false
       const result = () => {
         if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
@@ -82,7 +81,7 @@ function fakeCloud() {
           else devices.push(structuredClone(row))
           return { data: null, error: null }
         },
-        select: (value) => { columns = value; return query },
+        select: () => query,
         update: (value, options) => { patch = value; counted = options?.count === 'exact'; return query },
         eq: (key, value) => { filters.push([key, value]); return query },
         in: (key, value) => { filters.push([key, value]); return query },
