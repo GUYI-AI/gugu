@@ -305,21 +305,17 @@ it('hiding and showing the window re-styles nothing but what moves', async () =>
 });
 
 
-// @@@shared-beat — every loop of the document is put on the document clock as it starts, whatever created it: a
-// component's own mount path was not enough (running glyphs mounted mid-session kept their own phase).
-it('puts any loop on the document clock the moment it starts, with no component joining it', async () => {
+// @@@shared-beat — a shared-beat loop is put on the document clock as it starts, whatever created it: a component's own
+// mount path was not enough (running glyphs mounted mid-session kept their own phase).
+it('puts a shared-beat loop on the document clock the moment it starts, with no component joining it', async () => {
   isAnimationWindowVisible();
   await new Promise((resolve) => setTimeout(resolve, 300));
-  const style = document.createElement('style');
-  style.textContent = '@keyframes beat-probe { to { transform: translateX(4px); } }';
   const probe = document.createElement('span');
-  probe.textContent = 'beat';
-  document.body.append(style, probe);
-  cleanup.push(() => { style.remove(); probe.remove(); });
-  const started = new Promise((resolve) => probe.addEventListener('animationstart', resolve, { once: true }));
-  probe.style.animation = 'beat-probe 1s steps(4, end) infinite';
-  await started;
-  const [animation] = probe.getAnimations();
+  probe.className = 'gg-running-glyph';
+  probe.innerHTML = '<span class="gg-running-glyph__strip"></span>';
+  document.body.append(probe);
+  cleanup.push(() => probe.remove());
+  const [animation] = await new Promise<Animation[]>((resolve) => probe.addEventListener('animationstart', () => resolve(probe.getAnimations({ subtree: true })), { once: true }));
   expect(Math.abs(Number(animation!.currentTime) - Number(animation!.timeline!.currentTime))).toBeLessThan(50);
 });
 
@@ -335,9 +331,13 @@ it('leaves a one-off animation alone as it starts', async () => {
   cleanup.push(() => { style.remove(); host.remove(); });
   const asked = vi.spyOn(Element.prototype, 'getAnimations');
   cleanup.push(() => asked.mockRestore());
+  // Nor its computed style: each read forced a style recalculation while a reply streamed in a fade per letter.
+  const styled = vi.spyOn(window, 'getComputedStyle');
+  cleanup.push(() => styled.mockRestore());
   let started = 0;
   const all = new Promise<void>((resolve) => host.addEventListener('animationstart', () => { if (++started === 200) resolve(); }));
   for (const span of host.children) (span as HTMLElement).style.animation = 'once-probe 0.2s';
   await all;
   expect(asked).not.toHaveBeenCalled();
+  expect(styled).not.toHaveBeenCalled();
 });
