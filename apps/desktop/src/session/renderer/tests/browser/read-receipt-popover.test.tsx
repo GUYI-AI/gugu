@@ -80,6 +80,16 @@ describe('read receipt list', () => {
     await until('a second press closes it', () => !document.querySelector('[data-testid="profile-card"]'));
   });
 
+  // The phone draws the same list (ChatAreaPanel renders this one popover on both shells) and opens the same card, as a
+  // phone member row does (MemberListPanel): only the card's own layer differs (a bottom sheet, MemberProfileRoot).
+  it('opens the card from a row on the phone too', async () => {
+    await page.viewport(390, 844);
+    await open([member(1)], []);
+    expect(panel()!.getBoundingClientRect().width).toBeLessThanOrEqual(304);
+    panel()!.querySelector<HTMLElement>('[data-receipt-member="m1"]')!.click();
+    await until('the card opened on the phone', () => document.querySelector('[data-testid="profile-card"]')?.textContent === 'card m1');
+  });
+
   it('shows one 全部已读 section when nobody is left unread', async () => {
     await open([member(1)], []);
     expect(heads()).toEqual(['全部已读']);
