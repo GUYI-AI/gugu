@@ -28,6 +28,8 @@ export type TimelineEntry = {
   standIn?: { firstMessage: string | null };
   /** Stops keeping the session index current from this timeline (`followSessionIndex`). */
   stopIndex?: () => void;
+  /** Stops the host feeds this timeline follows (inserts, life, settled turns; `live-feed.ts`). */
+  stopLive?: () => void;
   /**
    * A pty session's record as its row named it when this opened, followed when the row moves on (@@@record-moved).
    * Absent: a stand-in, or an ACP session, whose journal names its records.
