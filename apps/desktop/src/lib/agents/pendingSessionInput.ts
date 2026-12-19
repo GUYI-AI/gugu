@@ -1,4 +1,4 @@
-import { inputShown, type PendingPrompt } from '@session-chat/state/pending-prompt'
+import { inputShown, inputTakenOver, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import { type TranscriptTurn } from '@gugu/session-core/acp/client'
 import { i18n } from '@/i18n'
 import { messageForUser } from '../userFacingError'
@@ -55,13 +55,13 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
   // Its sender row ended (the host acknowledged it): on a host that draws it in the timeline the copy holds its place,
-  // receiving, until the timeline shows it. Its host row says nothing of that: it comes by another channel, before the
+  // receiving, until the timeline takes it over (`inputTakenOver`). Its host row says nothing of that: it comes by another channel, before the
   // timeline does, and dropping the copy then leaves its place empty until the timeline arrives. Elsewhere the host's
   // answer was the last word: a message it took at once has no row, and nothing would ever take the copy over.
   const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery
     && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
     ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
-  return prompt && !inputShown(prompt.id, turns) ? prompt : null
+  return prompt && !inputTakenOver(prompt.id, turns) ? prompt : null
 }
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */

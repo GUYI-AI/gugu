@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { HostPendingRow, SessionInput } from '../sessionInput'
 import { activeTurnWithInputs, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
+import { DELIVERY_META } from '@gugu/session-core/session-record/contract'
+import { insertTurnId } from '@gugu/session-core/session-record/inserts'
 import { projectSenderSessionInputs, projectSessionPendingInput, senderInputDelivery } from './pendingSessionInput'
 
 const input = (id: string, extra: Partial<SessionInput> = {}): SessionInput => ({
@@ -34,39 +36,65 @@ describe('senderInputDelivery', () => {
   })
 })
 
-// On a host that draws the messages it holds in its timeline, its life row names an input before the timeline shows it:
-// they come by two channels. The sender's copy holds the input's place until the timeline shows it, so the input is one
-// row all along (none in between: the transcript scrolled back and forth by its height on every send).
+// On a host that draws the messages it holds in its timeline, its life row names an input before the timeline shows it
+// (they come by two channels), and the timeline shows it in its own insert turn before the agent's turn starts. The
+// sender's copy holds the input's place until the agent's turn takes it over, or the host settles it where no run
+// follows, so the message is one row and the turn it starts one process row all along (none in between: the transcript
+// scrolled back and forth by their height on every send).
 describe('an input handed from its sender\'s copy to a host that draws it in the timeline', () => {
   const sent: PendingPrompt = { id: 'm1', text: 'hello', sentAt: 1, held: true, delivery: { state: 'sending' } }
   const hostRow = { messageId: 'm1' } as HostPendingRow
-  const echo: TranscriptTurn = { id: 'insert:m1', seq: 3, initiator: 'user', items: [
-    { kind: 'message', id: 'm1', seq: 0, role: 'user', text: 'hello', _meta: { guguClientMessageId: 'm1' } }] } as TranscriptTurn
-  const rows = (committed: TranscriptTurn[], copy: PendingPrompt | null) => [...committed, activeTurnWithInputs(null, copy, [], committed)]
-    .flatMap(turn => turn?.items ?? []).filter(item => item.kind === 'message' && item.role === 'user' && item.id === 'm1').length
+  const asked = (delivery?: object) => ({ kind: 'message', id: 'm1', seq: 0, role: 'user', text: 'hello',
+    _meta: { guguClientMessageId: 'm1', ...(delivery ? { [DELIVERY_META]: delivery } : {}) } })
+  /** The timeline's own turn for the input, before the agent's turn has it. */
+  const inserted = (delivery: object = { state: 'receiving' }): TranscriptTurn =>
+    ({ id: insertTurnId('m1'), seq: 3, initiator: 'user', items: [asked(delivery)] }) as TranscriptTurn
+  /** The agent's turn that took it. */
+  const running: TranscriptTurn = { id: 'turn-4', seq: 4, initiator: 'user', items: [asked()] } as TranscriptTurn
+  /** How the transcript draws the input: its message rows, and the live turn (with its process row) beside history. */
+  const drawn = (committed: TranscriptTurn[], active: TranscriptTurn | null, copy: PendingPrompt | null) => {
+    const live = activeTurnWithInputs(active, copy, [], committed)
+    const messages = [...committed, ...(live ? [live] : [])].flatMap(turn => turn.items)
+      .filter(item => item.kind === 'message' && item.role === 'user' && item.id === 'm1').length
+    return { messages, processRows: live ? 1 : 0 }
+  }
+  const step = (copy: PendingPrompt | null, host: HostPendingRow[], committed: TranscriptTurn[], active: TranscriptTurn | null) =>
+    projectSessionPendingInput(copy, [], host, [...committed, ...(active ? [active] : [])], true)
+  const once = { messages: 1, processRows: 1 }
 
-  it('keeps the copy once its host row names it, until the timeline shows it, one row at each step', () => {
-    // Acknowledged: the sender row is gone, the host row not here yet.
-    const acked = projectSessionPendingInput(sent, [], [], [], true)
+  it('keeps the copy until the agent\'s turn takes the input over, one message and one process row at each step', () => {
+    const acked = step(sent, [], [], null)
     expect(acked).toMatchObject({ id: 'm1', delivery: { state: 'receiving' } })
-    expect(rows([], acked)).toBe(1)
+    expect(drawn([], null, acked)).toEqual(once)
     // The host row names it; the timeline has not shown it.
-    const named = projectSessionPendingInput(acked, [], [hostRow], [], true)
-    expect(named).toMatchObject({ id: 'm1', delivery: { state: 'receiving' } })
-    expect(rows([], named)).toBe(1)
-    // The timeline shows it: within the read that brings it the copy still stands, drawn once, then goes.
-    expect(rows([echo], named)).toBe(1)
-    const gone = projectSessionPendingInput(named, [], [hostRow], [echo], true)
+    const named = step(acked, [hostRow], [], null)
+    expect(named?.id).toBe('m1')
+    expect(drawn([], null, named)).toEqual(once)
+    // The timeline shows it in its insert turn: the copy stays for the process row only.
+    const echoed = step(named, [hostRow], [inserted()], null)
+    expect(echoed?.id).toBe('m1')
+    expect(drawn([inserted()], null, echoed)).toEqual(once)
+    // The agent's turn has it: within the read that brings it the copy still stands, drawn once, then goes.
+    expect(drawn([], running, echoed)).toEqual(once)
+    const gone = step(echoed, [], [], running)
     expect(gone).toBeNull()
-    expect(rows([echo], gone)).toBe(1)
+    expect(drawn([], running, gone)).toEqual(once)
+  })
+
+  it.each([
+    ['failed', { state: 'failed', resendable: true, failure: 'refused' }],
+    ['unknown', { state: 'unknown', resendable: false, failure: null }],
+    ['held for the person\'s choice', { state: 'awaiting-choice' }],
+  ])('lets the copy go when the host settles it %s, where no run follows', (_name, delivery) => {
+    expect(step({ ...sent, delivery: { state: 'receiving' } }, [hostRow], [inserted(delivery)], null)).toBeNull()
   })
 
   it('keeps the copy, once, while the timeline does not come', () => {
     let copy: PendingPrompt | null = sent
     for (const host of [[], [hostRow], [hostRow], [], []]) {
-      copy = projectSessionPendingInput(copy, [], host, [], true)
+      copy = step(copy, host, [], null)
       expect(copy?.id).toBe('m1')
-      expect(rows([], copy)).toBe(1)
+      expect(drawn([], null, copy)).toEqual(once)
     }
   })
 
