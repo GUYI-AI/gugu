@@ -3,20 +3,35 @@ import { createParseCaches } from '@session-chat/core/caches';
 import { blocksPlainText } from './markdown/plain-text';
 import { expect, it } from 'vitest';
 
-it('keeps the parsed blocks of the messages read most recently, a bounded number of them', () => {
+it('keeps the parsed blocks of the rows in the window, and of what was parsed since the last trim', () => {
   const caches = createParseCaches();
   const onScreen = caches.parseBlocks('m0', 'a message on screen');
+  const plan = caches.parseBlocks('m0:plan', 'its plan');
+  const part = caches.parseBlocks('m2', 'a message drawn in parts');
   const scrolledPast = caches.parseBlocks('m1', 'a message scrolled past');
-  for (let i = 2; i < 2000; i += 1) {
-    caches.parseBlocks(`m${i}`, `message ${i}`);
-    // A message on screen is read on every render: it stays, with the same blocks.
-    if (i % 100 === 0) expect(caches.parseBlocks('m0', 'a message on screen')).toBe(onScreen);
-  }
+  // A row's parts (`m2:batch-1`) and a row's roles (`m0:plan`) count as the row.
+  const window = new Set(['m0', 'm2:batch-1']);
+  caches.retainBlocks(window);
+  // Parsed since the last trim: still kept once.
+  expect(caches.readBlocks('m1', 'a message scrolled past')).toBe(scrolledPast);
+  caches.retainBlocks(window);
   expect(caches.parseBlocks('m0', 'a message on screen')).toBe(onScreen);
-  // One read long ago is parsed again when it comes back: equal blocks, not the ones kept before.
+  expect(caches.parseBlocks('m0:plan', 'its plan')).toBe(plan);
+  expect(caches.parseBlocks('m2', 'a message drawn in parts')).toBe(part);
+  // Off the window it is parsed again when it comes back: equal blocks, not the ones kept before.
   const again = caches.parseBlocks('m1', 'a message scrolled past');
   expect(again).not.toBe(scrolledPast);
   expect(again).toEqual(scrolledPast);
+});
+
+it('reads a row without keeping it', () => {
+  const caches = createParseCaches();
+  const read = caches.readBlocks('m0', 'a row read by find');
+  expect(caches.readBlocks('m0', 'a row read by find')).not.toBe(read);
+  expect(caches.readBlocks('m0', 'a row read by find')).toEqual(read);
+  // A kept row is read as it is kept.
+  const kept = caches.parseBlocks('m0', 'a row read by find');
+  expect(caches.readBlocks('m0', 'a row read by find')).toBe(kept);
 });
 
 it('shares the growing parse across measurement, painting and reading until the source changes', () => {

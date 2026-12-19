@@ -15,7 +15,7 @@
  *   SUPPORTED_LANGS etc.         — immutable constants.
  *
  * Moved to per-instance (this file):
- *   blockCache       — string-keyed by messageId; unbounded; conflict vector.
+ *   blockCache       — string-keyed by messageId; holds the rows in the list's window (retainBlocks).
  *   highlightCache   — content-keyed; bounded LRU 200, but leaked across instances.
  *   diffCache        — content-keyed; bounded LRU 100, but leaked across instances.
  *
@@ -219,8 +219,15 @@ export type ParseCaches = {
   /** Per-segment native scroll intent; survives virtual-row unmounts and view remounts. */
   processScrollPositions: Map<string, { top: number; atEnd: boolean }>;
 
-  /** Parse markdown into a Block[] with identity-stable caching per messageId. */
+  /** Parse markdown into a Block[] with identity-stable caching per messageId, kept while its row is in the window. */
   parseBlocks(id: string, markdown: string): Block[];
+  /** The kept blocks when they are current, else a parse that is not kept: for reading every row (find). */
+  readBlocks(id: string, markdown: string): Block[];
+  /**
+   * Keep the parsed blocks of the rows in the list's window (`window`: their item ids) and of what was parsed since
+   * the last call; drop the rest. Off the window a row keeps only its height, and parses again when it comes back.
+   */
+  retainBlocks(window: ReadonlySet<string>): void;
   /**
    * Incremental streaming parse. Reads of the same revision share the result.
    *
@@ -262,8 +269,6 @@ const HIGHLIGHT_CACHE_MAX = 200;
 const DIFF_CACHE_MAX = 100;
 const MERMAID_CACHE_MAX = 100;
 const HTML_RENDER_HEIGHTS_MAX = 200;
-// Messages whose parsed blocks are kept: far more than a screen shows, far fewer than a long chat holds.
-const BLOCK_CACHE_MAX = 500;
 
 // ── createSharedCaches ────────────────────────────────────────────────────────
 //
@@ -394,9 +399,14 @@ export function createParseCaches(
   /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
   fileLinks?: () => FileLinkReadings
 ): ParseCaches {
-  // Block parse cache — keyed by messageId and the readings of the files its text links, the most recently read last;
-  // the oldest go past BLOCK_CACHE_MAX.
-  const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
+  // Block parse cache — keyed by messageId and the readings of the files its text links. It holds the rows in the
+  // list's window and what was parsed since the last `retainBlocks` (`used`): a chat's memory follows what is on
+  // screen, not how long the chat is.
+  const blockCache = new Map<string, { text: string; files: string; blocks: Block[]; used: boolean }>();
+  const current = (id: string, markdown: string, files: FileLinkReadings | undefined) => {
+    const hit = blockCache.get(id);
+    return hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files) ? hit : undefined;
+  };
 
   // Streaming records live only while their message belongs to the active turn.
   const streamCache = new Map<string, StreamingRecord>();
@@ -409,15 +419,33 @@ export function createParseCaches(
       streamCache.delete(id);
       // A text linking chat files is built with what the host read of them: a new reading of one of them builds it again.
       const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
-      const hit = blockCache.get(id);
-      blockCache.delete(id);
-      if (hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files)) {
-        blockCache.set(id, hit);
+      const hit = current(id, markdown, files);
+      if (hit) {
+        hit.used = true;
         return hit.blocks;
       }
       const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
-      lruSet(blockCache, id, { text: markdown, files: readingsKey(blocks, files), blocks }, BLOCK_CACHE_MAX);
+      blockCache.set(id, { text: markdown, files: readingsKey(blocks, files), blocks, used: true });
       return blocks;
+    },
+
+    readBlocks(id, markdown) {
+      const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
+      return current(id, markdown, files)?.blocks ?? parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
+    },
+
+    retainBlocks(window) {
+      // A row's item id can carry a part (`<id>:batch-1`) and a key a role (`<id>:plan`): either side's prefix matches.
+      const ids = new Set<string>();
+      for (const id of window) for (let at = id.length; at > 0; at = id.lastIndexOf(':', at - 1)) ids.add(id.slice(0, at));
+      const inWindow = (key: string) => {
+        for (let at = key.length; at > 0; at = key.lastIndexOf(':', at - 1)) if (ids.has(key.slice(0, at))) return true;
+        return false;
+      };
+      for (const [key, entry] of blockCache) {
+        if (entry.used || inWindow(key)) entry.used = false;
+        else blockCache.delete(key);
+      }
     },
 
     retainStreams(ids) {

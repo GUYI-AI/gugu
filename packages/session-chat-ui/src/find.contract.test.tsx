@@ -67,7 +67,7 @@ async function mount(turns: TranscriptTurn[]) {
     view.dispose();
     host.remove();
   };
-  return { view, scroller, row, dispose };
+  return { view, state, scroller, row, dispose };
 }
 
 function expectInside(inner: DOMRect, outer: DOMRect, what: string) {
@@ -122,6 +122,25 @@ describe('ChatView find', () => {
       while (output && output !== e1 && !scrolls(output)) output = output.parentElement;
       expect(output && output !== e1 ? output.scrollTop : 0, 'the output window scrolled').toBeGreaterThan(0);
       expectInside(hit, (output as HTMLElement).getBoundingClientRect(), 'inside the output window');
+    } finally {
+      m.dispose();
+    }
+  });
+
+  it('finds a reply far outside the window without keeping the blocks of the rows it reads', async () => {
+    const early = turn('tf', [msg('uf', 'user', 'Tell me a story'), msg('af', 'assistant', `Once upon a time, **${NEEDLE}** woke up.`)]);
+    const m = await mount([early, ...FILLER]);
+    const kept = (id: string, text: string) => m.state.parseCaches.readBlocks(id, text) === m.state.parseCaches.readBlocks(id, text);
+    try {
+      // The parse cache holds the rows in the window: the latest reply, not the first one.
+      expect(kept('a60', 'Answer 60.')).toBe(true);
+      expect(kept('af', early.items[1]!.text)).toBe(false);
+
+      expect(m.view.find(NEEDLE)).toEqual({ currentIndex: 1, total: 1 });
+      // Reading every row for the query kept none of them.
+      expect(kept('a30', 'Answer 30.')).toBe(false);
+      await until('the far reply is highlighted', highlightedRow, (id) => id === 'af');
+      expect(highlighted()?.toString()).toBe(NEEDLE);
     } finally {
       m.dispose();
     }
