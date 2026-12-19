@@ -614,3 +614,11 @@ SOFTWARE.
 - Sources: [Microsoft Fluent animated emoji](https://github.com/microsoft/fluentui-emoji-animated/tree/daa0365c09795789ed2bc6e8b228c97736cb6669) and [Microsoft Fluent 3D emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc) for static-only glyphs. Both carry the same MIT notice.
 - Gugu bundles a curated set of resized static and animated WebP files derived from those assets.
 - MIT license and copyright: [public/licenses/fluent-emoji.MIT.txt](public/licenses/fluent-emoji.MIT.txt), included with the packaged renderer.
+
+## sharp and libvips
+
+Gugu Server uses [sharp](https://github.com/lovell/sharp) (Apache-2.0) for image
+previews. Its native module dynamically links to the unmodified upstream
+libvips shared library (LGPL-3.0-or-later). The server archive includes the
+[license texts and source instructions](scripts/gugu-server/licenses/libvips/README.md)
+under `licenses/libvips/`.
