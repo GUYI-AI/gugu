@@ -41,6 +41,7 @@ import { unified, type PluggableList } from 'unified';
 import { fenceClosed, HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '../html-render/page';
 import type { Block, BlockId, HtmlBlock } from './document';
 import type { MdastMention } from './mdast-mention';
+import { inferCodeLanguage } from './code-language';
 
 /**
  * The transcript shows chat messages (delivered IM, the user's prompts) next to agent replies, so it reads with
@@ -419,7 +420,12 @@ function dressPre(pre: Element, body: { figures: readonly FigureKind[]; frontmat
   }
   const pairs = body?.frontmatter && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
   if (pairs) return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
-  return codeFigure({ ...pre, properties }, lang, line);
+  if (lang) return codeFigure({ ...pre, properties }, lang, line);
+  // A fence naming no language: its head says the one its text reads as, and the code is coloured as that language.
+  const inferred = inferCodeLanguage(textOf(code));
+  if (inferred === 'text') return codeFigure({ ...pre, properties }, inferred, line);
+  const named = { ...code, properties: { ...code.properties, className: [...((code.properties.className as string[] | undefined) ?? []), `language-${inferred}`] } };
+  return codeFigure({ ...pre, properties, children: pre.children.map((child) => child === code ? named : child) }, inferred, line);
 }
 
 export type FigureKind = 'mermaid' | 'svg' | 'html-render';
@@ -437,7 +443,7 @@ function figureOf(pre: Element): Figure | null {
   return kind === HTML_RENDER_LANGUAGE && new TextEncoder().encode(source).length > HTML_RENDER_MAX_BYTES ? null : { kind, source };
 }
 
-/** A code block as every surface paints it: its language and a copy button (`data-gg-copy`, which the surface answers) above its `pre`. */
+/** A code block as every surface paints it: its language (`inferCodeLanguage` when its fence names none) and a copy button (`data-gg-copy`, which the surface answers) above its `pre`. */
 function codeFigure(pre: Element, lang: string, properties: Element['properties'] = {}): Element {
   const head = element('div', { className: ['gg-md-code-head'] }, [
     element('span', {}, lang ? [{ type: 'text', value: lang }] : []),
