@@ -61,6 +61,7 @@ import {
 import type { AgentStatusReading } from '../shared/agentStatus'
 import type { AgentRuntimeStateWrite } from './agentRuntimeStateReporter'
 import type { DeviceKind } from './deviceHostInfo'
+import type { PublishedDeviceRows } from './deviceRegistration'
 import { parseAgentPresencePayload } from './agentPresenceProtocol'
 import type { RemovedSessionIdentity } from '../shared/sessionArchival'
 import { isDeviceRemovedError } from './devices'
@@ -369,7 +370,7 @@ class DeviceRuntimeLoop {
   private activeTick: Promise<DeviceRuntimeHostTickResult> | null = null
   private activeTickAbortController: AbortController | null = null
   private readonly heartbeatFlights = new Map<string, Promise<void>>()
-  private readonly publishedCapabilities = new Map<string, string>()
+  private readonly publishedDeviceRows: PublishedDeviceRows = new Map()
   private lastHeartbeatAt: number | null = null
   // 心跳诊断(只记日志,不改行为):上一次心跳**成功落库**的时刻,和心跳定时器下一拍该在何时触发。
   // 用来区分「进程卡住(定时器晚到)」「心跳没发出 / 没写成(两次落库间隔过长)」「写被吞(0 行,见 syncDeviceHeartbeat)」。
@@ -546,7 +547,7 @@ class DeviceRuntimeLoop {
       this.lastLeaseRenewAt = null
       this.lastLegacyCleanupAt = null
       this.lastDeviceId = null
-      this.publishedCapabilities.clear()
+      this.publishedDeviceRows.clear()
       // #3961 —— 上一个身份「已发布过什么」不属于下一个人:留着会让新 owner 的第一轮对账把旧账当成现状
       // (该写的不写、不该写的写)。与上面那批 latch 同一处重置。
       this.publishedActivity.clear()
@@ -640,7 +641,7 @@ class DeviceRuntimeLoop {
   private writeHeartbeatSingleFlight(client: DeviceHeartbeatTableClient, heartbeatOptions: DeviceHeartbeatOptions): Promise<void> {
     const active = this.heartbeatFlights.get(heartbeatOptions.userId)
     if (active) return active
-    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedCapabilities).then(this.noteHeartbeatLanded).catch((error: unknown) => {
+    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedDeviceRows).then(this.noteHeartbeatLanded).catch((error: unknown) => {
       this.noteDeviceRegistrationFailure(error)
       throw error
     }).finally(() => {
