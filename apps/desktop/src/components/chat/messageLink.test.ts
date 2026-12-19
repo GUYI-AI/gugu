@@ -14,12 +14,12 @@ vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
   return { ...actual, platform: { ...actual.platform, kind: 'electron' } }
 })
-const { openPath, notify } = vi.hoisted(() => ({ openPath: vi.fn(), notify: vi.fn() }))
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openPath, showItemInFolder: vi.fn() } } }))
+const { openPath, openIn, notify } = vi.hoisted(() => ({ openPath: vi.fn(), openIn: vi.fn(), notify: vi.fn() }))
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openPath, openIn, showItemInFolder: vi.fn() } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }))
 
-const { placedFile, senderFilePlace } = await import('./messageLink')
+const { messageLinkActions, placedFile, senderFilePlace } = await import('./messageLink')
 const { openPathWithFailureToast } = await import('@renderer/lib/local-file-actions')
 
 afterEach(() => { directory.devices = []; directory.live = {}; directory.rows = []; vi.clearAllMocks() })
@@ -54,4 +54,19 @@ it('offers the default app, not Finder, for a file in a working copy outside hom
   expect(placedFile(place, '/Users/me/clip.mp4')).toEqual({ path: '/Users/me/clip.mp4', reveal: true, openWithApp: true })
   expect(placedFile(place, '/srv/elsewhere.txt')).toMatchObject({ reveal: false, openWithApp: false })
   expect(placedFile({ ...place, local: false }, 'src/a.txt')).toMatchObject({ reveal: false, openWithApp: false })
+})
+
+it('offers the file manager for a file: link in the message menu, without asking where its sender runs', async () => {
+  const link = document.createElement('a')
+  link.setAttribute('href', 'file:///Applications/')
+  const placeOf = vi.fn(() => null)
+  const copy = vi.fn()
+  const actions = messageLinkActions(link, placeOf, copy, work => work)
+  expect(placeOf).not.toHaveBeenCalled()
+  expect(actions.linkKind).toBe('path')
+  actions.onCopyLink?.()
+  expect(copy).toHaveBeenCalledWith('/Applications')
+  openIn.mockResolvedValue({ success: true })
+  actions.onRevealLink?.()
+  await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith({ app: 'finder', path: '/Applications' }))
 })

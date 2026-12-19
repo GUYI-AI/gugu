@@ -91,7 +91,7 @@ function predictOutcome(href: string): string {
   const cls = classifyFileLink(href)
   if (cls.kind === 'external') {
     if (/^https?:/i.test(href)) return 'external→默认浏览器打开(实测 mac/win ✅)'
-    if (/^file:/i.test(href)) return 'external(别的电脑上的 file://)→toast 打不开'
+    if (/^file:/i.test(href)) return 'file: URL → 宿主的 onOpenLink(followLink)→本机文件管理器 / 不在本机提示'
     return 'external→默认导航'
   }
   if (cls.kind === 'group-file') return 'group-file→onOpenGroupFile,在它的群里打开(摩擦单 F10)'
@@ -147,7 +147,7 @@ const MATRIX: Row[] = [
   { id: 'tilde-file', md: '[tilde b.md](~/gugu-linktest/b.md)' },
   { id: 'file-url', md: '[file url](file:///Users/mac1/gugu-linktest-home/b.md)' },
   // render-verify #172: an agent's `file://` link to a path with Chinese, percent-encoded. Dropped by the sanitizer
-  // before (the link drew with no href and clicked to nothing); now it opens the way the same path without a scheme does.
+  // before (the link drew with no href and clicked to nothing); now it is an anchor the host's link opener takes.
   { id: 'file-url-cjk', md: '[原型-v7.8-逐条回放.html](file:///Users/apple/Documents/gugu/A2A%E6%8A%98%E5%8F%A0-%E5%8E%9F%E5%9E%8B-20261106/%E5%8E%9F%E5%9E%8B-v7.8-%E9%80%90%E6%9D%A1%E5%9B%9E%E6%94%BE.html)' },
   { id: 'file-url-other-host', md: '[share](file://nas/share/a.md)' },
   // What editors and `pathlib.as_uri()` write: every reserved character escaped, a drive's colon too.
@@ -235,16 +235,13 @@ describe('link-sim', () => {
     }
     // href 经 remark-rehype 百分号编码(与 React 面同一条出口);点开的路径必须还原出空格与中文
     expect(opened.map((o) => o.path)).toContainEqual(expect.stringContaining('咕咕 Beta'))
-    // A `file://` URL on this computer is a path: an anchor, a file link, opened at the decoded path.
-    for (const id of ['file-url', 'file-url-cjk']) {
+    // A `file:` URL is an anchor, but not a working-copy path: the host's link opener shows it on the computer it is
+    // clicked on (`followLink`), so it is never opened in the sender's task.
+    for (const id of ['file-url', 'file-url-cjk', 'file-url-other-host', 'file-url-escaped']) {
       expect(byId.get(id)?.anchors, `${id} should be an anchor`).toBe(1)
-      expect(byId.get(id)?.classification, `${id} must classify as a file path`).toBe('workspace-file')
+      expect(byId.get(id)?.classification, `${id} is not a working-copy path`).toBe('external')
     }
-    expect(opened.map((o) => o.path)).toContain('/Users/mac1/gugu-linktest-home/b.md')
-    expect(opened.map((o) => o.path)).toContain('/Users/apple/Documents/gugu/A2A折叠-原型-20261106/原型-v7.8-逐条回放.html')
-    // One naming another computer is not a path here.
-    expect(byId.get('file-url-other-host')?.classification).toBe('external')
-    expect(opened.map((o) => o.path)).toContain('c:/Users/me/a,b.md')
+    expect(opened.some((o) => o.path.includes('gugu-linktest-home/b.md') || o.path.includes('a,b.md'))).toBe(false)
   })
 
   it('says a link whose address the sanitizer removed cannot be opened, instead of dropping its click', async () => {
