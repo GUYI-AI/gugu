@@ -169,7 +169,7 @@ function MemberRow({
   statusBadge?: AgentDisplayStatus
   metaCells?: ReactNode
   trailing?: ReactNode
-  /** 群:这一行是资料卡的 Trigger(再点同一行就关;开着时行是选中色)。话题没有这一格。 */
+  /** 这一行是资料卡的 Trigger(再点同一行就关;开着时行是选中色),群和话题都是。没有资料(名册里这个人的身份还没到)时为 null:普通行。 */
   profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null
   actions?: ReactNode
 }) {
@@ -195,11 +195,11 @@ function MemberRow({
       trailing={trailing}
     />
   )
-  // 群:这一行就是资料卡的 Trigger(开着时 Base UI 挂 data-popup-open,.gg-row 给它选中色);几何仍是 ListRow 那一套。
+  // 这一行就是资料卡的 Trigger(开着时 Base UI 挂 data-popup-open,.gg-row 给它选中色);几何仍是 ListRow 那一套。
   return profile
     ? <Popover.Trigger handle={profile.handle} payload={profile.payload} nativeButton={false}
         render={<div {...rowData} className="gg-list-row gg-row group/member-row" />}>{content}</Popover.Trigger>
-    : <div {...rowData} className="gg-list-row">{content}</div>
+    : <div {...rowData} className="gg-list-row" data-static="">{content}</div>
 }
 
 function joinMeta(cells: ReactNode[]): ReactNode {

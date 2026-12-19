@@ -2086,6 +2086,7 @@ body.barcode-scanner-active #root {
   user-select: none;
   position: relative;
 }
+.gg-list-row[data-static] { cursor: default; } /* 行本身不是入口(按钮在行里,或者这一行没有可打开的东西):不给手形。❌ 工具类 cursor-default:这条规则不分层,压过 @layer utilities,写了也还是手形。 */
 .gg-list-row[data-mobile] { padding: 8px; gap: 16px; } /* 手机:列表容器 8 + 行 8 = 头像左边 16;头像到文字 16(v7.12,owner 10-26) */
 /* #7333 导航行(侧栏、设置左栏):胶囊。普通列表行(联系人、成员)不挂这个变体,保持控件档圆角。 */
 .gg-list-row[data-variant='nav'] { border-radius: var(--radius-capsule); padding-inline: var(--spacing-md); }
