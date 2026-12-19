@@ -30,6 +30,9 @@ vi.mock('@/mobile/chat/PhoneRoomMenu', () => ({
     {cloneElement(control, { onClick: () => onOpenChange(!open) })}
     {open ? <section data-sheet onClick={() => onOpenChange(false)}>{children}</section> : null}
   </>,
+  PhoneMenuList: ({ children }: { children: ReactNode }) => children,
+  PhoneMenuState: ({ kind, title, onRetry }: { kind: string; title: string; onRetry?: () => void }) =>
+    <div><span role={kind === 'failed' ? 'alert' : 'status'}>{title}</span>{onRetry && <button onClick={onRetry}>retry</button>}</div>,
   PhoneMenuRows: <T,>({ items, children }: { items: T[]; children: (item: T) => ReactNode }) => items.map(children),
   PhoneAgentMenuItem: ({ name, row, onClick }: { name: string; row: Record<string, string>; onClick: () => void }) => <button {...row} onClick={onClick}>{name}</button>,
 }))
@@ -85,7 +88,7 @@ it('shows a cold topic failure and retries using the existing topic reader', asy
     profileOpener={{ handle: Popover.createHandle<ActiveMemberProfile>() }} />))
   await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')?.click())
   const alert = host.querySelector('[data-sheet] [role=alert]')
-  expect(alert?.textContent).toBe('common.loadFailed')
+  expect(alert?.textContent).toBe('topicsFailed')
   expect(host.querySelector('[data-sheet] [role=status]')).toBeNull()
   await act(async () => alert?.parentElement?.querySelector('button')?.click())
   expect(retryTopics).toHaveBeenCalledOnce()

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ComponentType, type ReactNode } from 'react'
 import { CallBadge } from './CallBadge'
 import { useTranslation } from 'react-i18next'
 import { MessageSquare } from '@/lib/icons'
@@ -6,6 +6,7 @@ import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Chip } from '../ui/Chip'
 import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
+import { PinnedMark } from '../ui/PinnedMark'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
@@ -39,22 +40,30 @@ export type TopicMenuRowModel = { id: string; name: string; chat: ChatItem | nul
  * draw these same rows. The caller gives the rows (the desktop its chat-list topics, the phone every topic the group
  * lists) and their order.
  */
-export function GroupTopicsRows({ topics, currentId, lead, onOpen = openTopicChat }: {
+export function GroupTopicsRows({ topics, currentId, lead, onOpen = openTopicChat, list: List = Fragment, empty }: {
   topics: readonly TopicMenuRowModel[]
   /** The topic the reader is in: its row carries the menu's trailing check. */
   currentId?: string
   /** Rows above the topics (the phone's way back to the group); they go while a search is typed. */
   lead?: ReactNode
   onOpen?: (topicId: string) => void
+  /** Holds the rows apart from the search over them (the phone's drawer scrolls only the rows). */
+  list?: ComponentType<{ children: ReactNode }>
+  /** What stands in for the rows when there are no topics; the menu's own disabled row without it. */
+  empty?: ReactNode
 }) {
   const { t } = useTranslation('messaging')
   const { search, shown } = useMenuSearch(topics, topic => topic.name)
+  const mobile = useMobileShell()
   const chats = topics.flatMap(topic => topic.chat ? [topic.chat] : [])
+  if (topics.length === 0 && !lead && empty) return <>{empty}</>
   return <>
-    {search && <MenuSearch {...search} />}
-    {!search?.value && lead}
-    {shown.map(topic => <TopicMenuRow key={topic.id} topic={topic} chats={chats} checked={currentId === undefined ? undefined : topic.id === currentId} onOpen={onOpen} />)}
-    {topics.length === 0 && <MenuItem disabled><span className="flex flex-col gap-1">{t('history.empty.topics')}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('topic.menu.emptyHint')}</small></span></MenuItem>}
+    {search && <MenuSearch {...search} clearLabel={mobile ? t('chatList.clearSearch') : undefined} />}
+    <List>
+      {!search?.value && lead}
+      {shown.map(topic => <TopicMenuRow key={topic.id} topic={topic} chats={chats} checked={currentId === undefined ? undefined : topic.id === currentId} onOpen={onOpen} />)}
+      {topics.length === 0 && <MenuItem disabled><span className="flex flex-col gap-1">{t('history.empty.topics')}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('topic.menu.emptyHint')}</small></span></MenuItem>}
+    </List>
   </>
 }
 
@@ -89,7 +98,7 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
       run={{ 'mark-read': () => markRead(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<TopicAttention calls={chatAttention(chat).askingYou} unread={chatHasUnread(chat)} latest={chat.latest_call} />} />
+      mark={<>{mobile && pinned && <PinnedMark />}<TopicAttention calls={chatAttention(chat).askingYou} unread={chatHasUnread(chat)} latest={chat.latest_call} /></>} />
     {preview.card}
   </>
 }

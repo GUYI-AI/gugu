@@ -1,23 +1,70 @@
 .gg-phone-room-controls { min-width: 0; }
-/* The composer's bottom drawer (PhoneComposerSheet's look): as wide as the page less 12px a side, its own height
-   (PhoneRoomMenu), the title row fixed over the rows, and only the rows scroll under the search field (@@@phone-room-drawer). */
+/* The compact bottom drawer (tokens.css @@@phone-drawer, PhoneRoomMenu): as wide as the page and flush with its bottom,
+   a height of its own; the head and the search stay, only the rows scroll (@@@phone-room-drawer). */
 .gg-menu.gg-phone-room-menu {
-  display: flex; flex-direction: column; box-sizing: border-box; width: var(--anchor-width); max-height: none;
-  /* Half the page (the App's keyboard never shrinks it), 440px at most: it fits over a phone's keyboard and keeps that
-     height through a search. Only a page the keyboard leaves shorter caps it (the room over its anchor, less 40px). */
-  height: min(440px, 50vh, calc(var(--available-height) - 40px));
-  padding: 0; overflow: hidden; border-radius: 20px; background: var(--muted); transition: translate var(--transition-fast);
+  display: flex; flex-direction: column; box-sizing: border-box; width: var(--anchor-width); min-width: 0; max-width: none; max-height: none;
+  /* About seven rows. Only a page too short for it (the room over its anchor, less 40px) caps it. */
+  height: min(416px, calc(var(--available-height) - 40px));
+  padding: 0; overflow: hidden; border-radius: var(--phone-drawer-radius) var(--phone-drawer-radius) 0 0;
+  background: var(--card); box-shadow: var(--phone-drawer-shadow); transition: translate 340ms var(--phone-drawer-motion);
 }
+/* On the keyboard it may stand a little taller: the keyboard is already over the page it would leave visible. */
+.gg-menu.gg-phone-room-menu[data-keyboard] { height: min(446px, calc(var(--available-height) - 40px)); }
+.gg-menu.gg-phone-room-menu:is([data-starting-style], [data-ending-style]) { opacity: 1; scale: 1; translate: 0 104%; }
 .gg-menu.gg-phone-room-menu[data-dragging] { transition: none; }
-/* The shared sheet header (PhoneBottomSheetHeader) is the swipe area. */
-.gg-phone-room-menu-head { flex: none; touch-action: none; user-select: none; }
-.gg-phone-room-menu-list { --gg-menu-padding: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; padding-top: 0; }
-/* The search row lines up with the rows under it: the magnifier on their icons' left edge, the text on their names'. */
-.gg-phone-room-menu-list > .gg-menu-search { top: 0; margin-top: 0; padding-inline-start: 24px; gap: 12px; }
-/* The magnifier at the size of the rows' icons, not the desktop menu's smaller one. */
-.gg-phone-room-menu-list > .gg-menu-search > svg { flex: none; box-sizing: content-box; width: 16px; height: 16px; padding: 0; }
-.gg-phone-room-shade { position: fixed; inset: 0; background: var(--bg-overlay-soft); }
+.gg-phone-room-shade { position: fixed; inset: 0; background: var(--phone-drawer-shade); transition: opacity 280ms var(--phone-drawer-motion); }
+.gg-phone-room-shade:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+/* On its way out it takes no touch: what a row opened (an agent's card) is already under the finger. */
+.gg-menu.gg-phone-room-menu[data-closed], .gg-phone-room-shade[data-closed] { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .gg-menu.gg-phone-room-menu, .gg-phone-room-shade { transition: none; } }
+/* The whole head is where a finger pulls the drawer down (usePhoneDrawerDrag). One hairline under what stays: the search, else the head. */
+.gg-phone-room-menu-head { flex: none; box-sizing: border-box; height: 44px; touch-action: none; user-select: none; }
+.gg-phone-room-menu-head + .gg-phone-room-menu-list { box-shadow: 0 -.5px 0 var(--border); }
+.gg-phone-room-menu-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px max(16px, env(safe-area-inset-bottom)); scrollbar-width: none; }
+.gg-phone-room-menu[data-keyboard] > .gg-phone-room-menu-list { padding-bottom: 8px; }
+/* The search: a 34px box drawn behind the shared field (MenuSearch), 12px from the sides. */
+.gg-phone-room-menu > .gg-menu-search { position: relative; top: 0; isolation: isolate; flex: none; box-sizing: content-box; height: 34px; gap: 7px; margin: 0; padding: 4px 20px 8px 22px; border-bottom: .5px solid var(--border); }
+.gg-phone-room-menu > .gg-menu-search::before { content: ''; position: absolute; z-index: -1; inset: 4px 12px 8px; border-radius: 11px; background: var(--phone-drawer-field); }
+.gg-phone-room-menu > .gg-menu-search > svg { width: 14px; height: 14px; padding: 0; color: var(--faint-fg); }
+.gg-phone-room-menu > .gg-menu-search > svg * { stroke-width: 2; }
+.gg-phone-room-menu > .gg-menu-search > input { padding: 0; font-size: calc(var(--font-phone-drawer-field) * var(--text-scale, 1)); line-height: calc(18px * var(--text-scale, 1)); }
+.gg-phone-room-menu > .gg-menu-search > input::placeholder { color: var(--faint-fg); }
+.gg-phone-room-menu .gg-icon-btn.gg-menu-search-clear[data-slot='icon-button'] { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--selected); color: var(--muted-fg); }
+.gg-phone-room-menu .gg-icon-btn.gg-menu-search-clear[data-slot='icon-button'] > svg { width: 10px; height: 10px; }
+.gg-phone-room-menu .gg-menu-search-clear > svg * { stroke-width: 2.8; }
+/* Rows: touch height, the product's 14px body; the marks at the end stand 6px apart. */
+:root[data-phone-root] .gg-phone-room-menu .gg-menu-item { min-height: 44px; gap: 10px; padding: 6px 10px; border-radius: 12px; font-size: var(--font-body); line-height: calc(19px * var(--text-scale, 1)); }
+.gg-phone-room-menu .gg-menu-item[aria-checked='true'] { background: var(--selected); }
+.gg-phone-room-menu .gg-menu-item[aria-checked='true'] > .gg-menu-item-label { font-weight: 600; }
+.gg-phone-room-menu .gg-menu-item.gg-phone-menu-back { font-weight: 500; }
+.gg-phone-room-menu .gg-menu-item-icon { width: 24px; height: 24px; flex-basis: 24px; color: var(--muted-fg); }
+.gg-phone-room-menu .gg-menu-item-icon > svg { width: 15px; height: 15px; }
+.gg-phone-room-menu .gg-menu-item-icon > svg > * { stroke-width: 1.8; }
+.gg-phone-room-menu .gg-phone-menu-back .gg-menu-item-icon > svg { width: 16px; height: 16px; }
+.gg-phone-room-menu .gg-menu-item-mark { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 4px; }
+.gg-phone-room-menu .gg-menu-item-mark:empty { display: none; }
+.gg-phone-room-menu .gg-menu-item-check { width: 15px; height: 15px; margin-inline-start: 4px; }
+.gg-phone-room-menu .gg-menu-item-check * { stroke-width: 2.4; }
+.gg-phone-room-menu .gg-menu-item-mark:not(:empty) + .gg-menu-item-check { margin-inline-start: -4px; }
+.gg-phone-room-menu .gg-pinned-mark { color: var(--faint-fg); }
+.gg-phone-room-menu .gg-chip[data-shape='count'] { min-height: 18px; font-size: calc(var(--font-phone-drawer-fine) * var(--text-scale, 1)); line-height: 1; }
+.gg-phone-room-menu .gg-chip[data-shape='dot'] { width: 6px; height: 6px; margin: 0; padding: 0; }
+.gg-phone-room-menu .gg-menu-separator { height: .5px; margin: 4px 10px; }
+.gg-phone-menu-status { color: var(--phone-drawer-status); font-size: calc(var(--font-phone-drawer-status) * var(--text-scale, 1)); line-height: calc(16px * var(--text-scale, 1)); font-weight: 500; white-space: nowrap; }
+/* In place of rows: what it waits for, why there are none, or that there are none (PhoneMenuState); a search that finds nothing. */
+.gg-phone-menu-state, .gg-phone-room-menu > .gg-menu-note {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  height: 100%; min-height: 220px; padding: 24px 24px 36px; text-align: center; color: var(--muted-fg); font-size: var(--font-caption); line-height: calc(17px * var(--text-scale, 1));
+}
+.gg-phone-room-menu > .gg-menu-note { flex: 1; height: auto; min-height: 0; }
+.gg-phone-room-menu > .gg-menu-note + .gg-phone-room-menu-list { display: none; }
+.gg-phone-menu-state > svg { color: var(--faint-fg); }
+.gg-phone-menu-state > small { font-size: inherit; }
+.gg-phone-menu-state[data-kind='empty'] > span { color: var(--fg); font-size: calc(var(--font-phone-drawer-field) * var(--text-scale, 1)); line-height: calc(19px * var(--text-scale, 1)); font-weight: 500; }
+.gg-phone-menu-state > button { position: relative; height: 32px; min-height: 32px; margin-top: 6px; padding: 0 16px; border: .5px solid var(--border-strong); border-radius: var(--radius-capsule); background: var(--selected); font-size: calc(var(--font-phone-drawer-action) * var(--text-scale, 1)); font-weight: 500; }
 /* A row with a long press of its own: the system's long press (callout, text selection) stays out of it. */
 .gg-phone-menu-held { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
 .gg-phone-existing-readonly { color: var(--text-secondary); }
+/* Its face is 32px; the finger has 44. */
+.gg-phone-menu-state > button::after { content: ''; position: absolute; inset: -6px 0; }
