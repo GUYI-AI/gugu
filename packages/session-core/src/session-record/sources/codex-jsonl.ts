@@ -81,6 +81,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
   lineage.add(locator.providerSessionId);
   const root = createJsonlTailSource<Ordinals>(locator, { ...options, tailDriver: 'external' }, {
     name: 'codex',
+    // Which number a change bumps: `turn-fold.ts` @@@version-knobs.
     // 11: a fork reads its parent's prefix (history_base in a plainly named rollout); state saved before that never did.
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).

@@ -58,8 +58,8 @@ export function fail<T>(code: string, message: string): SessionTimelineResult<T>
 }
 
 const opening = new Map<string, Promise<TimelineEntry>>();
-/** 每次整体重置 +1 —— 用来认出「开到一半、代已经翻篇」的那些 timeline。 */
-export let resetGeneration = 0;
+/** 每次整体重置（`beginEntriesReset`）+1 —— 用来认出「开到一半、服务已经重置过」的那些 timeline。不是记录的 epoch，也不是 turn store 的 generation。 */
+export let resetCount = 0;
 
 /** How a failed record source reaches the subscriptions reading it; `subscriptions.ts` registers it (it imports this file, not the other way). */
 let recordFailed: (conversationId: string, error: unknown) => void = () => {};
@@ -166,13 +166,13 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
 
   const factory = timelineFactory;
   // 开到一半被 reset 掉的那一份不许再登记（否则拆完之后又冒出来一个没人拆的实例）。
-  const generation = resetGeneration;
+  const resetAt = resetCount;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
   // The journal made first, in the format the fold reads, and its v1 file converted (@@@convert-before-fold); one out of
   // reach fails the open as a read would.
   const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
+    onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, resetAt, location, row, once));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };
@@ -195,12 +195,12 @@ function retainCachedEntry(entry: TimelineEntry, once: boolean): void {
 function registerOpenedTimeline(
   timeline: Awaited<ReturnType<NonNullable<typeof timelineFactory>>>,
   conversationId: string,
-  generation: number,
+  resetAt: number,
   location: ReturnType<typeof locateRow>,
   row: SessionRow,
   once: boolean,
 ): TimelineEntry {
-  if (generation !== resetGeneration) {
+  if (resetAt !== resetCount) {
     timeline.dispose();
     throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
   }
@@ -285,7 +285,7 @@ export function beginEntriesReset(): void {
   // 存档跟着一起作废:重置意味着「这一层记的东西可能都不作数了」,
   // 留着一份自称还对得上的存档,下次开会话就会拿它去续一段不存在的历史。
   for (const id of entries.keys()) void dropTimelineArchive(id);
-  resetGeneration += 1;
+  resetCount += 1;
   opening.clear();
 }
 

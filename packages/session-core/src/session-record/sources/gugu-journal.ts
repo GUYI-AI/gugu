@@ -27,6 +27,7 @@ export type JournalLine = { id: string; at: number; turn: TranscriptTurn };
 export function createGuguJournalSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
+    // Which number a change bumps: `turn-fold.ts` @@@version-knobs.
     resumeVersion: 2,
     committedLines: true,
     // A session's v2 file is made beside its v1 file on the first write after an upgrade: catching up finds it there.

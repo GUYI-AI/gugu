@@ -49,6 +49,21 @@ import type { JournalMissing, JournalRecord } from './contract';
  * generation of the store.
  */
 
+
+/**
+ * @@@version-knobs - Which number to bump for a change, so a checkpoint saved before it is not read on as if after it.
+ * A mismatch is not an error: what it guards is read again from the start of its file, the whole fold with it.
+ *
+ * | Changed | Bump | Read again |
+ * |---------|------|------------|
+ * | what a harness's parser makes of its record (events, ids, kept state) | that source's resume version: `CLAUDE_RESUME_VERSION` (`claude-jsonl.ts`), `resumeVersion` in `codex-jsonl.ts`, `copilot-events.ts`, `tree-jsonl.ts` | that harness's sessions, each on its next open (the source resets: `jsonl-tail-source.ts`) |
+ * | how gugu's journal is read (`gugu-journal.ts`) | its `resumeVersion` | every session with a journal, on its next open |
+ * | the fold, the reducer it runs, or what a checkpoint or stored segment holds | `FOLD_CHECKPOINT_VERSION` below | every session: on its next open (`fold.ts`), and indexed ones in the background (`checkpointOutdated`) |
+ * | an optional field older data lacks, read with a default | neither | nothing |
+ *
+ * A `FOLD_CHECKPOINT_VERSION` bump re-reads every record whole, the largest being gigabytes: its line below says why,
+ * and its PR says what the re-read costs and why a narrower bump or reading the old shape would not do.
+ */
 // 14: a stored count need not end a segment (the last one is written again as turns settle); `parked` turns.
 // 16: a held journal turn keeps its pictures' places only (`journalImages`); before, they were inline in `journal`.
 // 17: a journal's records are folded one after another (`FoldSegment`), each turn by its `src`; turns an out-of-order
