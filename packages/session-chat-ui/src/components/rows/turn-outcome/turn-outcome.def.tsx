@@ -220,11 +220,16 @@ function layoutCompactOutcome(ctx: MeasureCtx, labelText: string, reason: string
   return { label: label.text, reason: description?.text, detail: null, badgeWidth, badgeHeight, wrapped, height: Math.max(32, height + 4) };
 }
 
+/** Gugu's words for a refusal only when the turn brought none of its own: a provider refusing a typed key says so itself. */
+function refusalWords(outcome: TranscriptTurnOutcome, refused: { text: string } | null | undefined): string | null {
+  return outcome.kind === 'error' && (outcome.said || outcome.detail?.trim()) ? null : refused?.text ?? null;
+}
+
 function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   const t = rowTranslator(ctx), outcome = data.outcome, commands = ctx.commands;
   const refused = outcome.kind === 'error' && outcome.guguReason ? commands?.describeRefusal?.(outcome.guguReason) : null;
   const { label, reason: defaultReason } = badgeParts(outcome, t);
-  const reason = refused?.text ?? defaultReason;
+  const reason = refusalWords(outcome, refused) ?? defaultReason;
   const actions = measureOutcomeActions(data, ctx, t, refused?.action?.label);
   if (!isStuckOutcome(outcome)) return layoutCompactOutcome(ctx, label, reason, actions);
   const available = Math.max(1, ctx.width - FAILURE_INSET);
@@ -340,7 +345,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
             // spread 里的 `detail()` 只在创建那一刻求值一次,而行组件按下标复用 ⇒ 换单元时不重算。
             aria-label={
               detail()
-                ? `${[parts().label, refusal()?.text ?? parts().reason].filter(Boolean).join(translate('metadata.separator'))}: ${detail()}`
+                ? `${[parts().label, refusalWords(props.data.outcome, refusal()) ?? parts().reason].filter(Boolean).join(translate('metadata.separator'))}: ${detail()}`
                 : undefined
             }
             title={detail() ?? undefined}
@@ -436,7 +441,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
                   turnId: props.data.turnId,
                   startedAt: props.data.startedAt,
                   endedAt: props.data.endedAt,
-                  summary: [parts().label, refusal()?.text ?? parts().reason].filter(Boolean).join(translate('metadata.separator')),
+                  summary: [parts().label, refusalWords(props.data.outcome, refusal()) ?? parts().reason].filter(Boolean).join(translate('metadata.separator')),
                 })}
               >
                 {translate('transcript.reportTurn')}

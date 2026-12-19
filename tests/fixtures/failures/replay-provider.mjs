@@ -59,7 +59,8 @@ function replay(res, req, found) {
     setTimeout(() => res.socket?.destroy(), 200)
     return
   }
-  res.writeHead(r.status, { 'content-type': 'application/json', ...(r.headers ?? {}) })
+  // x-should-retry: false makes the engines give up at once instead of backing off for minutes; a case may say otherwise.
+  res.writeHead(r.status, { 'content-type': 'application/json', 'x-should-retry': 'false', ...(r.headers ?? {}) })
   res.end(typeof r.body === 'string' ? r.body : JSON.stringify(r.body))
 }
 
