@@ -28,7 +28,7 @@ const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12
 const rowTextStyle: CSSProperties = { flex: 1, minWidth: 0 }
 const rowLineStyle: CSSProperties = { color: 'var(--muted-fg)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 const emptyStyle: CSSProperties = { textAlign: 'center', padding: '40px 8px 24px', color: 'var(--muted-fg)', display: 'flex', flexDirection: 'column', alignItems: 'center' }
-const emptyIconStyle: CSSProperties = { width: 44, height: 44, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--muted)', color: 'var(--fg)' }
+const emptyIconStyle: CSSProperties = { width: 44, height: 44, borderRadius: 'var(--radius-circle)', display: 'grid', placeItems: 'center', background: 'var(--muted)', color: 'var(--fg)' }
 const emptyTitleStyle: CSSProperties = { ...settingsRowTitleStyle, margin: '12px 0 6px' }
 const hintStyle: CSSProperties = { fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', marginTop: 6 }
 const monoStyle: CSSProperties = { fontFamily: 'var(--font-family-mono)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflowWrap: 'anywhere', wordBreak: 'break-all' }
@@ -111,12 +111,12 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
               const own = isOwnBot(bot, viewer.id)
               const open = () => onOpen(bot.id)
               return (
-                <div key={bot.id} className={own ? 'gg-row' : undefined} role={own ? 'button' : undefined} tabIndex={own ? 0 : undefined}
-                  data-testid="group-bot-row" style={{ ...rowStyle, cursor: own ? 'pointer' : undefined }} onClick={own ? open : undefined}
+                <div key={bot.id} className={own ? 'gg-row cursor-pointer' : undefined} role={own ? 'button' : undefined} tabIndex={own ? 0 : undefined}
+                  data-testid="group-bot-row" style={rowStyle} onClick={own ? open : undefined}
                   onKeyDown={own ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open() } } : undefined}>
                   <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={36} isAgent />
                   <div style={rowTextStyle}>
-                    <div className="flex items-center gap-1.5">{bot.name}
+                    <div className="flex items-center gap-[6px]">{bot.name}
                       {bot.pending ? <Chip appearance="filled" data-testid="group-bot-pending">{t('groupInvite.pendingApproval', { ns: 'contacts' })}</Chip> : null}</div>
                     <div style={rowLineStyle}>{line(bot)}</div>
                   </div>
@@ -229,7 +229,7 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
         {key ? <>
           <div style={settingsSectionLabelStyle}>{t('group.bots.key')}</div>
           <div style={keyBoxStyle}>
-            <code style={{ ...monoStyle, flex: 1, minWidth: 0 }} data-testid="group-bot-key">{key}</code>
+            <code className="min-w-0 flex-1" style={monoStyle} data-testid="group-bot-key">{key}</code>
             <Button variant="secondary" size="sm" data-testid="group-bot-key-copy" onClick={() => copy(key, t('group.bots.keyCopied'))}><Copy size={14} />{t('group.bots.copy')}</Button>
           </div>
           <div style={hintStyle}>{t('group.bots.keyOnce')}</div>

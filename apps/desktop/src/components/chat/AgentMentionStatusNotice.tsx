@@ -38,7 +38,7 @@ export function AgentMentionOptionLabel({
         ) : null}
       </span>
       {botHint ? (
-        <span data-agent-status-warning="bot" style={{ fontSize: 'var(--font-caption)', color: 'var(--text-secondary)' }}>{botHint}</span>
+        <span data-agent-status-warning="bot" className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{botHint}</span>
       ) : !bot && (offline || archived) ? (
         <span data-agent-status-warning={archived ? 'archived' : 'offline'} style={{ fontSize: 'var(--font-caption)', color: 'var(--text-secondary)' }}>
           {t(archived ? 'agent.archivedWarning' : 'agent.offlineWarning', { name: member.name })}
