@@ -16,7 +16,7 @@ const store = vi.hoisted(() => ({
   partitions: [] as string[],
   set: [] as Array<Record<string, unknown>>,
   rejectNames: new Set<string>(),
-  cookieKeys: 1,
+  cookieKeys: 1 as number | 'deciding',
 }));
 
 vi.mock('electron', () => ({ app: { getApplicationNameForProtocol: () => electron.defaultBrowserName } }));
@@ -26,6 +26,7 @@ vi.mock('./browser-page-views', () => ({
     holdProfileHost: async (partition: string, operation: (command: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<void>) => {
       store.partitions.push(partition);
       await operation(async (method, params) => {
+        if (method === 'Browser.getHistogram' && store.cookieKeys === 'deciding') throw new Error('Cannot find histogram');
         if (method === 'Browser.getHistogram') return { histogram: { name: 'OSCrypt.EncryptorKeyCount.Available', sum: store.cookieKeys, count: 1 } };
         if (method !== 'Network.setCookies') throw new Error(`unexpected ${method}`);
         const [cookie] = (params as { cookies: Array<Record<string, unknown>> }).cookies;
@@ -37,7 +38,7 @@ vi.mock('./browser-page-views', () => ({
   }),
 }));
 
-import { importDefaultBrowserCookies } from './browser-cookie-import';
+import { cancelCookieImport, cookieImportStatus, importDefaultBrowserCookies } from './browser-cookie-import';
 
 type Row = { name: string; value: string; host: string; sameSite?: number; secure?: 0 | 1; originAttributes?: string };
 
@@ -129,5 +130,24 @@ describe.runIf(process.platform === 'darwin' || process.platform === 'linux')('#
 
   it('「每个任务独立」不是一份能导进去的配置', async () => {
     await expect(importDefaultBrowserCookies(BROWSER_ISOLATED_PROFILE_ID)).rejects.toThrow(/not a browser profile/);
+  });
+
+  it('Cancel ends the wait for the standalone Chrome\'s cookie key: cancelled, nothing written', async () => {
+    firefoxProfileWith([{ name: 'sid', value: 'a', host: '.example.com' }]);
+    store.cookieKeys = 'deciding';
+    const importing = importDefaultBrowserCookies('work');
+    await vi.waitFor(() => expect(store.partitions).toHaveLength(1));
+    cancelCookieImport();
+    await expect(importing).resolves.toEqual({ ok: false, browser: 'Firefox', reason: 'cancelled' });
+    expect(store.set).toEqual([]);
+  });
+
+  it('one import at a time; nothing waits at the keychain when none runs', async () => {
+    firefoxProfileWith([{ name: 'sid', value: 'a', host: '.example.com' }]);
+    const first = importDefaultBrowserCookies('work');
+    await expect(importDefaultBrowserCookies('work')).rejects.toThrow(/already running/);
+    expect((await first).ok).toBe(true);
+    expect(cookieImportStatus()).toEqual({ waitingForKeychain: false });
+    await expect(importDefaultBrowserCookies('work')).resolves.toMatchObject({ ok: true });
   });
 });

@@ -1,4 +1,4 @@
-import { defaultBrowser, importDefaultBrowserCookies } from './browser-cookie-import';
+import { cancelCookieImport, cookieImportStatus, defaultBrowser, importDefaultBrowserCookies } from './browser-cookie-import';
 import { clearBrowserData } from './browser-data-clear';
 import { clearPartitionBrowsingData, listPersistedBrowserPartitions } from './browser-partition-cleanup';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
@@ -34,6 +34,10 @@ export const browserDesktopController = createRPCController({
       return { ok: false as const, browser: defaultBrowser().name, reason: 'other' as const, detail: error instanceof Error ? error.message : String(error) };
     }
   },
+
+  /** While an import runs: whether it waits for the person at macOS's keychain dialogs (the settings show Cancel then). */
+  importStatus: () => cookieImportStatus(),
+  cancelImport: () => cancelCookieImport(),
 
   clearData: async (browserId: string, kind: BrowserDataClearKind) => {
     if (!isBrowserDataClearKind(kind)) {

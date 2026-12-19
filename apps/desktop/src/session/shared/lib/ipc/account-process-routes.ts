@@ -33,7 +33,7 @@ export const NAMESPACE_ROUTES = {
     showBrowserContextMenu: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
     inspectAnnotation: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
     unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, getActiveBrowser: W, defaultBrowser: W,
-    importDefaultBrowserCookies: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
+    importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
     clearBrowsingData: W, kernelStatus: W, kernelAction: W,
   },
   remotePorts: {

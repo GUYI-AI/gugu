@@ -514,6 +514,12 @@ const defaultBrowser = replica({
   persist: { maxBytes: 256, maxEntries: 1 },
 });
 
+/** Read only while an import runs (ImportingRow): whether macOS's keychain dialogs wait for the person. */
+const importStatus = replica({
+  name: 'browserImportStatus', scope: 'device', refreshEvery: 500, keep: 0,
+  read: () => rpc.browser.importStatus() as Promise<{ waitingForKeychain: boolean }>,
+});
+
 function ImportLoginsRow({
   profileId,
   profileName,
@@ -553,9 +559,14 @@ function ImportLoginsRow({
         });
         return;
       }
+      const { reason } = result;
+      if (reason === 'cancelled') {
+        toast({ title: translate('browserSettings.importCancelledToast', { browser: name }) });
+        return;
+      }
       toast({
         title: translate('browserSettings.importFailed', { browser: name }),
-        description: messageForUser(result.detail || translate(`browserSettings.importFailedReason.${result.reason}`, { browser: name })),
+        description: messageForUser(result.detail || translate(`browserSettings.importFailedReason.${reason}`, { browser: name })),
         variant: 'destructive',
       });
     } finally {
@@ -564,6 +575,7 @@ function ImportLoginsRow({
   };
 
   const unavailable = !browser.supported || !profileId;
+  if (importing) return <ImportingRow />;
   return (
     <SettingsRow
       title={translate('browserSettings.importLogins')}
@@ -587,6 +599,33 @@ function ImportLoginsRow({
             ? translate('browserSettings.importingAction')
             : translate('browserSettings.importLoginsAction', { browser: name })}
         </Button>
+      }
+    />
+  );
+}
+
+/**
+ * The row while an import runs, with Cancel throughout: the import can wait for the person at macOS's keychain dialogs (the
+ * row then says they come twice in a row; the read gives up by itself after 10 minutes, browser-keychain-reader.ts) or
+ * at the standalone Chrome's own keychain dialog (standalone-cookie-key.ts).
+ */
+function ImportingRow() {
+  const { translate } = useSessionMessages();
+  const status = useReplica(importStatus, []);
+  const waiting = status.state === 'value' && status.value.waitingForKeychain;
+  return (
+    <SettingsRow
+      title={translate('browserSettings.importLogins')}
+      {...(waiting ? { description: translate('browserSettings.importWaitingKeychain') } : {})}
+      control={
+        <div className="flex shrink-0 items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => void rpc.browser.cancelImport()}>
+            {translate('browserSettings.importCancelAction')}
+          </Button>
+          <Button type="button" variant="outline" size="sm" disabled>
+            {translate('browserSettings.importingAction')}
+          </Button>
+        </div>
       }
     />
   );
