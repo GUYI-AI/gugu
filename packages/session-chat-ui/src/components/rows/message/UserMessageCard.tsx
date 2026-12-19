@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
+import { StreamContext } from '@session-chat/components/contexts/StreamContext';
 import { useTurnState } from '@session-chat/components/contexts/TurnStateContext';
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
 import { clipTrackedHeight, isCardAnimating } from '@session-chat/components/primitives/card-clip';
@@ -135,7 +135,7 @@ function useUserMessageContent(
   props: UserMessageCardProps,
   { mCtx, vars, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
 ) {
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
+  const streaming = () => props.data.streaming === true;
   const bodies = () => props.data.receivedMessages ?? props.data.sentMessages;
   const body = createMemo(() => {
     const ctx = mCtx();
@@ -154,7 +154,7 @@ function useUserMessageContent(
     const current = body();
     return current ? blocksPlainText(current.parsed) : props.data.text;
   };
-  return { streamAnimation, bodies, sent, stack, annotations, fullContentH, plainText };
+  return { streaming, bodies, sent, stack, annotations, fullContentH, plainText };
 }
 
 function useUserMessageDimensions(
@@ -317,7 +317,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
   const props = cardProps.message;
   const {
     setMenuRoot, setTextRoot, isExpanded, isOverflowing, isGenerating, plainText, destination, cardH,
-    vars, streamAnimation, stack, bodies, sent, annotations, mCtx, innerWidth, showStop, commands, translate,
+    vars, streaming, stack, bodies, sent, annotations, mCtx, innerWidth, showStop, commands, translate,
   } = cardProps.state;
   return (
     <div
@@ -335,7 +335,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
         <Show when={annotations()}>{notes => <div style={{ 'margin-bottom': stack() ? `${CITATION_GAP}px` : undefined }}>
           <MessageAnnotations annotations={props.data.annotations!} layout={notes()} />
         </div>}</Show>
-        <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
+        <StreamContext.Provider value={props.data.streaming ? streaming : null}>
           <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
         </StreamContext.Provider>
         <Show when={sent() ? bodies() : null}>{messages =>

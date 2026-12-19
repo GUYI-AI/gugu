@@ -319,8 +319,8 @@ it('puts a shared-beat loop on the document clock the moment it starts, with no 
   expect(Math.abs(Number(animation!.currentTime) - Number(animation!.timeline!.currentTime))).toBeLessThan(50);
 });
 
-// A reply's words fade in once each (1,180 at once when a long reply is drawn whole): joining the beat asked every one of
-// them for its animations, a document-wide update per call, and froze the window for seconds.
+// Many one-off animations starting at once (a reply's words used to fade in once each, 1,180 when a long reply was drawn
+// whole): joining the beat asked every one of them for its animations, a document-wide update per call, and froze the window.
 it('leaves a one-off animation alone as it starts', async () => {
   isAnimationWindowVisible();
   const style = document.createElement('style');
@@ -331,7 +331,7 @@ it('leaves a one-off animation alone as it starts', async () => {
   cleanup.push(() => { style.remove(); host.remove(); });
   const asked = vi.spyOn(Element.prototype, 'getAnimations');
   cleanup.push(() => asked.mockRestore());
-  // Nor its computed style: each read forced a style recalculation while a reply streamed in a fade per letter.
+  // Nor its computed style: each read forces a style recalculation.
   const styled = vi.spyOn(window, 'getComputedStyle');
   cleanup.push(() => styled.mockRestore());
   let started = 0;

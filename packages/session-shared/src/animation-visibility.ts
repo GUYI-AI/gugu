@@ -82,9 +82,9 @@ function syncClocks(root: Document | Element): void {
  * of pausing, which `startTime` would take over.
  */
 function joinSharedBeat(event: AnimationEvent): void {
-  // By name only. ❌ Asking each animation that starts whether it loops: a streamed reply starts a fade per letter, and
-  // reading their computed style forced a style recalculation for each (74 in 5 s of a reply streaming in), as asking
-  // for their animations had forced a document-wide animation update (seconds with 1,180 words at once).
+  // By name only. ❌ Asking each animation that starts whether it loops: reading its computed style forces a style
+  // recalculation per animation, and asking for its animations a document-wide animation update (seconds when a thousand
+  // one-off animations start at once).
   if (!SHARED_BEAT_ANIMATIONS.has(event.animationName)) return
   const target = event.target as Element
   // A ::before / ::after loop is the element's animation with that pseudo-element (subtree lists them).
