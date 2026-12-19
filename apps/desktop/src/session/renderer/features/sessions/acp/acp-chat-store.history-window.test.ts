@@ -184,6 +184,8 @@ describe('a side chat pages back through its runtime', () => {
     const page = await store.loadOlderHistory();
     // What the list does with a page it is handed (ChatRoot `doLoadOlder`), then says (use-session-source-message `land`).
     store.chatState.transcript.history.prepend(page);
+    // The page alone is solid-js state the readers do not hear: before the store was told, the edited files missed it.
+    expect(told).toEqual([]);
     store.olderTurnsShown();
     expect(told.at(-1)?.slice(0, page.length)).toEqual(ids(page));
     stop();
