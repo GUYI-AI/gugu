@@ -720,8 +720,9 @@ async function resolveChatIdInput(chatId, deps) {
   // owner, and every topic under it, named no chat by number though its UUID worked.
   const rows = await deps.restRpc('chat_facts', { p_chat_id: publicId, p_as_user_id: deps.context.agentId })
   const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
+  // A number no chat has, or one this agent cannot read, is refused by the database with its reason (GCR01).
   if (row && UUID_RE.test(String(row.id))) return row.id
-  throw new Error(`chat_id ${publicId}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use the chat= value of your gugu_delivery envelope or an id from message_conversations`)
+  throw new Error(`chat_facts answered public_id ${publicId} without a chat`)
 }
 
 /**
@@ -951,14 +952,8 @@ function summarizeWorkspaceItem(item) {
  */
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
-  if (!Array.isArray(rows) || !rows.length) {
-    // The service lists a chat's active members only when this agent or its owner sits in it: an empty list means neither
-    // does (or no chat has this id), not that the chat is empty.
-    throw new Error(
-      `Could not read the member list of chat ${chatId}. Neither you nor your owner holds a seat in a chat with this ID. `
-      + 'Check that it is the whole chat ID from your delivery context or message_conversations, and that you are still in it.'
-    )
-  }
+  // A chat this agent cannot read is refused by the database with its reason (GCR01); a readable one has members.
+  if (!Array.isArray(rows) || !rows.length) throw new Error(`list_member_ids answered chat ${chatId} without members`)
   return rows
 }
 /** Only an existing group/topic shared by the caller and its owner can receive a private approval. */
@@ -1270,12 +1265,10 @@ async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
     if (!deps.state.chatFacts) deps.state.chatFacts = new Map()
     const rows = await deps.restRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
     const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
-    // ⚠️ @@@5856 找茬第九轮:**只缓存真拿到的那一行**。这条 RPC 对「此刻还读不到这条线的人」如实回 0 行,
-    // 而它恰恰会在 agent 还没被拉进某话题时被调到。把那个 null 记进 Map 就是**终身**的:
-    // 这个会话余生里这条线都是 unknown ⇒ topic_invite 永远抛「不是一条话题」、handleMessage 的
-    // isGroupOrTopic 恒假(@ 一致性闸与裸名闸整条跳过,而那道闸在话题里更重要)、可点名集合按非话题算窄。
-    // 「我这一读没拿到」不是「它不存在」——❌ 不把不知道写成知道。
-    if (row !== null) deps.state.chatFacts.set(chatId, row)
+    // 读不到的 chat 由库拒(GCR01,chat.history_floor,gugu-supabase 20261220150000),那句原因原样给 agent;
+    // 抛错就不进缓存,agent 进了这条线以后再读就拿得到。读得到的 chat 一定有这一行。
+    if (row === null) throw new Error(`chat_facts answered chat ${chatId} without a row`)
+    deps.state.chatFacts.set(chatId, row)
     return row
   }
   return deps.state.chatFacts.get(chatId)
@@ -1321,8 +1314,8 @@ function parseJoinContext(rows, chatId) {
 // 「我这一读没拿到」不是「它是 null」——❌ 不把不知道写成知道。
 async function chatKindOf(deps, chatId) {
   if (deps.state.chatKinds.has(chatId)) return deps.state.chatKinds.get(chatId)
-  const kind = (await chatFactsOf(deps, chatId))?.kind ?? null
-  if (kind !== null) deps.state.chatKinds.set(chatId, kind)
+  const { kind } = await chatFactsOf(deps, chatId)
+  deps.state.chatKinds.set(chatId, kind)
   return kind
 }
 
@@ -1336,7 +1329,7 @@ async function assertIsTopic(args, deps, toolName) {
   const kind = await chatKindOf(deps, chatId)
   if (kind !== 'topic') {
     throw new Error(
-      `${toolName}: chat_id ${chatId} is not a topic (kind=${kind ?? 'unknown'}). `
+      `${toolName}: chat_id ${chatId} is not a topic (kind=${kind}). `
       + 'This action works only in a topic. Find the topic\'s own chat_id with topic_list (pass the chat_id of the chat it grew from) and try again.'
     )
   }
@@ -1347,8 +1340,6 @@ async function assertIsTopic(args, deps, toolName) {
 async function folderChatIdOf(deps, chatId) {
   if (deps.state.folderChats.has(chatId)) return deps.state.folderChats.get(chatId)
   const row = await chatFactsOf(deps, chatId)
-  // 读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
-  if (!row) return chatId
   const folderChatId = (row.kind === 'topic' ? row.source_chat_id : null) ?? chatId
   deps.state.folderChats.set(chatId, folderChatId)
   return folderChatId
@@ -1704,7 +1695,7 @@ async function handleMessage(args, deps) {
     const topicKind = await chatKindOf(deps, topicId)
     if (topicKind !== 'topic') {
       throw new Error(
-        `topic_invite: chat_id ${topicId} is not a topic (kind=${topicKind ?? 'unknown'}). ` +
+        `topic_invite: chat_id ${topicId} is not a topic (kind=${topicKind}). ` +
         'Naming someone brings them in only in a topic; for a group invitation use message_invite. Find the topic\'s chat_id with topic_list and try again.'
       )
     }
@@ -1770,7 +1761,11 @@ async function handleMessage(args, deps) {
         chatKindOf(deps, chatId),
         memberRowsOfMyChat(chatId, deps),
         isReply ? replySourceOf(deps, chatId, replyToMessageId) : null,
-      ])
+      ]).catch(async (error) => {
+        // #84 主人与好友的私聊 agent 读不到:指去代发,那里只读不写。其余读不到的,库里那句原因原样给 agent。
+        const friendId = isNotReadable(error) ? await ownerFriendOfDm(deps, chatId) : null
+        throw friendId ? ownerFriendDmWriteError(chatId, friendId, 'message_send', 'message_send_as_owner') : error
+      })
       assertStickerReuseGroup(kind, reuseSticker)
       const delivery = resolveReplyDelivery({ senderUserId: deps.context.agentId, source, toUserIds: requestedRecipients, whisper: args.whisper })
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
@@ -1781,16 +1776,7 @@ async function handleMessage(args, deps) {
       row.to_user_ids = toUserIds.length || addressesNoOneExplicitly ? toUserIds : null
       if (isWhisper) row.is_whisper = true
       else delete row.is_whisper
-      // #84 名单里没有本 agent 的私聊(list_member_ids 在主人是成员时也给名单):是主人与好友的私聊就指去代发,
-      // 那里只读不写。复用上面这次名单,agent 在的线零额外读取;放在这一次尝试里,鉴权失效随整条发送换令牌重放。
-      if (kind === 'dm' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
-        const friendId = await ownerFriendAmong(deps, new Set(memberRows.map((row) => String(row.user_id))))
-        if (friendId) throw ownerFriendDmWriteError(chatId, friendId, 'message_send', 'message_send_as_owner')
-      }
       await assertNotTerminalOwnerChat(deps, chatId, memberRows, writerToolName)
-      if (kind === 'group' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
-        throw new Error(`message_send: you are not a member of group ${chatId}. Reply in your own session or use session_message to contact another session.`)
-      }
       if (kind === 'dm' && isReply && !toUserIds?.length) {
         const memberIds = [...new Set(memberRows.map((row) => String(row.user_id)))]
         const peerIds = memberIds.filter((userId) => userId !== deps.context.agentId)
@@ -2061,23 +2047,29 @@ async function ownerFriendDms(deps) {
 
 /**
  * 这条会话是不是主人与好友的私聊(见 ownerFriendDms):是就回那位好友的 id,否则 null。
- * 不是私聊的零额外读取(kind 本就记忆化);本 agent 自己在里面的私聊也不是。
+ * agent 自己读得到的会话不是(它在里面)。读不到的才按**主人本人**读 kind 和名单 —— #84 的读法,主人是成员;
+ * ❌ 不靠库里「主人在就借给 agent」的可见域,那条已收掉(gugu-supabase 20261220150000)。
  */
 async function ownerFriendOfDm(deps, chatId) {
-  if (await chatKindOf(deps, chatId) !== 'dm') return null
-  // 私聊的两位成员建好就定了:本 agent 在里面的私聊记一次,这个会话里不再为它多读名单。
-  // ❌ 记「是主人的好友私聊」—— 好友会被删,那一半每次现判。
-  if (!deps.state.agentDms) deps.state.agentDms = new Set()
-  if (deps.state.agentDms.has(chatId)) return null
-  // 名单按 agent 判(list_member_ids:agent 在或主人在都给);❌ 主人令牌直读 chat_members —— agent 和别人的私聊
-  // 主人不在,读回空,这里就记不住,每次都白读一遍名单和好友表。两人都不在 ⇒ 空 ⇒ 不是。
-  const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
-  const memberIds = new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.user_id)))
-  if (memberIds.has(deps.context.agentId)) {
-    deps.state.agentDms.add(chatId)
+  try {
+    await chatKindOf(deps, chatId)
     return null
+  } catch (error) {
+    if (!isNotReadable(error)) throw error
   }
-  return ownerFriendAmong(deps, memberIds)
+  // 主人也读不到 ⇒ 不是主人的私聊;回 null,调用方照常以 agent 身份读,拿到的是 agent 自己那句 GCR01。
+  const facts = await deps.restRpc('chat_facts', { p_chat_id: chatId }).catch((error) => {
+    if (isNotReadable(error)) return []
+    throw error
+  })
+  if ((Array.isArray(facts) ? facts[0] : null)?.kind !== 'dm') return null
+  const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId })
+  return ownerFriendAmong(deps, new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.user_id))))
+}
+
+/** The database's refusal of a read the actor cannot make (GCR01, chat.history_floor): it already says why and what to do. */
+function isNotReadable(error) {
+  return error instanceof RpcHttpError && /chat_not_readable/.test(error.detail ?? '')
 }
 
 /** 一条私聊的成员里:主人在、本 agent 不在、另一位是主人当前的人类好友 ⇒ 那位好友的 id;否则 null。 */
@@ -2239,17 +2231,15 @@ async function listConversationRows(deps) {
 
 async function readConversationRules(args, deps) {
   const chatId = await requireChat(args, deps)
-  const rows = await deps.restGet(
-    `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
-  )
+  // 按 agent 自己的座位读(chat_facts):读不到的 chat 库拒(GCR01)。❌ 不拿主人的令牌直读 chats —— 那是主人的可见域,
+  // 主人在、agent 不在的群会读出群规,agent 在、主人不在的群反而读成 null。群名等其余资料见 group_info。
+  const { id, public_id: publicId, kind, group_prompt: raw } = await chatFactsOf(deps, chatId, { fresh: true })
   // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
-  const raw = rows[0]?.group_prompt
   const own = typeof raw === 'string' && raw.trim() ? raw : ''
-  const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
-  const chat = rows[0]
-    ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
-    : null
-  if (chat?.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
+  const effective = kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
+  const chat = { id, public_id: publicId, kind, group_prompt: raw ?? null,
+    ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
+  if (chat.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
     // This RPC is the join gate's fact source. The in-memory bit prevents repeated rules calls
     // in one MCP session from repeating a one-time prompt; it never guesses from message times.
     const joinRows = await deps.restRpc(
@@ -3709,7 +3699,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Conversations you are a member of, most recent message first; a topic shows once you are in it (a group\'s topics: topic_list). Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),

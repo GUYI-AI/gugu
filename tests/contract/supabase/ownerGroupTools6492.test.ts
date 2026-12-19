@@ -118,7 +118,9 @@ function ownerRpc(owner: string) {
     } catch (error) {
       await db.query('ROLLBACK TO SAVEPOINT rpc_call')
       await db.query('RESET role')
-      throw new RpcHttpError(400, { detail: String((error as Error).message) })
+      // PostgREST 回 message / details / hint,客户端拼成 detail(rpcErrorDetail);hint 也带上,GCR01 才认得出。
+      const { message, detail, hint } = error as { message: string, detail?: string, hint?: string }
+      throw new RpcHttpError(400, { detail: [message, detail, hint].filter(Boolean).join(' — ') })
     }
   })
 }
@@ -409,9 +411,13 @@ describe('listen_mode through the existing group tool and persisted authorizatio
     const own = await group(w.owner, 'Managed', [[w.self, 'admin'], [w.stranger, 'member']])
     const other = await group(w.stranger, 'Other', [[w.owner, 'member'], [w.strangerAgent, 'member']])
     const call = tools(w)
-    for (const [chat_id, target] of [[own, w.stranger], [other, w.strangerAgent]]) {
+    // In its own group it is refused by the admin rule; a group only its owner is in, it cannot even read (GCR01).
+    for (const [chat_id, target, refusal] of [
+      [own, w.stranger, 'agent_owner_or_group_manager_required'],
+      [other, w.strangerAgent, 'You are not a member of "Other", so you cannot read its messages, topics or members.'],
+    ]) {
       await expect(call('group_set_role', { chat_id, member: `user:${target}`, listen_mode: 'passive' }))
-        .rejects.toThrow('agent_owner_or_group_manager_required')
+        .rejects.toThrow(refusal)
       expect((await mode(chat_id, target))?.listen_mode).toBe('active')
     }
   })

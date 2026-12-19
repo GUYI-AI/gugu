@@ -290,10 +290,11 @@ export async function handedChatsAs(agentUserId: string, chatIds: readonly strin
       let chatId = named.trim();
       if (/^\d+$/.test(chatId)) {
         const { data, error }: AppResourceRpcReply = await client.rpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId });
+        if (error?.hint === 'chat_not_readable') throw refusal;
         if (error) throw doorFailed(named, 'which chat this number is', error);
-        const rows = (data as { id: string }[] | null) ?? [];
-        if (rows.length !== 1) throw refusal;
-        chatId = rows[0]!.id;
+        const [row] = (data as { id: string }[] | null) ?? [];
+        if (!row) throw new Error(`chat_facts answered public_id ${named} without a chat`);
+        chatId = row.id;
       }
       const { error } = await client.rpc('workspace_status_as', { p_chat_id: chatId, p_as_user_id: agentUserId });
       if (error?.hint === 'workspace_not_member') throw refusal;
