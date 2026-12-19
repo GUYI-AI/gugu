@@ -49,7 +49,7 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
             : <GroupTopicsRows topics={view === 'topics' ? topicRows : []} list={PhoneMenuList}
               empty={<PhoneMenuState kind="empty" title={tm('history.empty.topics')} hint={tm('topic.menu.emptyHint')} />} onOpen={id => { followLink({ kind: 'chat', chatId: id }) }}
               lead={source && <>
-                <MenuItem data-testid="phone-room-main" className="gg-phone-menu-back" icon={<ArrowLeft />} onClick={() => { followLink({ kind: 'chat', chatId: source }) }}>{tm('groupDetails.backToGroup')}</MenuItem>
+                <MenuItem data-testid="phone-room-main" className="gg-phone-room-menu-back" icon={<ArrowLeft />} onClick={() => { followLink({ kind: 'chat', chatId: source }) }}>{tm('groupDetails.backToGroup')}</MenuItem>
                 <MenuSeparator />
               </>} />}
       </PhoneRoomMenu>}

@@ -1,7 +1,6 @@
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
 import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
-import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -11,7 +10,6 @@ import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } fro
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
-import { PhoneChatChevronLeft } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
 import { useActiveChatIdentity, useChatStore } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
@@ -67,10 +65,9 @@ import { useAgentFloodNotice } from '@/hooks/useAgentFloodNotice'
 import { useToast } from './toastContext'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { ChatAreaEmpty } from './chat/ChatAreaEmpty'
-import { PaneHeader } from './ui/Pane'
 import { ChatBlockHead } from './chat/ChatBlockHead'
+import { ChatPageHeader } from './chat/ChatPageHeader'
 import { useMessageSelectMode } from './chat/useMessageSelectMode'
-import { IconButton } from './ui/IconButton'
 import { ChatTailNotice } from './chat/ChatTailNotice'
 import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
@@ -88,6 +85,8 @@ interface ChatAreaPanelProps {
   hidden?: boolean
   /** The app is not in front (A15): the page stays laid out as it is; only presence (reads, receipts, shortcuts) stops. */
   away?: boolean
+  /** On a phone, a topic's drawer stands over this conversation (PhoneChatLayers): laid out and drawn as it is, read by no one. */
+  covered?: boolean
   mobile?: boolean
   // @@@chat-open-nonce (#461) - changes each time the chat pane is (re)opened on mobile, even for the same
   // chat (where activeChatId doesn't change). Used to re-trigger the scroll-window reset (collapse + bottom).
@@ -103,16 +102,16 @@ export function ChatAreaPanel({ chatId, ...surface }: ChatAreaPanelProps) {
   return chatId === undefined ? <ChatAreaSurface {...surface} /> : <ChatLineScope chatId={chatId}><ChatAreaSurface {...surface} /></ChatLineScope>
 }
 
-function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarget = false, hidden = false, away = false, mobile = false, openNonce, onBack, blockHost, onOpenUserChat }: Omit<ChatAreaPanelProps, 'chatId'>) {
+function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarget = false, hidden = false, away = false, covered = false, mobile = false, openNonce, onBack, blockHost, onOpenUserChat }: Omit<ChatAreaPanelProps, 'chatId'>) {
   const { toast } = useToast()
   const { t } = useTranslation('messaging')
   const activeChat = useActiveChatIdentity()
   const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, memberJoinSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, unreadOpening, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'memberJoinSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'unreadOpening', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail')
   const { user, status: authStatus } = useAuth()
   // @@@shown-present (A15) - shown: this page is laid out on screen; layout (composer, previews, sheets) follows it.
-  // present: shown and the app in front; reads, receipts, unread entries and shortcuts follow it. A value that changes
+  // present: shown, not under a topic's drawer, and the app in front; reads, receipts, unread entries and shortcuts follow it. A value that changes
   // layout must not follow present: the app going to the background then reshaped the list and pinned the reader to the bottom.
-  const surfaceTab = useImPageTab(imPage), shown = surfaceTab === 'chats' && !hidden, present = shown && !away
+  const surfaceTab = useImPageTab(imPage), shown = surfaceTab === 'chats' && !hidden, present = shown && !away && !covered
   usePresentedUnreadEntry(unreadEntry, present)
   const surfaceElement = useRef<HTMLDivElement>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
@@ -234,13 +233,14 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // Listen for RPC-triggered quote
   useEffect(() => {
+    if (covered) return
     const handler = (e: Event) => {
       const { messageId, senderName = '', content, source } = (e as CustomEvent<NonNullable<ChatMessageComposerProps['quoteContent']>>).detail
       setQuoteText({ messageId, senderName, content, source })
     }
     window.addEventListener(UI_EVENTS.quoteMessage, handler)
     return () => window.removeEventListener(UI_EVENTS.quoteMessage, handler)
-  }, [setQuoteText])
+  }, [covered, setQuoteText])
 
   const handleDelete = useCallback((messageId: string) => {
     deleteMessage(messageId).catch((err: unknown) => {
@@ -400,6 +400,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         moreButtonRef={moreButtonRef}
         onSearch={() => { if (activeChatId) searchInChat(activeChatId) }}
         onCreateAgent={mobile && creationGroup ? () => requestGroupAgentCreation(creationGroup.id) : undefined}
+        createInMenu={isTopic}
         onOpenFolder={handleOpenFolder}
         onOpenInfo={(page) => { if (activeChatId) openInfoTab(activeChatId, page) }}
         onCloseInfo={() => { if (activeChatId) closeInfoTab(activeChatId) }}
@@ -456,37 +457,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         position: 'relative',
       }}
     >
-      {/* 会话头共用 PaneHeader 尺寸和窗控留白，与正文同色，只用 divider 分隔。
-          ChatBlockHead 把同一份标题和动作放进块头。 */}
+      {/* 会话头:独立的一页用 ChatPageHeader(手机上的话题是抽屉头);在块里由 ChatBlockHead 把同一份标题和动作放进块头。 */}
       {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'} />}
       {blockTabs}
-      {!blockHost && <PaneHeader
-        divider data-chat-area-header="" data-phone-header-row={mobile ? '' : undefined} data-phone-topic-header={mobile && isTopic || undefined} data-phone-topic-create={mobile && isTopic && Boolean(creationGroup) || undefined} data-chat-context-id={activeChat.id} mobile={mobile} centered={mobile}
-        style={{
-          background: mobile ? 'transparent' : 'var(--bg)',
-          // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
-          overflow: 'hidden',
-        }}
-        leading={mobile && onBack ? (
-          <IconButton
-            size="lg"
-            aria-label={t('chatArea.backToList')}
-            title={t('common.back')}
-            onClick={onBack}
-          >
-            <PhoneChatChevronLeft />
-          </IconButton>
-        ) : null}
-        title={<PhoneConversationHeading
-          name={shownActiveChatName}
-          identity={mobile ? { chat: activeChat, avatar: sourceChat?.peer_user_id ? identitiesById[sourceChat.peer_user_id]?.avatar ?? null : sourceChat?.avatar ?? activeChatAvatar, source: sourceChat,
-            sourceName, isAgent: (sourceChat ? identitiesById[sourceChat.peer_user_id ?? ''] : peerIdentity)?.type === 'agent' } : undefined}
-          label={t('chatArea.conversationProfile')}
-          onOpen={handleOpenSettingsDrawer}
-        />}
-        subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
-        actions={headerActions}
-      />}
+      {!blockHost && <ChatPageHeader chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'}
+        source={sourceChat} sourceName={sourceName} mobile={mobile} onBack={onBack} onOpenInfo={handleOpenSettingsDrawer} actions={headerActions} />}
 
       <div
         style={{
@@ -531,7 +506,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* Message list —— 有行就画列表,与 loading 无关:加载中已有的行(盘缓存/乐观发送)照样可见,
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
-      {mobile && shown && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} name={isTopic ? sourceName ?? '' : shownActiveChatName} />}
+      {mobile && shown && !covered && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} name={isTopic ? sourceName ?? '' : shownActiveChatName} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
       {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}

@@ -1,0 +1,151 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { memo, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ActiveChatArea } from '@/components/ActiveChatArea'
+import { openTopicChat } from '@/hooks/useTopicSurface'
+import { topicsOfChat } from '@/hooks/useTopics'
+import { useMobxReading } from '@/lib/mobxReadable'
+import { SurfaceShown } from '@/lib/retainedSurface'
+import { useActiveChatIdentity, useChatStoreSelect } from '@/store/chatContext'
+import { focusedChatTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { usePhoneDrawerDrag } from '../usePhoneDrawerDrag'
+import { PhoneTopicHeadDragContext, type PhoneTopicHeadDrag } from './phoneTopicHeadDrag'
+import './room-composer-catalog'
+import './phone-topic-drawer.css'
+
+/** Pulled this far down by its head, the topic closes. */
+const PULL_CLOSE = 96
+/** The chat behind is whole again when the drawer is this much of its height down. */
+const BEHIND_WHOLE_AT = 0.65
+
+// Two whole conversations are mounted here: only what one of them reads draws it again.
+const ChatPanel = memo(ActiveChatArea)
+
+type PanelProps = Omit<ComponentProps<typeof ActiveChatArea>, 'chatId' | 'mobile' | 'covered' | 'navigationTarget' | 'away'>
+
+/**
+ * @@@phone-topic-drawer - On a phone a topic is a drawer over the conversation it came from (a group, or a private chat),
+ * not another page: that conversation stays mounted under it where it was being read, drawn back a little, and shows
+ * above the drawer. ✕, a pull on the drawer's head and a press above it all go back to that conversation. Opened from
+ * elsewhere (the chat list, a notification) the topic comes in with the page, its drawer already up, and the conversation
+ * under it is mounted right after. `onScreen`: this page is what the phone shows, nothing over it.
+ */
+export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelProps & { chatId: string | null; onScreen: boolean }) {
+  const { base, topic } = usePhoneChatLayers(chatId)
+  const open = topic !== null
+  // @@@covered-after - the one that goes under learns it once the drawer has begun to move: told in the same frame, a whole
+  // conversation is drawn again before anything on the screen answers the tap.
+  const opened = useDeferredValue(open)
+  const covers = open && opened, covered = !open && !opened
+  const [seen, setSeen] = useState({ base, topic, onScreen, rises: false, leaving: null as string | null })
+  let now = seen
+  if (seen.base !== base || seen.topic !== topic || seen.onScreen !== onScreen) {
+    // The same conversation stays on the screen: the drawer moves over it. Anything else is another page.
+    const stays = base !== null && seen.base === base && seen.onScreen && onScreen
+    now = { base, topic, onScreen, rises: stays && !seen.topic, leaving: stays && !topic ? seen.topic : null }
+    setSeen(now)
+  }
+  const gone = useCallback(() => setSeen((last) => last.leaving ? { ...last, leaving: null } : last), [])
+  const close = useCallback(() => { if (base) openTopicChat(base); else onBack?.() }, [base, onBack])
+  // A topic opened from elsewhere is drawn first, the conversation under it after.
+  const later = useDeferredValue(base)
+  const behind = topic === null || later === base ? base : null
+  const drawn = topic ?? now.leaving
+  const pageOver = useMobxReading(() => topic !== null && ['panel', 'info'].includes(focusedChatTab(topic)?.kind ?? ''), [topic])
+  return <TopicStack open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} stageShown={onScreen && !pageOver}
+    base={open && behind === null ? null : <ChatPanel {...panel} mobile chatId={behind} covered={covers} navigationTarget={!covers} onBack={onBack} />}>
+    {drawn && <ChatPanel {...panel} mobile chatId={drawn} covered={covered} navigationTarget={!covered} onBack={close} />}
+  </TopicStack>
+}
+
+/** The conversation at the bottom of the page, and the topic in the drawer over it. */
+function usePhoneChatLayers(chatId: string | null): { base: string | null; topic: string | null } {
+  const chat = useActiveChatIdentity()
+  const under = useRef<string | null>(null)
+  let source: string | null | undefined
+  if (chat?.id === chatId) source = chat?.kind === 'topic' ? chat.source_chat_id ?? null : undefined
+  // A topic I have no seat in is not in the chat list, and its own row may still be on its way: the conversation it was
+  // opened from lists it.
+  else if (chatId && under.current && topicsOfChat.peekValue(under.current)?.some((topic) => topic.chat_id === chatId)) source = under.current
+  const listed = useChatStoreSelect((store) => !!source && store.chats.some((row) => row.id === source))
+  const base = source === undefined ? chatId : listed ? source : null
+  useLayoutEffect(() => { under.current = base })
+  return { base, topic: source === undefined ? null : chatId }
+}
+
+/** What `follow` writes on the boxes it moves. */
+const PULLED = ['scale', 'border-radius', 'translate', 'opacity']
+
+function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, stageShown, base, children }: {
+  open: boolean
+  /** The conversation behind is out of reach; so is the topic, on its way down (@@@covered-after). */
+  covers: boolean; covered: boolean
+  rises: boolean; leaving: boolean; onGone: () => void; onClose: () => void
+  /** The conversation behind is there to close onto; without it, closing leaves the page. */
+  closesInPlace: boolean
+  stageShown: boolean; base: ReactNode; children: ReactNode
+}) {
+  const { t } = useTranslation('mobileRoomControls')
+  const stack = useRef<HTMLDivElement>(null), behind = useRef<HTMLDivElement>(null), behindPage = useRef<HTMLDivElement>(null)
+  const shade = useRef<HTMLDivElement>(null), gap = useRef<HTMLButtonElement>(null), drawer = useRef<HTMLElement>(null)
+  // Written on the boxes that move, ❌ a variable on the stack: it would restyle both conversations at every step.
+  const follow = useCallback((dy: number | null, height: number) => {
+    stack.current?.toggleAttribute('data-pulling', drawer.current?.hasAttribute('data-dragging') ?? false)
+    if (dy === null) {
+      for (const box of [behind, behindPage, shade, gap]) for (const property of PULLED) box.current?.style.removeProperty(property)
+      return
+    }
+    const whole = Math.max(0, Math.min(1, dy / (height * BEHIND_WHOLE_AT)))
+    behind.current!.style.scale = `calc(var(--phone-topic-behind-scale) + (1 - var(--phone-topic-behind-scale)) * ${whole})`
+    behind.current!.style.borderRadius = `calc(var(--phone-topic-behind-radius) * ${1 - whole}) calc(var(--phone-topic-behind-radius) * ${1 - whole}) 0 0`
+    behindPage.current!.style.translate = `0 calc(var(--phone-topic-behind-drop) * ${1 - whole})`
+    for (const box of [shade, gap]) box.current!.style.opacity = String(1 - whole)
+  }, [])
+  const settle = useCallback(() => { drawer.current?.style.removeProperty('translate'); follow(null, 0) }, [follow])
+  const leave = useCallback(() => { if (!closesInPlace) settle(); onClose() }, [closesInPlace, settle, onClose])
+  const drag = usePhoneDrawerDrag({ drawer, follow, onClose: leave, closeAt: PULL_CLOSE, stretch: 0.14 })
+  const dragHandlers = useRef(drag)
+  dragHandlers.current = drag
+  const headDrag = useMemo<PhoneTopicHeadDrag>(() => ({
+    onPointerDown: (event) => dragHandlers.current.onPointerDown(event),
+    onClickCapture: (event) => dragHandlers.current.onClickCapture(event),
+  }), [])
+
+  useLayoutEffect(() => {
+    const box = stack.current!
+    if (leaving) {
+      let left = false
+      void Promise.allSettled((drawer.current?.getAnimations() ?? []).map((move) => move.finished)).then(() => { if (!left) onGone() })
+      return () => { left = true }
+    }
+    settle()
+    // The drawer rises from below the page; or it is simply there, with the page, and nothing moves.
+    const from = open && rises ? 'data-below' : 'data-still'
+    box.setAttribute(from, '')
+    box.getBoundingClientRect()
+    box.removeAttribute(from)
+  }, [open, rises, leaving, onGone, settle])
+
+  // The status bar is the shell's, above this page: behind a topic it is the stage too.
+  useLayoutEffect(() => {
+    const shell = stack.current!.closest('[data-phone-shell]')
+    shell?.toggleAttribute('data-phone-topic-stage', open && stageShown)
+    return () => shell?.removeAttribute('data-phone-topic-stage')
+  }, [open, stageShown])
+
+  return <div ref={stack} className="gg-phone-chat-stack" data-topic={open ? 'up' : leaving ? 'down' : undefined}>
+    <div ref={behind} className="gg-phone-topic-behind" inert={covers}>
+      <div ref={behindPage} className="gg-phone-topic-behind-page"><SurfaceShown shown={!covers}>{base}</SurfaceShown></div>
+      <div ref={shade} className="gg-phone-topic-behind-shade" aria-hidden="true" />
+    </div>
+    {/* Always here: a box that comes after the conversation and goes again makes it the last child no longer, then once
+        more, and each time the browser works out the style of everything in it. */}
+    <div className="gg-phone-topic-over">{children && <>
+      <ButtonPrimitive ref={gap} type="button" className="gg-phone-topic-gap" data-testid="phone-topic-gap" aria-label={t('backToSource')} onClick={onClose} />
+      <section ref={drawer} className="gg-phone-topic-drawer" data-testid="phone-topic-drawer" inert={!open}
+        onTransitionEnd={(event) => { if (open && event.target === event.currentTarget && event.currentTarget.style.translate) settle() }}>
+        <PhoneTopicHeadDragContext.Provider value={headDrag}><SurfaceShown shown={!covered}>{children}</SurfaceShown></PhoneTopicHeadDragContext.Provider>
+      </section>
+    </>}</div>
+  </div>
+}

@@ -1,0 +1,265 @@
+import { createRef } from 'react'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
+import { cdp, page } from 'vitest/browser'
+import '@/i18n/registerMainCatalog'
+import { i18n, LocalizationProvider, setLocalePreference } from '@/i18n'
+import { focusComposer } from '@/lib/focusComposer'
+import { PhoneChatLayers } from '@/mobile/chat/PhoneChatLayers'
+import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { openInfoTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
+import { ThemeProvider } from '@/store/theme'
+import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
+import { captureOpenedChats } from '../../../../../../../tests/support/openedChats'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '../../../../../../../tests/support/forget-workspace'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/i18n/registerMessagingCatalog'
+
+// owner 12-19: a topic is a drawer over the conversation it came from, which stays where it was being read.
+
+vi.mock('@/lib/chat', async original => ({
+  ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+  readAuthorizedMessageById: async () => null,
+}))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
+
+const STATUS_BAR = 38, PEEK = 10
+let harness: ReturnType<typeof createReactHarness>
+let opened: ReturnType<typeof captureOpenedChats>
+const statusBar = (top: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom: 0, left: 0, right: 0 } })
+beforeEach(async () => { await statusBar(STATUS_BAR); harness = createReactHarness(); opened = captureOpenedChats() })
+afterEach(async () => {
+  opened.stop()
+  harness.cleanup()
+  document.documentElement.removeAttribute('data-phone-root')
+  await statusBar(0)
+})
+
+const frames = (n: number) => new Promise<void>((resolve) => { const step = (k: number) => k <= 0 ? setTimeout(resolve) : requestAnimationFrame(() => step(k - 1)); step(n) })
+const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)
+const drawer = () => find('[data-testid="phone-topic-drawer"]')
+const panel = (id: string) => find(`[data-chat-surface="${id}"]`)
+const behind = () => find('.gg-phone-topic-behind')!
+const list = (id: string) => [...panel(id)!.querySelectorAll<HTMLElement>('[data-message-list-flow]')][0].parentElement!
+/** The drawer's own moves from here on, whatever the machine's pace: one is told of before it is drawn. */
+const moves = () => {
+  const seen: string[] = []
+  const note = (event: TransitionEvent) => { if (event.target === drawer()) seen.push(event.propertyName) }
+  document.addEventListener('transitionrun', note)
+  onTestFinished(() => document.removeEventListener('transitionrun', note))
+  return seen
+}
+const still = async () => { await frames(2); await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => undefined))); await frames(2) }
+
+/** The phone's chat page with a group, a private chat, and a topic of each; `draw` is what the shell does when another chat opens. */
+async function mountPhone(active: string, { listed = true, rows = 60 } = {}) {
+  await page.viewport(347, 754)
+  setLocalePreference('zh-CN')
+  await i18n.changeLanguage('zh-CN')
+  document.documentElement.setAttribute('data-phone-root', '')
+  const topic = (id: string, name: string, source: string) => chat({ id, kind: 'topic', name, source_chat_id: source })
+  const chats = [
+    ...(listed ? [chat({ id: 'group', kind: 'group', name: '供应链协同组' })] : []),
+    chat({ id: 'dm', kind: 'dm', name: '', peer_user_id: 'lin' }),
+    topic('t1', '冷链排期核对', 'group'), topic('t2', '杭州干线晚班', 'group'), topic('t3', '回访提纲', 'dm'),
+  ]
+  const state = chatWindowStub()
+  for (const { id } of chats) state.write(id, () => Array.from({ length: rows }, (_, n) => message({ id: `${id}-${n}`, chat_id: id, seq: n + 1,
+    sender_user_id: n % 2 ? 'me' : 'lin', is_mine: n % 2 === 1, created_at: new Date(Date.UTC(2026, 11, 18, 8, n)).toISOString(), content: `${id} 第 ${n + 1} 条` })))
+  const settled = new Map<string, unknown>()
+  const conversations = { ...state.conversations, read: (id: string, viewer: never) => {
+    if (!settled.has(id)) settled.set(id, { ...state.conversations.read(id, viewer), loading: false, openSettled: true })
+    return settled.get(id)
+  } }
+  const onBack = vi.fn()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg)'
+  const draw = async (id: string, onScreen = true) => {
+    await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
+      <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
+        style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--ta-panel-bg)', paddingTop: 'env(safe-area-inset-top)' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative', overflow: 'hidden' }}>
+          <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false} place={id} onBack={() => {}}>
+            <div className="flex min-h-0 min-w-0 flex-[1_1_auto]"><PhoneChatLayers imPage chatId={id} onScreen={onScreen} onBack={onBack} /></div>
+          </PhoneChatPage>
+        </div>
+      </PhoneViewportShell>
+    </LocalizationProvider></ThemeProvider>, {
+      auth: { id: 'me', avatarUrl: '' },
+      chat: { conversations: conversations as never, activeChat: chats.find(row => row.id === id), activeChatId: id, chats,
+        identitiesById: { me: displayIdentity('me', { display_name: '我' }), lin: displayIdentity('lin', { display_name: '林澈' }) } },
+    })
+    await until(`${id} laid out`, () => !!panel(id)?.querySelector('[data-msg-id]'))
+  }
+  await draw(active)
+  return { draw, onBack }
+}
+
+async function pull(by: number[], { pauseMs = 0 } = {}) {
+  const head = find('[data-phone-topic-header]')!, box = head.getBoundingClientRect()
+  const say = (type: string, dy: number) => head.dispatchEvent(new PointerEvent(type, { pointerId: 5, clientX: box.left + 60, clientY: box.top + 8 + dy, bubbles: true }))
+  say('pointerdown', 0)
+  for (const dy of by) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); say('pointermove', dy) }
+  return () => say('pointerup', by.at(-1)!)
+}
+
+it('rises over the group, which stays mounted where it was read, and goes down to it again', async () => {
+  const { draw } = await mountPhone('group')
+  const group = panel('group')!
+  await until('opened at its end', () => list('group').scrollTop > 400)
+  await frames(20)
+  list('group').scrollTop = 400
+  // The rows above get their real height as they come near: the row being read keeps its place, the number does not.
+  await frames(10)
+  const at = () => find('[data-msg-id="group-30"]')!.getBoundingClientRect().top
+  const [place, row] = [list('group').scrollTop, at()]
+  expect(list('group').scrollHeight - list('group').clientHeight - place).toBeGreaterThan(200)
+
+  const moved = moves()
+  await draw('t1')
+  await still()
+  expect(moved).toEqual(['translate'])
+  const box = drawer()!.getBoundingClientRect()
+  expect([box.left, box.top, box.width, box.bottom]).toEqual([0, STATUS_BAR + PEEK, 347, 754])
+  // At rest nothing on it makes it the frame of what it has fixed to the screen.
+  expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).transform]).toEqual(['none', 'none'])
+  expect(behind().contains(group)).toBe(true)
+  expect(behind().inert).toBe(true)
+  const back = behind().getBoundingClientRect()
+  expect([back.top, Math.round(back.width)]).toEqual([STATUS_BAR, Math.round(347 * 0.925)])
+  expect(find('[data-phone-shell]')!.hasAttribute('data-phone-topic-stage')).toBe(true)
+
+  await draw('group')
+  expect(drawer()!.inert).toBe(true)
+  await until('the drawer is gone', () => !drawer())
+  expect(panel('group')).toBe(group)
+  expect(behind().inert).toBe(false)
+  expect(behind().getBoundingClientRect().width).toBe(347)
+  expect([list('group').scrollTop, at()]).toEqual([place, row])
+  expect(find('[data-phone-shell]')!.hasAttribute('data-phone-topic-stage')).toBe(false)
+})
+
+it('leaves the group as the browser has it: the box beside it stands through a topic', async () => {
+  const { draw } = await mountPhone('group')
+  // A box that came after the group only with a topic would have everything in the group styled again (it is the last child, then not).
+  const beside = behind().nextElementSibling
+  expect(beside).not.toBeNull()
+  await draw('t1')
+  expect(behind().nextElementSibling).toBe(beside)
+  await draw('group')
+  await until('the drawer is gone', () => !drawer())
+  expect(behind().nextElementSibling).toBe(beside)
+})
+
+it.each([['before', 'group'], ['after', 't1']])('the group\'s details page, open %s the topic, starts where the group behind does', async (_, first) => {
+  const { draw } = await mountPhone(first)
+  await until('the group', () => !!panel('group'))
+  openInfoTab('group')
+  const details = () => behind().querySelector<HTMLElement>('[data-phone-side-page]')
+  await until('the group\'s details page', () => !!details())
+  const top = () => Math.round(details()!.getBoundingClientRect().top)
+  if (first === 'group') expect(top(), 'a page of its own').toBe(STATUS_BAR)
+  await draw('t1')
+  await still()
+  expect(top()).toBe(Math.round(behind().firstElementChild!.getBoundingClientRect().top))
+  await draw('group')
+  await until('the drawer is gone', () => !drawer())
+  expect(top()).toBe(STATUS_BAR)
+})
+
+it('names the topic over the conversation it came from, and its ⋯ and ✕ are 44px keys', async () => {
+  const { draw } = await mountPhone('t1')
+  const head = () => find('[data-phone-topic-header]')!
+  expect(head().querySelector('.gg-phone-topic-head-name')?.textContent).toBe('冷链排期核对')
+  expect(head().querySelector('[data-phone-header-source]')?.textContent).toBe('供应链协同组')
+  const keys = [...head().querySelectorAll<HTMLElement>('.gg-icon-btn')].map(key => key.getBoundingClientRect())
+  expect(keys.map(key => [key.width, key.height, key.right])).toEqual([[44, 44, 303], [44, 44, 347]])
+  await draw('t3')
+  expect(head().querySelector('[data-phone-header-source]')?.textContent).toBe('林澈')
+})
+
+it.each([
+  ['its ✕', async () => { await page.getByRole('button', { name: '关闭话题' }).click() }],
+  ['a press above it', async () => { await page.getByTestId('phone-topic-gap').click({ position: { x: 170, y: 4 } }) }],
+  ['a pull on its head', async () => { (await pull([20, 60, 120], { pauseMs: 40 }))() }],
+  ['a short flick of its head', async () => { (await pull([10, 24, 46], { pauseMs: 8 }))() }],
+])('goes back to the conversation it came from by %s', async (_, close) => {
+  const { onBack } = await mountPhone('t1')
+  await still()
+  await close()
+  await until('the group is asked for', () => opened.chatIds.length > 0)
+  expect(opened.chatIds).toEqual(['group'])
+  expect(onBack).not.toHaveBeenCalled()
+})
+
+it('follows the finger, the conversation behind with it, and settles back from a short slow pull', async () => {
+  await mountPhone('t1')
+  await still()
+  const top = drawer()!.getBoundingClientRect().top, width = behind().getBoundingClientRect().width
+  const lift = await pull([30, 60, 80], { pauseMs: 60 })
+  expect(drawer()!.getBoundingClientRect().top).toBe(top + 80)
+  expect(behind().getBoundingClientRect().width).toBeGreaterThan(width)
+  expect(behind().getBoundingClientRect().width).toBeLessThan(347)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  lift()
+  await still()
+  expect(drawer()!.getBoundingClientRect().top).toBe(top)
+  expect(behind().getBoundingClientRect().width).toBe(width)
+  expect(opened.chatIds).toEqual([])
+
+  const up = await pull([-50], { pauseMs: 20 })
+  expect(Math.round(drawer()!.getBoundingClientRect().top)).toBe(top - 7)
+  up()
+  await still()
+  expect(drawer()!.getBoundingClientRect().top).toBe(top)
+})
+
+it('opened from the list it is simply there, and its conversation is under it', async () => {
+  await mountPhone('t1')
+  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR + PEEK)
+  await until('the group under it', () => !!panel('group'))
+  expect(behind().contains(panel('group'))).toBe(true)
+  // The conversation under it came last, with a composer of its own: the one in reach is still the topic's.
+  await until('both composers', () => document.querySelectorAll('[data-testid="chat-composer"]').length === 2)
+  expect(focusComposer('quote-attached')).toBe(true)
+  expect(drawer()!.contains(document.activeElement)).toBe(true)
+})
+
+it('goes from one topic of a group to another without moving', async () => {
+  const { draw } = await mountPhone('group')
+  await draw('t1')
+  await still()
+  const group = panel('group'), moved = moves()
+  await draw('t2')
+  await still()
+  expect(moved).toEqual([])
+  expect(drawer()!.getBoundingClientRect().top).toBe(STATUS_BAR + PEEK)
+  expect(panel('t1')).toBeNull()
+  expect(panel('group')).toBe(group)
+})
+
+it('without its conversation in reach, closing it leaves the page as before', async () => {
+  const { onBack } = await mountPhone('t1', { listed: false })
+  expect(panel('group')).toBeNull()
+  expect(find('[data-phone-header-source]')).toBeNull()
+  await page.getByRole('button', { name: '关闭话题' }).click()
+  expect(onBack).toHaveBeenCalledOnce()
+  expect(opened.chatIds).toEqual([])
+})
+
+it('leaves the status bar to a page that stands over it', async () => {
+  const { draw } = await mountPhone('t1')
+  const shell = find('[data-phone-shell]')!
+  expect(shell.hasAttribute('data-phone-topic-stage')).toBe(true)
+  await draw('t1', false)
+  expect(shell.hasAttribute('data-phone-topic-stage')).toBe(false)
+})
