@@ -3,12 +3,15 @@ import { linkPillReferences } from '@gugu/session-shared/markdown/dialect'
 import { withoutInlineImages } from '@gugu/session-ui/react/components'
 import { resolveMentionUserIds, type MentionCandidate } from '@/lib/mention'
 import type { SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
+import type { TurnAnnotation } from '@gugu/core/shared/turnAnnotations'
 
 type DeliveryInput = {
   text: string; mentionIds: string[]; members: MentionCandidate[]; group?: boolean
   index: ReturnType<typeof buildRosterNameIndex>; replyId?: string | null
   chatId?: string | null; whisperId?: string | null
   canAttach: boolean; attachments: readonly File[]; annotations: readonly SessionAnnotation[]
+  /** The annotations as this draft sends them (annotatedSend), for the send and the preview alike. */
+  sentAnnotations: TurnAnnotation[] | null
 }
 
 /** What the draft's annotations add to it: a page's screenshot to send. */
@@ -49,7 +52,7 @@ export function canSubmitDraft(hasWords: boolean, files: number, annotations: re
  * One draft plan drives Send, dispatch and preview. A message names only whom its words name (an @, a whisper, an opening
  * call). When it names no one, the server picks the default from what the plan carries: a reply's inherited recipients,
  * or, for comments on chat folder files, each file's last agent editor together with the active agents (read from the
- * annotations the send carries).
+ * annotations the send carries: `sentAnnotations`, which the preview passes on as they are).
  * A cited link or a comment on someone's words adds no one.
  */
 export function composeDraftDelivery(input: DeliveryInput) {
@@ -61,7 +64,7 @@ export function composeDraftDelivery(input: DeliveryInput) {
   const canSubmit = route === 'attachments' || route === 'text'
   const replyId = input.replyId ?? null
   const isWhisper = !!input.whisperId
-  return { typed, words, files, annotations: input.annotations, named, explicit: namedUsers, route, canSubmit, replyId, isWhisper }
+  return { typed, words, files, annotations: input.annotations, sentAnnotations: input.sentAnnotations, named, explicit: namedUsers, route, canSubmit, replyId, isWhisper }
 }
 
 export type ComposerDelivery = ReturnType<typeof composeDraftDelivery>

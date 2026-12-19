@@ -1,7 +1,5 @@
-import { useMemo } from 'react'
 import type { TurnAnnotation } from '@gugu/core/shared/turnAnnotations'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
-import { annotatedSend } from '@renderer/features/sessions/annotations/session-annotations'
 import type { GroupRosterCandidate } from '@/lib/mention'
 import { useReplica } from '@/lib/replica'
 import type { ComposerDelivery } from './composerAddress'
@@ -14,8 +12,8 @@ export function useComposerNotification(input: {
 }) {
   const { plan } = input
   const shown = input.enabled && !!input.chatId && !!input.agents
-  // The comments as the send carries them: the server reads the files they are on, for the preview as for the insert.
-  const annotations = useMemo(() => annotatedSend('', plan.annotations).annotations ?? null, [plan.annotations])
+  // The comments exactly as the send carries them (one annotatedSend per draft): the server reads their files the same way.
+  const annotations = plan.sentAnnotations
   const named = plan.named.length ? plan.named : null
   const key: [string, string[] | null, string | null, TurnAnnotation[] | null] | null = !shown || !input.chatId ? null
     : [input.chatId, named, plan.replyId, annotations]

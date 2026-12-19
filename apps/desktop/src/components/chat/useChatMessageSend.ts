@@ -44,24 +44,28 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
   activeChatIdRef.current = draftChatId
   const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
   const annotations = annotationDraft?.items ?? EMPTY_COMMENTS
+  // The comments as this draft sends them, built once: the send carries these and the preview asks about these.
+  const sentAnnotations = useMemo(() => annotatedSend('', annotations, resolvedLocale,
+    { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId }).annotations ?? null,
+  [annotations, resolvedLocale, draftChatId, currentUserId, whisperTarget?.userId])
   const planFor = useCallback((text: string) => {
     const targets = activeMentionPicks(text, mentionTargets, members)
     const delivery = composeDraftDelivery({
       text, mentionIds: targets.map(target => target.userId),
       members, group: isGroupChat, index: rosterNameIndex, replyId: quoteContent?.messageId,
       chatId, whisperId: whisperTarget?.userId, canAttach: !!onSendAttachments,
-      attachments: attachments.map(attachment => attachment.file), annotations,
+      attachments: attachments.map(attachment => attachment.file), annotations, sentAnnotations,
     })
     return { delivery, targets }
   }, [mentionTargets, members, isGroupChat, rosterNameIndex, quoteContent?.messageId, chatId,
-    whisperTarget?.userId, onSendAttachments, attachments, annotations])
+    whisperTarget?.userId, onSendAttachments, attachments, annotations, sentAnnotations])
   const handleSend = useCallback(async (value?: string) => {
     // Enter reaches this hook directly, including while an attachment is becoming a message.
     if (sendingRef.current) return
     const submittedAt = performance.now()
     // Voice/input can commit a newer document than the last React render.
     const { delivery, targets } = planFor(value ?? draft.live.read())
-    const { typed, words, annotations: annotated, replyId: replyToMessageId, isWhisper } = delivery
+    const { typed, words, annotations: annotated, sentAnnotations, replyId: replyToMessageId, isWhisper } = delivery
     if (disabled) {
       toast(disabledReason || t('composer.disabled'), 'info')
       return
@@ -72,7 +76,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     }
     if (!delivery.canSubmit) return
 
-    const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
+    const annotations = sentAnnotations ?? undefined
     // Its quotation is already as short as it goes: the comment itself is longer than a message holds. The draft stays.
     // A longer review is one send all the same: the outbox delivers it as several messages (chatOutboxWiring).
     const oversized = annotations?.find(row => !annotationFitsMessage(row))
@@ -165,7 +169,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft])
 
   return { sending, handleSend, planFor }
 }
