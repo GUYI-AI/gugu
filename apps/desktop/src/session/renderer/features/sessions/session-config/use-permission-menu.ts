@@ -12,6 +12,8 @@ const permissionMenu = replica({
   networkMode: 'always',
   read: (_owner, machine: string | null, provider: string, leg: 'acp' | 'tui', model: string | null, _preference: unknown) =>
     rpcOn(machine).sessionTimeline.sessionCreateModels({ harness: provider, sessionView: leg === 'acp' ? 'general' : 'code', ...(model ? { model } : {}) }),
+  // One entry per harness, model and reviewer preference asked: an unshown one goes.
+  keep: 5 * 60_000,
 });
 
 /** The same model/connection read and option source for every session lifecycle. */
