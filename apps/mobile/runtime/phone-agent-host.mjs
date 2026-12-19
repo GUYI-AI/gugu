@@ -3,7 +3,7 @@ import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityR
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
 import { randomUUID } from 'node:crypto'
-import { registerGuguDevice } from '../../../packages/core/src/cloud/deviceRegistration.ts'
+import { publishDeviceRow } from '../../../packages/core/src/cloud/deviceRegistration.ts'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { processPendingDeviceCommandsOnce, reportRuntimeInstanceHeartbeat, recoverOrphanedDeviceCommands } from '../../../packages/core/src/cloud/deviceCommands.ts'
@@ -148,6 +148,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.invoke = invokePhoneHost.bind(null, host)
 
   const provider = createPhoneDeviceActionProvider(host)
+  host.publishedDeviceRows = new Map()
   host.heartbeat = heartbeatPhoneHost.bind(null, host)
   host.withdrawHostCapability = withdrawPhoneHostCapability.bind(null, host)
 
@@ -1126,7 +1127,7 @@ async function publishPhoneHeartbeat(host) {
   // still have to be true before the device advertises a task runtime.
   const available = host.startupComplete && host.authenticated && host.rpcConnected
   // This host's version is known even while startup/auth/RPC readiness is pending.
-  await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, attention_events: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
+  await publishDeviceRow(host.cloud.identity, host.publishedDeviceRows, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, attention_events: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { nowIso: new Date().toISOString(), expectedDeviceId: deviceId, signal: abort.signal })
   if (host.stopped || host.signingOut) return
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
