@@ -171,7 +171,7 @@ describe('chat link pills, drawn in place', () => {
     await settle(() => expect(pills()[0]?.textContent).toBe('Alice：[文件] plan.pdf'))
   })
 
-  // The pill names an attachment by its file, so a click opens the file (an image: the viewer); any other message is gone to.
+  // The label is the message as quoteLineText writes it (an image: [图片]); a click still opens the attachment's file (an image: the viewer), and goes to any other message.
   it('opens the file of a message that is an attachment, and goes to any other message', async () => {
     const TEXT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
     mocks.getMessageById.mockImplementation(async (id: string) => id === MESSAGE
