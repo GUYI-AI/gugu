@@ -40,14 +40,17 @@ function snapCutName(name: HTMLElement) {
  * The one shape for a quoted message (a topic's original message, the message a phone reply quotes). With onOpen the
  * whole line is the button that goes to that message; end holds a control of the place using it (a close button),
  * outside that button. `reply` is a grey line led by a reply arrow; `bar` is an outlined line led by a short bar,
- * with the sender in bold, for the message a draft replies to; `inline` is the line at the top of a bubble that
+ * with the sender in bold, for the message a draft replies to (or, led by its own mark, what else the draft is
+ * attached to: a whisper); `inline` is the line at the top of a bubble that
  * replies to another message: a tinted line led by the quote bar, which follows the bubble (`mine`).
  */
-export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply', mine, lead }: {
+export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply', mine, mark, lead }: {
   variant?: 'reply' | 'bar' | 'inline'
   /** `inline` only: the bubble is the reader's own. */
   mine?: boolean
-  /** After the bar, before the sender: what the quoted message is when that is not words alone (a card's mark). */
+  /** In place of the bar or the arrow: what the line is when it is not a quote (a whisper's eye). */
+  mark?: ReactNode
+  /** After the bar, before the sender: what the quoted message is when that is not words alone (a card's mark, a picture's thumbnail). */
   lead?: ReactNode
   sender: string | null
   text: string
@@ -84,7 +87,7 @@ export function OneLineQuote({ sender, text, label, onOpen, end, className, test
   }, [sender])
   // The sender's name gives way first, at most about 40% of the line, so the quoted words always show (@@@quote-name-cap).
   const body = <>
-    {variant !== 'reply' ? <span className="gg-one-line-quote-bar" aria-hidden /> : <PhoneChatReply aria-hidden />}
+    {mark ?? (variant !== 'reply' ? <span className="gg-one-line-quote-bar" aria-hidden /> : <PhoneChatReply aria-hidden />)}
     {lead}
     <span className="gg-one-line-quote-text">
       {sender && <span className="gg-one-line-quote-sender"><Trans i18nKey="quoteLine.sender" ns="messaging" values={{ name: sender }}

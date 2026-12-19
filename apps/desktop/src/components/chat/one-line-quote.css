@@ -65,3 +65,15 @@ button.gg-one-line-quote-open { cursor: pointer; }
   color: var(--fg);
   font-weight: 600;
 }
+/* A quoted picture in a `bar` line, between the bar and the sender. */
+.gg-one-line-quote-thumb { flex: none; width: 20px; height: 20px; overflow: hidden; border-radius: 4px; background: var(--muted); }
+.gg-one-line-quote-thumb > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* @@@composer-context-row - the lines above a composer (ComposerContextRow). On desktop each is as wide as its words,
+   up to 560 and never wider than the input, so the name's 40% is of that widest line, not of a short one; they float
+   over the message list, which has no background of its own there (owner 10-25), so each line carries its own. */
+.gg-composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 6px; container-type: inline-size; }
+.gg-composer-context > .gg-one-line-quote { max-width: min(560px, 100%); background: var(--card); box-shadow: var(--shadow-lift); }
+.gg-composer-context > .gg-one-line-quote .gg-one-line-quote-sender { max-width: calc(0.4 * min(560px, 100cqw)); }
+.gg-composer-context[data-phone] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-block-end: 4px; }
+.gg-composer-context[data-phone] > .gg-one-line-quote { max-width: none; background: transparent; box-shadow: none; }
+.gg-composer-context[data-phone] > .gg-one-line-quote .gg-one-line-quote-sender { max-width: 40%; }

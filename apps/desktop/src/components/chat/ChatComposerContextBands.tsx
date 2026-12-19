@@ -1,19 +1,18 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EyeOff, X } from '@/lib/icons'
-import { cn } from '@/lib/cn'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
-import { displayAgentReferences } from '@/lib/mentionMdast'
 import { useAttachmentObjectUrl } from '@/lib/attachmentBytes'
 import { IconButton } from '../ui/IconButton'
 import type { ChatMessageComposerProps } from './chatComposerModels'
 import { FileStorageNotice } from './FileStorageNotice'
 import { OneLineQuote } from './OneLineQuote'
+import { quoteLineText } from './quoteLineText'
 import { useChatStore } from '../../store/chatContext'
 import { shownMemberName } from '../../lib/memberFallbackName'
 
 export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & {
-  /** On a phone the reply is one 28px line (OneLineQuote `bar`), so the input area plus the keyboard stays within 5/9 of the screen. */
+  /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
   phone?: boolean
 }) {
   const { t } = useTranslation('messaging')
@@ -23,55 +22,39 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
   const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(quoteContent.senderName, quotedRemovedAt) }
   return <>
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
-    {/* 回复和悄悄话是同一种卡,浮在消息流上,底只给卡自己(owner 10-25)。 */}
-    {(whisperTarget || quote && !phone) && <ComposerContextRow>
-      {whisperTarget && <ComposerContextCard className="shrink-0" lead={<EyeOff size={16} className="shrink-0 text-[var(--text-secondary)]" />}
-        title={t('composer.whisperTo', { name: whisperTarget.displayName })} titleClassName="text-[var(--fg)]"
-        detail={t('composer.whisperOnlyYouTwo')} closeLabel={t('composer.exitWhisper')} onClose={onExitWhisper} />}
-      {quote && !phone && <MessageQuotePreview quote={quote} onClear={onQuoteConsumed} />}
+    {(whisperTarget || quote) && <ComposerContextRow phone={phone}>
+      {whisperTarget && <OneLineQuote variant="bar" testId="composer-whisper" mark={<EyeOff size={14} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />}
+        sender={t('composer.whisperTo', { name: whisperTarget.displayName })} text={t('composer.whisperOnlyYouTwo')}
+        end={onExitWhisper && <IconButton size="sm" aria-label={t('composer.exitWhisper')} title={t('composer.exitWhisper')} onClick={onExitWhisper}><X /></IconButton>} />}
+      {quote && <MessageQuotePreview quote={quote} onClear={onQuoteConsumed} testId={phone ? 'phone-composer-quote' : 'composer-quote'} />}
     </ComposerContextRow>}
-    {quote && phone && <OneLineQuote variant="bar" className="mb-1" testId="phone-composer-quote" sender={quote.senderName}
-      text={displayAgentReferences(quote.content, (_id, label) => `@${label}`)}
-      end={onQuoteConsumed && <IconButton size="sm" aria-label={t('composer.cancelQuote')} title={t('composer.cancelQuote')} onClick={onQuoteConsumed}><X /></IconButton>} />}
   </>
 }
 
-
-/** The cards above a composer sit in one row, 8 apart; when the reply card would get less than 120 it wraps below. */
-export function ComposerContextRow({ children }: { children: ReactNode }) {
-  return <div className="mb-1.5 flex max-w-full flex-wrap items-end gap-2">{children}</div>
+/**
+ * What the next message is attached to (a whisper, a reply), above the composer: one 28px line each, in one row. On
+ * desktop each line is as wide as its words, up to 560 and never wider than the input; a reply that does not fit beside
+ * the whisper wraps below it. On a phone each line takes the width, so the input area plus the keyboard stays within
+ * 5/9 of the screen.
+ */
+export function ComposerContextRow({ phone, children }: { phone?: boolean; children: ReactNode }) {
+  return <div className="gg-composer-context" data-phone={phone || undefined}>{children}</div>
 }
 
-/** One card above the composer: what the next message is attached to (a reply, a whisper). */
-function ComposerContextCard({ lead, title, titleClassName, detail, closeLabel, onClose, className }: {
-  lead: ReactNode; title?: string; titleClassName: string; detail: ReactNode; closeLabel: string; onClose?: () => void; className?: string
-}) {
-  return <div className={cn('flex items-center gap-2 rounded-[var(--radius-document)] bg-[var(--card)] px-2 py-1 shadow-[var(--shadow-lift)]', className)}>
-    {lead}
-    <div className="min-w-0 max-w-60 overflow-hidden py-1">
-      {title && <div className={cn('truncate text-[length:var(--font-body)] font-medium leading-[var(--lh-body)]', titleClassName)}>{title}</div>}
-      <div className="truncate text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{detail}</div>
-    </div>
-    {onClose && <IconButton size="sm" tone="strong" aria-label={closeLabel} title={closeLabel} onClick={onClose}><X /></IconButton>}
-  </div>
-}
-
-/** The task composer and IM use the same quote preview. Source ids are never presentation. */
-export function MessageQuotePreview({ quote, onClear }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment }; onClear?: () => void }) {
+/** The task composer, agent sessions and IM use the same quote line. Source ids are never presentation. */
+export function MessageQuotePreview({ quote, onClear, testId = 'composer-quote' }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment }; onClear?: () => void; testId?: string }) {
   const { t } = useTranslation('messaging')
-  return <ComposerContextCard className="min-w-[120px] max-w-max grow basis-[120px]"
-    lead={<>
-      <div className="h-6 w-1 shrink-0 rounded-[var(--radius-control)] bg-[var(--primary)]" />
-      {quote.attachment?.kind === 'image' && <QuoteThumb attachment={quote.attachment} />}
-    </>}
-    title={quote.senderName} titleClassName="text-[var(--primary)]"
-    detail={displayAgentReferences(quote.content, (_id, label) => `@${label}`)} closeLabel={t('composer.cancelQuote')} onClose={onClear} />
+  // The words given are the quote's (a whole message already written by quoteLineText, an excerpt, a session's prompt):
+  // they are made one line the same way.
+  return <OneLineQuote variant="bar" testId={testId} sender={quote.senderName} text={quoteLineText(t, { id: '', content: quote.content }, quote.content).text}
+    lead={quote.attachment?.kind === 'image' && <QuoteThumb attachment={quote.attachment} />}
+    end={onClear && <IconButton size="sm" aria-label={t('composer.cancelQuote')} title={t('composer.cancelQuote')} onClick={onClear}><X /></IconButton>} />
 }
 
-/** The quoted image itself, so a reply to a picture reads as that picture rather than a label. */
+/** The quoted image itself, 20px, so a reply to a picture reads as that picture rather than a label. */
 function QuoteThumb({ attachment }: { attachment: ParsedAttachment }) {
   const view = useAttachmentObjectUrl(attachment.source, 'thumb', true, attachment.fileMetadata)
-  return <div data-testid="quote-thumb" className="size-8 shrink-0 overflow-hidden rounded-[var(--radius-control)] bg-[var(--bg)]">
-    {view.status === 'ready' && <img src={view.objectUrl} alt="" className="size-full object-cover" />}
-  </div>
+  return <span data-testid="quote-thumb" className="gg-one-line-quote-thumb">
+    {view.status === 'ready' && <img src={view.objectUrl} alt="" />}
+  </span>
 }
