@@ -182,6 +182,26 @@ describe('dispatchFromApp (the shared answer)', () => {
     expect(sent).toEqual({ to: { chat: TOPIC } });
   });
 
+  it('preselect (85): the sheet is asked with the one the call names, else the page session\'s; refused where it can tick nobody', async () => {
+    const { platform: sheetOnly, asked } = phone();
+    const agents = { draft: async () => '', tell: async () => ({ agent: '', id: '' }), spawn: async () => '' };
+    const platform = { ...sheetOnly, agents };
+    await dispatchFromApp(platform, 'app', { text: 'fix', offer: ['my-agent'], preselect: `user:${AGENT}` }, { chat, preselect: 'user:page-session-agent' });
+    expect(asked.at(-1)).toMatchObject({ offers: ['my-agent'], preselect: `user:${AGENT}` });
+    await dispatchFromApp(platform, 'app', { text: 'fix', preselect: AGENT }, { chat, preselect: null });
+    expect(asked.at(-1)).toMatchObject({ preselect: `user:${AGENT}` });
+    await dispatchFromApp(platform, 'app', { text: 'fix', offer: ['my-agent'] }, { chat, preselect: 'user:page-session-agent' });
+    expect(asked.at(-1)).toMatchObject({ preselect: 'user:page-session-agent' });
+    const before = asked.length;
+    // No sheet, or a sheet with none of the person's agents: refused, never dropped.
+    await expect(dispatchFromApp(platform, 'app', { text: 'fix', offer: ['agent-in-chat'], preselect: AGENT }, { chat, preselect: null })).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('offer my-agent') });
+    await expect(dispatchFromApp(sheetOnly, 'app', { text: 'fix', preselect: AGENT }, { chat, preselect: null })).rejects.toMatchObject({ code: 'invalid' });
+    expect(asked.length).toBe(before);
+    expect(() => dispatchCallOf({ text: 'fix', draft: true, refs: [{ file: 'x' }], preselect: AGENT })).toThrow(/a draft of refs/);
+    expect(() => dispatchCallOf({ text: 'fix', preselect: 7 })).toThrow(/preselect is one of your agents/);
+    expect(() => dispatchCallOf({ text: 'fix', preselect: `user:${AGENT}`, to: { agent: `user:${AGENT}` } })).toThrow(/preselect is for gugu's sheet/);
+  });
+
   it('cancelled in the sheet: nothing goes, the App hears so', async () => {
     const { platform } = phone(null);
     const before = rpcs.length;

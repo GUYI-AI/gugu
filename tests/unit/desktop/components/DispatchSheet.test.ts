@@ -245,6 +245,24 @@ describe('DispatchSheet', () => {
     await expect(picked).resolves.toEqual({ to: { agent: 'user:a-sibling' }, visible: false, text: '' })
   })
 
+  it('a preselect the sheet does not list ticks nothing: not the person\'s, or no composer here for a draft; the sheet opens as without one', async () => {
+    let picked: Promise<unknown> = Promise.resolve()
+    await act(async () => { picked = ask({ draft: false, offers: ['my-agent', 'new-agent'], text: 'fix it', preselect: 'user:a-gone' }) })
+    expect(rowIds()).toEqual(['agent:user:a-other', 'agent:user:a-sibling', 'agent:user:a-here', 'new:agent'])
+    expect(ticked()).toEqual([])
+    expect(document.body.querySelector('[data-testid="dispatch-sheet-action"]')?.hasAttribute('disabled')).toBe(true)
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))
+    await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
+    await expect(picked).resolves.toEqual({ to: { agent: 'user:a-other' }, visible: false, text: 'fix it' })
+
+    // A draft lists only the agents with a session here: one elsewhere is not ticked, nor any other in its place.
+    await act(async () => { picked = ask({ preselect: 'user:a-sibling', local: ['user:a-here'] }) })
+    expect(rowIds()).toEqual(['agent:user:a-here', 'chat:c-group', 'chat:c-dm'])
+    expect(ticked()).toEqual([])
+    await click(document.body.querySelector('[data-testid="dispatch-sheet-close"]') ?? document.querySelector('[aria-label="关闭"]'))
+    await expect(picked).resolves.toBeNull()
+  })
+
   it('a pick is taken back by its chip\'s × or by its row again, and Send turns off again', async () => {
     await act(async () => { void ask({ draft: false, offers: ['my-agent'], text: 'Take card x9zo' }) })
     await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))

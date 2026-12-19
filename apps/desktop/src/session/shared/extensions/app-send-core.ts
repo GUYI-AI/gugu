@@ -307,11 +307,12 @@ export interface AppDispatchPlatform extends AppSendPlatform {
 async function pickInSheet(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, text: string, visible: boolean): Promise<DispatchPicked> {
   const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
   if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
+  if (call.preselect && !offers.includes('my-agent')) throw new AppSendError('invalid', 'preselect ticks one of the person\'s agents: the sheet here lists none (offer my-agent)');
   const { token, userId } = await platform.account();
   const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
   // The person is not among whom they hand it to: a whisper to oneself is refused.
   const chat = here.chat && { ...here.chat, members: (here.readMembers ? await here.readMembers() : here.chat.members).filter((member) => member.id !== `user:${userId}`) };
-  return platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
+  return platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: call.preselect ?? here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
 }
 
 async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, to: NonNullable<DispatchPicked>['to'] | null, text: string): Promise<{ to: DispatchTarget }> {

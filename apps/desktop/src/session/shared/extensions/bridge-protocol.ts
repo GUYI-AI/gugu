@@ -237,7 +237,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // `readAgentHistory`, `stopAgent` and `notify`, as a page does, and no longer `onContextChanged` (main never told a program).
 // A phone's page has `onProgramNotification` outside a session too, and no `bindings` nor `files.readText` / `exists` /
 // `writeText` (a phone holds no working copy). An older host has none of the eight in a program.
-export const EXTENSION_API_VERSION = 84;
+// 85 (app-send-core.ts): `gugu.dispatch(text, { preselect })` ticks that agent of the person's in the sheet, in place of the
+// page's session's; one the sheet does not list ticks nothing. Refused with `to`, with a draft of `refs` and without `my-agent`
+// offered. `gugu.pickAgent({ preselect })` now refuses an empty or non-string one it used to ignore. An older host ignores
+// `dispatch`'s and ticks the session's agent.
+export const EXTENSION_API_VERSION = 85;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

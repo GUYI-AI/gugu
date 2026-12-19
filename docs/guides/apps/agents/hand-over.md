@@ -45,7 +45,7 @@ document.querySelector('#other').addEventListener('click', () => hand({})) // no
 ## The call
 
 <!-- table: calls dispatch -->
-- `gugu.dispatch(text: string, options?: { to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true; offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string }): { to: Target; id?: string; deferred?: boolean } | { cancelled: true }`: Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet.
+- `gugu.dispatch(text: string, options?: { to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true; offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string }): { to: Target; id?: string; deferred?: boolean } | { cancelled: true }`: Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet; `preselect` (85), one of their agents, is ticked there when the sheet lists it.
 <!-- /table -->
 
 ### Without `to`
@@ -54,6 +54,8 @@ In a click or key, and with no permission: gugu's sheet shows the text, which th
 
 - `agent-in-chat`, `person-in-chat`: of this chat. `my-agent`: the person's own. `new-agent`: one started for it. These four unless you say.
 - `chat`: the chat's composer, for a draft.
+
+`preselect` (API 85), `user:<uuid>` of one of the person's agents (the one that did the work before, say): the sheet ticks it and lists it first; the person may pick another. Without it, the agent of the session your page is in is ticked. One the sheet does not list (not the person's, gone, or no composer here for a draft) ticks nothing: the sheet opens as without it, and no other agent is ticked in its place. Refused where it cannot tick anyone: with `to`, with a draft of `refs` (no sheet opens), and when the sheet offers no `my-agent` (an `offer` without it, or a host without the person's agents).
 
 ### With `to`, sent at once
 
