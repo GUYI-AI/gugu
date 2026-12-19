@@ -598,9 +598,10 @@ describe('sender custody uses the ordinary transcript row', () => {
     const { store } = storeFor();
     store.bootstrap();
     await parked(store);
-    const before = store.affordances;
     let told = 0;
     const stop = reaction(() => store.affordances, () => { told++; });
+    // Read while observed: an unobserved computed is computed again on every read.
+    const before = store.affordances;
     // What an agent's reply streaming in does to the store: a transcript sync per chunk (`_syncMessageCount`).
     for (let chunk = 0; chunk < 5; chunk++) runInAction(() => { store.transcriptRevision++; });
     expect(told).toBe(0);
