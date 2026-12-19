@@ -24,6 +24,9 @@ export function ComposerNotificationControl({ preview, status, userId, mentionMe
   const introSeen = useComposerNotificationIntroSeen(userId)
   const anchor = useRef<HTMLDivElement>(null)
   // On a phone the line is a capsule in the composer's key row; the composer makes room for that row while it shows.
+  // @@@phone-notice-mark - the composer is marked from here, not matched with `:has(.composer-notification)`: the oldest
+  // WebViews the App declares (iOS 15.0; Android WebView 60, Capacitor's default with no minWebViewVersion set) have no
+  // :has (iOS 15.4, Chromium 105). The mark follows this node: a new node moves it, an unmounted one takes it away.
   const marked = useRef<Element | null>(null)
   const place = useCallback((node: HTMLDivElement | null) => {
     anchor.current = node
