@@ -28,6 +28,7 @@ export function createTreeJsonlSource(
 ): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: format.name,
+    // Which number a change bumps: `turn-fold.ts` @@@version-knobs.
     // 2: prompts carry their revert points (CodeBuddy, Qwen) and Qwen's ACP rewind forks; state saved before that has neither.
     // 3: a pi user message's id is its entry id; state saved before that read `pi:<entry>#0`.
     resumeVersion: 3,
