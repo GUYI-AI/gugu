@@ -461,7 +461,8 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     expect(chrome.commands.filter(call => call.sessionId === 'secondary')).toHaveLength(1);
     expect(page.isDestroyed()).toBe(false);
     expect(primary.settled()).toBe(false);
-    chrome.reply(chrome.commands.find(call => call.sessionId === 'watch-T1' && call.method === 'Runtime.evaluate')!, { alive: true });
+    // The last one: the page's own title read on attach is an earlier evaluate on that session.
+    chrome.reply(chrome.commands.findLast(call => call.sessionId === 'watch-T1' && call.method === 'Runtime.evaluate')!, { alive: true });
     await primary.done;
     expect(primary.value()).toEqual({ alive: true });
     chrome.exit();

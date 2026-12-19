@@ -52,7 +52,7 @@ describe('whether the standalone Chrome holds its cookie key', () => {
     await vi.waitFor(() => expect(command).toHaveBeenCalledOnce());
     cancel.abort(new Error('cancelled by the person'));
     await expect(waiting).rejects.toThrow('cancelled by the person');
-  });
+  }, 1_000);
 
   it('passes on any other failure of the connection as it is', async () => {
     await expect(requireCookieKey(chrome('Target closed'), { limitMs: 1_000 })).rejects.toThrow('Target closed');
