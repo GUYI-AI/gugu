@@ -426,6 +426,24 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.update).not.toHaveBeenCalled()
   })
 
+  it('registers the full row again when the WebView endpoint resumes after the embedded host', async () => {
+    setPhoneDeviceEnabled(test.ownerId, true)
+    stop = start(false)
+    await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
+    stop(); stop = null
+    // The embedded host owns the row while it runs; the WebView endpoint writes nothing then.
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
+    expect(test.register).toHaveBeenCalledOnce()
+    stop(); stop = null
+    // Turning the host off starts a new WebView endpoint, with no record of what an earlier one published.
+    setPhoneAgentHostEnabled(test.ownerId, false)
+    stop = start(false)
+    await vi.waitFor(() => expect(test.register).toHaveBeenCalledTimes(2))
+    expect(test.register.mock.lastCall?.[0].capabilities.host_kind).toBe('phone')
+  })
+
   it('keeps a newer revoked permission reading when an older heartbeat finishes later', async () => {
     vi.useFakeTimers()
     setPhoneDeviceEnabled(test.ownerId, true)
