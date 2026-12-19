@@ -3604,6 +3604,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       { upload: 'failed', reason: 'upload_mismatch', note: 'The message was sent, but the file changed after declaration. Do not resend the same message; send the changed file in a new message if needed.' }],
     ['the storage limit', new AttachmentsError('finish', 413, 'denied', 'too large'),
       { upload: 'failed', reason: 'too_large', note: 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }],
+    ['the storage limit, named', new AttachmentsError('finish', 413, 'too_large', 'too large', undefined, undefined, undefined, 268435456),
+      { upload: 'failed', reason: 'too_large', note: 'The message was sent, but the file exceeds the storage limit of 256 MB and cannot upload. Do not resend the same message.' }],
     ['a permanent refusal', new AttachmentsError('finish', 403, 'denied', 'forbidden'),
       { upload: 'failed', reason: 'denied', note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }],
     ['an interrupted upload', new TypeError('fetch failed'),
