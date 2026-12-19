@@ -103,3 +103,39 @@ it('rejects a failed response', async () => {
   await expect(transcribe([second()], '', recording.signal)).rejects.toThrow()
   expect(await transcribe([second()], '', recording.signal)).toBe('完整')
 })
+it('opens the connection at the start of a recording only after four idle minutes, and never waits for it', async () => {
+  vi.resetModules()
+  vi.useFakeTimers()
+  const { segmentTranscriber: fresh, WARM_AFTER_IDLE_MS, WARM_UP_FORMAT } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  const invoke = vi.fn(async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  }))
+  const request = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', request)
+  const record = async () => { const recording = new AbortController(); await fresh('fixture', {}, invoke).open(recording.signal); recording.abort() }
+  await record()
+  expect(request).toHaveBeenCalledOnce()
+  const [url, init] = request.mock.calls[0]
+  expect(url).toBe('https://relay.example.test/v1/audio/transcriptions')
+  expect((init.body as FormData).get('response_format')).toBe(WARM_UP_FORMAT)
+  expect((init.body as FormData).get('model')).toBe('gpt-transcribe')
+  expect(((init.body as FormData).get('file') as File).size).toBe(44 + BYTES_PER_SECOND / 10)
+  expect(init.signal!.aborted).toBe(true)
+  vi.advanceTimersByTime(WARM_AFTER_IDLE_MS - 1)
+  await record()
+  expect(request).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(WARM_AFTER_IDLE_MS)
+  await record()
+  expect(request).toHaveBeenCalledTimes(2)
+})
+it('starts the recording even when the warm-up fails', async () => {
+  vi.resetModules()
+  const { segmentTranscriber: fresh } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline') }))
+  const invoke = async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  })
+  await expect(fresh('fixture', {}, invoke).open(new AbortController().signal)).resolves.toMatchObject({ token: 'fixture' })
+})
