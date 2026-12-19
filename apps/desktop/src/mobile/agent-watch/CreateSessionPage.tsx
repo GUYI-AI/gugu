@@ -629,7 +629,6 @@ function CreateOnMachine({
     {/* The new Agent's place: the desktop's one trigger (「computer · folder」) over the same folder choice. The model is
         chosen with the composer's Agent key, as the desktop's with its composer model key, and named here in words. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
-      {agentCardGroup?.name && <span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span>}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
@@ -658,7 +657,7 @@ function CreateOnMachine({
       onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
+          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder} groupName={agentCardGroup?.name}
           prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}

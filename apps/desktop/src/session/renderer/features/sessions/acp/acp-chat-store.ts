@@ -10,7 +10,7 @@ import type {
   PendingPrompt,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-import { connectSession, createChatState, inputShown, pinTopMode, runningBackgroundTaskIds, type ScrollMode } from '@gugu/session-chat-ui/headless';
+import { connectSession, createChatState, inputTakenOver, pinTopMode, runningBackgroundTaskIds, type ScrollMode } from '@gugu/session-chat-ui/headless';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
@@ -966,8 +966,9 @@ export class AcpChatStore {
     drawn: string | null,
   ): void {
     const shown = session.state.pendingPrompt;
-    // The host holds it: the host draws it from here (its timeline, or its row: `hostRowPrompts`), whoever drew it before.
-    if (shown && view?.pending.items.some(item => item.messageId === shown.id)) { session.setPendingPrompt(null); this._syncMessageCount(); }
+    // The host holds it: its row draws it from here (`hostRowPrompts`), whoever drew it before. A host that draws it in its
+    // timeline does so later, by another channel: the copy stays until the timeline takes it over (`_seedFromTimeline`).
+    if (shown && !this._hostEmitsInserts() && view?.pending.items.some(item => item.messageId === shown.id)) { session.setPendingPrompt(null); this._syncMessageCount(); }
     else if (drawn && shown?.id === drawn) {
       // Not held yet: its turn is on its way to this page, and takes it over when it lands (no empty frame between).
       const next = { ...shown, starting: this._nextTurnStart, held: false };
@@ -2335,7 +2336,7 @@ export class AcpChatStore {
       }
       const pending = this.chatState.session.state.pendingPrompt;
       const drawn = view.activeTurn ? [...view.turns, view.activeTurn] : view.turns;
-      if (pending && ((!pending.delivery && view.activeTurn !== null) || inputShown(pending.id, drawn))) {
+      if (pending && ((!pending.delivery && view.activeTurn !== null) || inputTakenOver(pending.id, drawn))) {
         this.chatState.session.setPendingPrompt(null);
       }
       this._syncMessageCount();
@@ -2543,7 +2544,7 @@ export class AcpChatStore {
     }
     // Do not clear a prompt that was admitted after this reconciliation started.
     if (this.chatState.session.state.pendingPrompt === retainedPending
-      && (!retainedPending?.delivery || inputShown(retainedPending.id, this._composedHistory()))) {
+      && (!retainedPending?.delivery || inputTakenOver(retainedPending.id, this._composedHistory()))) {
       this.chatState.session.setPendingPrompt(null);
     }
   }

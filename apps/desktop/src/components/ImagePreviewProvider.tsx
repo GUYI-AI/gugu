@@ -672,16 +672,22 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             releaseSystemChrome()
             unbindMenu?.()
             request.items.forEach(item => item.release?.())
-            active = null
-            holding = false
+            // A viewer replaced in the window is taken down after its close (a timer later), when the newer one already
+            // shows: what is shared goes only if it is still this viewer's. ❌ Forgetting the newer one: the next picture does
+            // not replace it, and two viewers' focus traps hand focus to each other for ever (the window's renderer hangs).
+            const current = active === pswp
+            if (current) {
+              active = null
+              holding = false
+            }
             // Closed in its window (Esc or ×): the window goes too; replaced: the window stays.
             if (handle && windowed === handle) {
               windowed = null
               void handle.close()
             }
             setViewer((open) => (open?.pswp === pswp ? null : open))
-            setEditing(null)
-            if (focused?.isConnected) focused.focus({ preventScroll: true })
+            setEditing((item) => (item && request.items.includes(item) ? null : item))
+            if (current && focused?.isConnected) focused.focus({ preventScroll: true })
           })
           active = pswp
           holding = true

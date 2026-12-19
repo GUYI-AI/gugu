@@ -10,6 +10,7 @@ import { MemberProfileRoot, MemberProfilePopover } from '@/components/MemberProf
 import type { ActiveMemberProfile } from '@/components/memberProfileModels'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
+import { PhoneAgentMenuItem, PhoneMenuList, PhoneMenuRows, PhoneRoomMenu } from '@/mobile/chat/PhoneRoomMenu'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -22,8 +23,8 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 // The phone room's Topics and Agents open the shared menu with the desktop's topic rows: a long press on a topic pins it,
-// a topic you can see but have not joined is still listed. The menu is the composer's bottom drawer: on the keyboard while
-// it is up, and the same box through a whole search.
+// a topic you can see but have not joined is still listed. The menu is the compact bottom drawer (tokens.css @@@phone-drawer):
+// on the keyboard while it is up, and the same box through a whole search.
 const topic = (id: string, name: string, joined = true): TopicSummary => ({ chat_id: id, name, source_message_id: `anchor-${id}`, creator_user_id: 'owner', last_message_at: null, message_count: 3, participant_count: 2, is_participant: joined })
 const topics = [topic('joined', '设计讨论'), topic('seen-only', '只看得见的话题', false)]
 const agent = (n: number): MemberProfileCardModel => ({ id: `agent-${n}`, displayName: n === 0 ? '设计助手' : `智能体 ${n}`, avatar: null, email: null, type: 'agent', ownerUserId: 'another-owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' })
@@ -48,7 +49,7 @@ function Content() {
   </PhoneViewportContext.Provider>
 }
 
-async function mount() {
+async function mount({ pinned = false }: { pinned?: boolean } = {}) {
   await page.viewport(390, 844)
   document.documentElement.dataset.theme = 'light'
   document.documentElement.setAttribute('data-phone-shell', '')
@@ -59,7 +60,7 @@ async function mount() {
   await renderWithAppProviders(harness, <LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale="zh-CN" translate={translateSessionMessage}><Content /></MessageProvider></SessionUiTheme></LocalizationProvider>, {
     auth: { id: 'owner' },
     // Only the joined topic is in the chat list; the other one comes from the room's topic list alone.
-    chat: { chats: [chat({ id: 'room', kind: 'group' }), chat({ id: 'joined', kind: 'topic', name: '设计讨论', source_chat_id: 'room' })], pinChat },
+    chat: { chats: [chat({ id: 'room', kind: 'group' }), chat({ id: 'joined', kind: 'topic', name: '设计讨论', source_chat_id: 'room', is_pinned: pinned })], pinChat },
   })
   await until('the composer', () => !!harness?.container.querySelector('[contenteditable]'))
 }
@@ -130,8 +131,8 @@ it.each(['topics', 'agents'] as const)('the %s drawer opens with the keyboard do
   await page.getByTestId(`phone-room-${which}`).click()
   await until('the drawer', () => !!drawer())
   await waitForEntranceSettled(drawer()!)
-  // 12px from the sides, its bottom 8px over the bottom of the page, half the page high.
-  expect(edges()).toEqual([12, 844 - 8 - 422, 390 - 12, 844 - 8])
+  // As wide as the page, flush with its bottom, 416px high.
+  expect(edges()).toEqual([0, 844 - 416, 390, 844])
   const field = drawer()!.querySelector<HTMLInputElement>('.gg-menu-search input')
   // Opening it does not raise the keyboard: the search field has the focus only once it is tapped.
   expect(document.activeElement).not.toBe(field)
@@ -140,7 +141,7 @@ it.each(['topics', 'agents'] as const)('the %s drawer opens with the keyboard do
     expect(field).toBeNull()
     await act(() => setKeyboard(true))
     await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
-    expect(edges()).toEqual([12, 844 - KEYBOARD - 8 - 422, 390 - 12, 844 - KEYBOARD - 8])
+    expect(edges()).toEqual([0, 844 - KEYBOARD - 446, 390, 844 - KEYBOARD])
     return
   }
   const steps: Record<string, number[]> = {}
@@ -151,7 +152,7 @@ it.each(['topics', 'agents'] as const)('the %s drawer opens with the keyboard do
   await act(() => setKeyboard(true))
   await step('search')
   const open = steps.search!
-  expect(open).toEqual([12, 844 - KEYBOARD - 8 - 422, 390 - 12, 844 - KEYBOARD - 8])
+  expect(open).toEqual([0, 844 - KEYBOARD - 446, 390, 844 - KEYBOARD])
   const word = '智能体 13'
   await userEvent.keyboard(word)
   await until('one agent is left', () => drawer()!.querySelectorAll('[data-testid="phone-room-agent"]').length === 1)
@@ -162,22 +163,24 @@ it.each(['topics', 'agents'] as const)('the %s drawer opens with the keyboard do
     await step(`deleted to ${left}`)
   }
   expect(drawer()!.querySelectorAll('[data-testid="phone-room-agent"]')).toHaveLength(14)
-  // The search row lines up with the rows: the magnifier on their icons' left edge, the text on their names'.
+  // Rows are touch height, in the product's 14px body.
   const row = drawer()!.querySelector<HTMLElement>('[data-testid="phone-room-agent"]')!
-  const glyph = field!.closest('.gg-menu-search')!.querySelector('svg')!.getBoundingClientRect()
-  const column = row.querySelector('.gg-menu-item-icon')!
-  expect(glyph.left).toBe(column.getBoundingClientRect().left)
-  expect(field!.getBoundingClientRect().left).toBe(column.nextElementSibling!.getBoundingClientRect().left)
+  expect(row.getBoundingClientRect().height).toBe(44)
+  expect(getComputedStyle(row.querySelector('.gg-menu-item-label')!).fontSize).toBe('14px')
   await userEvent.keyboard('没有这个人')
   await expect.element(page.getByText('无结果', { exact: true })).toBeVisible()
   await step('no results')
   expect(Object.keys(steps)).toHaveLength(2 + word.length + 1)
   for (const [name, box] of Object.entries(steps)) expect(box, name).toEqual(open)
-  const glass = field!.closest('.gg-menu-search')!.querySelector('svg')!.getBoundingClientRect()
-  expect([glass.width, glass.height]).toEqual([16, 16])
-  // Only the rows scroll: the field stays at the top of the list.
-  const list = drawer()!.querySelector<HTMLElement>('.gg-phone-room-menu-list')!
-  expect(list.firstElementChild).toBe(field!.closest('.gg-menu-search'))
+  // Only the rows scroll: the search stands over their list, right under the head.
+  const search = field!.closest('.gg-menu-search')!
+  expect(search.nextElementSibling!.nextElementSibling ?? search.nextElementSibling).toBe(drawer()!.querySelector('.gg-phone-room-menu-list'))
+  expect(search.getBoundingClientRect().top).toBe(drawer()!.querySelector('.gg-phone-room-menu-head')!.getBoundingClientRect().bottom)
+  // Its clear key empties it and leaves the typing where it is.
+  await page.getByRole('button', { name: '清除搜索', exact: true }).click()
+  await until('every agent is back', () => drawer()!.querySelectorAll('[data-testid="phone-room-agent"]').length === 14)
+  expect([field!.value, document.activeElement]).toEqual(['', field])
+  expect(edges()).toEqual(open)
 })
 
 it.each(['swipe', 'outside', 'back'] as const)('the drawer closes on a %s and the draft stays', async how => {
@@ -217,4 +220,70 @@ it('a short swipe on the drawer head lets it settle back open', async () => {
   await new Promise(resolve => setTimeout(resolve, 300))
   expect(drawer()).not.toBeNull()
   expect(drawer()!.style.translate).toBe('')
+})
+
+/** Pulls the drawer's head by each `dy` in turn and gives where the drawer stands after the last, before the finger lifts. */
+const pull = async (steps: readonly number[], pauseMs = 0) => {
+  const head = page.getByTestId('phone-room-controls-sheet-head').element()
+  const box = head.getBoundingClientRect(), x = box.left + 40, y = box.top + box.height / 2
+  const say = (type: string, dy: number) => head.dispatchEvent(new PointerEvent(type, { pointerId: 9, clientX: x, clientY: y + dy, bubbles: true }))
+  say('pointerdown', 0)
+  for (const dy of steps) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); say('pointermove', dy) }
+  const stands = getComputedStyle(drawer()!).translate
+  return { stands, lift: () => say('pointerup', steps.at(-1)!) }
+}
+
+it('pulled up the drawer only gives a little and falls back; a quick flick down closes it', async () => {
+  await mount()
+  await page.getByTestId('phone-room-agents').click()
+  await until('the drawer', () => !!drawer())
+  await waitForEntranceSettled(drawer()!)
+  const up = await pull([-20, -50], 30)
+  expect(up.stands).toBe('0px -6px')
+  up.lift()
+  await until('it settles', () => getComputedStyle(drawer()!).translate === 'none' || getComputedStyle(drawer()!).translate === '0px')
+  const flick = await pull([10, 25, 40], 16)
+  flick.lift()
+  await until('the flick closes it', () => !drawer())
+})
+
+it('a pinned topic carries its pin', async () => {
+  await mount({ pinned: true })
+  await page.getByTestId('phone-room-topics').click()
+  await until('both topics are listed', () => !!row('joined') && !!row('seen-only'))
+  expect([row('joined')!, row('seen-only')!].map(one => !!one.querySelector('.gg-pinned-mark'))).toEqual([true, false])
+})
+
+it('an agent that needs you says what it waits for when that is known, and only that it needs you when it is not', async () => {
+  document.documentElement.setAttribute('data-phone-root', '')
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  const item = (name: string, status: 'needs_user' | 'working' | 'idle', waitsFor?: 'needsApproval' | 'needsAnswer' | null) =>
+    <PhoneAgentMenuItem name={name} seed={name} avatar={null} status={status} waitsFor={waitsFor} row={{}} onClick={() => {}} />
+  await renderWithAppProviders(harness, <LocalizationProvider><PhoneRoomMenu open onOpenChange={() => {}} label="智能体" control={<button>智能体</button>}><PhoneMenuList>
+    {item('甲', 'needs_user', 'needsApproval')}{item('乙', 'needs_user', 'needsAnswer')}{item('丙', 'needs_user', null)}{item('丁', 'working', 'needsApproval')}{item('戊', 'idle')}
+  </PhoneMenuList></PhoneRoomMenu></LocalizationProvider>, { auth: { id: 'owner' } })
+  await until('the rows', () => drawer()?.querySelectorAll('[role="menuitem"]').length === 5)
+  expect([...drawer()!.querySelectorAll('[role="menuitem"]')].map(one => one.querySelector('.gg-phone-menu-status')?.textContent ?? null))
+    .toEqual(['待批准', '待回答', '需要你处理', '运行中', null])
+})
+
+it('a list of a thousand is drawn as it is scrolled, down to its last row, and a search reaches the rows not drawn yet', async () => {
+  document.documentElement.setAttribute('data-phone-root', '')
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  const everyone = Array.from({ length: 1000 }, (_, n) => `成员 ${n + 1}`)
+  await renderWithAppProviders(harness, <LocalizationProvider><PhoneRoomMenu open onOpenChange={() => {}} label="智能体" control={<button>智能体</button>}>
+    <PhoneMenuRows items={everyone} nameOf={name => name}>{name => <PhoneAgentMenuItem key={name} name={name} seed={name} row={{}} onClick={() => {}} />}</PhoneMenuRows>
+  </PhoneRoomMenu></LocalizationProvider>, { auth: { id: 'owner' } })
+  const names = () => [...drawer()!.querySelectorAll('[role="menuitem"] .gg-menu-item-label')].map(one => one.textContent)
+  await until('the first rows', () => !!drawer() && names().length > 0)
+  expect(names()).toEqual(everyone.slice(0, 40))
+  await userEvent.fill(drawer()!.querySelector('input')!, '成员 999')
+  await until('the one found', () => names().length === 1)
+  expect(names()).toEqual(['成员 999'])
+  await userEvent.clear(drawer()!.querySelector('input')!)
+  const list = drawer()!.querySelector<HTMLElement>('.gg-phone-room-menu-list')!
+  await until('the end of the list', () => { list.scrollTop = list.scrollHeight; return names().length === everyone.length })
+  expect(names()).toEqual(everyone)
 })

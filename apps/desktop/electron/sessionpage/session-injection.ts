@@ -24,6 +24,7 @@ import { createLogger } from '../lib/logger'
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions'
 import { SessionArchivedError, type SessionArchivalState } from '@gugu/core/shared/sessionArchival'
 import { agentStatusFeed, type AgentStatusFeed } from './agent-status-feed'
+import { retryBackoffMs } from '@gugu/core/local/session-life/step'
 
 function deliveryLogger() {
   return createLogger('sessionpage/deliver')
@@ -162,9 +163,6 @@ function inboxQueued(owner: SessionpageDeliveryTarget, sessionId: string): boole
 
 type InboxUnitMessage = { id: string; text: string; kind?: 'ordinary' | 'session-direct'; sources?: readonly AgentInboxSource[] }
 
-/** 暂时性的叫不醒:第 n 次失败后隔 min(首档 × 2^(n-1), 上限) 才再真起一次。 */
-export const WAKE_RETRY_FIRST_MS = 30_000
-const WAKE_RETRY_MAX_MS = 30 * 60_000
 
 export class SessionpageLocalDeliveryRouter {
   private readonly wakeFlights = new Map<string, Promise<'reopened' | 'already-running'>>()
@@ -255,7 +253,7 @@ export class SessionpageLocalDeliveryRouter {
       const said = `reopening the session failed: ${error instanceof Error ? error.message : String(error)}`
       const failures = (last?.failures ?? 0) + 1
       const parked = this.options.runtimeUpgradeRequired?.(sessionId) === true
-      const retryAt = parked ? Infinity : now() + Math.min(WAKE_RETRY_FIRST_MS * 2 ** (failures - 1), WAKE_RETRY_MAX_MS)
+      const retryAt = parked ? Infinity : now() + retryBackoffMs(failures)
       const wakeError = new SessionWakeError(sessionId, parked
         ? `${said} Not retried until this session is opened again after the fix.`
         : `${said} Next wake attempt not before ${new Date(retryAt).toISOString()}.`)

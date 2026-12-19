@@ -3,6 +3,7 @@ import { formatCalendarDay } from '@/i18n/format'
 import { useChatStore } from '@/store/chatContext'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Info, KeyRound } from '@/lib/icons'
 import type { NotificationEntry } from '@/lib/notification-center'
+import type { AgentLine } from './bellGroups'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { Avatar } from '../Avatar'
@@ -17,18 +18,18 @@ type Identity = { display_name?: string | null; avatar?: string | null; created_
 function Leading({ entry, name, agent, mobile }: { entry: NotificationEntry; name: string; agent?: Identity; mobile: boolean }) {
   if (entry.kind !== 'agent') {
     const Icon = entry.kind === 'password' ? KeyRound : TIER_ICON[entry.tier ?? 'info']
-    return <span className={`gg-notification-icon ${mobile ? 'size-12' : 'size-8'}`} data-tier={entry.tier} aria-hidden><Icon size={mobile ? 20 : 16} /></span>
+    return <span className={`gg-notification-icon ${mobile ? 'size-12' : 'size-7'}`} data-tier={entry.tier} aria-hidden><Icon size={mobile ? 20 : 14} /></span>
   }
   const { tone } = entry
   const marked = !entry.read && (tone === 'error' || tone === 'needs_user')
-  return <Avatar name={name} avatarUrl={agent?.avatar ?? null} seed={entry.agent?.userId} size={mobile ? 48 : 'sm'} isAgent
+  return <Avatar name={name} avatarUrl={agent?.avatar ?? null} seed={entry.agent?.userId} size={mobile ? 48 : 28} isAgent
     agentStatus={marked ? displayStatusOf(tone) : undefined} />
 }
 
-/** The second line: what happened; an agent's line adds the task's title. */
-function subtitleOf(entry: NotificationEntry, name: string, task: string) {
+/** The second line: what happened, how many times when it happened again; an agent's line adds the task's title. */
+function subtitleOf(entry: NotificationEntry, name: string, task: string, times?: string) {
   const shownTask = entry.kind === 'agent' && task !== name ? task : undefined
-  return [entry.detail, shownTask].filter(Boolean).join(' · ') || undefined
+  return [entry.detail, times, shownTask].filter(Boolean).join(' · ') || undefined
 }
 
 const timeOf = ({ at }: NotificationEntry) => at > 0 ? formatCalendarDay(new Date(at).toISOString()) : undefined
@@ -38,13 +39,16 @@ const timeOf = ({ at }: NotificationEntry) => at > 0 ? formatCalendarDay(new Dat
  * Unread: bold, with the agent's status mark. Read: muted, regular weight, no mark.
  * The whole line opens it; there is no button and no ✕ on a line.
  */
-export const NotificationRow = observer(function NotificationRow({ entry, mobile, onOpen, member }: {
+export const NotificationRow = observer(function NotificationRow({ entry, mobile, onOpen, member, repeats = 1 }: {
   entry: NotificationEntry
   mobile: boolean
   onOpen: () => void
   /** Drawn inside an open group (@@@bell-error-groups): set in under the group's line. */
   member?: boolean
+  /** How many times this agent failed in its run (@@@bell-error-groups); this line is the newest. */
+  repeats?: number
 }) {
+  const { t } = useTranslation('main')
   const { identitiesById } = useChatStore('identitiesById')
   const agent: Identity | undefined = entry.agent?.userId ? identitiesById[entry.agent.userId] : undefined
   // An agent still being named shows that it is being named, as everywhere else its name is drawn.
@@ -59,7 +63,6 @@ export const NotificationRow = observer(function NotificationRow({ entry, mobile
     data-session-line={entry.agent?.sessionId}
     data-read={entry.read || undefined}
     data-group-member={member || undefined}
-    className={member ? 'ps-6' : undefined}
     mobile={mobile}
     tabIndex={0}
     role="option"
@@ -70,7 +73,7 @@ export const NotificationRow = observer(function NotificationRow({ entry, mobile
     leading={<Leading entry={entry} name={name} agent={agent} mobile={mobile} />}
     title={unread ? name : <span className="font-normal text-[var(--muted-fg)]">{name}</span>}
     meta={timeOf(entry)}
-    subtitle={subtitleOf(entry, name, task)}
+    subtitle={subtitleOf(entry, name, task, repeats > 1 ? t('settings.general.notificationsRepeated', { count: repeats }) : undefined)}
   />
 })
 
@@ -78,9 +81,12 @@ export const NotificationRow = observer(function NotificationRow({ entry, mobile
  * Agents that failed at about the same time, as one line (@@@bell-error-groups): three of their avatars stacked, how many,
  * the first two tasks and how many more. The line opens and closes the group in place; each member then opens its session.
  */
-export const NotificationGroupRow = observer(function NotificationGroupRow({ groupKey, entries, open, mobile, onToggle }: {
+export const NotificationGroupRow = observer(function NotificationGroupRow({ groupKey, entries: all, agents, open, mobile, onToggle }: {
   groupKey: string
+  /** Every error the group holds. */
   entries: readonly NotificationEntry[]
+  /** One line per agent, newest first: the group counts and names agents, not errors. */
+  agents: readonly AgentLine[]
   open: boolean
   mobile: boolean
   onToggle: () => void
@@ -88,10 +94,11 @@ export const NotificationGroupRow = observer(function NotificationGroupRow({ gro
   const { t } = useTranslation('main')
   const { t: tm } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
-  const unread = entries.some(entry => !entry.read)
+  const unread = all.some(entry => !entry.read)
+  const entries = agents.map(line => line.entry)
   const shownTasks = entries.slice(0, 2).map(entry => entry.title).join(tm('shareIntake.listSeparator'))
   const more = entries.length - 2
-  const size = mobile ? 48 : 32
+  const size = mobile ? 48 : 28
   const Chevron = open ? ChevronDown : ChevronRight
   return <ListRow
     data-notification-group={groupKey}

@@ -8,6 +8,28 @@ export class VoiceAccessError extends Error {
 export class DeviceFreeCreditsFullError extends VoiceAccessError {
   constructor() { super('no_credits') }
 }
+/** The account cannot pay: it never had credits, or has none left. */
+export function spendBlocked(blocked: unknown) {
+  const never = typeof blocked === 'object' && blocked !== null && 'reason' in blocked && blocked.reason === 'no_credits'
+  return new VoiceAccessError(never ? 'no_credits' : 'credits_exhausted')
+}
+const deviceLookups = new Map<string, Promise<unknown>>()
+/** Both endpoints of one recording can be refused at once: one lookup answers both. */
+function deviceCredits(userId: string) {
+  const lookup = deviceLookups.get(userId) ?? import('@/platform')
+    .then(({ platform }) => platform.readDeviceFreeCreditsStatus?.(userId))
+    .catch(() => null).finally(() => deviceLookups.delete(userId))
+  deviceLookups.set(userId, lookup)
+  return lookup
+}
+/** Having no credits may mean that this device already gave its free credits to other accounts. */
+export async function explainNoCredits(error: unknown, userId?: string) {
+  if (error instanceof VoiceAccessError && error.reason === 'no_credits' && userId && getRendererSession()?.user.id === userId) {
+    const status = await deviceCredits(userId)
+    if (status === 'device_full' && getRendererSession()?.user.id === userId) return new DeviceFreeCreditsFullError()
+  }
+  return error
+}
 export interface VoiceAccess {
   connect(): Promise<VoiceConnection>
   dispose(): void
@@ -101,8 +123,7 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, chooseModel: () => 
       if (blocked) {
         void request('revoke', sessionId).catch(() => {})
         attemptedIssue = false
-        const neverHadCredits = typeof blocked === 'object' && 'reason' in blocked && blocked.reason === 'no_credits'
-        throw new VoiceAccessError(neverHadCredits ? 'no_credits' : 'credits_exhausted')
+        throw spendBlocked(blocked)
       }
       try {
         const { ticket, url } = readTicket(result, sessionId, model)

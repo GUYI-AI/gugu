@@ -17,7 +17,7 @@ vi.mock('./fold', () => ({
     // A fold with nothing in it yet, as a feed reads one; `recordRenamed` counted.
     const fold = { dispose: () => {}, subscribe: () => () => {}, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
       questions: () => new Map(), journalLines: () => [], epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
-      recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [] };
+      recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [], partialLines: () => [] };
     entry.finish = () => resolve({ fold, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
     folds.push(entry);
   }),
