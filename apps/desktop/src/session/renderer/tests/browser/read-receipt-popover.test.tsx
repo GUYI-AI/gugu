@@ -30,11 +30,18 @@ const heads = () => [...panel()!.querySelectorAll('[data-slot="section-label"]')
 const names = () => [...panel()!.querySelectorAll('.gg-list-row-title')].map((n) => n.textContent);
 const scroller = () => panel()!.firstElementChild as HTMLElement;
 
+// The chat's profile card, drawn as the name it was opened for (the real card is MemberProfilePopover, by the host).
+const profileCard = Popover.createHandle<{ member: { id: string; displayName: string } }>();
+const profileOf = (id: string) => ({ handle: profileCard, payload: { member: { id, displayName: `card ${id}` } } }) as never;
+const cardLayer = createElement(Popover.Root, { handle: profileCard, modal: false }, ({ payload }: { payload?: { member: { displayName: string } } }) =>
+  payload ? createElement(Popover.Portal, null, createElement(Popover.Positioner, null, createElement(Popover.Popup, { 'data-testid': 'profile-card' }, payload.member.displayName))) : null);
+
 async function open(readers: Member[], unreaders: Member[]) {
   const handle = Popover.createHandle<string>();
   await renderWithAppProviders(harness, createElement(Fragment, null,
     createElement(Popover.Trigger, { handle, payload: 'msg-1', render: createElement('button', { 'data-testid': 'ring', style: { margin: 40 } }) }),
-    createElement(ReadReceiptPopover, { handle, receiptOf: () => ({ readers, unreaders }), testId: 'receipt' })));
+    createElement(ReadReceiptPopover, { handle, receiptOf: () => ({ readers, unreaders }), profileOf, testId: 'receipt' }),
+    cardLayer));
   document.querySelector<HTMLElement>('[data-testid="ring"]')!.click();
   // The window first mounts the lines in view, then grows by idle slices (@@@growing-list): counted at a fixed frame, the
   // count depends on whether a slice already ran (CI: 166 vs 102). Counted once every preview line (20 a group) is mounted,
@@ -54,6 +61,16 @@ describe('read receipt list', () => {
     expect(width).toBeLessThanOrEqual(320);
     // 名字不截断:最长那位的标题没有溢出。
     for (const title of panel()!.querySelectorAll<HTMLElement>('.gg-list-row-title')) expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+  });
+
+  it('opens the profile card of the person a row names, and closes it on a second press', async () => {
+    await open([member(1)], [member(2)]);
+    const row = () => panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!;
+    row().click();
+    await until('the card opened for that reader', () => document.querySelector('[data-testid="profile-card"]')?.textContent === 'card m2');
+    expect(row().hasAttribute('data-popup-open')).toBe(true);
+    row().click();
+    await until('a second press closes it', () => !document.querySelector('[data-testid="profile-card"]'));
   });
 
   it('shows one 全部已读 section when nobody is left unread', async () => {

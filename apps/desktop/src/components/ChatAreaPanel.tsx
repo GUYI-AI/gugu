@@ -663,7 +663,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         onOpenUserChat={onOpenUserChat}
         onWhisper={(target) => setWhisperTarget({ userId: target.id, displayName: target.displayName })}
       />
-      <ReadReceiptPopover handle={readReceiptHandle} receiptOf={receiptOf} testId="message-read-receipt-panel" />
+      <ReadReceiptPopover handle={readReceiptHandle} receiptOf={receiptOf} testId="message-read-receipt-panel"
+        // A reader opens the same card a message avatar does, beside the list (the receipt hangs under my own bubble).
+        profileOf={(memberId) => {
+          const member = messageMemberProfiles[memberId]
+          return member ? { handle: messageProfile.card, payload: { member, preferredSide: 'left' } } : null
+        }} />
       {forwardMessages.length > 0 && activeChatId ? (
         <LiveForwardMessageDialog
           messages={forwardMessages}

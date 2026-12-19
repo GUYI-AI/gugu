@@ -11,11 +11,13 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { ListRowContent } from './ui/ListRow'
 import { SectionLabel } from './ui/SectionLabel'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
+import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileModels'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useTranslation } from 'react-i18next'
 
 // @@@1345 已读回执弹层：点击消息气泡的已读圆环 → 一列名单，「已读 N」在上、「未读 N」在下（与群成员列表同一种分区）。
 // 全员已读时只有一个「全部已读」分区，不出空的那一栏。名册由 ChatAreaPanel 映射传入。
+// 每一行是这个聊天资料卡的 Trigger(与群成员列表的行、消息头像同一张卡):点一个人打开他的资料卡,再点同一行就关。
 export interface ReadReceiptMember {
   id: string
   displayName: string
@@ -36,27 +38,34 @@ type Line =
   | { kind: 'member'; member: ReadReceiptMember }
   | { kind: 'more'; group: 'read' | 'unread'; count: number }
 
-function MemberRow({ member, mobile }: { member: ReadReceiptMember; mobile: boolean }) {
+/** What opens a member's profile card from a row: the chat's card (`Popover.Trigger` handle and payload), null if none. */
+export type ReceiptProfileOf = (memberId: string) => { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null
+
+function MemberRow({ member, mobile, profile }: { member: ReadReceiptMember; mobile: boolean; profile: ReturnType<ReceiptProfileOf> }) {
   const identity = useAvatarIdentity(member.isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: member.isAgent ? identity?.created_at ?? undefined : undefined })
   const { t } = useTranslation('messaging')
-  return (
-    // 名字放不下时才截断；悬停给全名。
-    <div className="gg-list-row" title={name}>
-      <ListRowContent leading={<Avatar name={name} avatarUrl={member.avatar} seed={member.id} isAgent={member.isAgent} agentStatus={member.agentStatus} size={mobile ? 28 : 'sm'} />} title={name}
-        subtitle={member.undelivered ? <span title={t('agent.turnFailure.undelivered')}>{t('message.sendStatus.undelivered')}</span> : undefined} />
-    </div>
+  const content = (
+    <ListRowContent leading={<Avatar name={name} avatarUrl={member.avatar} seed={member.id} isAgent={member.isAgent} agentStatus={member.agentStatus} size={mobile ? 28 : 'sm'} />} title={name}
+      subtitle={member.undelivered ? <span title={t('agent.turnFailure.undelivered')}>{t('message.sendStatus.undelivered')}</span> : undefined} />
   )
+  // 名字放不下时才截断；悬停给全名。开着资料卡时 Base UI 挂 data-popup-open,.gg-row 给它选中色。
+  return profile
+    ? <Popover.Trigger handle={profile.handle} payload={profile.payload} nativeButton={false} data-receipt-member={member.id}
+        render={<div className="gg-list-row gg-row" title={name} />}>{content}</Popover.Trigger>
+    : <div className="gg-list-row" title={name} data-receipt-member={member.id}>{content}</div>
 }
 
 export function ReadReceiptPopover({
   handle,
   receiptOf,
+  profileOf,
   testId,
 }: {
   /** 已读圆环们(`Popover.Trigger handle payload=消息 id`)共用的浮层;Base UI 随列表滚动重量那颗环。 */
   handle: ReadReceiptHandle
   receiptOf: (messageId: string) => { readers: ReadReceiptMember[]; unreaders: ReadReceiptMember[] } | null
+  profileOf: ReceiptProfileOf
   testId?: string
 }) {
   return (
@@ -64,7 +73,7 @@ export function ReadReceiptPopover({
       {({ payload }) => {
         const receipt = payload ? receiptOf(payload) : null
         // key = 消息:换一条消息,展开状态和滚动位置都从头来。
-        return receipt ? <ReadReceiptList key={payload} readers={receipt.readers} unreaders={receipt.unreaders} testId={testId} /> : null
+        return receipt ? <ReadReceiptList key={payload} readers={receipt.readers} unreaders={receipt.unreaders} profileOf={profileOf} testId={testId} /> : null
       }}
     </Popover.Root>
   )
@@ -89,9 +98,10 @@ function linesOf(readers: ReadReceiptMember[], unreaders: ReadReceiptMember[], e
   return lines
 }
 
-function ReadReceiptList({ readers, unreaders, testId }: {
+function ReadReceiptList({ readers, unreaders, profileOf, testId }: {
   readers: ReadReceiptMember[]
   unreaders: ReadReceiptMember[]
+  profileOf: ReceiptProfileOf
   testId?: string
 }) {
   const { t } = useTranslation('messaging')
@@ -110,7 +120,7 @@ function ReadReceiptList({ readers, unreaders, testId }: {
   })
 
   const lineNode = (line: Line) => {
-    if (line.kind === 'member') return <MemberRow member={line.member} mobile={mobile} />
+    if (line.kind === 'member') return <MemberRow member={line.member} mobile={mobile} profile={profileOf(line.member.id)} />
     if (line.kind === 'more') {
       return (
         <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setExpanded((previous) => new Set(previous).add(line.group))}>
