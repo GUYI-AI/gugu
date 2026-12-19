@@ -100,6 +100,29 @@ export const Dictation = Extension.create({
     })]
   },
 })
+/**
+ * Dictated words do not move the caret, so nothing else scrolls to them. Keep their newest line in view, unless the
+ * user has scrolled away from it.
+ */
+function followNewestLine({ view }: Editor) {
+  let left: number | undefined
+  return (write: () => void) => {
+    const box = view.dom.closest<HTMLElement>('[data-slot="composer-input"]')
+    /** How far the newest line is below the visible part of the box, or above it if negative. */
+    const hidden = () => {
+      const line = Array.from(view.dom.querySelector('.gugu-dictation-partial')?.getClientRects() ?? []).at(-1)
+      if (!box || !line) return 0
+      const top = box.getBoundingClientRect().top + box.clientTop
+      const leading = Math.max(0, (parseFloat(getComputedStyle(view.dom).lineHeight) || 0) - line.height) / 2
+      return Math.max(0, line.bottom + leading - top - box.clientHeight) + Math.min(0, line.top - leading - top)
+    }
+    const follow = left === undefined || box?.scrollTop === left || Math.abs(hidden()) < 1
+    write()
+    if (!box || !follow) return
+    box.scrollTop += hidden()
+    left = box.scrollTop
+  }
+}
 export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end') {
   const snapshot = editor.state.doc
   const selection = editor.state.selection.toJSON()
@@ -108,11 +131,12 @@ export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end
   if (placement === 'caret') {
     editor.view.dispatch(editor.state.tr.setMeta(partialKey, { segments: [], anchor: caretAnchor(editor) }).setMeta('addToHistory', false))
   }
+  const follow = followNewestLine(editor)
   const partial = (segments: readonly string[]) => {
     // Once retained, the preview is the user's text: only finals correct it.
     if (editor.isDestroyed || segments.some(Boolean) && partialKey.getState(editor.state)?.retained) return
     const anchor = placement === 'caret' ? caretAnchor(editor, partialKey.getState(editor.state)?.anchor) : undefined
-    editor.view.dispatch(editor.state.tr.setMeta(partialKey, segments.some(Boolean) ? { segments, anchor } : null).setMeta('addToHistory', false))
+    follow(() => editor.view.dispatch(editor.state.tr.setMeta(partialKey, segments.some(Boolean) ? { segments, anchor } : null).setMeta('addToHistory', false)))
   }
   return {
     partial,
