@@ -9,6 +9,9 @@ interface PhoneDrawerDrag {
   drawer: RefObject<HTMLElement | null>
   /** The shade over the page: it fades as the drawer goes down. */
   shade?: RefObject<HTMLElement | null>
+  /** Draws what moves with the pull: how far down of the drawer's own height, all of it once let go to close; null: it
+   * settles back, nothing is pulled any more. */
+  follow?: (dy: number | null, height: number) => void
   onClose: () => void
   /** Pulled this far down, letting go closes the drawer. */
   closeAt: number
@@ -22,7 +25,7 @@ interface PhoneDrawerDrag {
  * else it settles back. A pull that began on a key of the head is not also that key's tap. Spread on the head, whose CSS
  * has `touch-action: none`.
  */
-export function usePhoneDrawerDrag({ drawer, shade, onClose, closeAt, stretch }: PhoneDrawerDrag) {
+export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, stretch }: PhoneDrawerDrag) {
   const pulled = useRef(false)
   const pointer = useRef<number | null>(null)
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
@@ -44,6 +47,7 @@ export function usePhoneDrawerDrag({ drawer, shade, onClose, closeAt, stretch }:
       dy = raw < 0 ? raw * stretch : raw
       box.style.translate = `0 ${dy}px`
       shade?.current?.style.setProperty('opacity', String(1 - Math.min(1, Math.max(0, dy / height))))
+      follow?.(dy, height)
     }
     const end = (next: globalThis.PointerEvent) => {
       if (next.pointerId !== id) return
@@ -57,8 +61,12 @@ export function usePhoneDrawerDrag({ drawer, shade, onClose, closeAt, stretch }:
       if (next.type === 'pointerup' && (dy >= closeAt || (dy > 20 && velocity.read().y > DRAWER_FLICK))) {
         // Down from where the finger left it, the way its closing style goes.
         box.style.translate = '0 104%'
+        follow?.(height, height)
         onClose()
-      } else box.style.removeProperty('translate')
+      } else {
+        box.style.removeProperty('translate')
+        if (pulled.current) follow?.(null, height)
+      }
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)

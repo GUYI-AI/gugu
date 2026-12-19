@@ -1,6 +1,6 @@
 import { act, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { commands, page, userEvent } from 'vitest/browser'
 import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
@@ -21,6 +21,7 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
+import '@/components/chat/phoneMessageMenu.css'
 
 // The phone room's Topics and Agents open the shared menu with the desktop's topic rows: a long press on a topic pins it,
 // a topic you can see but have not joined is still listed. The menu is the compact bottom drawer (tokens.css @@@phone-drawer):
@@ -37,19 +38,19 @@ let setKeyboard: (visible: boolean) => void = () => {}
 const KEYBOARD = 336
 afterEach(() => { harness?.cleanup(); harness = null; document.documentElement.removeAttribute('data-phone-shell'); document.documentElement.removeAttribute('data-phone-root'); pinChat.mockClear(); onPick.mockClear() })
 
-function Content() {
+function Content({ current }: { current: { chatId: string; name: string } | null }) {
   const [handle] = useState(() => Popover.createHandle<ActiveMemberProfile>())
   const [keyboardVisible, set] = useState<boolean | null>(null)
   setKeyboard = set
   return <PhoneViewportContext.Provider value={{ viewportHeight: keyboardVisible ? 844 - KEYBOARD : null, viewportOffsetTop: 0, inputFocused: !!keyboardVisible, keyboardVisible }}>
-    <PhoneRoomComposerControls chatId="room" topics={topics} topicsReady current={null} onPick={onPick} members={agents}
+    <PhoneRoomComposerControls chatId="room" topics={topics} topicsReady current={current} onPick={onPick} members={agents}
       roster={{ ready: true, failed: false, retry: vi.fn() }} userId="owner" profileOpener={{ handle }} onOpenAgent={vi.fn()} />
     <ChatComposer mobile editorOptions={{ inputTestId: 'room-editor' }} onSubmit={vi.fn()} />
     <MemberProfileRoot handle={handle}>{profile => <MemberProfilePopover profile={profile} onClose={() => handle.close()} />}</MemberProfileRoot>
   </PhoneViewportContext.Provider>
 }
 
-async function mount({ pinned = false }: { pinned?: boolean } = {}) {
+async function mount({ pinned = false, current = null }: { pinned?: boolean; current?: { chatId: string; name: string } | null } = {}) {
   await page.viewport(390, 844)
   document.documentElement.dataset.theme = 'light'
   document.documentElement.setAttribute('data-phone-shell', '')
@@ -57,7 +58,7 @@ async function mount({ pinned = false }: { pinned?: boolean } = {}) {
   setLocalePreference('zh-CN')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '8px' })
-  await renderWithAppProviders(harness, <LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale="zh-CN" translate={translateSessionMessage}><Content /></MessageProvider></SessionUiTheme></LocalizationProvider>, {
+  await renderWithAppProviders(harness, <LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale="zh-CN" translate={translateSessionMessage}><Content current={current} /></MessageProvider></SessionUiTheme></LocalizationProvider>, {
     auth: { id: 'owner' },
     // Only the joined topic is in the chat list; the other one comes from the room's topic list alone.
     chat: { chats: [chat({ id: 'room', kind: 'group' }), chat({ id: 'joined', kind: 'topic', name: '设计讨论', source_chat_id: 'room', is_pinned: pinned })], pinChat },
@@ -149,6 +150,8 @@ it.each(['topics', 'agents'] as const)('the %s drawer opens with the keyboard do
   // Tapping the search raises the keyboard: the drawer stands on it and keeps that box through the whole search, under
   // the keyboard nothing. (The key row steps aside only for the draft's keyboard.)
   await userEvent.click(field!)
+  // A finger leaves nothing over the rows: a mouse left there takes the focus from the search as they move under it.
+  await commands.parkPointer()
   await act(() => setKeyboard(true))
   await step('search')
   const open = steps.search!
@@ -252,6 +255,17 @@ it('a pinned topic carries its pin', async () => {
   await page.getByTestId('phone-room-topics').click()
   await until('both topics are listed', () => !!row('joined') && !!row('seen-only'))
   expect([row('joined')!, row('seen-only')!].map(one => !!one.querySelector('.gg-pinned-mark'))).toEqual([true, false])
+})
+
+it('in a topic the way back to the group comes first, over one line', async () => {
+  await mount({ current: { chatId: 'joined', name: '设计讨论' } })
+  await page.getByTestId('phone-room-topics').click()
+  await until('both topics are listed', () => !!row('joined') && !!row('seen-only'))
+  const back = document.querySelector<HTMLElement>('[data-testid="phone-room-main"]')!
+  // The long-press menu of a message has a way back with a line of its own: its style is not this row's.
+  expect([getComputedStyle(back, '::before').content, getComputedStyle(back, '::after').content]).toEqual(['none', 'none'])
+  expect(back.nextElementSibling?.getAttribute('role')).toBe('separator')
+  expect(document.querySelectorAll('[data-testid="phone-room-controls-sheet"] [role="separator"]')).toHaveLength(1)
 })
 
 it('an agent that needs you says what it waits for when that is known, and only that it needs you when it is not', async () => {

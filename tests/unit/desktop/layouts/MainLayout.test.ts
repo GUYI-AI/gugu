@@ -321,6 +321,7 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', async (importOriginal)
   useChatStoreReader: () => () => chatStoreMock,
   useChatStoreSelect: <T,>(select: (store: typeof chatStoreMock) => T) => select(chatStoreMock),
   useStoreValueBy: <T,>(read: (store: typeof chatStoreMock) => T) => read(chatStoreMock),
+  useActiveChatIdentity: () => chatStoreMock.chats.find((chat) => chat.id === chatStoreMock.activeChatId) ?? null,
   // The shell reads "is the active conversation still listed" straight from the chat store (lib/shellTab @@@phone-chat-layer).
   useActiveChatListedSource: () => chatListSource,
 }))

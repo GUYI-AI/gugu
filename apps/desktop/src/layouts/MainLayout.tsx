@@ -41,6 +41,7 @@ import { useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
 import { ActiveChatArea } from '../components/ActiveChatArea'
+import { PhoneChatLayers } from '../mobile/chat/PhoneChatLayers'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -853,7 +854,7 @@ function renderPagerPages(view: ShellView) {
 function renderShellChatPage({
   chatsAreBlocks, phoneChatPage, mobile, phoneChatShown, showCreateSurface, phoneLayerOpen,
   screenTab, shellTab, activeChatId, leavePhoneChat, shownChatId, chatOpenNonce,
-  handleOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
+  handleOpenProfileChat, slotOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
 }: ShellView) {
   return (
     !chatsAreBlocks && <PhoneChatPage ref={phoneChatPage} mobile={mobile}
@@ -863,10 +864,14 @@ function renderShellChatPage({
       enabled={mobile && !phoneLayerOpen && !showCreateSurface && !shellTab.peekChat()}
       place={activeChatId} onBack={leavePhoneChat}>
       <div className="flex min-h-0 min-w-0 flex-[1_1_auto]" style={showCreateSurface ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
-        <ActiveChatArea imPage chatId={activeChatId} navigationTarget
-          hidden={showCreateSurface || shownChatId !== activeChatId} mobile={mobile} openNonce={chatOpenNonce}
-          onBack={mobile ? pressBack : undefined} onOpenUserChat={handleOpenProfileChat}
-          onOpenSessionpageAgentFile={!mobile && sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />
+        {mobile
+          ? <PhoneChatLayers imPage chatId={activeChatId} onScreen={shownChatId !== null && !phoneLayerOpen}
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onBack={pressBack} onOpenUserChat={slotOpenProfileChat} />
+          : <ActiveChatArea imPage chatId={activeChatId} navigationTarget
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onOpenUserChat={handleOpenProfileChat}
+            onOpenSessionpageAgentFile={sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />}
       </div>
     </PhoneChatPage>
   )
