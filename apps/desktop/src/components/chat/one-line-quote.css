@@ -43,7 +43,9 @@ button.gg-one-line-quote-open { cursor: pointer; }
 }
 .gg-one-line-quote-bar { flex: none; width: 2px; height: 14px; border-radius: 1px; background: var(--fg); }
 .gg-one-line-quote[data-variant='bar'] .gg-one-line-quote-sender { color: var(--fg); font-weight: 600; }
-/* The message a bubble replies to, at the top of that bubble: the quote bar the length of the line, a tint over the bubble. */
+/* The message a bubble replies to, at the top of that bubble: the quote bar the length of the line, a tint over the bubble.
+   An agent session bubble measures this line before it is painted (@@@conversation-quote-line, session-chat-ui
+   conversation-quote-line.ts copies its height, padding, bar and 40% sender cap): a change here changes that copy. */
 .gg-one-line-quote[data-variant='inline'] {
   width: 100%;
   height: auto;

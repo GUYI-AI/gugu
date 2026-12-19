@@ -5,6 +5,8 @@ import { readableLabel } from '../readable-label';
  * @@@conversation-quote-line - the message a bubble replies to, as one line at the top of that bubble: the chat bubble's
  * line (OneLineQuote `inline`, "sender: words", 12/18 type, 3px above and below, then a gap before the words). The row's
  * measure and the painted card read its size here; the host paints the line into the slot (`onQuoteLineMount`).
+ * The numbers below copy the host's `inline` rules (apps/desktop/src/components/chat/one-line-quote.css, @@@conversation-quote-line):
+ * a change on either side changes the other.
  */
 export const QUOTE_LINE_HEIGHT = 24;
 export const QUOTE_LINE_GAP = 4;
