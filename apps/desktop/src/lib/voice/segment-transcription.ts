@@ -7,7 +7,11 @@ const UPLOAD_TIMEOUT_MS = 15000
 export const BYTES_PER_SECOND = 24000 * 2
 /** The gateway drops an upstream connection idle this long; after that the first upload pays a new one (~0.7 s). */
 export const WARM_AFTER_IDLE_MS = 240_000
-/** Not a format: the transcription service refuses it before reading the audio, so the warm-up is never billed. */
+/**
+ * Not a format, so the service refuses the warm-up with a 400 and it is never billed. The audio is empty as well: a
+ * service that accepted the format would still refuse a file with no audio, where 0.1 s of silence is billed as 1 s.
+ * The gateway logs the refusal with this name in its error text, so error-rate statistics can leave warm-ups out.
+ */
 export const WARM_UP_FORMAT = 'connection_warmup'
 /** When this app last used the endpoint. */
 let lastUse: number | undefined
@@ -66,12 +70,15 @@ export function segmentTranscriber(userId: string | undefined, { languages = [] 
     }
     return held.ticket
   }
-  /** A refused request that opens the gateway's connection to the service while the user is still speaking. */
+  /**
+   * A refused request that opens the gateway's connection to the service while the user is still speaking. Sent once,
+   * never retried, never awaited: whatever happens to it (refusal, offline, the recording ending) is ignored.
+   */
   const warm = ({ url, token }: Ticket, signal: AbortSignal) => {
     const body = new FormData()
-    body.set('file', wav([new Uint8Array(BYTES_PER_SECOND / 10)])); body.set('model', MODEL); body.set('response_format', WARM_UP_FORMAT)
-    void fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal, redirect: 'error' })
-      .then(response => response.body?.cancel(), () => {})
+    body.set('file', wav([])); body.set('model', MODEL); body.set('response_format', WARM_UP_FORMAT)
+    fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal, redirect: 'error' })
+      .then(response => response.body?.cancel()).catch(() => {})
   }
   return { async open(signal) {
     const idle = lastUse === undefined || Date.now() - lastUse >= WARM_AFTER_IDLE_MS
