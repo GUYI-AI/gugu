@@ -342,6 +342,14 @@ function pickerOptionTime(mobile: boolean, where: string | null, time: string) {
   return mobile || !where ? time : `${where}${metadataSeparator()}${time}`
 }
 
+/** The marks after the name, and the second line: on the phone the faint text goes below; on the desktop beside the
+ *  name, except a bot's 「…来取过」, which goes below there too. */
+function pickerOptionLines(mobile: boolean, bot: boolean, marks: ReactNode, faint: ReactNode, where: string | null) {
+  if (mobile) return { accessory: marks, subtitle: <>{where ? `${where} ` : ''}{faint}</> }
+  if (bot) return { accessory: marks, subtitle: faint }
+  return { accessory: <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>, subtitle: undefined }
+}
+
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
 function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, bot, onToggle, onKeyDown }: {
   row: Row
@@ -378,6 +386,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
       <AgentContactStatusMark tone={tone} />
     </span>
   ) : null
+  const lines = pickerOptionLines(mobile, !!bot, marks, faint, where)
   return (
     <ListRow
       role="option"
@@ -395,9 +404,9 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
         <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={checkAtEnd ? 36 : mobile ? 'md' : 'sm'} isAgent={isAgent} />
       </>}
       title={nameText}
-      accessory={mobile ? marks : <>{marks}{faint && !bot ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}
+      accessory={lines.accessory}
       meta={checkAtEnd ? <SelectionCheckbox checked={checked} /> : pickerOptionTime(mobile, where, time)}
-      subtitle={mobile ? <>{where ? `${where} ` : ''}{faint}</> : bot ? faint : undefined /* a bot's 「…来取过」 under its name, as on the phone */}
+      subtitle={lines.subtitle}
       onClick={onToggle}
       onKeyDown={onKeyDown}
     />
