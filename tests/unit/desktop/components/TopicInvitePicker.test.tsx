@@ -63,7 +63,16 @@ const row = (id: string) => vi.waitFor(() => {
   if (!found) throw new Error(`no row ${id}`)
   return found
 })
-const source = (key: string) => harness.container.querySelector<HTMLElement>(`[data-picker-source="${key}"]`)
+const source = (key: string) => vi.waitFor(() => {
+  const found = harness.container.querySelector<HTMLElement>(`[data-picker-source="${key}"]`)
+  if (!found) throw new Error(`no source ${key}; have ${[...harness.container.querySelectorAll('[data-picker-source]')].map((el) => el.getAttribute('data-picker-source'))}`)
+  return found
+})
+const deviceSource = () => vi.waitFor(() => {
+  const found = [...harness.container.querySelectorAll<HTMLElement>('[data-picker-source]')].find((el) => !['group', 'recent', 'people'].includes(el.getAttribute('data-picker-source')!))
+  if (!found) throw new Error('no device source')
+  return found
+})
 const confirm = () => clickElement(harness.container.querySelector<HTMLElement>('[data-picker-confirm]')!)
 
 it('「本群」 is a source of its own: group members who are not contacts appear only there, and never me', () => {
@@ -73,7 +82,9 @@ it('「本群」 is a source of its own: group members who are not contacts appe
   expect(model.sources[0].entries.map((entry) => entry.contact.id).sort()).toEqual(['outsider-in-group', 'teammate'])
   // Without the right to invite people, the group's people are still there: they are in already.
   expect(model.sourcesOf('outsider-in-group')).toEqual(['group'])
-  expect(model.people.map((entry) => entry.contact.id)).toEqual(['outsider-in-group'])
+  // A contact the viewer may not invite is still a group member here.
+  expect(model.people.map((entry) => entry.contact.id).sort()).toEqual(['outsider-in-group', 'teammate'])
+  expect(model.sourcesOf('teammate')).toEqual(['group'])
   expect(model.sourcesOf('mine')).not.toContain('group')
   // A group's own picker has no such source.
   expect(pickerModel({ contacts: store.contacts, currentUserId: ME, devices: [], live: {}, recentChats: new Map(), now: 0 }).sources.map((s) => s.key)).not.toContain('group')
@@ -82,14 +93,14 @@ it('「本群」 is a source of its own: group members who are not contacts appe
 it('opens on 「本群」, marks who joins the group first, and invites group members by one addressed message', async () => {
   await harness.render(<AddGroupMembers chatId="group" topic={{ id: 'topic', members: new Set([ME, 'seated']) }} snapshot={snapshot} settings={null}
     canInviteHumans onClose={vi.fn()} onReload={async () => undefined} />)
-  expect(source('group')?.getAttribute('aria-checked')).toBe('true')
+  expect((await source('group')).getAttribute('aria-checked')).toBe('true')
   expect((await row('seated')).getAttribute('aria-disabled')).toBe('true')
   await clickElement(await row('teammate'))
   await clickElement(await row('their-agent-in-group'))
 
-  await clickElement(source('people')!)
+  await clickElement(await source('people'))
   expect((await row('teammate')).textContent).not.toContain('Joins the group first')
-  await clickElement(source(harness.container.querySelector('[data-picker-source]:not([data-picker-source="group"]):not([data-picker-source="recent"]):not([data-picker-source="people"])')!.getAttribute('data-picker-source')!)!)
+  await clickElement(await deviceSource())
   expect((await row('public-agent')).textContent).toContain('Joins the group first')
   expect((await row('mine')).textContent).not.toContain('Joins the group first')
   await clickElement(await row('public-agent'))
