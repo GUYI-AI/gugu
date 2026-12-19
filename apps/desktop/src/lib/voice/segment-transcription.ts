@@ -1,0 +1,81 @@
+import { gatewayVoiceInvoke, VoiceAccessError, type VoiceAccessInvoke } from './voice-access'
+import type { TranscriptionLanguage } from './voice-language'
+
+const ROUTE = '/v1/audio/transcriptions'
+const MODEL = 'gpt-transcribe'
+const UPLOAD_LIMIT_MS = 15000
+export const BYTES_PER_SECOND = 24000 * 2
+
+/** PCM16 mono WAV. */
+function wav(frames: readonly Uint8Array[]) {
+  const bytes = frames.reduce((total, frame) => total + frame.length, 0)
+  const data = new Uint8Array(44 + bytes)
+  const view = new DataView(data.buffer)
+  const tag = (at: number, text: string) => data.set(new TextEncoder().encode(text), at)
+  tag(0, 'RIFF'); view.setUint32(4, bytes + 36, true); tag(8, 'WAVEfmt ')
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, 24000, true); view.setUint32(28, BYTES_PER_SECOND, true)
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  tag(36, 'data'); view.setUint32(40, bytes, true)
+  let offset = 44
+  for (const frame of frames) { data.set(frame, offset); offset += frame.length }
+  return new File([data], 'dictation.wav', { type: 'audio/wav' })
+}
+
+/** `before`: the words just before this segment. `signal` lasts as long as the recording. */
+export type TranscribeSegment = (audio: readonly Uint8Array[], before: string, signal: AbortSignal) => Promise<string>
+
+interface Ticket { url: string; token: string; renewAt: number }
+
+/** Same account, ticket purpose and model as the desktop audio transcription tool. One recording shares a ticket. */
+export function segmentTranscriber(userId: string | undefined, { languages = [] }: TranscriptionLanguage,
+  invoke: VoiceAccessInvoke = body => gatewayVoiceInvoke(body, userId)): TranscribeSegment {
+  let held: { ticket: Promise<Ticket>; renewAt: number } | undefined
+  const issue = async (signal: AbortSignal): Promise<Ticket> => {
+    signal.throwIfAborted()
+    const request = { purpose: 'account_tools', session_id: crypto.randomUUID() }
+    const result = await invoke({ ...request, action: 'issue' })
+    const revoke = () => { held = undefined; void invoke({ ...request, action: 'revoke' }).catch(() => {}) }
+    if (signal.aborted) revoke()
+    else signal.addEventListener('abort', revoke, { once: true })
+    signal.throwIfAborted()
+    const routes = result.callable_routes as Record<string, string[]> | undefined
+    const renewAt = Date.parse(String(result.renew_at))
+    if (result.spend_blocked || !routes?.[ROUTE]?.includes(MODEL) || result.session_id !== request.session_id
+      || typeof result.token !== 'string' || !result.token || typeof result.relay_url !== 'string' || !renewAt
+      || new URL(result.relay_url).protocol !== 'https:') throw new VoiceAccessError('unavailable')
+    return { url: result.relay_url.replace(/\/$/, '') + ROUTE, token: result.token, renewAt }
+  }
+  // A recording can outlast a ticket. Uploads already using the old one finish before it expires.
+  const ticket = (signal: AbortSignal) => {
+    if (!held || held.renewAt <= Date.now()) {
+      const next = held = { ticket: issue(signal), renewAt: Infinity }
+      next.ticket.then(({ renewAt }) => { next.renewAt = renewAt }, () => { if (held === next) held = undefined })
+    }
+    return held.ticket
+  }
+  return async (audio, before, signal) => {
+    const { url, token } = await ticket(signal)
+    const body = new FormData()
+    body.set('file', wav(audio)); body.set('model', MODEL); body.set('response_format', 'json')
+    for (const language of languages) body.append('languages[]', language)
+    if (before) body.set('prompt', `Previous text: ${before}`)
+    const upload = new AbortController()
+    const abort = () => upload.abort()
+    const timer = setTimeout(abort, UPLOAD_LIMIT_MS)
+    if (signal.aborted) abort()
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      const response = await fetch(url, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: upload.signal, redirect: 'error',
+      })
+      if (!response.ok) throw new VoiceAccessError('transcription')
+      const value = await response.json() as { text?: unknown }
+      if (typeof value.text !== 'string') throw new VoiceAccessError('transcription')
+      return value.text
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+    }
+  }
+}

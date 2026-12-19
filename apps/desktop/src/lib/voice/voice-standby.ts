@@ -73,14 +73,14 @@ function reserve(factory: Factory, settings: ReturnType<typeof selection>) {
     // handshake. No editor or recording callbacks are held until the press.
     const client = new RealtimeTranscription({
       connect: () => access.connect(), language: settings.language,
-      append: text => handlers?.append(text),
-      partial: text => handlers?.partial(text),
+      append: segments => handlers?.append(segments),
+      partial: segments => handlers?.partial(segments),
       changed: state => handlers?.changed(state),
       autoStop: () => handlers?.autoStop?.(),
       completed: () => handlers?.completed?.(),
-      recover: (audio, signal) => {
+      transcribe: (audio, before, signal) => {
         if (!handlers) throw new Error('No active recording')
-        return handlers.recover(audio, signal)
+        return handlers.transcribe(audio, before, signal)
       },
       failure: (kind, reason) => handlers ? handlers.failure(kind, reason) : close(),
     })

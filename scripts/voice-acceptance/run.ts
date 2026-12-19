@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util'
 import { getRendererSession, publishRendererSession } from '../../apps/desktop/src/lib/account/sessionPublication'
 import { chooseVoiceModel, createGatewayVoiceAccess, fetchVoiceModels } from '../../apps/desktop/src/lib/voice/voice-models'
 import { RealtimeTranscription } from '../../apps/desktop/src/lib/voice/realtime-transcription'
-import { wholeTranscriber } from '../../apps/desktop/src/lib/voice/whole-transcription'
+import { segmentTranscriber } from '../../apps/desktop/src/lib/voice/segment-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
 interface Case { name: string; file: string; language: VoiceInputLanguage; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
@@ -73,8 +73,8 @@ async function transcribe(item: Case) {
   const failures: string[] = []
   const client = new RealtimeTranscription({
     connect: () => access.connect(), language: language(item.language, item.locale),
-    recover: wholeTranscriber(getRendererSession()?.user.id, voiceLanguage.explicitLanguage(item.language)),
-    append: text => { draft += convert(text) }, partial: () => {}, changed: () => {},
+    transcribe: segmentTranscriber(getRendererSession()?.user.id, language(item.language, item.locale)),
+    append: segments => { draft += segments.map(convert).join('') }, partial: () => {}, changed: () => {},
     failure: (kind, reason) => failures.push(reason ? `${kind}:${reason}` : kind),
   })
   try {

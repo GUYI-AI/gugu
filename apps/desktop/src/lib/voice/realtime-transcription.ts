@@ -1,4 +1,5 @@
-import { BYTES_PER_SECOND, Recording, type RecoverRecording } from './whole-transcription'
+import { SegmentCutter } from './segment-cutter'
+import { BYTES_PER_SECOND, type TranscribeSegment } from './segment-transcription'
 import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
 import { unexpectedScript, type TranscriptionLanguage } from './voice-language'
 
@@ -18,30 +19,44 @@ export interface TranscriptionOptions {
   connect(): Promise<VoiceConnection>
   /** Read once per recording from Settings → General → Voice input language. */
   language: TranscriptionLanguage
-  recover: RecoverRecording
-  append(text: string): void
-  partial(text: string): void
+  transcribe: TranscribeSegment
+  /** The finished recording, one entry per segment; the same segments, in the same order, as `partial`. */
+  append(segments: readonly string[]): void
+  partial(segments: readonly string[]): void
   changed(state: VoiceState): void
   failure(kind: VoiceFailure, reason?: string): void
   autoStop?(): void
   completed?(): void
 }
-interface Turn {
+type ServerEvent = Record<string, unknown>
+/**
+ * A few seconds of speech. While it is spoken the live model previews it. Once it ends, the live item is committed and
+ * the same audio goes to the file endpoint, whose text replaces the preview.
+ *
+ * One live item per recording is not enough: the live model sometimes stops writing in the middle of an item, and drops
+ * everything said until the next commit. Five of six runs of two public recordings did.
+ */
+interface Segment {
   chunks: Uint8Array[]
   bytes: number
+  speech: number
   sealed: boolean
-}
-type ServerEvent = Record<string, unknown>
-interface Flight {
+  /** Frames sent to the live model. */
   sent: number
   committed: boolean
   item?: string
-  preview?: string
-  earlyFinal?: ServerEvent
+  live: string
+  /** Speech sent since the live model last wrote a word. */
+  unheard: number
+  /** The live text may lack words, so only the file result can finish this segment. */
+  missed: boolean
+  /** No more live text will come. */
+  finished: boolean
+  file?: string
+  uploading: boolean
+  attempts: number
 }
 const FRAME_BYTES = BYTES_PER_SECOND / 10
-// Ordinary pauses never commit a turn. Bound the length of each live item.
-const MAX_TURN_BYTES = 120 * BYTES_PER_SECOND
 const MIN_SPEECH_BYTES = BYTES_PER_SECOND / 5
 const STEP_BYTES = BYTES_PER_SECOND / 100
 /** Mean square of PCM16 audio; it is speech above RMS 0.01 (the worklet's level 0.05). */
@@ -63,35 +78,38 @@ function speechBytes(chunk: Uint8Array) {
 const OFFLINE_LIMIT_MS = 120000
 const RECORDING_LIMIT_MS = 30 * 60 * 1000
 const SEND_WAIT_MS = 15000
-const STALL_BYTES = 6 * BYTES_PER_SECOND
+const STOP_WAIT_MS = 30000
+// Words came at most 1.4 s of speech apart in ten healthy public recordings, and over 2.1 s apart in every stall.
+const STALL_BYTES = 2 * BYTES_PER_SECOND
+// A second of silence is a pause to end a segment at, if it holds this much speech.
+const PAUSED_SPEECH_BYTES = 2 * BYTES_PER_SECOND
+const CONTEXT_CHARS = 96
+const ATTEMPTS = 2
 
-function letterOrDigitCount(text: string) {
-  return text.match(/[\p{L}\p{N}]/gu)?.length ?? 0
+/** Words of spaced scripts and single Chinese or Japanese characters, which take about as long to say. */
+function wordCount(text: string) {
+  return text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{N}])+/gu)?.length ?? 0
 }
 
 export class RealtimeTranscription {
-  private turns: Turn[] = []
+  private segments: Segment[] = []
+  private readonly cutter = new SegmentCutter()
   private leadIn: Uint8Array[] = []
   private voiced = 0
   private quiet = 0
+  private capturedBytes = 0
   private connection?: VoiceConnection
   private ready = false
   private connecting = false
   private active = true
   private recording = false
   private generation = 0
-  private readonly audioBuffer = new Recording()
-  private confirmed = ''
   private interrupted = false
-  private missingBytes = 0
   private limitTimer?: ReturnType<typeof setTimeout>
   private stopping = false
-  private previewAtStop = ''
-  private short = false
-  private recovery?: AbortController
+  private uploads = new AbortController()
   private retryable = false
   private deadline?: ReturnType<typeof setTimeout>
-  private inFlight?: Flight
   private offline = false
   private reconnect?: ReturnType<typeof setTimeout>
   private offlineTimer?: ReturnType<typeof setTimeout>
@@ -121,8 +139,9 @@ export class RealtimeTranscription {
   audio(chunk: Uint8Array) {
     if (!this.active || !this.recording || this.stopping || !chunk.length) return
     this.limitTimer ??= setTimeout(() => this.autoStop(), RECORDING_LIMIT_MS)
-    const remaining = Math.round((RECORDING_LIMIT_MS - this.audioBuffer.durationMs) * BYTES_PER_SECOND / 1000)
+    const remaining = RECORDING_LIMIT_MS * BYTES_PER_SECOND / 1000 - this.capturedBytes
     const end = Math.min(chunk.length, remaining)
+    this.capturedBytes += end
     for (let at = 0; at < end; at += FRAME_BYTES) {
       this.capture(chunk.subarray(at, Math.min(end, at + FRAME_BYTES)))
     }
@@ -136,9 +155,6 @@ export class RealtimeTranscription {
   }
   private capture(chunk: Uint8Array) {
     const speech = speechBytes(chunk)
-    this.audioBuffer.add(chunk, speech)
-    this.missingBytes += speech
-    if (this.interrupted && !this.ready) return
     this.quiet = speech ? 0 : this.quiet + chunk.length
     // Keep a short lead-in. A click alone does not open a stream. After a second
     // of silence stop paying for quiet, without losing the context of the phrase.
@@ -147,49 +163,118 @@ export class RealtimeTranscription {
       this.voiced += speech
       if (!speech && this.quiet >= BYTES_PER_SECOND && this.voiced < MIN_SPEECH_BYTES) this.voiced = 0
       if (!this.voiced || this.quiet > BYTES_PER_SECOND) this.leadIn = this.leadIn.slice(-3)
+      if (this.quiet > BYTES_PER_SECOND && (this.spoken?.speech ?? 0) >= PAUSED_SPEECH_BYTES) this.seal(this.spoken!)
       if (this.voiced < MIN_SPEECH_BYTES || this.quiet > BYTES_PER_SECOND) return
     } else this.leadIn.push(chunk)
     for (const frame of this.leadIn) this.enqueue(frame)
     this.leadIn = []
   }
+  /** The segment being spoken. */
+  private get spoken() {
+    const last = this.segments.at(-1)
+    return last?.sealed ? undefined : last
+  }
   private enqueue(chunk: Uint8Array) {
-    let turn = this.turns.at(-1)
-    if (!turn || turn.sealed) {
-      turn = { chunks: [], bytes: 0, sealed: false }
-      this.turns.push(turn)
+    let segment = this.spoken
+    if (!segment) {
+      // Nobody hears the live model while it reconnects: this segment waits for its file result.
+      const lost = this.interrupted && !this.ready
+      segment = { chunks: [], bytes: 0, speech: 0, sealed: false, sent: 0, committed: false,
+        live: '', unheard: 0, missed: lost, finished: lost, uploading: false, attempts: 0 }
+      this.segments.push(segment)
       this.publish()
     }
-    const frame = chunk.subarray(0, MAX_TURN_BYTES - turn.bytes)
-    turn.chunks.push(frame)
-    turn.bytes += frame.length
-    turn.sealed = turn.bytes === MAX_TURN_BYTES
+    const speech = speechBytes(chunk)
+    segment.chunks.push(chunk)
+    segment.bytes += chunk.length
+    segment.speech += speech
+    if (this.ready) segment.unheard += speech
+    if (segment.unheard >= STALL_BYTES) segment.missed = true
     this.pump()
-    if (frame.length < chunk.length) this.enqueue(chunk.subarray(frame.length))
+    if (this.cutter.add(energyOf(chunk), segment.missed && !segment.finished)) this.seal(segment)
+  }
+  private seal(segment: Segment) {
+    segment.sealed = true
+    this.cutter.restart()
+    this.pump()
+    this.upload(segment)
+  }
+  private upload(segment: Segment) {
+    if (segment.uploading || segment.file !== undefined || segment.speech < MIN_SPEECH_BYTES) return
+    segment.uploading = true
+    segment.attempts++
+    const { signal } = this.uploads
+    const before = this.texts(this.segments.indexOf(segment)).join('').slice(-CONTEXT_CHARS)
+    this.deps.transcribe(segment.chunks, before, signal).then(text => {
+      if (signal.aborted) return
+      segment.uploading = false
+      segment.file = text.trim()
+      this.preview()
+      this.settle()
+    }, () => {
+      if (signal.aborted) return
+      segment.uploading = false
+      // While recording, the preview stands. Stop tries again.
+      if (!this.finishPromise || this.settled(segment)) return
+      if (segment.attempts < ATTEMPTS) this.upload(segment)
+      else this.settle()
+    })
+  }
+  private text({ file, live }: Segment) {
+    // Losing over a quarter of the words is a stronger signal of truncation than of normal corrections. Not letters:
+    // a preview that took Chinese for English has more of them than the right text.
+    return file === undefined || wordCount(file) < wordCount(live) * 0.75 ? live : file
+  }
+  private texts(end = this.segments.length) {
+    let before = ''
+    return this.segments.slice(0, end).map(segment => {
+      const text = this.text(segment)
+      const spaced = /[\p{Script=Latin}\d.,!?;:]$/u.test(before) && /^[\p{Script=Latin}\d]/u.test(text)
+      before = text || before
+      return spaced ? ' ' + text : text
+    })
+  }
+  private settled(segment: Segment) {
+    const { file, live, finished, missed, speech } = segment
+    // A quiet tail after the last cut holds no words to wait for.
+    if (!speech || file !== undefined && this.text(segment) === file) return true
+    if (!finished) return false
+    return file !== undefined || speech < MIN_SPEECH_BYTES || !missed && !unexpectedScript(live, this.deps.language)
+  }
+  /** After Stop, each segment takes whichever complete text arrives first, so waiting for the file never adds time. */
+  private settle() {
+    if (!this.active || this.recording || !this.finishPromise || this.retryable) return
+    const waiting = this.segments.filter(segment => !this.settled(segment))
+    if (!waiting.length) this.commitText()
+    else if (waiting.some(segment => segment.finished && !segment.uploading)) this.incompleteResult()
+    else this.publish()
   }
   finish(mode: 'stop' | 'send' = 'stop'): Promise<void> {
     if (!this.active) return Promise.resolve()
     if (this.finishPromise) return this.finishPromise
     this.recording = false
     clearTimeout(this.limitTimer)
-    this.previewAtStop = this.confirmed + this.partial
-    const tail = this.turns.at(-1)
-    if (tail && !tail.sealed) {
-      if (tail.bytes < FRAME_BYTES) this.enqueue(new Uint8Array(FRAME_BYTES - tail.bytes))
-      tail.sealed = true
-    }
     this.leadIn = []
-    this.waitForFinal()
-    // A direct Send may time out waiting for the live acknowledgement.
-    // Stop already exposes the draft and can recover a missing final in the background.
-    this.deadline = mode === 'send'
-      ? setTimeout(() => this.incompleteResult(), SEND_WAIT_MS)
-      : setTimeout(() => this.recover(), 30000)
+    this.waitForFinal(mode === 'send' ? SEND_WAIT_MS : STOP_WAIT_MS)
+    const tail = this.spoken
+    if (tail) {
+      if (tail.bytes < FRAME_BYTES) {
+        tail.chunks.push(new Uint8Array(FRAME_BYTES - tail.bytes))
+        tail.bytes = FRAME_BYTES
+      }
+      this.seal(tail)
+    }
+    this.uploadUnsettled()
     this.publish()
-    if (this.interrupted) {
-      if (this.voiced >= MIN_SPEECH_BYTES || this.missingBytes >= MIN_SPEECH_BYTES || this.confirmed) this.recover()
-      else this.commitText('')
-    } else { this.pump(); this.completeIfDrained() }
+    this.settle()
     return this.finishPromise!
+  }
+  private uploadUnsettled() {
+    for (const segment of this.segments) {
+      if (segment.uploading || this.settled(segment)) continue
+      segment.attempts = 0
+      this.upload(segment)
+    }
   }
   reconnectNow() {
     if (!this.active || !this.recording || this.connection || this.connecting) return
@@ -200,24 +285,23 @@ export class RealtimeTranscription {
   retry() {
     if (!this.active || !this.retryable) return Promise.resolve()
     this.retryable = false
-    this.waitForFinal()
-    this.recover()
+    this.waitForFinal(STOP_WAIT_MS)
+    this.uploadUnsettled()
+    this.publish()
+    this.settle()
     return this.finishPromise!
   }
   acceptPreview() {
-    if (!this.retryable) return
-    this.commitText(this.confirmed + this.partial)
+    if (this.retryable) this.commitText()
   }
   dispose() {
     this.active = false; this.recording = false
     this.disconnect()
     clearTimeout(this.limitTimer)
     clearTimeout(this.deadline)
-    this.recovery?.abort(); this.recovery = undefined
-    this.audioBuffer.clear()
-    this.previewAtStop = ''
-    this.turns = []; this.leadIn = []
-    this.deps.partial('')
+    this.uploads.abort()
+    this.segments = []; this.leadIn = []
+    this.deps.partial([])
     this.drained?.(); this.drained = undefined
   }
   private disconnect() {
@@ -227,21 +311,24 @@ export class RealtimeTranscription {
     this.ready = false
   }
   private publish() {
-    this.deps.changed({ recording: this.recording, pending: !!this.recovery || this.turns.length > 0, offline: this.offline })
+    this.deps.changed({ recording: this.recording, offline: this.offline,
+      pending: !this.retryable && this.segments.some(segment => !this.settled(segment)) })
   }
   private async open() {
-    if (!this.active || this.connecting || this.recovery || this.retryable) return
+    if (!this.active || this.connecting || this.retryable) return
     this.connecting = true
     const generation = ++this.generation
     try {
       const connection = await this.deps.connect()
       if (!this.active || generation !== this.generation) { connection.socket.close(); connection.release(); return }
       this.connection = connection
-      const socket = connection.socket
+      const { socket, model } = connection
+      // The preview is provisional, so ask for it early. Only this model takes a delay.
+      const transcription = { model, ...this.deps.language, ...(model === 'gpt-live-transcribe' && { delay: 'low' }) }
       socket.onopen = () => {
         if (generation !== this.generation) return
         try { socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
-          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: connection.model, ...this.deps.language }, turn_detection: null,
+          format: { type: 'audio/pcm', rate: 24000 }, transcription, turn_detection: null,
         } } } })) } catch { this.disconnected() }
       }
       socket.onmessage = event => {
@@ -266,76 +353,73 @@ export class RealtimeTranscription {
   }
   private receive(event: ServerEvent) {
     switch (event.type) {
-      case 'session.updated':
-        clearTimeout(this.responseTimer); clearTimeout(this.offlineTimer)
-        this.ready = true; this.offline = false; this.retryDelay = 1000; this.publish(); this.pump(); break
-      case 'input_audio_buffer.committed': this.acknowledgeCommit(event.item_id); break
-      case 'response.done': this.checkDuration(event); break
+      case 'session.updated': this.listen(); break
+      case 'input_audio_buffer.committed': this.segmentOf(event); break
       case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
       case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
       case 'conversation.item.input_audio_transcription.failed':
       case 'error': this.fail('transcription'); break
     }
   }
-  private acknowledgeCommit(itemId: unknown) {
-    const flight = this.inFlight
-    if (!flight?.committed || flight.item || typeof itemId !== 'string') return
-    flight.item = itemId
-    if (flight.preview && flight.preview !== itemId) this.resetPartial()
-    if (flight.earlyFinal?.item_id === itemId) this.receiveFinal(flight.earlyFinal)
+  private listen() {
+    clearTimeout(this.responseTimer); clearTimeout(this.offlineTimer)
+    this.ready = true; this.offline = false; this.retryDelay = 1000
+    // Bursting an old recording into a fresh connection can return a successful
+    // but truncated transcript. Preview from a new segment, with fresh samples only.
+    if (this.spoken?.finished && this.spoken.speech >= MIN_SPEECH_BYTES) this.seal(this.spoken)
+    this.publish(); this.pump()
   }
-  private checkDuration(event: ServerEvent) {
-    const response = event.response as { usage?: { seconds?: number; input_token_details?: { audio_tokens?: number } } } | undefined
-    const usage = response?.usage
-    const seconds = usage?.seconds ?? (usage?.input_token_details?.audio_tokens ?? NaN) / 1000
-    if (this.inFlight?.committed && (seconds + 1) * BYTES_PER_SECOND < this.turns[0].bytes) this.short = true
+  /** Items start and are committed in order, so an unknown one belongs to the first segment without one. */
+  private segmentOf(event: ServerEvent) {
+    const { item_id: id } = event
+    if (typeof id !== 'string' || (event.content_index ?? 0) !== 0) return
+    const segment = this.segments.find(({ item }) => item === id)
+      ?? this.segments.find(({ item, sent, finished }) => !item && sent && !finished)
+    if (!segment || segment.finished) return
+    segment.item = id
+    return segment
   }
   private receiveDelta(event: ServerEvent) {
-    const flight = this.inFlight
-    if (!flight || event.content_index !== 0 || typeof event.item_id !== 'string' || typeof event.delta !== 'string') return
-    // Deltas can arrive before the commit acknowledgement. Only a matching
-    // item may extend the preview or supply the final transcript.
-    const expected = flight.item ?? flight.preview
-    if (expected && expected !== event.item_id) return
-    flight.preview = event.item_id
-    this.partial += event.delta
-    if (/[\p{L}\p{N}]/u.test(event.delta)) this.missingBytes = 0
-    this.deps.partial(this.confirmed + this.partial)
+    const segment = this.segmentOf(event)
+    if (!segment || typeof event.delta !== 'string') return
+    segment.live += event.delta
+    if (/[\p{L}\p{N}]/u.test(event.delta)) segment.unheard = 0
+    this.preview()
   }
   private receiveFinal(event: ServerEvent) {
-    const flight = this.inFlight
-    if (!flight?.committed || event.content_index !== 0 || typeof event.transcript !== 'string' || typeof event.item_id !== 'string') return
-    if (!flight.item) { flight.earlyFinal = event; return }
-    if (flight.item !== event.item_id) return
-    clearTimeout(this.responseTimer)
-    if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.missingBytes = 0
-    this.confirmed += event.transcript
-    this.partial = ''
-    this.deps.partial(this.confirmed)
-    this.turns.shift()
-    this.inFlight = undefined
-    this.publish(); this.pump(); this.completeIfDrained()
+    const segment = this.segmentOf(event)
+    if (!segment?.committed || typeof event.transcript !== 'string') return
+    const { seconds } = (event.usage ?? {}) as { seconds?: number }
+    if (seconds !== undefined && (seconds + 1) * BYTES_PER_SECOND < segment.bytes) segment.missed = true
+    segment.live = event.transcript
+    segment.finished = true
+    if (!this.segments.some(({ committed, finished }) => committed && !finished)) clearTimeout(this.responseTimer)
+    this.preview(); this.publish(); this.settle()
   }
-  private partial = ''
-  private resetPartial() {
-    this.partial = ''
-    this.deps.partial(this.confirmed)
-  }
+  private preview() { this.deps.partial(this.texts()) }
   private pump() {
-    const turn = this.turns[0]
-    if (!this.active || !this.ready || !turn || this.inFlight?.committed) return
-    const flight = this.inFlight ??= { sent: 0, committed: false }
-    const socket = this.connection!.socket
+    if (!this.active || !this.ready) return
+    const { socket } = this.connection!
     try {
-      while (flight.sent < turn.chunks.length) {
-        const frame = turn.chunks[flight.sent++]
-        socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: btoa(String.fromCharCode(...frame)) }))
+      for (const segment of this.segments) {
+        if (segment.committed || segment.finished) continue
+        while (segment.sent < segment.chunks.length) {
+          const frame = segment.chunks[segment.sent++]
+          socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: btoa(String.fromCharCode(...frame)) }))
+        }
+        if (!segment.sealed) return
+        segment.committed = true
+        if (this.recording) {
+          clearTimeout(this.responseTimer)
+          this.responseTimer = setTimeout(() => this.disconnected(), 30000)
+        }
+        socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
       }
-      if (!turn.sealed || flight.sent !== turn.chunks.length) return
-      flight.committed = true
-      if (this.recording) this.responseTimer = setTimeout(() => this.disconnected(), 30000)
-      socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
     } catch { this.disconnected() }
+  }
+  /** The connection is gone: segments it had not finished keep their preview and wait for the file result. */
+  private loseLive() {
+    for (const segment of this.segments) if (!segment.finished) segment.finished = segment.missed = true
   }
   private disconnected() {
     if (!this.active) return
@@ -343,13 +427,10 @@ export class RealtimeTranscription {
     if (this.idle) { this.fail('transcription'); return }
     this.interrupted = true
     this.generation++; clearTimeout(this.responseTimer)
-    this.ready = false; this.inFlight = undefined
-    // Bursting an old recording into a fresh connection can return a successful
-    // but truncated transcript. Keep its preview, resume only with fresh samples.
-    this.confirmed += this.partial; this.partial = ''
-    this.turns = []; this.leadIn = []
+    this.ready = false
+    this.loseLive()
     this.closeConnection()
-    if (!this.recording) { this.recover(); return }
+    if (!this.recording) { this.settle(); return }
     if (!this.offline) {
       this.offline = true
       this.offlineTimer = setTimeout(() => {
@@ -371,47 +452,25 @@ export class RealtimeTranscription {
     const connection = this.connection; this.connection = undefined
     if (connection) { connection.socket.close(); connection.release() }
   }
-  private completeIfDrained() {
-    if (this.recording || this.turns.length || !this.active) return
-    if (this.interrupted || this.short || this.missingBytes >= STALL_BYTES || unexpectedScript(this.confirmed, this.deps.language)) this.recover()
-    else this.commitText(this.confirmed)
-  }
-  private commitText(text: string) {
-    if (text) this.deps.append(text)
+  private commitText() {
+    const texts = this.texts()
+    if (texts.some(Boolean)) this.deps.append(texts)
     this.dispose()
     this.deps.completed?.()
   }
-  private recover() {
-    if (!this.active || this.recovery) return
-    this.disconnect()
-    this.turns = []; this.inFlight = undefined
-    this.offline = false
-    // A file request gets a separate allowance for setup and processing the
-    // recording, including all sequential uploads. Retries resume at the first unfinished file.
-    clearTimeout(this.deadline)
-    this.deadline = setTimeout(() => this.incompleteResult(), 30000 + this.audioBuffer.durationMs / 3)
-    const attempt = this.recovery = new AbortController()
-    this.publish()
-    void this.deps.recover(this.audioBuffer, attempt.signal).then(text => {
-      if (!this.active || this.recovery !== attempt) return
-      const live = this.confirmed + this.partial
-      const preview = letterOrDigitCount(this.previewAtStop) > letterOrDigitCount(live) ? this.previewAtStop : live
-      if (!text.trim() && preview) { this.incompleteResult(); return }
-      // Ignore punctuation and spacing. Losing over a quarter of the letters or digits
-      // is a stronger signal of truncation than of normal corrections.
-      this.commitText(letterOrDigitCount(text) < letterOrDigitCount(preview) * 0.75 ? preview : text)
-    }, () => { if (this.recovery === attempt) this.incompleteResult() })
-  }
-  private waitForFinal() {
+  private waitForFinal(limit: number) {
     this.finishPromise = new Promise<void>(resolve => { this.drained = resolve })
+    this.deadline = setTimeout(() => this.incompleteResult(), limit)
   }
+  /** Keep the preview and let the user ask again. */
   private incompleteResult() {
     if (!this.active || this.retryable) return
     this.disconnect()
     clearTimeout(this.deadline)
-    this.recovery?.abort()
-    this.recovery = undefined
-    this.turns = []; this.inFlight = undefined
+    this.loseLive()
+    this.uploads.abort(); this.uploads = new AbortController()
+    for (const segment of this.segments) segment.uploading = false
+    this.offline = false
     this.retryable = true
     this.publish()
     this.deps.failure('incomplete')

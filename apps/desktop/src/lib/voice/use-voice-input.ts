@@ -8,13 +8,13 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
-import { wholeTranscriber } from './whole-transcription'
+import { segmentTranscriber } from './segment-transcription'
 import type { RealtimeTranscription, VoiceFailure, VoiceState } from './realtime-transcription'
 
 import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
 import { rememberVoiceUse, takeVoiceSession, useVoiceStandby } from './voice-standby'
-import { explicitLanguage, transcriptConverter, transcriptScript } from './voice-language'
+import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
 import { getLocaleSnapshot, i18n } from '@/i18n'
@@ -56,7 +56,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (run) {
       run.abort.abort(); run.client?.dispose(); run.access?.dispose()
       if (restore) run.draft.restore()
-      else run.draft.partial('')
+      else run.draft.partial([])
     }
     setState(IDLE); setBusy(false); setLevels([])
   }, [])
@@ -154,14 +154,13 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const convert = await transcriptConverter(transcriptScript(choice, locale))
       if (current.current !== run) return
       const { client, access } = takeVoiceSession(createAccess, {
-        recover: wholeTranscriber(run.userId, explicitLanguage(choice)),
+        transcribe: segmentTranscriber(run.userId, transcriptionLanguage(choice, locale)),
         autoStop: () => { if (current.current === run) void finish() },
-        append: text => flushSync(() => draft.append(convert(text))),
-        partial: text => {
-          if (run.editable) return
-          draft.partial(convert(text))
+        append: segments => flushSync(() => draft.append(segments.map(convert))),
+        partial: segments => {
+          draft.partial(segments.map(convert))
           // A short utterance may get its first word after Stop.
-          if (run.stopped && text && draft.retain?.()) {
+          if (run.stopped && segments.some(Boolean) && draft.retain?.()) {
             run.editable = true
             setBusy(false)
           }

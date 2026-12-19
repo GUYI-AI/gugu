@@ -5,6 +5,7 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { rememberVoiceUse, takeVoiceSession, useVoiceStandby } from '@/lib/voice/voice-standby'
 import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
+import type { TranscribeSegment } from '@/lib/voice/segment-transcription'
 
 const preferences = vi.hoisted(() => ({ voiceInputLanguage: 'auto', voiceInputModel: null as string | null }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => preferences }))
@@ -30,7 +31,7 @@ const factory = vi.fn(() => ({
   connect: async () => connect(sockets, 'gpt-live-transcribe'),
 }))
 function claim() {
-  const callbacks = { append: vi.fn(), partial: vi.fn(), failure: vi.fn(), changed: vi.fn(), recover: vi.fn() }
+  const callbacks = { append: vi.fn(), partial: vi.fn(), failure: vi.fn(), changed: vi.fn(), transcribe: vi.fn<TranscribeSegment>(() => new Promise(() => {})) }
   const { client, access } = takeVoiceSession(factory, callbacks)
   void client.start()
   return { callbacks, client, dispose() { client.dispose(); access.dispose() } }
@@ -169,7 +170,7 @@ it.each(['cold', 'connecting', 'warm'])('keeps the same live messages and final 
   const socket = sockets.at(-1)!
   const events = () => vi.mocked(socket.send).mock.calls.map(([data]) => JSON.parse(data))
   expect(events()).toEqual([{ type: 'session.update', session: { type: 'transcription', audio: { input: {
-    format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-live-transcribe' }, turn_detection: null,
+    format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-live-transcribe', delay: 'low' }, turn_detection: null,
   } } } }])
   const speech = new Uint8Array(4800).fill(0x22)
   recording.client.audio(speech)
@@ -182,15 +183,14 @@ it.each(['cold', 'connecting', 'warm'])('keeps the same live messages and final 
     type: 'input_audio_buffer.append', audio: btoa(String.fromCharCode(...speech)),
   })))
   event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '好' })
-  expect(recording.callbacks.partial).toHaveBeenCalledWith('好')
+  expect(recording.callbacks.partial).toHaveBeenCalledWith(['好'])
   const done = recording.client.finish()
   expect(events().slice(3)).toEqual([{ type: 'input_audio_buffer.commit' }])
   event('input_audio_buffer.committed', { item_id: 'a' })
   event('conversation.item.input_audio_transcription.completed', { item_id: 'a', content_index: 0, transcript: '好。' })
   await done
-  expect(recording.callbacks.append).toHaveBeenCalledExactlyOnceWith('好。')
+  expect(recording.callbacks.append).toHaveBeenCalledExactlyOnceWith(['好。'])
   expect(recording.callbacks.failure).not.toHaveBeenCalled()
-  expect(recording.callbacks.recover).not.toHaveBeenCalled()
   expect(factory).toHaveBeenCalledTimes(state === 'cold' ? 2 : 1)
   recording.dispose()
 })
@@ -213,15 +213,15 @@ it('closes a late ticket if the page was hidden during issue', async () => {
   expect(factory).toHaveBeenCalledTimes(2)
 })
 
-it('keeps the existing file recovery for a disconnect after takeover', async () => {
+it('keeps the file result for a disconnect after takeover', async () => {
   sockets[0].onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
   const { client, callbacks, dispose } = claim()
-  callbacks.recover.mockResolvedValue('恢复')
+  callbacks.transcribe.mockResolvedValue('恢复')
   client.audio(new Uint8Array(14400).fill(0x22))
   sockets[0].onclose?.({ code: 1006 } as CloseEvent)
   await client.finish()
-  expect(callbacks.recover).toHaveBeenCalledOnce()
-  expect(callbacks.append).toHaveBeenCalledExactlyOnceWith('恢复')
+  expect(callbacks.transcribe).toHaveBeenCalledOnce()
+  expect(callbacks.append).toHaveBeenCalledExactlyOnceWith(['恢复'])
   dispose()
 })
 

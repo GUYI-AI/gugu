@@ -46,7 +46,7 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
-import { Dictation, beginDictation } from './extensions/dictation';
+import { Dictation, beginDictation, hasDictationPreview } from './extensions/dictation';
 import { buildDraftLinkPills, isDraftLinkDisplayEdit, readDraftLinks } from './extensions/link-pills';
 import { PromptLinkResolverContext } from './link-resolver';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
@@ -342,6 +342,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   // Separate suggestion state for @ and / so they don't conflict.
   const [isEmpty, setIsEmpty] = useState(true);
+  const [previewing, setPreviewing] = useState(false);
   const [editorDom, setEditorDom] = useState<HTMLElement | null>(null);
   const [mentionSuggestion, setMentionSuggestion] =
     useState<SuggestionState<MentionItem>>(emptySuggestion());
@@ -546,6 +547,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     editorProps,
     onCreate({ editor: e }) { setEditorDom(e.view.dom); },
     onUnmount: onEditorUnmount,
+    onTransaction({ editor: e }) { setPreviewing(hasDictationPreview(e.state)); },
     onUpdate({ editor: e, transaction }) {
       if (isDraftLinkDisplayEdit(transaction)) return;
       setIsEmpty(isEmptyPromptDocument(e.state.doc));
@@ -779,7 +781,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     <>
       <div className={cx(styles.editorWrapper, className)}>
         <EditorContent editor={editor} className={styles.editorContent} aria-disabled={disabled} />
-        {isEmpty && (
+        {isEmpty && !previewing && (
           <span aria-hidden={emptyHint ? undefined : true} data-slot="prompt-editor-placeholder" className={styles.editorPlaceholder}>
             {emptyHint ?? placeholder}
           </span>
