@@ -25,10 +25,10 @@ describe('mac helper client while a keychain read waits', () => {
   let dir = ''
   afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
 
-  function client() {
+  function client(script = FAKE_HELPER) {
     dir = mkdtempSync(path.join(tmpdir(), 'mac-helper-hang-'))
     const binary = path.join(dir, 'gugu-mac-helper')
-    writeFileSync(binary, FAKE_HELPER)
+    writeFileSync(binary, script)
     chmodSync(binary, 0o755)
     const logged: unknown[] = []
     const log = { info: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg), warn: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg) }
@@ -46,6 +46,25 @@ describe('mac helper client while a keychain read waits', () => {
     }
     return made
   }
+
+  // Cold start: no ping first. A helper that never answers its first request is still judged by the call's own limit.
+  it('times out the first call of a helper that never answers', async () => {
+    const { helper } = client('#!/usr/bin/env node\nprocess.stdin.resume()\n')
+    try {
+      const sent = Date.now()
+      await expect(helper.call('system.ping', {}, { timeoutMs: 3_000 })).rejects.toMatchObject({ name: 'NativeCallError', code: 'timeout' })
+      expect(Date.now() - sent).toBeGreaterThanOrEqual(2_900)
+    } finally {
+      helper.dispose()
+    }
+  })
+
+  it('refuses at once, without starting anything, when the helper is missing', async () => {
+    const helper = createMacHelperClient({ binary: path.join(tmpdir(), 'no-such-dir-mac-helper', 'gugu-mac-helper'), missingMessage: 'missing' })
+    expect(helper.available()).toMatchObject({ ok: false })
+    await expect(helper.call('system.ping', {}, { timeoutMs: 600_000 })).rejects.toMatchObject({ name: 'NativeCallError', code: 'unsupported' })
+    helper.dispose()
+  })
 
   it('answers another call at once while a keychain read hangs', async () => {
     const { helper } = await started()
