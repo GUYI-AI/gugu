@@ -15,7 +15,7 @@ export interface VoiceSocket {
 export interface VoiceConnection { socket: VoiceSocket; /** The model the ticket was issued for; the session must name the same. */ model: string; release(): void }
 export type VoiceFailure = 'transcription' | 'incomplete' | 'offline-timeout' | 'device-free-credits-full'
 export interface VoiceState { recording: boolean; pending: boolean; offline: boolean }
-export interface TranscriptionOptions {
+interface Dependencies {
   connect(): Promise<VoiceConnection>
   /** Read once per recording from Settings → General → Voice input language. */
   language: TranscriptionLanguage
@@ -131,25 +131,14 @@ export class RealtimeTranscription {
   private retryDelay = 1000
   private drained?: () => void
   private finishPromise?: Promise<void>
-  constructor(private readonly deps: TranscriptionOptions) {}
-
-  private idle = false
-  /** Configure the same session as start(), without entering recording mode. */
-  preconnect() {
-    if (!this.active || this.recording || this.idle || this.finishPromise) return
-    this.idle = true
-    void this.open()
-  }
-
-  get available() { return this.active && (!this.connection || this.connection.socket.readyState <= 1) }
+  constructor(private readonly deps: Dependencies) {}
 
   async start() {
     if (!this.active || this.recording || this.finishPromise) return
-    this.idle = false
     this.recording = true
     this.publish()
     void this.openFiles()
-    if (!this.connection) await this.open()
+    await this.open()
   }
   private async openFiles() {
     const { signal } = this.uploads
@@ -408,7 +397,7 @@ export class RealtimeTranscription {
     } catch (error) {
       if (!this.active || generation !== this.generation) return
       if (!(error instanceof VoiceAccessError) || error.retryable) this.disconnected()
-      else if (this.idle || error.reason !== 'model_unavailable') this.refuse(error)
+      else if (error.reason !== 'model_unavailable') this.refuse(error)
       else if (this.filesRefusal) this.refuse(this.filesRefusal)
       else {
         this.filesOnly = this.interrupted = true
@@ -501,8 +490,6 @@ export class RealtimeTranscription {
   }
   private disconnected() {
     if (!this.active) return
-    // No recording owns an idle connection. Never reconnect or recover in the background.
-    if (this.idle) { this.refuse(new VoiceAccessError('transcription')); return }
     // A working session that drops may mean the network is gone. One that never worked says nothing about it,
     // unless nothing else can finish the recording.
     if (this.ready || this.filesRefusal) this.answered = false

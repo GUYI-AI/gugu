@@ -9,11 +9,10 @@ import { getRendererSession, observeRendererSession } from '@/lib/sessionPublica
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
 import { segmentTranscriber } from './segment-transcription'
-import type { RealtimeTranscription, VoiceFailure, VoiceState } from './realtime-transcription'
+import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
-import { rememberVoiceUse, takeVoiceSession, useVoiceStandby } from './voice-standby'
 import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
@@ -27,7 +26,7 @@ type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run {
   abort: AbortController
   draft: Draft
-  access?: VoiceAccess
+  access: VoiceAccess
   userId?: string
   client?: RealtimeTranscription
   microphone?: MicrophoneCapture
@@ -48,7 +47,6 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
   const current = useRef<Run | null>(null)
   const retry = useRef<symbol | undefined>(undefined)
   const shown = useContext(SurfaceShownContext)
-  useVoiceStandby(enabled && shown, createAccess, busy || state.recording || state.pending)
   const available = useRef(enabled && shown)
   available.current = enabled && shown
   const cancel = useCallback((restore = true) => {
@@ -57,7 +55,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (retry.current) dismissNotice('voice-input')
     retry.current = undefined
     if (run) {
-      run.abort.abort(); run.client?.dispose(); run.access?.dispose()
+      run.abort.abort(); run.client?.dispose(); run.access.dispose()
       if (restore) run.draft.restore()
       else run.draft.partial([])
     }
@@ -142,7 +140,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
         if (current.current !== run) return false
         await run.client?.finish(send ? 'send' : 'stop')
         if (current.current !== run || run.client?.incomplete) return false
-        run.access?.dispose()
+        run.access.dispose()
         current.current = null; setState(IDLE); setBusy(false); setLevels([])
         return !run.failed
       } catch { if (current.current === run) failed('transcription'); return false }
@@ -154,7 +152,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (!available.current || document.hidden || current.current) return
     const draft = editor.current?.beginDictation(placement)
     if (!draft) return
-    const run: Run = { abort: new AbortController(), draft, userId: getRendererSession()?.user.id, failed: false }
+    const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
     current.current = run; setBusy(true)
     // A new attempt: the last one's failure card is over (kept in the bell), so a failure now arrives as a new one.
     dismissNotice('voice-input')
@@ -164,8 +162,9 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const locale = getLocaleSnapshot().resolvedLocale
       const convert = await transcriptConverter(transcriptScript(choice, locale))
       if (current.current !== run) return
-      const { client, access } = takeVoiceSession(createAccess, {
-        files: segmentTranscriber(run.userId, transcriptionLanguage(choice, locale)),
+      const language = transcriptionLanguage(choice, locale)
+      const client = new RealtimeTranscription({
+        connect: () => run.access.connect(), language, files: segmentTranscriber(run.userId, language),
         autoStop: () => { if (current.current === run) void finish() },
         append: segments => flushSync(() => draft.append(segments.map(convert))),
         partial: segments => {
@@ -180,9 +179,8 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
         completed: () => {
           if (current.current !== run || run.finishing) return
           retry.current = undefined
-          run.access?.dispose(); current.current = null; setState(IDLE); setBusy(false); setLevels([])
+          run.access.dispose(); current.current = null; setState(IDLE); setBusy(false); setLevels([])
         } })
-      run.access = access
       run.client = client
       // The worklet and connection start together. Only this run retains the PCM.
       void client.start()
@@ -193,7 +191,6 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
         setLevels(previous => [...previous.slice(1 - LEVELS), level])
       }, () => runFailed('transcription'))
       if (current.current !== run) { await run.microphone.stop(); return }
-      rememberVoiceUse(run.userId)
       setDenied(false); setBusy(false)
     } catch (error) {
       if (run.abort.signal.aborted) return

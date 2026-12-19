@@ -11,13 +11,6 @@ it('reads the service list as given and asks only for voice_models', async () =>
   await expect(fetchVoiceModels(async () => ({ ...list, default: 'gone' }))).rejects.toBeInstanceOf(VoiceAccessError)
 })
 
-it('lets a client connect before the press only for a model the service says so for', async () => {
-  const marked = async (preconnect?: unknown) =>
-    (await fetchVoiceModels(async () => ({ ...list, models: [{ ...list.models[0], preconnect }] }))).models[0].preconnect
-  expect(await marked(true)).toBe(true)
-  for (const other of [undefined, false, null, 1, 'true']) expect(await marked(other)).toBeUndefined()
-})
-
 it('follows the recommended model until one is picked, keeps the pick while listed, and falls back silently', () => {
   expect(chooseVoiceModel(list, null)).toBe('gpt-live-transcribe')
   expect(chooseVoiceModel({ ...list, default: 'gpt-transcribe' }, null)).toBe('gpt-transcribe')
