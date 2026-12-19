@@ -2,7 +2,7 @@
 import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { rowTranslator } from '../readable-label';
 import { ConversationMessage, conversationMessageHeight, isConversationMessage } from './ConversationMessage';
-import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
+import { StreamContext } from '@session-chat/components/contexts/StreamContext';
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
 import { CopyButton } from '@session-chat/components/primitives/CopyButton';
 import { proseLinesHeight } from '@session-chat/components/rows/markdown/html/layout';
@@ -99,16 +99,13 @@ function isFinalReply(item: ChatMessage, ctx: Pick<MeasureCtx, 'finalReplyId'>):
 function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const mCtx = () => props.ctx.measureCtx?.();
 
-  // One frontier Map per mounted instance — persists across streaming chunks
-  // because the <For> in UnitRow keeps this component alive. Shared by ref with
-  // StreamContext so an html block can update it after each paint without reactivity.
   const parsed = createMemo(() => {
     const ctx = mCtx();
     if (!ctx) return [] as Block[];
     return messageBlocks(props.data, ctx.caches);
   });
 
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
+  const streaming = () => props.data.streaming === true;
 
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
@@ -140,7 +137,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       style={{ height: `${totalH()}px` }}
     >
       <div class={srOnly} role="note" aria-label={plainText()} />
-      <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
+      <StreamContext.Provider value={props.data.streaming ? streaming : null}>
         <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
       </StreamContext.Provider>
       <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>

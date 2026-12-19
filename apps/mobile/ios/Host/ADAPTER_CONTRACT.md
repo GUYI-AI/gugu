@@ -146,7 +146,9 @@ and `send_message_idempotent`. Model-access has typed catalog/issue/renew/settle
 helpers. An issued lease ID is handed to the required `recordLease` callback
 before parsing its token/endpoint; a malformed known grant is revoked. Callers
 must persist an issuing/uncertain phase before issue and must not issue again
-after a lost response. Only native memory receives `GuguIOSModelGrant`; durable
+after a lost response. A failure marked `noEffect` (not sent, never connected,
+or refused with a 4xx) removes that issuing row instead, except while the host
+is retiring, when the retirement plan may already hold it. Only native memory receives `GuguIOSModelGrant`; durable
 cleanup records hold the original lease ID without its token. Checkpoint failure
 still attempts revoke and propagates the original error.
 

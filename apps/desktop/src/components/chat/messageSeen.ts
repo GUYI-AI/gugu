@@ -92,10 +92,12 @@ export function observeSeenArea(scroller: HTMLElement | null, callback: Intersec
  */
 export type RowPlacement = 'above' | 'shown' | 'seen' | 'below'
 
-function placementOf(entry: SeenEntry & Pick<IntersectionObserverEntry, 'boundingClientRect'>): RowPlacement {
-  if (messageSeen(entry)) return 'seen'
-  if (entry.isIntersecting && entry.intersectionRect.height > 0) return 'shown'
-  return entry.rootBounds && entry.boundingClientRect.top < entry.rootBounds.top ? 'above' : 'below'
+/** `topCut`: the row starts above the view (wholly above, or on screen with its top cut off), so reaching it moves up. */
+function placementOf(entry: SeenEntry & Pick<IntersectionObserverEntry, 'boundingClientRect'>): { where: RowPlacement; topCut: boolean } {
+  const topCut = !!entry.rootBounds && entry.boundingClientRect.top < entry.rootBounds.top
+  if (messageSeen(entry)) return { where: 'seen', topCut }
+  if (entry.isIntersecting && entry.intersectionRect.height > 0) return { where: 'shown', topCut }
+  return { where: topCut ? 'above' : 'below', topCut }
 }
 
 /**
@@ -108,12 +110,12 @@ function placementOf(entry: SeenEntry & Pick<IntersectionObserverEntry, 'boundin
  * that is on screen until the reader nudges the list).
  */
 export function observeRowPlacement(scroller: HTMLElement, find: () => Element | null, absent: () => RowPlacement,
-  onChange: (placement: RowPlacement) => void): () => void {
+  onChange: (placement: RowPlacement, topCut: boolean) => void): () => void {
   let row: Element | null = null
   // EPSILON: a row touching an edge with no area reports again once it shows a sliver.
   const intersection = observeSeenArea(scroller, (entries) => {
     const entry = entries.findLast(entry => entry.target === row)
-    if (entry) onChange(placementOf(entry))
+    if (entry) { const { where, topCut } = placementOf(entry); onChange(where, topCut) }
   }, [Number.EPSILON, ...MESSAGE_SEEN_THRESHOLDS])
   // Rows mount and unmount as the list moves its window: follow the row when it appears, place it from the others meanwhile.
   const bind = () => {
@@ -123,7 +125,7 @@ export function observeRowPlacement(scroller: HTMLElement, find: () => Element |
       row = next
       if (row) intersection.observe(row)
     }
-    if (!row) onChange(absent())
+    if (!row) { const where = absent(); onChange(where, where === 'above') }
   }
   const mutations = new MutationObserver(bind)
   mutations.observe(scroller, { childList: true, subtree: true })
