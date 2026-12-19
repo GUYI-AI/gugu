@@ -18,7 +18,7 @@ import { i18n } from '@/i18n/runtime'
 export type CreateTopicInput = {
   topicId?: string
   sourceChatId: string
-  /** 话题讲的那条消息;不讲某一条消息就不给,服务端把它自己那行开话题提示记作来源。 */
+  /** 话题讲的那条消息;不讲某一条消息就不给,话题就没有来源(不挂在任何消息下)。 */
   sourceMessageId?: string | null
   /** 不给就由服务端截自来源消息首行前 40 字(spec:名字没人会认真起,不值得为它多一次等待)。 */
   name?: string | null
@@ -31,7 +31,7 @@ export type CreatedTopic = {
   public_id: number | null
   name: string
   source_chat_id: string
-  source_message_id: string
+  source_message_id: string | null
   creator_user_id: string | null
 }
 
@@ -80,15 +80,14 @@ export const topicService = {
     if (error) throw new Error(error.message)
     const row = (Array.isArray(data) ? data[0] : data) as RawCreatedTopic | undefined
     const chatId = text(row?.chat_id)
-    const sourceMessageId = text(row?.source_message_id)
     // fail loud:RPC 回了空行说明来源校验在服务端就没过,❌ 不许静默返回一个假的空话题。
-    if (!row || !chatId || !sourceMessageId) throw new Error('create_topic returned no topic; the source message may have been deleted')
+    if (!row || !chatId) throw new Error('create_topic returned no topic; the source message may have been deleted')
     return {
       chat_id: chatId,
       public_id: typeof row.public_id === 'number' ? row.public_id : null,
       name: text(row.name) ?? i18n.t('topic.untitled', { ns: 'messaging' }),
       source_chat_id: text(row.source_chat_id) ?? input.sourceChatId,
-      source_message_id: sourceMessageId,
+      source_message_id: text(row.source_message_id),
       creator_user_id: text(row.creator_user_id),
     }
   },
@@ -107,12 +106,11 @@ export const topicService = {
     if (!Array.isArray(data)) throw new Error('list_topics_of_chat answered without rows')
     return data.flatMap(raw => {
       const chatId = text(raw.chat_id)
-      const sourceMessageId = text(raw.source_message_id)
-      if (!chatId || !sourceMessageId) return []
+      if (!chatId) return []
       return [{
         chat_id: chatId,
         name: text(raw.name) ?? i18n.t('topic.untitled', { ns: 'messaging' }),
-        source_message_id: sourceMessageId,
+        source_message_id: text(raw.source_message_id),
         creator_user_id: text(raw.creator_user_id),
         last_message_at: text(raw.last_message_at),
         message_count: Number(raw.message_count ?? 0),

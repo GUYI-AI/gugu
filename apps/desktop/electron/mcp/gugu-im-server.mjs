@@ -2297,7 +2297,7 @@ function handleConv(args, deps) {
   return Promise.reject(new Error(`gugu_conv: unknown action ${args.action}`))
 }
 
-// ── topic_ ── 话题:从一条消息长出来的独立工作线(product spec);不讲某一条消息就不带来源,它自己那行开话题提示就是来源。
+// ── topic_ ── 话题:从一条消息长出来的独立工作线(product spec);不讲某一条消息就不带来源:来源为空,来源线里只有它那行开话题提示。
 // 话题的开、列、删走独立命令；收发消息、看历史、查成员都走
 // 既有的 message_* / topic_members,❌ 不为话题另造一套收发工具(造了就是第二条会漂移的路)。
 // 删除由数据库同时核验当前 agent 的来源群管理权和逐字确认名。

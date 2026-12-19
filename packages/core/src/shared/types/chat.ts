@@ -84,7 +84,8 @@ export interface ChatItem {
 export interface TopicSummary {
   chat_id: string
   name: string
-  source_message_id: string
+  /** null: opened without a source, about no one message; it hangs under none. */
+  source_message_id: string | null
   creator_user_id: string | null
   last_message_at: string | null
   message_count: number
