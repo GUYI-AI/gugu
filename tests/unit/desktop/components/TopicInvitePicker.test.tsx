@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
-import { clickElement, createReactHarness } from '../../../support/testHarness'
+import { clickElement, createReactHarness, typeInto } from '../../../support/testHarness'
 
 // A topic's「+」 is the group's one member picker on that topic: 「本群」 first and chosen, the rest of one's people and
 // agents after it. Group members go into the topic by one addressed message; someone outside joins the group first.
@@ -70,11 +70,7 @@ const source = (key: string) => vi.waitFor(() => {
   if (!found) throw new Error(`no source ${key}; have ${[...document.querySelectorAll('[data-picker-source]')].map((el) => el.getAttribute('data-picker-source'))}`)
   return found
 })
-const deviceSource = () => vi.waitFor(() => {
-  const found = [...document.querySelectorAll<HTMLElement>('[data-picker-source]')].find((el) => !['group', 'recent', 'people'].includes(el.getAttribute('data-picker-source')!))
-  if (!found) throw new Error('no device source')
-  return found
-})
+const field = () => document.querySelector<HTMLInputElement>('input[role="combobox"]')!
 const confirm = () => clickElement(document.querySelector<HTMLElement>('[data-picker-confirm]')!)
 
 it('「本群」 is a source of its own: group members who are not contacts appear only there, and never me', () => {
@@ -102,11 +98,12 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
 
   await clickElement(await source('people'))
   expect((await row('teammate')).textContent).not.toContain(joinsFirst())
-  await clickElement(await deviceSource())
-  expect((await row('public-agent')).textContent).toContain(joinsFirst())
-  expect((await row('mine')).textContent).not.toContain(joinsFirst())
-  await clickElement(await row('public-agent'))
-  await clickElement(await row('mine'))
+  // Agents from anywhere else: an outsider's public agent joins the group first; one's own just goes in.
+  for (const [id, note] of [['public-agent', true], ['mine', false]] as const) {
+    await typeInto(field(), id)
+    expect((await row(id)).textContent?.includes(joinsFirst())).toBe(note)
+    await clickElement(await row(id))
+  }
   await confirm()
 
   // Outside the group: its invitation first. Mine joins at once (add_group_agent); the public agent waits for its owner.
