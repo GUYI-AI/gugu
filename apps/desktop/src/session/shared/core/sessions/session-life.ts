@@ -65,21 +65,20 @@ export function waitingMessage(row: LifeView['pending']['items'][number], hold: 
  * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
  * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
  */
-export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold' | 'awaitsPerson' | 'failure'>): TimelineInsert[] {
+export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold' | 'awaitsPerson'>): TimelineInsert[] {
   return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
     .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
       delivery: rowDelivery(row, view), ...(row.state === 'dispatching' ? { sending: true as const } : {}) }));
 }
 
-/** Where a held row's delivery stands, as the page draws it. A failed start holds what was queued or on its way: drawn as
- * failed, or as waiting for the person's choice when the start waits for one. */
-function rowDelivery(row: LifeView['pending']['items'][number], view: Pick<LifeView, 'hold' | 'awaitsPerson' | 'failure'>): InsertDelivery {
+/** Where a held row's delivery stands, as the page draws it. A failed start is the session's failure, said once by the
+ * session (`LifeView.failure`): what it holds stays queued and goes when the start is retried, or waits for the person's
+ * choice when the start waits for one. Only a row the agent's side refused is failed, in its own words. */
+function rowDelivery(row: LifeView['pending']['items'][number], view: Pick<LifeView, 'hold' | 'awaitsPerson'>): InsertDelivery {
   const discardable = row.discardable ? { discardable: true as const } : {};
   if (row.state === 'unknown') return { state: 'unknown', resendable: row.resendable === true, ...discardable, failure: row.failure };
-  const failedStart = lifeHoldIsFailure(view.hold) && (row.state === 'queued' || row.state === 'dispatching');
-  if (failedStart && view.awaitsPerson) return { state: 'awaiting-choice' };
-  if (row.state === 'failed' || failedStart) return { state: 'failed', resendable: failedStart || row.resendable === true, ...discardable,
-    failure: row.failure ?? view.failure?.message ?? '' };
+  if (lifeHoldIsFailure(view.hold) && view.awaitsPerson && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' };
+  if (row.state === 'failed') return { state: 'failed', resendable: row.resendable === true, ...discardable, failure: row.failure ?? '' };
   return { state: 'receiving' };
 }
 

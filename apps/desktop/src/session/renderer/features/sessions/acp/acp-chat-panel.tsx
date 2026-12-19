@@ -511,7 +511,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
+          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation

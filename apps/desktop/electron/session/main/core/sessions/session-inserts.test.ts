@@ -137,12 +137,12 @@ describe('where a held message\'s delivery stands', () => {
 });
 
 describe('a failed start', () => {
-  it('holds a message waiting in the queue as one in the conversation, drawn as failed: once, not in the queue too', () => {
+  it('holds a message waiting in the queue as one in the conversation, once: the start failure is the session\'s, not the row\'s', () => {
     view = lifeOf('failed-queue', [{ id: 'a', state: 'queued', waits: true }]);
     expect(holds('failed-queue', 'a')).toBe(false);
     view = lifeOf('failed-queue', [{ id: 'a', state: 'queued', waits: true }], 'start-failed');
     expect(sessionInserts('failed-queue').find((one) => one.insert.id === 'a')?.insert.delivery)
-      .toEqual({ state: 'failed', resendable: true, failure: 'start failed' });
+      .toEqual({ state: 'receiving' });
   });
 });
 
