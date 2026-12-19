@@ -413,6 +413,7 @@ export class AcpChatStore {
       // A new object on every transcript sync (`transcriptRevision`): compared by value, or the composer redraws with every
       // streamed chunk of the agent's reply.
       affordances: computed.struct,
+      committedTurns: computed,
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
@@ -652,6 +653,16 @@ export class AcpChatStore {
    */
   get runningBackgroundTaskIds(): readonly string[] | null {
     return this.session ? this._runtimeBackgroundTaskIds : [];
+  }
+
+  /**
+   * The finished turns, for a mobx reader: a new array only when one of them changed (`_seedFromTimeline` seeds only then),
+   * so a streamed reply, which syncs the transcript per chunk, does not reach it. The array is solid-js state: read through
+   * `transcriptRevision`, the dependency its writers bump.
+   */
+  get committedTurns(): readonly TranscriptTurn[] {
+    void this.transcriptRevision;
+    return this.chatState.transcript.state.committedTurns;
   }
 
   /** 没挂着活会话 = 一个都不在跑。 */
