@@ -17,10 +17,11 @@ export type ScreencastFrame = {
 };
 
 /**
- * Pixels per side at most: 1600 CSS pixels at a 2x display, the size the page's pictures had when they were requested
- * one by one. Chrome scales a larger page down to fit.
+ * CSS pixels per side at most, as the page's pictures were when they were requested one by one. Chrome's screencast
+ * measures this in CSS pixels: a page within it comes at the scale Chrome was started with (1600 × that scale pixels at
+ * most), a larger one is scaled down to fit (measured on Chrome 155).
  */
-const SCREENCAST_MAX_SIDE = 3200;
+const SCREENCAST_MAX_SIDE = 1600;
 
 /**
  * @@@page-frames - The page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the next

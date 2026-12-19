@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, session } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, screen, session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { getMainWindow } from '@main/app/window';
@@ -114,6 +114,8 @@ function createPool() {
         // A person browses here: without this, Chrome tells every site navigator.webdriver = true (measured on Chrome 155),
         // and sign-in pages such as Google's refuse a browser that says it is automated.
         automationControlled: false,
+        // Pages are pictured at the scale Chrome starts with (@@@page-frames): the sharpest display's.
+        deviceScaleFactor: Math.max(...screen.getAllDisplays().map(display => display.scaleFactor)),
         onBrowserCrashed: pageIds => {
           log.warn('Chrome went away with tabs open', { tabs: pageIds.length });
           for (const browserId of pageIds) if (hosts.has(browserId)) events.emit(browserPageCrashedChannel, { browserId });

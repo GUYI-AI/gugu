@@ -1007,6 +1007,7 @@ export function createServerSessionBrowser(options: {
     executable: { path: string; version: string };
     credentialStore?: 'mock-keychain';
     automationControlled?: false;
+    deviceScaleFactor?: number;
     /** Opaque desktop profile identifier for lifecycle logs. Never a URL or profile path. */
     traceProfile?: string;
     /** Browser-scoped CDP events are forwarded to the host; transport does not choose policy. */
