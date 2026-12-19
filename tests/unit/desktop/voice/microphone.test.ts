@@ -26,6 +26,20 @@ it('stops the granted stream and surfaces an unsupported context rate', async ()
   await expect(captureMicrophone(new AbortController().signal, vi.fn())).rejects.toMatchObject({ name: 'NotSupportedError' })
   expect(stop).toHaveBeenCalledOnce()
 })
+it('closes the track and context if the browser ignores the request and returns 16 kHz', async () => {
+  const stop = vi.fn(), close = vi.fn(), addModule = vi.fn(), audio = vi.fn()
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } })
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 16000
+    audioWorklet = { addModule }
+    close = close
+  })
+  await expect(captureMicrophone(new AbortController().signal, audio)).rejects.toMatchObject({ name: 'NotSupportedError' })
+  expect(stop).toHaveBeenCalledOnce()
+  expect(close).toHaveBeenCalledOnce()
+  expect(addModule).not.toHaveBeenCalled()
+  expect(audio).not.toHaveBeenCalled()
+})
 it('requests a 24 kHz context, flushes the last frame and closes the microphone once', async () => {
   const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() }
   const source = { connect: vi.fn(), disconnect: vi.fn() }
@@ -34,6 +48,7 @@ it('requests a 24 kHz context, flushes the last frame and closes the microphone 
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } })
   const context = vi.fn()
   vi.stubGlobal('AudioContext', class {
+    sampleRate = 24000
     constructor(options?: AudioContextOptions) { context(options) }
     audioWorklet = { addModule: async () => {} }; destination = {}; state = 'running'
     createMediaStreamSource() { return source }
