@@ -241,9 +241,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // page's session's; one the sheet does not list ticks nothing. Refused with `to`, with a draft of `refs` and without `my-agent`
 // offered. `gugu.pickAgent({ preselect })` now refuses an empty or non-string one it used to ignore. An older host ignores
 // `dispatch`'s and ticks the session's agent.
-// 86 (@@@file-openers): `files.openers(file)` lists 「打开方式 ›」 for a file — `{ id, label, program? }`: the Apps that open
-// it (`app:<tab kind>`, the one a tap opens first), then on a computer the programs its system offers for its type and the
-// file manager (`program`: the row's icon) — and `files.openWith(file, { with: id })` opens it with the row picked: a chat
+// 86 (@@@file-openers): `files.openers(file)` lists 「打开方式 ›」 for a file — `{ id, label }`: the Apps that open
+// it (`app:<tab kind>`, the one a tap opens first), then on a computer the programs its system offers for its type (one row per
+// name) and the file manager — and `files.openWith(file, { with: id })` opens it with the row picked: a chat
 // file goes to a program as the person's own copy in <Downloads>/咕咕/<chat>/. A folder lists its programs (VS Code,
 // Terminal, the file manager). Gone with it: `openWith`'s `ask` (the host's chooser), `files.openIn`, `files.openInApps`
 // and `files.reveal`. An older host has no `files.openers`.

@@ -56,7 +56,7 @@ onClick('#open', () => gugu.files.openWith(entry))
 - `gugu.files.download(files: FileRef | FileRef[], options?: Progress): boolean | number` (in a click or key; a page only): The save dialog. One: `true` once saved. Several: how many. A working copy's folder is saved whole.
 - `gugu.files.forward(files: FileRef | FileRef[], options?: Progress)` (in a click or key; a page only): gugu's forward page; what is sent, and to whom, is the person's.
 - `gugu.files.openWith(file: FileRef | { workspace: string; folder: string }, options?: { with?: string; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: 'navigate' | 'newTab' | 'beside'; among?: Entry[]; origin?: Box })` (in a click or key; a page only): The file in the App a click opens it with; `with`: a row of `openers`, what the person picked.
-- `gugu.files.openers(file: FileRef): { id: string; label: string; program?: string }[]` (needs `files:read`; a page only; API 86): 「打开方式 ›」: the Apps that open it, then this computer's programs for it and its file manager (`program`: the row's icon). A working copy's folder: `{ workspace, id: '.' }` the whole.
+- `gugu.files.openers(file: FileRef): { id: string; label: string }[]` (needs `files:read`; a page only; API 86): 「打开方式 ›」: the Apps that open it, then this computer's programs for it (one row per name) and its file manager (`finder`). An App's row is `app:<tab kind>`. A working copy's folder: `{ workspace, id: '.' }` the whole.
 - `gugu.files.keep(files: FileRef | FileRef[], how: 'temporary' | 'permanent'): { changed: number }` (needs `files:write`): How long the cloud copy of the person's own upload stays.
 <!-- /table -->
 

@@ -84,7 +84,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     /** One part of a file going into a working copy: `files.upload` with bytes. */
     writeChunk(args: WorkingCopyPart): Promise<{ received: number; entry?: AppFileEntry }>;
     /** 「打开方式 ›」's rows for a file (API 86): a page's. */
-    openers?(args: { ref: AppFileRef }): Promise<Array<{ id: string; label: string; program?: string }>>;
+    openers?(args: { ref: AppFileRef }): Promise<Array<{ id: string; label: string }>>;
     terminalOffer?(args: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
     openTerminal?(args: { workspace: string }): Promise<void>;
     /** 「设为临时 / 一直保留」: the cloud copy of a chat file this person uploaded, cleared after their temporary period or kept. */

@@ -26,8 +26,11 @@ interface FileHandler {
   label: string;
 }
 
-/** A menu, not a catalog: the default and the next few the system ranks highest. */
-const MAX_HANDLERS = 8;
+/**
+ * A menu, not a catalog: the default and the next few the system ranks highest. Seven keep the longest 「打开方式 ›」 (the
+ * Files App's: new tab, beside, these, the file manager) at ten rows, under a search field and a scroll (@@@menu-long-list).
+ */
+export const MAX_HANDLERS = 7;
 const FRESH_MS = 5 * 60 * 1_000;
 const cache = new Map<string, { at: number; handlers: Promise<FileHandler[]> }>();
 
@@ -102,9 +105,10 @@ function readHandlers(path: string, platform: NodeJS.Platform): Promise<FileHand
   return Promise.resolve([]);
 }
 
+/** One row per name: copies of one program (a browser kept by each test run) are one choice, the system's first. */
 function dedupe(list: FileHandler[]): FileHandler[] {
   const seen = new Set<string>();
-  return list.filter((handler) => !seen.has(handler.id) && seen.add(handler.id));
+  return list.filter((handler) => !seen.has(handler.label) && seen.add(handler.label));
 }
 
 const MAC_SCRIPT = `

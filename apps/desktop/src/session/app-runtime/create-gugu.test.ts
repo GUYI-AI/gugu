@@ -100,7 +100,7 @@ const pageFiles = () => ({
   downloadStop: vi.fn<NonNullable<FileVerbs['downloadStop']>>(async () => undefined),
   openWith: vi.fn(async (_args: FileCall<'openWith'>) => undefined),
   forward: vi.fn(async (_args: Transfer<'forward'>): Promise<unknown> => undefined),
-  openers: vi.fn<NonNullable<FileVerbs['openers']>>(async () => [{ id: 'app:notes.main', label: 'Notes' }, { id: 'finder', label: 'Show in Finder', program: 'finder' }]),
+  openers: vi.fn<NonNullable<FileVerbs['openers']>>(async () => [{ id: 'app:notes.main', label: 'Notes' }, { id: 'finder', label: 'Show in Finder' }]),
 });
 
 /** The files module (`files-entry.ts`) a verb loads: each export a spy answering a marker. */
@@ -592,7 +592,7 @@ describe('gugu.files: a page’s gesture halves', () => {
 
   it('lists a file’s openers, shows a selection', async () => {
     const { gugu, raw, menu } = build({ appFiles: pageFiles() });
-    await expect(gugu.files.openers(ENTRY)).resolves.toEqual([{ id: 'app:notes.main', label: 'Notes' }, { id: 'finder', label: 'Show in Finder', program: 'finder' }]);
+    await expect(gugu.files.openers(ENTRY)).resolves.toEqual([{ id: 'app:notes.main', label: 'Notes' }, { id: 'finder', label: 'Show in Finder' }]);
     expect(raw.appFiles.openers).toHaveBeenCalledWith({ ref: REF });
     const selection = { file: ENTRY, rect: { x: 0, y: 0, width: 1, height: 1 } };
     gugu.files.showSelection(selection);

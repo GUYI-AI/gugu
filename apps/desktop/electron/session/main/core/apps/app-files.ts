@@ -740,7 +740,7 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
   return local.localPath(await localFolder(page, ref), { ref, follow });
 }
 
-type OpenerRow = { id: string; label: string; program?: string };
+type OpenerRow = { id: string; label: string };
 
 /**
  * 「打开方式 ›」 for a file (API 86, @@@file-openers): a chat file's Apps (`app:<tab kind>`, the one a tap opens first),
@@ -750,14 +750,15 @@ type OpenerRow = { id: string; label: string; program?: string };
  */
 export async function appFileOpeners(page: DesktopFilePage, args: { ref?: unknown }): Promise<OpenerRow[]> {
   const ref = fileRefOf(args.ref);
-  const { fileOpeners, FILE_MANAGER } = await import('@main/core/app/file-handlers');
-  const programs = (rows: Array<{ id: string; label: string }>) => rows.map((row) => ({ ...row, ...(row.id === FILE_MANAGER ? { program: FILE_MANAGER } : {}) }));
+  const { fileOpeners, MAX_HANDLERS } = await import('@main/core/app/file-handlers');
+  // The Apps go first and share the programs' seven places: the file manager stays last, and the menu under ten rows.
+  const withApps = (apps: OpenerRow[], rows: OpenerRow[]) => [...[...apps, ...rows.slice(0, -1)].slice(0, MAX_HANDLERS), ...rows.slice(-1)];
   if (isChat(ref)) {
     const target = await files.openTarget(chatSurface(page), { ref });
     const locale = sessionHostLocale();
     const apps = appOpenersOf(target.typedName, enabledApps().map((entry) => entry.manifest), 'chat')
       .map((one) => ({ id: `${APP_OPENER}${one.tabKind}`, label: localizedManifestText(one.app, locale).name }));
-    return [...apps, ...programs(await fileOpeners({ name: target.name }))];
+    return withApps(apps, await fileOpeners({ name: target.name }));
   }
   if ((await sessionElsewhere(ref)) || (await folderElsewhere(ref))) return [];
   const at = await localPathOf(page, ref, 'opening', true);
@@ -765,9 +766,9 @@ export async function appFileOpeners(page: DesktopFilePage, args: { ref?: unknow
     // The Apps that claim its kind by name (who claims every file, `*`, is what a click opens: no pick).
     const apps = appOpenersOf(at, enabledApps().map((entry) => entry.manifest), 'session').filter((one) => one.suffix !== '*')
       .map((one) => ({ id: `${APP_OPENER}${one.tabKind}`, label: localizedManifestText(one.app, sessionHostLocale()).name }));
-    return [...apps, ...programs(await fileOpeners({ path: at }))];
+    return withApps(apps, await fileOpeners({ path: at }));
   }
-  return (await (await desktopOpenIn()).openInMenu()).map(({ id, label }) => ({ id, label, program: id }));
+  return (await (await desktopOpenIn()).openInMenu()).map(({ id, label }) => ({ id, label }));
 }
 
 /**

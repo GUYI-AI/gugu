@@ -1,4 +1,4 @@
-import { AppWindow, ExternalLink, FolderOpen } from '@/lib/icons'
+import { AppWindow, ExternalLink } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
 import { FILE_MANAGER, useOpenWith, type OpenTarget, type OpenWithRow } from '@renderer/lib/local-file-actions'
@@ -8,16 +8,16 @@ import { MenuItem, MenuSeparator, MenuSubmenu } from '../ui/Menu'
 
 /**
  * 「打开方式 ›」 (@@@file-openers), drawn where the menu that names the file is: the system's programs for it, then the
- * file manager. Nothing while the system has not answered, or for a file not on this computer.
+ * file manager. Nothing while the system has not answered, or for a file not on this computer. Its rows have no icons,
+ * here and in the Files App: a program's own icon is not there on every system, and one stand-in for all tells nothing.
  */
-const iconOf = (row: OpenWithRow, size?: number) => row.key === FILE_MANAGER ? <FolderOpen size={size} /> : <AppWindow size={size} />
 const split = (rows: OpenWithRow[]) => ({ programs: rows.filter((row) => row.key !== FILE_MANAGER), manager: rows.find((row) => row.key === FILE_MANAGER) })
 
 /** In a message's menu (MsgMoreMenu): `done` closes it. */
 export function OpenWithSubmenu({ target, done }: { target: OpenTarget; done: () => void }) {
   const { programs, manager } = split(useOpenWith(target))
   if (!programs.length && !manager) return null
-  const row = (one: OpenWithRow) => <MenuItem key={one.key} icon={iconOf(one, 15)} data-testid={`open-with-${one.key === FILE_MANAGER ? 'file-manager' : 'program'}`} onClick={() => { one.open(); done() }}>{one.label}</MenuItem>
+  const row = (one: OpenWithRow) => <MenuItem key={one.key} data-testid={`open-with-${one.key === FILE_MANAGER ? 'file-manager' : 'program'}`} onClick={() => { one.open(); done() }}>{one.label}</MenuItem>
   return <MenuSubmenu icon={<AppWindow size={15} />} label={translateSessionMessage('file.openWith')} data-testid="message-action-openWith">
     {programs.map(row)}
     {programs.length && manager ? <MenuSeparator /> : null}
@@ -29,7 +29,7 @@ export function OpenWithSubmenu({ target, done }: { target: OpenTarget; done: ()
 export function OpenWithDropdownSub({ target }: { target: OpenTarget }) {
   const { programs, manager } = split(useOpenWith(target))
   if (!programs.length && !manager) return null
-  const row = (one: OpenWithRow) => <DropdownMenuItem key={one.key} data-testid={`open-with-${one.key === FILE_MANAGER ? 'file-manager' : 'program'}`} onClick={one.open}>{iconOf(one)}{one.label}</DropdownMenuItem>
+  const row = (one: OpenWithRow) => <DropdownMenuItem key={one.key} data-testid={`open-with-${one.key === FILE_MANAGER ? 'file-manager' : 'program'}`} onClick={one.open}>{one.label}</DropdownMenuItem>
   return <DropdownMenuSub>
     <DropdownMenuSubTrigger data-testid="file-open-with"><AppWindow />{translateSessionMessage('file.openWith')}</DropdownMenuSubTrigger>
     <DropdownMenuSubContent>
@@ -48,7 +48,7 @@ export function OpenWithButton({ target, fallback }: { target: OpenTarget; fallb
   if (!programs.length && !manager) return fallback
     ? <Button variant="secondary" size="sm" aria-label={fallback.label} title={fallback.label} onClick={fallback.open}><ExternalLink size={15} />{fallback.label}</Button>
     : null
-  const row = (one: OpenWithRow) => <DropdownMenuItem key={one.key} onClick={one.open}>{iconOf(one)}{one.label}</DropdownMenuItem>
+  const row = (one: OpenWithRow) => <DropdownMenuItem key={one.key} onClick={one.open}>{one.label}</DropdownMenuItem>
   return <DropdownMenu>
     <DropdownMenuTrigger render={<TriggerButton variant="secondary" size="sm" data-testid="file-open-with" />}><AppWindow size={15} />{translateSessionMessage('file.openWith')}</DropdownMenuTrigger>
     <DropdownMenuContent align="start">

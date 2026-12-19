@@ -2562,7 +2562,7 @@ function removeItem(entry) {
 }
 
 // @@@file-openers - 打开方式 ›'s rows (files.openers, API 86): the Apps that open the file, then this computer's programs
-// for its kind (VS Code, Terminal for a folder), the file manager last, each drawn with its icon (the row's `program`).
+// for its kind (VS Code, Terminal for a folder), the file manager last; no icons, as every 打开方式 › draws it.
 // A row hands the file over (files.openWith `with`): a chat file goes as the person's own copy in Downloads. Asked as a
 // menu opens, one answer per entry; a phone has no programs, and a working copy elsewhere has none.
 const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !== false
@@ -2585,11 +2585,14 @@ function openersOf(ref) {
   return openersAsked.get(key)
 }
 function openerRows(ref, rows) {
-  return rows.map((row) => ({
-    text: row.label,
-    ...(row.program ? { program: row.program } : {}),
-    run: () => (row.program ? gugu.files.openWith(ref, { with: row.id }).catch((error) => showBanner(failureText(error), 'error', false, error)) : openInHost(ref, 'navigate', row.id)),
-  }))
+  // The file manager stands apart under the programs, as the host's 打开方式 › draws it.
+  return rows.flatMap((row, at) => [
+    ...(row.id === 'finder' && at > 0 ? [{ separator: true }] : []),
+    {
+      text: row.label,
+      run: () => (row.id.startsWith('app:') ? openInHost(ref, 'navigate', row.id) : gugu.files.openWith(ref, { with: row.id }).catch((error) => showBanner(failureText(error), 'error', false, error))),
+    },
+  ])
 }
 // A working copy's own folder is named `.` there.
 const folderOf = (workspace) => ({ workspace, id: '.', type: 'folder' })

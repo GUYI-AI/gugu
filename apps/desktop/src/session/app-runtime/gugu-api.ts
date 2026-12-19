@@ -81,8 +81,8 @@ export interface GuguFiles {
   exists(file: FileRef): Promise<boolean>;
   /** Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them. */
   draft(file: FileRef, text?: string | null): Promise<string | null>;
-  /** 「打开方式 ›」: the Apps that open it, then this computer's programs for it and its file manager (`program`: the row's icon). A working copy's folder: `{ workspace, id: '.' }` the whole. @since 86 */
-  openers(file: FileRef): Promise<{ id: string; label: string; program?: string }[]>;
+  /** 「打开方式 ›」: the Apps that open it, then this computer's programs for it (one row per name) and its file manager (`finder`). An App's row is `app:<tab kind>`. A working copy's folder: `{ workspace, id: '.' }` the whole. @since 86 */
+  openers(file: FileRef): Promise<{ id: string; label: string }[]>;
   /** Whether a terminal can open in a chat's mounted folder: `{ ok: false, reason }` why not; `null`: not offered here. @since 80 */
   terminalOffer(place: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
   /** gugu's terminal, in that folder. @since 80 */

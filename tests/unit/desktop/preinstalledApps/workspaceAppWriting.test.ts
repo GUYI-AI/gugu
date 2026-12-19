@@ -111,7 +111,7 @@ const gugu = {
     canDelete: vi.fn(async () => [true]), forward: vi.fn(async () => {}),
     download: vi.fn(async () => true), openWith: vi.fn(async () => {}),
     // 打开方式 ›'s rows (files.openers): an App, then the file manager.
-    openers: vi.fn(async () => [{ id: 'app:sheets.main', label: 'Sheets' }, { id: 'finder', label: 'Show in Finder', program: 'finder' }]),
+    openers: vi.fn(async () => [{ id: 'app:sheets.main', label: 'Sheets' }, { id: 'finder', label: 'Show in Finder' }]),
     showSelection: vi.fn((_selection: unknown) => {}),
     showSelectionBar: vi.fn((_bar: { items: { id: string }[]; onPress: (id: string) => void } | null) => {}),
   },
@@ -275,8 +275,8 @@ describe('markdown redesign: the real document page', () => {
     await frame()
     // 对照 (side by side) leads, then the file's table (@@@file-menu) less Open: the rare rows in More, Delete last.
     expect(labels()).toEqual(['Side by side', 'Open with', 'Forward', 'Download', 'Copy link', 'More'])
-    // An App, then the file manager, which shows the file in its folder.
-    expect(labels(rowNamed('Open with').items)).toEqual(['Sheets', 'Show in Finder'])
+    // An App, then apart under it the file manager, which shows the file in its folder.
+    expect(rowNamed('Open with').items!.map((row) => ('type' in row ? '—' : row.label))).toEqual(['Sheets', '—', 'Show in Finder'])
     expect(labels(rowNamed('More').items)).toEqual(['Rename', 'Move to…', 'Delete'])
     close()
   })
