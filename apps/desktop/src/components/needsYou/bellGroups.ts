@@ -33,6 +33,13 @@ function agentLines(run: readonly NotificationEntry[]): AgentLine[] {
   return [...lines.values()]
 }
 
+/**
+ * What opening a line reads: a group's line reads the whole group; an agent's line, in a group or not, reads only that
+ * agent's errors (juma4 12-19), so another agent's unread errors in the same group stay unread.
+ */
+export const readOnOpen = (item: BellItem): NotificationEntry[] =>
+  item.kind === 'group' ? item.entries : [item.entry, ...(item.folded ?? [])]
+
 /** `shown` is newest first; `expanded` holds the keys of the groups drawn open (their agents follow, marked `member`). */
 export function bellItems(shown: readonly NotificationEntry[], expanded: ReadonlySet<string>): BellItem[] {
   const runOf = new Map<string, NotificationEntry[]>()

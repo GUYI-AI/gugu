@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NotificationEntry } from '@/lib/notification-center'
-import { bellItems, GROUP_WINDOW_MS } from '../../../../apps/desktop/src/components/needsYou/bellGroups'
+import { bellItems, GROUP_WINDOW_MS, readOnOpen } from '../../../../apps/desktop/src/components/needsYou/bellGroups'
 
 const T = Date.UTC(2026, 11, 18, 4, 27)
 const error = (key: string, at: number): NotificationEntry => ({ key, kind: 'agent', title: key, at, read: false, tone: 'error', agent: { deviceId: 'd', sessionId: key } })
@@ -45,5 +45,13 @@ describe('bell error groups (@@@bell-error-groups)', () => {
   it('errors that name no agent are never folded together', () => {
     const bare = (key: string, at: number): NotificationEntry => ({ ...error(key, at), agent: undefined })
     expect(shape(bellItems([bare('x', T), bare('y', T - 1000)], new Set()))).toEqual(['group[x,y] 2 agents'])
+  })
+  it('opening an agent in a group reads only that agent; opening the group reads all of it (juma4 12-19)', () => {
+    const shown = [of('air', 'a2', T), of('lead', 'l1', T - 10_000), of('air', 'a1', T - 20_000)]
+    const items = bellItems(shown, new Set(['group:a1']))
+    const keys = (entries: NotificationEntry[]) => entries.map(entry => entry.key)
+    expect(keys(readOnOpen(items[0]!))).toEqual(['a2', 'l1', 'a1'])
+    expect(keys(readOnOpen(items[1]!))).toEqual(['a2', 'a1'])
+    expect(keys(readOnOpen(items[2]!))).toEqual(['l1'])
   })
 })
