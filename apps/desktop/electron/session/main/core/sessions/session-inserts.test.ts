@@ -142,7 +142,7 @@ describe('a failed start', () => {
     expect(holds('failed-queue', 'a')).toBe(false);
     view = lifeOf('failed-queue', [{ id: 'a', state: 'queued', waits: true }], 'start-failed');
     expect(sessionInserts('failed-queue').find((one) => one.insert.id === 'a')?.insert.delivery)
-      .toEqual({ state: 'receiving' });
+      .toEqual({ state: 'awaiting-choice' });
   });
 });
 

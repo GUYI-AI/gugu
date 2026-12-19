@@ -25,6 +25,8 @@ it.each([288, 328, 360, 390, 800])('is the failure line with the gateway’s own
 it('offers Top up only on the gateway’s own refusal, not on the balance or another provider’s quota failure', () => {
   expect(isCreditExhaustion(item.outcome)).toBe(true);
   expect(isCreditExhaustion({ kind: 'done' })).toBe(false);
+  // The same refusal as Pi records it on a phone: the gateway's words with its code, nothing rewritten.
+  expect(isCreditExhaustion({ kind: 'error', reason: 'prompt_failed', detail: '400: {"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","code":"credits_exhausted"}' })).toBe(true);
   expect(isCreditExhaustion({ kind: 'error', reason: 'prompt_failed', said: 'Weekly usage limit reached' })).toBe(false);
   expect(isCreditExhaustion({ kind: 'error', detail: '{"error":{"code":"credits_exhausted","message":"Provider credits exhausted"}}' })).toBe(false);
   expect(isCreditExhaustion({ kind: 'error', said: '这个账号还没有咕咕积分。充值或开通会员后再发一次。', detail: '{"error":{"code":"no_credits","message":"这个账号还没有咕咕积分。"}}' })).toBe(false);
