@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	projection "github.com/OpenDCAI/gugu/projection-media"
+	projection "github.com/GUYI-AI/gugu/projection-media"
 )
 
 func main() {

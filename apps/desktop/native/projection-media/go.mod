@@ -1,4 +1,4 @@
-module github.com/OpenDCAI/gugu/projection-media
+module github.com/GUYI-AI/gugu/projection-media
 
 go 1.24.0
 

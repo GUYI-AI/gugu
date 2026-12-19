@@ -3,7 +3,7 @@ import { inheritedJobSource, type WorkflowJob } from '../../../scripts/ci/inheri
 
 const original: WorkflowJob = {
   run_id: 40132256047, run_attempt: 1,
-  check_run_url: 'https://api.github.com/repos/OpenDCAI/gugu/check-runs/120986290493',
+  check_run_url: 'https://api.github.com/repos/GUYI-AI/gugu/check-runs/120986290493',
   name: 'Detect changed areas', status: 'completed', conclusion: 'success',
   started_at: '2026-10-24T21:00:00Z', completed_at: '2026-10-24T21:00:05Z',
   steps: [{ number: 3, name: 'Run build=true', status: 'completed', conclusion: 'success',
@@ -11,7 +11,7 @@ const original: WorkflowJob = {
 }
 const inherited: WorkflowJob = {
   ...original, run_attempt: 2,
-  check_run_url: 'https://api.github.com/repos/OpenDCAI/gugu/check-runs/120988760823',
+  check_run_url: 'https://api.github.com/repos/GUYI-AI/gugu/check-runs/120988760823',
 }
 const find = (jobs: WorkflowJob[]) => inheritedJobSource(120988760823, original.run_id, jobs)
 
