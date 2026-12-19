@@ -10,7 +10,8 @@ const local: SessionpageTimelineClient = {
   ...hostTimeline(null),
   sendSessionText: (_, sessionId, text) => value(rpcOn(null).sessionTimeline.sessionSend({ conversationId: sessionId, text })),
   cancelSessionTurn: (_, sessionId) => value(rpcOn(null).sessionTimeline.sessionCancel({ conversationId: sessionId })),
-  respondToSettlement: (_, input) => value(rpcOn(null).sessionTimeline.sessionRespond(input)),
+  // The one call for every machine, this one included: the card names the machine and `respondToSettlement` picks the pipe.
+  respondToSettlement: (deviceId, input) => remote.respondToSettlement(deviceId, input),
   fetchBackgroundTasks: (_, sessionId) => value(rpcOn(null).sessionTimeline.sessionBackgroundTasks({ conversationId: sessionId })),
   stopBackgroundTask: (_, sessionId, stopId) => value(rpcOn(null).sessionTimeline.sessionStopBackgroundTask({ conversationId: sessionId, stopId })),
 }
