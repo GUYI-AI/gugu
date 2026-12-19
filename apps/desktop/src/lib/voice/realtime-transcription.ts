@@ -14,7 +14,7 @@ export interface VoiceSocket {
 export interface VoiceConnection { socket: VoiceSocket; /** The model the ticket was issued for; the session must name the same. */ model: string; release(): void }
 export type VoiceFailure = 'transcription' | 'incomplete' | 'offline-timeout' | 'device-free-credits-full'
 export interface VoiceState { recording: boolean; pending: boolean; offline: boolean }
-interface Dependencies {
+export interface TranscriptionOptions {
   connect(): Promise<VoiceConnection>
   /** Read once per recording from Settings → General → Voice input language. */
   language: TranscriptionLanguage
@@ -99,13 +99,24 @@ export class RealtimeTranscription {
   private retryDelay = 1000
   private drained?: () => void
   private finishPromise?: Promise<void>
-  constructor(private readonly deps: Dependencies) {}
+  constructor(private readonly deps: TranscriptionOptions) {}
+
+  private idle = false
+  /** Configure the same session as start(), without entering recording mode. */
+  preconnect() {
+    if (!this.active || this.recording || this.idle || this.finishPromise) return
+    this.idle = true
+    void this.open()
+  }
+
+  get available() { return this.active && (!this.connection || this.connection.socket.readyState <= 1) }
 
   async start() {
     if (!this.active || this.recording || this.finishPromise) return
+    this.idle = false
     this.recording = true
     this.publish()
-    await this.open()
+    if (!this.connection) await this.open()
   }
   audio(chunk: Uint8Array) {
     if (!this.active || !this.recording || this.stopping || !chunk.length) return
@@ -328,6 +339,8 @@ export class RealtimeTranscription {
   }
   private disconnected() {
     if (!this.active) return
+    // No recording owns an idle connection. Never reconnect or recover in the background.
+    if (this.idle) { this.fail('transcription'); return }
     this.interrupted = true
     this.generation++; clearTimeout(this.responseTimer)
     this.ready = false; this.inFlight = undefined

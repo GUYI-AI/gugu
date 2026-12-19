@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import type { Session } from '@supabase/supabase-js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createNode, createReactHarness } from '../../../support/testHarness'
+import { publishRendererSession } from '@/lib/sessionPublication'
+import { rememberVoiceUse, takeVoiceSession, useVoiceStandby } from '@/lib/voice/voice-standby'
+import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
+
+const preferences = vi.hoisted(() => ({ voiceInputLanguage: 'auto', voiceInputModel: null as string | null }))
+vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => preferences }))
+vi.mock('@/lib/voice/voice-models', async original => ({
+  ...await original<typeof import('@/lib/voice/voice-models')>(),
+  voiceModels: { fetch: async () => ({
+    models: [{ id: 'gpt-live-transcribe' }, { id: 'other' }], default: 'gpt-live-transcribe',
+  }) },
+}))
+vi.mock('@/i18n', () => ({ getLocaleSnapshot: () => ({ resolvedLocale: 'en-US' }) }))
+
+const user = (id: string) => ({ user: { id } }) as Session
+const sockets: VoiceSocket[] = []
+const getUserMedia = vi.fn()
+const dispose = vi.fn()
+function connect(sink: VoiceSocket[], model: string) {
+  const socket = { onopen: null, onmessage: null, onclose: null, readyState: 1, close: vi.fn(), send: vi.fn() }
+  sink.push(socket)
+  return { socket, model, release: vi.fn() }
+}
+const factory = vi.fn(() => ({
+  dispose,
+  connect: async () => connect(sockets, 'gpt-live-transcribe'),
+}))
+function claim() {
+  const callbacks = { append: vi.fn(), partial: vi.fn(), failure: vi.fn(), changed: vi.fn(), recover: vi.fn() }
+  const { client, access } = takeVoiceSession(factory, callbacks)
+  void client.start()
+  return { callbacks, client, dispose() { client.dispose(); access.dispose() } }
+}
+function Composer() { useVoiceStandby(true, factory); return null }
+let harness: ReturnType<typeof createReactHarness>
+beforeEach(async () => {
+  vi.useFakeTimers()
+  sockets.length = 0
+  preferences.voiceInputModel = null
+  preferences.voiceInputLanguage = 'auto'
+  vi.clearAllMocks()
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia }, locks: { request: async (_name: string, _opts: unknown, run: (lock: object) => Promise<void>) => run({}) } })
+  rememberVoiceUse('first')
+  publishRendererSession('SIGNED_IN', user('first'))
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(300)
+})
+afterEach(() => {
+  harness.cleanup()
+  publishRendererSession('SIGNED_OUT', null)
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+it('expires without looping or opening a microphone', async () => {
+  expect(sockets).toHaveLength(1)
+  expect(sockets[0].send).toHaveBeenCalledOnce()
+  expect(getUserMedia).not.toHaveBeenCalled()
+  sockets[0].onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(sockets[0].close).toHaveBeenCalledOnce()
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(factory).toHaveBeenCalledOnce()
+})
+
+it('does not let an idle timeout close the claimed recording', async () => {
+  const socket = sockets[0]
+  socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
+  const recording = claim()
+  await vi.advanceTimersByTimeAsync(1)
+  await vi.advanceTimersByTimeAsync(45000)
+  expect(socket.close).not.toHaveBeenCalled()
+  expect(socket.send).toHaveBeenCalledOnce()
+  expect(factory).toHaveBeenCalledOnce()
+  recording.dispose()
+})
+
+it('discards a failed idle connection until the next press', async () => {
+  sockets[0].onclose?.({ code: 1006 } as CloseEvent)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(sockets).toHaveLength(1)
+  const recording = claim()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(sockets).toHaveLength(2)
+  recording.dispose()
+})
+
+it('never moves a configured socket between accounts', async () => {
+  publishRendererSession('SIGNED_IN', user('second'))
+  expect(sockets[0].close).toHaveBeenCalledOnce()
+  const next = claim()
+  expect(factory).toHaveBeenCalledTimes(2)
+  next.dispose()
+})
+
+it('shares one ticket across chat switches and expires after seven days without use', async () => {
+  harness.cleanup()
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(factory).toHaveBeenCalledOnce()
+  harness.cleanup()
+  await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000)
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(factory).toHaveBeenCalledOnce()
+})
+
+it('does not preconnect for a new account and releases immediately on hide', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(sockets[0].close).toHaveBeenCalledOnce()
+  publishRendererSession('SIGNED_IN', user('new-user'))
+  hidden.mockRestore()
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(factory).toHaveBeenCalledOnce()
+})
+
+it('does not warm another model, and cancels a visit shorter than 250 ms', async () => {
+  harness.cleanup()
+  publishRendererSession('SIGNED_OUT', null)
+  preferences.voiceInputModel = 'other'
+  publishRendererSession('SIGNED_IN', user('first'))
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(factory).toHaveBeenCalledOnce()
+  harness.cleanup()
+  preferences.voiceInputModel = null
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(249)
+  harness.cleanup()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(factory).toHaveBeenCalledOnce()
+})
+
+it('replaces an obsolete language configuration on press', async () => {
+  preferences.voiceInputLanguage = 'zh-CN'
+  const recording = claim()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(sockets[0].close).toHaveBeenCalledOnce()
+  expect(sockets[1].send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"languages":["zh"]'))
+  recording.dispose()
+})
+
+it('releases a standby on pagehide even if no visibility event was delivered', () => {
+  window.dispatchEvent(new Event('pagehide'))
+  expect(sockets[0].close).toHaveBeenCalledOnce()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+it.each(['cold', 'connecting', 'warm'])('keeps the same live messages and final for a %s press', async state => {
+  if (state === 'cold') window.dispatchEvent(new Event('pagehide'))
+  const event = (type: string, data = {}) => sockets.at(-1)!.onmessage?.(
+    new MessageEvent('message', { data: JSON.stringify({ type, ...data }) }),
+  )
+  if (state === 'warm') event('session.updated')
+  const recording = claim()
+  await vi.advanceTimersByTimeAsync(1)
+  const socket = sockets.at(-1)!
+  const events = () => vi.mocked(socket.send).mock.calls.map(([data]) => JSON.parse(data))
+  expect(events()).toEqual([{ type: 'session.update', session: { type: 'transcription', audio: { input: {
+    format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-live-transcribe' }, turn_detection: null,
+  } } } }])
+  const speech = new Uint8Array(4800).fill(0x22)
+  recording.client.audio(speech)
+  recording.client.audio(speech)
+  if (state !== 'warm') {
+    expect(events()).toHaveLength(1)
+    event('session.updated')
+  }
+  expect(events().slice(1)).toEqual([1, 2].map(() => ({
+    type: 'input_audio_buffer.append', audio: btoa(String.fromCharCode(...speech)),
+  })))
+  event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '好' })
+  expect(recording.callbacks.partial).toHaveBeenCalledWith('好')
+  const done = recording.client.finish()
+  expect(events().slice(3)).toEqual([{ type: 'input_audio_buffer.commit' }])
+  event('input_audio_buffer.committed', { item_id: 'a' })
+  event('conversation.item.input_audio_transcription.completed', { item_id: 'a', content_index: 0, transcript: '好。' })
+  await done
+  expect(recording.callbacks.append).toHaveBeenCalledExactlyOnceWith('好。')
+  expect(recording.callbacks.failure).not.toHaveBeenCalled()
+  expect(recording.callbacks.recover).not.toHaveBeenCalled()
+  expect(factory).toHaveBeenCalledTimes(state === 'cold' ? 2 : 1)
+  recording.dispose()
+})
+
+it('closes a late ticket if the page was hidden during issue', async () => {
+  window.dispatchEvent(new Event('pagehide'))
+  harness.cleanup()
+  const ticket = Promise.withResolvers<ReturnType<typeof connect>>()
+  factory.mockReturnValueOnce({ dispose, connect: () => ticket.promise })
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(300)
+  window.dispatchEvent(new Event('pagehide'))
+  const late = connect(sockets, 'gpt-live-transcribe')
+  ticket.resolve(late)
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(late.socket.send).not.toHaveBeenCalled()
+  expect(late.socket.close).toHaveBeenCalledOnce()
+  expect(late.release).toHaveBeenCalledOnce()
+  expect(factory).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the existing file recovery for a disconnect after takeover', async () => {
+  sockets[0].onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
+  const { client, callbacks, dispose } = claim()
+  callbacks.recover.mockResolvedValue('恢复')
+  client.audio(new Uint8Array(14400).fill(0x22))
+  sockets[0].onclose?.({ code: 1006 } as CloseEvent)
+  await client.finish()
+  expect(callbacks.recover).toHaveBeenCalledOnce()
+  expect(callbacks.append).toHaveBeenCalledExactlyOnceWith('恢复')
+  dispose()
+})
