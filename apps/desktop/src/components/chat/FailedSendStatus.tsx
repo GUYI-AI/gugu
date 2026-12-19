@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
-import { failureWords } from '../failure/FailureLine'
+import { failureWords } from '@/lib/failureWords'
 
 /** Shared failed-message disclosure, including the existing touch menu. */
 export function FailedSendStatus({ reason, label, onRetry, onDiscard, phone }: {

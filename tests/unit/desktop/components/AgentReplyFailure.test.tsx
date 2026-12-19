@@ -46,10 +46,10 @@ describe('a failure reply says the error as written, with one way on', () => {
     expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(RAW)
   })
 
-  it('opens to the whole error in place', async () => {
+  it('says a long, multi-line error whole', async () => {
     const content = 'Authentication required\n{"error": {"message": "token expired"}}'
     await harness.render(createNode(AgentReplyFailureBody, { message: { ...row('generic'), content } }))
-    await clickElement(harness.container.querySelector<HTMLButtonElement>('[data-detail-toggle]')!)
-    expect(harness.container.querySelector('pre[data-failure-raw]')!.textContent).toBe(content)
+    expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(content)
   })
+
 })

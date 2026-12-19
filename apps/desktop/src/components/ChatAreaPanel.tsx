@@ -1,5 +1,5 @@
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
-import { rawError } from '@/components/failure/FailureLine'
+import { rawError } from '@/lib/failureWords'
 import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'

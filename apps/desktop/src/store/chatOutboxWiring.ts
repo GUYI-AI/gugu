@@ -42,7 +42,7 @@ import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
 import { addEntry } from '../lib/notification-center'
-import { failureWords } from '../components/failure/FailureLine'
+import { failureWords } from '@/lib/failureWords'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
 import { recordSentFile } from '../lib/fileAccess'
 

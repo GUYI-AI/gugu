@@ -1,7 +1,7 @@
 import { endedDelivery, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { lifeHoldIsFailure, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { failureWords } from '@/components/failure/FailureLine'
+import { failureWords } from '@/lib/failureWords'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */

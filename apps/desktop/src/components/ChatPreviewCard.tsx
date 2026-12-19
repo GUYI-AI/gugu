@@ -1,5 +1,5 @@
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { rawError } from '@/components/failure/FailureLine'
+import { rawError } from '@/lib/failureWords'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, ChatItem } from '@gugu/core/shared/types/chat'

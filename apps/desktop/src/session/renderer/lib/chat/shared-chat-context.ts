@@ -14,7 +14,7 @@ import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSu
 import { chatDisplayName } from './chat-name';
 import { chatActor } from './actor-identity';
 import { scaledTextPx } from '@/mobile/textScale';
-import { failureWords } from '@/components/failure/FailureLine';
+import { failureWords } from '@/lib/failureWords';
 
 // 手机消息正文 15/20,与气泡的 --font-prose-phone(tokens.css)同一档。
 const PHONE_CHAT_BODY_PX = 15;
