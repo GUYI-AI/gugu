@@ -73,10 +73,11 @@ async function as<T>(userId: string, body: () => Promise<T>): Promise<T> {
   await db.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated' })])
   try { return await body() } finally { await db.query('RESET role') }
 }
+// An agent's group message says whom it wakes (gugu-supabase 20261220120000); this one informs and wakes no one.
 async function agentSays(room: Room, content: string): Promise<string> {
   const id = randomUUID()
-  await db.query(`INSERT INTO chat.messages (id,chat_id,sender_user_id,content,content_type)
-    VALUES ($1,$2,$3,$4,'text')`, [id, room.group, room.agent, content])
+  await db.query(`INSERT INTO chat.messages (id,chat_id,sender_user_id,content,content_type,to_user_ids)
+    VALUES ($1,$2,$3,$4,'text','{}')`, [id, room.group, room.agent, content])
   return id
 }
 async function pull(room: Room, agent: string): Promise<AgentInboxUnreadRow[]> {

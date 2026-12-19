@@ -34,6 +34,7 @@ import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
+import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../../packages/core/src/cloud/recipientsRequired'
 import { accountAttachmentsEndpoint, AttachmentsError, attachmentSizeLimit, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
@@ -438,6 +439,11 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
+  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-supabase
+  // 20261220120000): the database's own words say what to pass, so they go to the agent as they are, the one place that
+  // sentence is written.
+  const namesNoOne = namesNoOneRefusal(error)
+  if (namesNoOne) return new Error(namesNoOne)
   // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
   // same information through its existing recipient_not_member response.
   const viaAttachments = error instanceof AttachmentsError
@@ -1618,7 +1624,8 @@ async function commitStickerIntent(request, retryable, messageId) {
     try { return { value: await request() } }
     catch (error) {
       if (!retryable(error)) {
-        if (!uncertain) throw error
+        // A refusal of whom it goes to is the same on every try of this send: none of them was sent.
+        if (!uncertain || namesNoOneRefusal(error)) throw error
         break
       }
       uncertain = true
@@ -3548,7 +3555,7 @@ export const TOOL_DEFS = [
   {
     name: 'message_send',
     writer: true,
-    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
+    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. ' + RECIPIENTS_REQUIRED_RULE + ' A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
