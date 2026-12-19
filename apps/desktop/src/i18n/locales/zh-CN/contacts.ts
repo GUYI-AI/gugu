@@ -97,7 +97,8 @@ export default {
     "allProjects": "全部",
     "allResults": "全部结果",
     "localDevice": "{{name}}（本机）",
-    "recent": "最近"
+    "recent": "最近",
+    "thisGroup": "本群"
   },
   "errors": {
     "friendRequestPending": "已有一条待对方处理的好友申请，无需重复发送",

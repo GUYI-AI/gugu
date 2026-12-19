@@ -5,6 +5,9 @@ import './phone-details.css'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
+import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { useAuth } from '@/store/auth'
+import { useChatStore } from '@/store/chatContext'
 import { chatService } from '../../lib/chat'
 import { groupJoinError } from '../../lib/groupAgentJoinService'
 import { myAgentJoinRequests } from '../../lib/agentJoinRequests'
@@ -19,8 +22,12 @@ const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
 // 群里「添加成员」= 与新建群聊同一个选择器;已在群里的勾着、不能取消。人与 Agent 走同一个 inviteGroupMember:
 // 关系内的直接加入,其余发邀请,需审批的群里 Agent 落一条待审请求。成功的从候选里变成「已在群里」,失败的留在已选里重试。
-export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, humanDeniedHint, initialSelectedIds, onClose, onReload }: {
+// 邀请进话题(topic)是同一个选择器:默认在「本群」;选了群外的,先走上面那一步进群,再和群里的一起被一条 @ 拉进话题
+// (话题只收来源群里的人,服务端 join_topic_participants);还在等同意 / 审批的,进群后再邀请。
+export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHumans, humanDeniedHint, initialSelectedIds, onClose, onReload }: {
   chatId: string
+  /** Inviting into this topic of the group: its id and who already sits in it. */
+  topic?: { id: string; members: ReadonlySet<string> }
   snapshot: GroupCollabSnapshot
   /** 有了才画群的邀请链接 / 二维码(groupInviteLinkFor 判定)。 */
   settings: GroupChatSettings | null
@@ -33,6 +40,8 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
 }) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
+  const { identitiesById, sendMessageToChat } = useChatStore('identitiesById', 'sendMessageToChat')
+  const me = useAuth().user?.id
   const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
   const requests = useReplica(myAgentJoinRequests, [chatId])
   const [busy, setBusy] = useState(false)
@@ -40,19 +49,28 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   const [notice, setNotice] = useState<string | null>(null)
   const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
   const reloadRequests = () => myAgentJoinRequests.refresh(chatId)
+  const group = useMemo((): ContactUser[] | undefined => topic && [...snapshot.humans, ...snapshot.agents].flatMap((member) => {
+    const identity = identitiesById[member.id]
+    return identity?.display_name ? [{ id: member.id, display_name: identity.display_name, avatar: identity.avatar ?? null, type: member.type === 'agent' ? 'agent' : 'human',
+      owner_user_id: identity.owner_user_id ?? null, gugu_number: identity.gugu_number ?? null }] : []
+  }), [topic, snapshot, identitiesById])
 
   const add = async (ids: string[]): Promise<string[] | void> => {
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
-      const results = await Promise.allSettled(ids.map((id) => chatService.inviteGroupMember(chatId, id)))
-      await onReload()
-      const failed = ids.filter((_, i) => results[i].status === 'rejected')
-      const pendingApproval = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'pending_approval').length
-      const invited = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'pending').length
+      const outside = topic ? ids.filter((id) => !members.has(id)) : ids
+      const results = await Promise.allSettled(outside.map((id) => chatService.inviteGroupMember(chatId, id)))
+      if (outside.length) await onReload()
+      const failed = outside.filter((_, i) => results[i].status === 'rejected')
+      const statusOf = (status: string) => outside.filter((_, i) => { const r = results[i]; return r.status === 'fulfilled' && r.value.status === status })
+      const pendingApproval = statusOf('pending_approval').length
+      const invited = statusOf('pending').length
       if (pendingApproval > 0) await reloadRequests().catch(() => undefined)
-      setNotice([
+      const intoTopic = topic ? ids.filter((id) => members.has(id) || statusOf('joined').includes(id) || statusOf('already_member').includes(id)) : []
+      if (topic && intoTopic.length && !await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: intoTopic })) throw new Error(t('outbox.sendFailed'))
+      setNotice(topic ? (pendingApproval + invited > 0 ? t('topic.invitedToGroupFirst') : null) : [
         pendingApproval > 0 ? t('group.picker.pendingApproval', { count: pendingApproval }) : '',
         invited > 0 ? t('group.picker.invitationSent', { count: invited }) : '',
       ].filter(Boolean).join(' ') || null)
@@ -61,7 +79,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
         return []
       }
       const reason = groupJoinError({ message: reasonOf((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason) }).message
-      const succeeded = ids.length - failed.length
+      const succeeded = outside.length - failed.length
       setError(succeeded > 0
         ? t('group.picker.partialFailure', { succeeded, failed: failed.length, reason })
         : t('group.picker.allFailed', { failed: failed.length, reason }))
@@ -74,27 +92,32 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   }
 
   // Not read yet: an agent's line is a placeholder, ❌ its usual line that then turns into「审批中」.
-  const agentNote = (id: string) => requests.state === 'unknown' ? <Unknown className="w-16" />
+  const requestNote = (id: string) => requests.state === 'unknown' ? <Unknown className="w-16" />
     : requests.state !== 'value' ? undefined
     : requests.value.get(id) === 'pending' ? t('group.picker.agentRequestPending')
     : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined
+  // Into a topic, someone outside the group joins it first; one's own agent just goes in (add_group_agent), so no note.
+  const note = (contact: ContactUser) => (contact.type === 'agent' ? requestNote(contact.id) : undefined)
+    ?? (topic && !members.has(contact.id) && !(contact.type === 'agent' && contact.owner_user_id === me) ? t('topic.joinsGroupFirst') : undefined)
+  const title = topic ? t('topic.inviteTitle') : t('group.picker.title')
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
 
   return (
-    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} focusFrame={mobile} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={t('group.picker.title')}>
+    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} focusFrame={mobile} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={title}>
       <MemberPicker
-        title={t('group.picker.title')}
-        heading={mobile ? <PhoneBottomSheetHeader title={t('group.picker.title')} closeLabel={t('common.close')} onClose={onClose} /> : undefined}
+        title={title}
+        heading={mobile ? <PhoneBottomSheetHeader title={title} closeLabel={t('common.close')} onClose={onClose} /> : undefined}
         underlineMobileSources={mobile}
-        confirmLabel={(count) => (count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add'))}
+        confirmLabel={(count) => topic ? t('topic.sendInvitation') : count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add')}
         busy={busy}
         busyLabel={t('group.picker.adding')}
-        lockedIds={members}
+        lockedIds={topic?.members ?? members}
+        group={group}
         initialSelectedIds={initialSelectedIds}
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
-        agentNote={agentNote}
-        actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
-        empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
+        note={note}
+        actions={inviteLink && !topic ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
+        empty={inviteLink && !topic ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (
           <p role={error || !notice ? 'alert' : 'status'} className={error || !notice ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]' : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'}>{error ?? notice ?? requestsError}</p>
         ) : null}

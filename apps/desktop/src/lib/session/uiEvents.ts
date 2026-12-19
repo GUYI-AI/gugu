@@ -6,6 +6,7 @@ export function requestGroupAgentCreation(chatId: string): void {
   window.dispatchEvent(new CustomEvent(UI_EVENTS.createAgentInGroup, { detail: { chatId } }))
 }
 
-export function openGroupMemberPicker(chatId: string): void {
-  window.dispatchEvent(new CustomEvent(UI_EVENTS.addGroupMembers, { detail: { chatId } }))
+/** The one member picker over the group; with `topicId`, it invites into that topic of the group. */
+export function openGroupMemberPicker(chatId: string, topicId?: string): void {
+  window.dispatchEvent(new CustomEvent(UI_EVENTS.addGroupMembers, { detail: { chatId, topicId } }))
 }

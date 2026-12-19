@@ -6,7 +6,7 @@ import { ChevronLeft, LogOut, MessageSquare, Users } from '@/lib/icons'
 import { Avatar } from '../Avatar'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { SettingsNavRow } from './groupSettingsUi'
-import { TopicAddButton } from './RoomCardActions'
+import { TopicAddButton } from './GroupAddMenu'
 import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -106,7 +106,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
     <div className="gg-phone-topic-roster">
       <div className="gg-phone-topic-members-head">
         <SettingsNavRow title={t('group.memberList.titleTopic')} icon={<Users size={20} aria-hidden />} testId="group-settings-members" onClick={members.onOpen} />
-        <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} className="gg-phone-topic-member-add" />
+        <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess(settings).showInvite} className="gg-phone-topic-member-add" />
       </div>
       <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
     </div>
