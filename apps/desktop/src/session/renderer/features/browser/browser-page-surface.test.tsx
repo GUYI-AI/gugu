@@ -46,3 +46,15 @@ it('says the page crashed, and reopens it through a new mount at the address it 
   expect(lifetimes.map(mount => mount.initialUrl)).toEqual(['https://start.test/', 'https://start.test/deep']);
   expect(harness.container.querySelector('[role="alert"]')).toBeNull();
 });
+
+it('does not ask a cover to step aside for the Chrome install prompt: the start page needs no Chrome', async () => {
+  const attention = vi.fn();
+  await harness.render(<BrowserPageSurface browserId="b" partition="persist:gugu-browser-profile" initialUrl="about:blank"
+    visible onHandle={() => {}} onAttention={attention} />);
+  await act(async () => {
+    const { changes } = lifetimes[0]!;
+    changes.publish({ ...changes.get(), install: true });
+    changes.notify();
+  });
+  expect(attention).not.toHaveBeenCalledWith(true);
+});
