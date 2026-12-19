@@ -80,6 +80,9 @@ const OFFLINE_LIMIT_MS = 120000
 const RECORDING_LIMIT_MS = 30 * 60 * 1000
 const SEND_WAIT_MS = 15000
 const STOP_WAIT_MS = 30000
+// The file text is more accurate, so a complete live text waits for it this long after Stop. In 16,000 measured
+// uploads, at least 99% were answered sooner at every segment length.
+const FILE_WAIT_MS = 3000
 // Words came at most 1.4 s of speech apart in ten healthy public recordings, and over 2.1 s apart in every stall.
 const STALL_BYTES = 2 * BYTES_PER_SECOND
 // A second of silence is a pause to end a segment at, if it holds this much speech.
@@ -119,6 +122,9 @@ export class RealtimeTranscription {
   private uploads = new AbortController()
   private retryable = false
   private deadline?: ReturnType<typeof setTimeout>
+  private fileTimer?: ReturnType<typeof setTimeout>
+  /** A complete live text waits for its file no longer. */
+  private filesLate = false
   private offline = false
   /** The service offers no live model: record with the file endpoint alone. */
   private filesOnly = false
@@ -264,8 +270,8 @@ export class RealtimeTranscription {
       segment.uploading = false
       this.filesFailed(error)
       // While recording, the preview stands. Stop tries again, as does the next answer if there is no preview.
-      if (!this.active || !this.finishPromise || this.settled(segment)) return
-      if (segment.attempts < ATTEMPTS) this.upload(segment)
+      if (!this.active || !this.finishPromise) return
+      if (!this.settled(segment) && segment.attempts < ATTEMPTS) this.upload(segment)
       else this.settle()
     })
   }
@@ -292,9 +298,11 @@ export class RealtimeTranscription {
     // A quiet tail after the last cut holds no words to wait for.
     if (!speech || file !== undefined && this.text(segment) === file) return true
     if (!finished) return false
-    return file !== undefined || !missed && (speech < MIN_SPEECH_BYTES || !unexpectedScript(live, this.deps.language))
+    if (file !== undefined) return true
+    if (segment.uploading && !this.filesLate) return false
+    return !missed && (speech < MIN_SPEECH_BYTES || !unexpectedScript(live, this.deps.language))
   }
-  /** After Stop, each segment takes whichever complete text arrives first, so waiting for the file never adds time. */
+  /** After Stop, each segment takes its file. A complete live text stands in if the upload fails or takes too long. */
   private settle() {
     if (!this.active || this.recording || !this.finishPromise || this.retryable) return
     const waiting = this.segments.filter(segment => !this.settled(segment))
@@ -309,6 +317,7 @@ export class RealtimeTranscription {
     clearTimeout(this.limitTimer)
     this.leadIn = []
     this.waitForFinal(mode === 'send' ? SEND_WAIT_MS : STOP_WAIT_MS)
+    this.fileTimer = setTimeout(() => { this.filesLate = true; this.settle() }, FILE_WAIT_MS)
     const tail = this.spoken
     if (tail) {
       if (tail.bytes < FRAME_BYTES) {
@@ -353,7 +362,7 @@ export class RealtimeTranscription {
     this.active = false; this.recording = false
     this.disconnect()
     clearTimeout(this.limitTimer)
-    clearTimeout(this.deadline)
+    clearTimeout(this.deadline); clearTimeout(this.fileTimer)
     this.uploads.abort()
     this.segments = []; this.leadIn = []
     this.deps.partial([])

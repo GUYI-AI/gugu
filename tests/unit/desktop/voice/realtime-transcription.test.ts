@@ -120,15 +120,67 @@ describe('Realtime dictation', () => {
     expect(appended(s).equals(Buffer.concat([speech(), pause()]))).toBe(true)
     f.client.dispose()
   })
-  it('finishes on the live text if it arrives before the file', async () => {
+  it.each(['stop', 'send'] as const)('waits for the file after %s, although the live text is complete', async mode => {
+    const f = fixture(); const s = await ready(f)
+    f.client.audio(speech())
+    const done = f.client.finish(mode)
+    complete(s, 'one', '请青主看一下。'); await settle()
+    expect(f.append).not.toHaveBeenCalled()
+    expect(f.partial).toHaveBeenLastCalledWith(['请青主看一下。'])
+    expect(f.changed).toHaveBeenLastCalledWith({ recording: false, pending: true, offline: false })
+    f.files[0].answer('请青竹看一下。'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['请青竹看一下。'])
+  })
+  it.each(['stop', 'send'] as const)('finishes on the live text three seconds after %s if the file hangs, and ignores the late file', async mode => {
+    vi.useFakeTimers()
+    const f = fixture(); const s = await ready(f)
+    sentence(f, s, 'one'); complete(s, 'one', '一二三四五六。'); f.files[0].answer('一二三，四五六。'); await settle()
+    f.client.audio(speech())
+    const done = f.client.finish(mode)
+    complete(s, 'two', '你好。')
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(f.append).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['一二三，四五六。', '你好。'])
+    expect(f.files[1].signal.aborted).toBe(true)
+    const shown = f.partial.mock.calls.length
+    f.files[1].answer('迟到'); await settle(); await vi.advanceTimersByTimeAsync(60_000)
+    expect(f.append).toHaveBeenCalledOnce()
+    expect(f.partial).toHaveBeenCalledTimes(shown)
+    expect(f.failure).not.toHaveBeenCalled()
+  })
+  it('finishes as soon as the live text is complete once the file is late', async () => {
+    vi.useFakeTimers()
+    const f = fixture(); const s = await ready(f)
+    f.client.audio(speech()); delta(s, 'one', '你')
+    const done = f.client.finish()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(f.append).not.toHaveBeenCalled()
+    complete(s, 'one', '你好。'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['你好。'])
+  })
+  it('finishes on the complete live text at once if the upload fails', async () => {
+    vi.useFakeTimers()
     const f = fixture(); const s = await ready(f)
     f.client.audio(speech())
     const done = f.client.finish()
     complete(s, 'one', '你好。')
-    await done
+    f.files[0].fail(); await done
+    expect(f.files).toHaveLength(1)
     expect(f.append).toHaveBeenCalledExactlyOnceWith(['你好。'])
-    f.files[0].answer('迟到'); await settle()
-    expect(f.append).toHaveBeenCalledOnce()
+    expect(f.failure).not.toHaveBeenCalled()
+  })
+  it.each([['fails', 0], ['hangs', 3000]] as const)('keeps every word if the network drops after the live text completed and the upload %s', async (how, wait) => {
+    vi.useFakeTimers()
+    const f = fixture(); const s = await ready(f)
+    f.client.audio(speech())
+    const done = f.client.finish()
+    complete(s, 'one', '你好。'); s.onclose?.({ code: 1006 }); await settle()
+    expect(f.append).not.toHaveBeenCalled()
+    if (how === 'fails') f.files[0].fail()
+    await vi.advanceTimersByTimeAsync(wait); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['你好。'])
+    expect(f.failure).not.toHaveBeenCalled()
   })
   it('waits for the file when the live model stopped writing, and ends that segment early to revive it', async () => {
     const f = fixture(); const s = await ready(f)
@@ -140,7 +192,7 @@ describe('Realtime dictation', () => {
     complete(s, 'one', '螺丝。但')
     f.client.audio(speech()); delta(s, 'two', '后面')
     const done = f.client.finish()
-    complete(s, 'two', '后面。')
+    f.files[1].answer('后面。')
     await settle()
     expect(f.append).not.toHaveBeenCalled()
     f.files[0].answer('螺丝钉。但设计师不是。'); await done
@@ -189,7 +241,7 @@ describe('Realtime dictation', () => {
     expect(appended(again).equals(Buffer.from(speech(0x44)))).toBe(true)
     complete(s, 'old', '迟到')
     const done = f.client.finish()
-    complete(again, 'new', '后。'); await settle()
+    f.files[1].answer('后。'); await settle()
     expect(f.append).not.toHaveBeenCalled()
     f.files[0].answer('未完，补上。'); await done
     expect(f.append).toHaveBeenCalledExactlyOnceWith(['未完，补上。', '后。'])
@@ -377,7 +429,7 @@ describe('Realtime dictation', () => {
   it('takes one segment from its file when the live model fails on that item, and keeps the session', async () => {
     const f = fixture(); const s = await ready(f); sentence(f, s, 'a'); acknowledge(s, 'a')
     s.event('conversation.item.input_audio_transcription.failed', { item_id: 'a', content_index: 0, error: { code: 'credit_balance_exhausted' } })
-    f.client.audio(second()); const done = f.client.finish(); complete(s, 'b', '第二段。'); await settle()
+    f.client.audio(second()); const done = f.client.finish(); f.files[1].answer('第二段。'); await settle()
     expect(f.append).not.toHaveBeenCalled()
     f.files[0].answer('一二三四五六。'); await done
     expect(f.append).toHaveBeenCalledExactlyOnceWith(['一二三四五六。', '第二段。'])
@@ -493,8 +545,8 @@ function frame(steps: number, rms: number) {
 
 /**
  * Plays a recorded session's audio and words against a service that commits whenever asked, with the recorded words
- * going to the item being spoken. Files answer only after every live text has, so a segment shows 甲 if the client
- * trusted the live model and 乙 if it waited. Returns the segments with the second each one started at.
+ * going to the item being spoken. Files answer only once the client stopped waiting for those it can do without, so a
+ * segment shows 甲 if the client trusted the live model and 乙 if it did not. Returns the segments with the second each one started at.
  */
 async function replay(data: Trace, file = '乙'.repeat(1024)) {
   vi.useFakeTimers()
@@ -535,7 +587,7 @@ async function replay(data: Trace, file = '乙'.repeat(1024)) {
       case 'delta': words += '甲'.repeat(n); delta(socket, `item-${item}`, '甲'.repeat(n)); break
     }
   }
-  await settle()
+  await vi.advanceTimersByTimeAsync(3000)
   for (const { answer } of f.files) answer(file)
   await done
   expect(f.failure).not.toHaveBeenCalled()

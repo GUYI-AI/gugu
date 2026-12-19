@@ -11,7 +11,7 @@ The screenshots use a fixed response in the real composer. Start with “Let’s
 
 Warm up Chromium with the desktop caret test. The composer browser tests record `voice-stop-to-editable/<layout>/<action>` in the browser’s Performance timeline. Each measurement starts when Stop is pressed and ends when the preview is editable and Send is enabled. The tests withhold the final response until both conditions are met. They cover ordinary completion, missing words and a disconnected socket, and verify that late responses preserve user edits and sent messages.
 
-Direct Send waits up to 15 seconds for the live final. Stop lets the user edit immediately and gives the live final 30 seconds before requesting recovery. The file request gets a separate 30 seconds plus one third of the recording duration. A retry resumes at the first unfinished file. The capture limit is 30 minutes. Check that the draft remains editable when capture stops automatically.
+After Stop or direct Send, each segment takes the text from the file endpoint. If that request fails, or has not answered after 3 seconds, a complete live text stands in, and a later file answer changes neither the draft nor a sent message. Without a complete text, direct Send waits up to 15 seconds. Stop lets the user edit immediately and waits up to 30 seconds before requesting recovery. The file request gets a separate 30 seconds plus one third of the recording duration. A retry resumes at the first unfinished file. The capture limit is 30 minutes. Check that the draft remains editable when capture stops automatically.
 
 ## Recorded gateway events
 

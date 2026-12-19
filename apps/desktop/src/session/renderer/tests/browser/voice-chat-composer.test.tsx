@@ -66,7 +66,8 @@ function mountDraftHost(socket: FakeSocket, dispose: () => void, sent: (draft: s
   root = createRoot(host)
   root.render(<SessionLocalizationProvider><Host /></SessionLocalizationProvider>)
 }
-it('voice Send waits for the tail and uses the host callback from the finalized draft render', async () => {
+it('voice Send waits for the file of the tail and uses the host callback from the finalized draft render', async () => {
+  transcribe.mockResolvedValueOnce('最后一句。')
   const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
   mountDraftHost(socket, dispose, sent)
   await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
@@ -75,11 +76,46 @@ it('voice Send waits for the tail and uses the host callback from the finalized 
   capture.audio!(speech(), .5)
   host!.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!.click()
   await until('final voice message sent', () => sent.mock.calls.length === 1)
-  expect(sent).toHaveBeenCalledExactlyOnceWith('最后一句')
+  expect(sent).toHaveBeenCalledExactlyOnceWith('最后一句。')
   expect(capture.stop).toHaveBeenCalledOnce(); expect(dispose).toHaveBeenCalledOnce()
   expect(socket.sent).toContain('input_audio_buffer.commit')
 })
+it.each(['stop', 'send'])('goes on with the live text when the file hangs, and never lets the late file change the draft or a message (%s)', async action => {
+  let late!: (text: string) => void
+  transcribe.mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+  const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
+  mountDraftHost(socket, dispose, sent)
+  await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
+  host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  await until('capturing', () => !!capture.audio && socket.sent.includes('session.update'))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    capture.audio!(speech(), .5)
+    const row = host!.querySelector('[data-slot="composer-voice-row"]')!
+    if (action === 'send') row.querySelector<HTMLButtonElement>('button:last-child')!.click()
+    else row.querySelector('[data-slot="voice-stop-glyph"]')!.closest('button')!.click()
+    await until('segment uploaded and live text complete', () => transcribe.mock.calls.length === 1 && host!.textContent!.includes('最后一句'))
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(dispose).not.toHaveBeenCalled(); expect(sent).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+  } finally { vi.useRealTimers() }
+  await until('recording finished', () => dispose.mock.calls.length === 1)
+  const editable = () => host!.querySelector('[contenteditable]') as HTMLElement & { editor: { getText(): string; commands: { setContent(text: string): void } } }
+  if (action === 'send') {
+    await until('live text sent', () => sent.mock.calls.length === 1)
+    expect(sent).toHaveBeenCalledExactlyOnceWith('最后一句')
+    editable().editor.commands.setContent('下一条')
+  }
+  const draft = action === 'send' ? '下一条' : '最后一句'
+  await until('the draft', () => editable().editor.getText() === draft)
+  expect(transcribe.mock.calls[0][2].aborted).toBe(true)
+  late('迟到的定稿')
+  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  expect(editable().editor.getText()).toBe(draft)
+  expect(sent).toHaveBeenCalledTimes(action === 'send' ? 1 : 0)
+})
 it('stops at 30 minutes and leaves the words editable without sending', async () => {
+  transcribe.mockResolvedValueOnce('保留')
   const sent = vi.fn(), socket = new FakeSocket(false)
   mountDraftHost(socket, vi.fn(), sent)
   await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
@@ -138,8 +174,8 @@ it.each([
   await page.viewport(mobile ? 390 : 1024, 844)
   const socket = new FakeSocket(false), sent = vi.fn(), dispose = vi.fn()
   const editor = createRef<PromptEditorRef>()
-  let complete!: (text: string) => void
-  transcribe.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  let complete!: (text: string) => void, fail!: (error: Error) => void
+  transcribe.mockImplementationOnce(() => new Promise((resolve, reject) => { complete = resolve; fail = reject }))
   host = document.body.appendChild(document.createElement('div'))
   if (mobile) host.setAttribute('data-phone-shell', '')
   host.style.cssText = 'position:fixed;inset:auto 12px 8px;'
@@ -188,7 +224,8 @@ it.each([
     expect(sent.mock.calls[0][0]).toBe('半句')
     expect(transcribe.mock.calls[0][2].aborted).toBe(true)
   }
-  if (action !== 'live') complete('完整句')
+  if (action === 'live') fail(new Error('offline'))
+  else complete('完整句')
   await until('capture released', () => dispose.mock.calls.length === 1)
   const expected = new Map([['send', ''], ['edit', '手写'], ['outside', '前完整句后']])
   expect(editor.current?.getText()).toBe(expected.get(action) ?? '完整句')
@@ -309,6 +346,7 @@ it.each([
   { width: 390, theme: 'light' }, { width: 390, theme: 'dark' },
 ])('renders actual streaming dictation in the phone composer at $width px ($theme)', async ({ width, theme }) => {
   await page.viewport(width, 844)
+  transcribe.mockResolvedValueOnce('定稿字')
   const socket = new FakeSocket(false)
   const editor = createRef<PromptEditorRef>()
   host = document.body.appendChild(document.createElement('div'))
@@ -355,9 +393,7 @@ it.each([
   editable.editor.commands.setTextSelection(1)
   await page.elementLocator(mic).click()
   await until('stop commits the stream', () => socket.sent.includes('input_audio_buffer.commit'))
-  socket.event('input_audio_buffer.committed', { item_id: 'segment' })
-  socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'segment', content_index: 0, transcript: '定稿' })
-  await until('normalized final lands at the same location', () => editor.current!.getText() === '左边定稿右边')
+  await until('normalized final lands at the same location', () => editor.current!.getText() === '左边定稿字右边')
   expect(host.querySelector('.gugu-dictation-partial')).toBeNull()
   await until('same mic stops listening', () => !mic.hasAttribute('data-listening'))
 })
@@ -366,6 +402,8 @@ it.each([
   { mobile: true, lines: 3, phrases: 30 }, { mobile: false, lines: 7, phrases: 60 },
 ])('keeps the newest dictated words in view until the user scrolls away (phone=$mobile)', async ({ mobile, lines, phrases }) => {
   await page.viewport(mobile ? 390 : 1024, 844)
+  let complete!: (text: string) => void
+  transcribe.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   const socket = new FakeSocket(false), editor = createRef<PromptEditorRef>()
   host = document.body.appendChild(document.createElement('div'))
   if (mobile) host.setAttribute('data-phone-shell', '')
@@ -410,8 +448,7 @@ it.each([
   await page.elementLocator(stop).click()
   await until('the commit', () => socket.sent.includes('input_audio_buffer.commit') && editor.current?.getText() === said)
   expect(box.scrollTop).toBe(10)
-  socket.event('input_audio_buffer.committed', { item_id: 'long' })
-  socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'long', content_index: 0, transcript: said + '完。' })
+  complete(said + '完。')
   await until('the final', () => editor.current?.getText() === said + '完。')
   await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
   expect(box.scrollTop).toBe(10)
@@ -461,6 +498,7 @@ it.each([false, true])('dictates with the file endpoint alone where the service 
 })
 
 it('inserts the desktop transcript in the middle of a draft without moving it to the end', async () => {
+  transcribe.mockResolvedValueOnce('最后一句')
   const socket = new FakeSocket()
   const editor = createRef<PromptEditorRef>()
   host = document.body.appendChild(document.createElement('div'))
