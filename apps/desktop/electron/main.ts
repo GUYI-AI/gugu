@@ -279,6 +279,7 @@ import { createDesktopTrayHost } from './desktop-tray-host'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { registerWebImageHost } from './web-image-host'
 import { registerStickerTextIpc } from './sticker-text-ipc'
+import { provideBrowserKeychainHelper } from './sessionpage/host-api/browser-keychain'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
 import { createWechatHandoffHost } from './wechat/handoff-host'
 
@@ -651,6 +652,7 @@ installResourceMonitorHost(deviceActionsRuntimeInstance)
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => state.authProvider)
 registerWebImageHost()
 registerStickerTextIpc(() => deviceActionsRuntime().macHelper())
+provideBrowserKeychainHelper(() => deviceActionsRuntime().macHelper())
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
