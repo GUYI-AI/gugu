@@ -55,25 +55,33 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
       owner_user_id: identity.owner_user_id ?? null, gugu_number: identity.gugu_number ?? null }] : []
   }), [topic, snapshot, identitiesById])
 
+  const noticeOf = (pendingApproval: number, invited: number) => topic
+    ? (pendingApproval + invited > 0 ? t('topic.invitedToGroupFirst') : null)
+    : [
+        pendingApproval > 0 ? t('group.picker.pendingApproval', { count: pendingApproval }) : '',
+        invited > 0 ? t('group.picker.invitationSent', { count: invited }) : '',
+      ].filter(Boolean).join(' ') || null
+  // The topic seats only its group's members: whoever is in the group now goes in by one addressed message.
+  const intoTopic = async (seated: string[]) => {
+    if (!topic || !seated.length) return
+    if (!await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: seated })) throw new Error(t('outbox.sendFailed'))
+  }
+
   const add = async (ids: string[]): Promise<string[] | void> => {
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
-      const outside = topic ? ids.filter((id) => !members.has(id)) : ids
+      const outside = ids.filter((id) => !members.has(id))
       const results = await Promise.allSettled(outside.map((id) => chatService.inviteGroupMember(chatId, id)))
       if (outside.length) await onReload()
       const failed = outside.filter((_, i) => results[i].status === 'rejected')
-      const statusOf = (status: string) => outside.filter((_, i) => { const r = results[i]; return r.status === 'fulfilled' && r.value.status === status })
+      const statusOf = (...statuses: string[]) => outside.filter((_, i) => { const r = results[i]; return r.status === 'fulfilled' && statuses.includes(r.value.status) })
       const pendingApproval = statusOf('pending_approval').length
       const invited = statusOf('pending').length
       if (pendingApproval > 0) await reloadRequests().catch(() => undefined)
-      const intoTopic = topic ? ids.filter((id) => members.has(id) || statusOf('joined').includes(id) || statusOf('already_member').includes(id)) : []
-      if (topic && intoTopic.length && !await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: intoTopic })) throw new Error(t('outbox.sendFailed'))
-      setNotice(topic ? (pendingApproval + invited > 0 ? t('topic.invitedToGroupFirst') : null) : [
-        pendingApproval > 0 ? t('group.picker.pendingApproval', { count: pendingApproval }) : '',
-        invited > 0 ? t('group.picker.invitationSent', { count: invited }) : '',
-      ].filter(Boolean).join(' ') || null)
+      await intoTopic([...ids.filter((id) => members.has(id)), ...statusOf('joined', 'already_member')])
+      setNotice(noticeOf(pendingApproval, invited))
       if (failed.length === 0) {
         if (pendingApproval === 0 && invited === 0) onClose()
         return []
