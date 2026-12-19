@@ -207,14 +207,13 @@ it('a fitted bubble drawn again in another style keeps its fitted width', async 
   const host = await mount('light', 347, '请核对这个编号 QWERTYUIOPASDFGHJ')
   const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
   const width = () => bubble.getBoundingClientRect().width
-  const fitted = bubble.style.getPropertyValue('inline-size'), drawn = width(), corners = bubble.style.borderRadius
-  bubble.style.removeProperty('inline-size')
-  expect(width(), 'wider when not fitted').toBeGreaterThan(drawn + 8)
-  bubble.style.setProperty('inline-size', fitted)
+  const fitted = width(), corners = bubble.style.borderRadius
   // The message before it goes: it begins its group now, with another corner.
   await act(async () => writeRows('receipt-layout', rows => rows.filter(row => row.id !== 'short-outgoing')))
   await until('the bubble is drawn again', () => bubble.style.borderRadius !== corners)
-  expect(width()).toBe(drawn)
+  expect(width()).toBe(fitted)
+  bubble.style.removeProperty('inline-size')
+  expect(width(), 'it would have been wider').toBeGreaterThan(fitted + 8)
 })
 
 it('every bubble style has one and the same width, as a fitted one depends on it', () => {
