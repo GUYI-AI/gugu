@@ -541,12 +541,11 @@ jobs:
         run: |
           cat /proc/sys/kernel/core_pattern; ulimit -c
           files="apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts"
-          (while sleep 1; do date +%T; ps -eo pid,ppid,stat,wchan:28,etimes,rss,args | grep -E '[t]ype=renderer|[c]rashpad|[a]pport|[c]oredump' | cut -c1-200; done) > "$RUNNER_TEMP/ps.log" 2>&1 &
+          (set +e +o pipefail; while sleep 1; do date +%T; ps -eo pid,ppid,stat,wchan:28,etimes,vsz,rss,args | grep -E '[t]ype=renderer|[c]rashpad|[c]oredump|[Z]' | cut -c1-220; done) > "$RUNNER_TEMP/ps.log" 2>&1 &
           sampler=$!
-          echo "== run A: as configured"; pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests $files || echo "RUN A FAILED"
-          kill $sampler; grep -B1 -A12 -E ' [DZ][a-z+<]* ' "$RUNNER_TEMP/ps.log" | head -150 || true; tail -40 "$RUNNER_TEMP/ps.log"
-          echo "== run B: ulimit -c 0"; ulimit -c 0; pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests $files || echo "RUN B FAILED"
-          ls -la core* 2>/dev/null | head || true
+          echo "== run A"; pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests $files || echo "RUN A FAILED"
+          kill $sampler || true
+          grep -nE 'type=renderer|crashpad|coredump' "$RUNNER_TEMP/ps.log" | grep -vE ' S +(-|ep_poll|do_sys_poll|futex_wait_queue|do_epoll_wait|unix_stream_read_generic|pipe_read|hrtimer_nanosleep|do_select) ' | head -200 || true
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}
