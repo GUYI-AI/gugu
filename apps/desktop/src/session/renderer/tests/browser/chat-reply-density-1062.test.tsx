@@ -6,16 +6,22 @@ import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { OneLineQuote } from '@/components/chat/OneLineQuote'
 import { MessageQuoteSourceContext } from '@/components/chat/messageQuoteSource'
+import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
+import { composerCardCopy } from '@/lib/composerCardCopy'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
+import '@/mobile/phone-shell.css'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
 const { MessageBubble } = await import('@/components/chat/MessageBubble')
 let harness: ReturnType<typeof createReactHarness>
 const jumps: string[] = []
-afterEach(() => { harness?.cleanup(); jumps.length = 0 })
+afterEach(() => {
+  harness?.cleanup(); jumps.length = 0
+  document.documentElement.removeAttribute('data-phone-root'); document.documentElement.style.removeProperty('--text-scale')
+})
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
 async function mount(group: boolean, mobile = false, target: string | null = 'question', selected = false, source: string | null = 'Original question', loaded: ReadonlyMap<string, MessageItem> = new Map()) {
@@ -72,7 +78,8 @@ it.each([false, true])('a long Markdown source is one plain line cut with an ell
   const v = await mount(group, false, 'question', false, source)
   const words = v.quote!.querySelector<HTMLElement>('.gg-one-line-quote-words')!
   expect(v.quote!.querySelector('table, strong')).toBeNull()
-  expect(words.textContent!.endsWith('…'), 'cut').toBe(true)
+  expect(words.textContent, 'one plain line, not cut at a count of characters').toContain('| A | B |')
+  expect(words.scrollWidth, 'cut where the bubble ends').toBeGreaterThan(words.clientWidth)
   expect(getComputedStyle(words).textOverflow).toBe('ellipsis')
   expect(v.quote!.getBoundingClientRect().height, 'one line').toBeLessThanOrEqual(parseFloat(getComputedStyle(v.quote!).lineHeight) + 6 + 0.5)
 })
@@ -107,7 +114,7 @@ const IMAGE = '[附件] screenshot.png (image/png)\n[Size] 169267\n[Kind] image'
 const FILE = '[附件] release-plan.pdf (application/pdf)\n[Size] 169267\n[Kind] file'
 const VOICE = '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=5000\n[转写] 九点东门见'
 it.each([
-  { what: 'a code block alone', source: '```\npnpm -s lint:source && pnpm typecheck\n```', shown: 'pnpm -s lint:source && p…' },
+  { what: 'a code block alone', source: '```\npnpm -s lint:source && pnpm typecheck\n```', shown: 'pnpm -s lint:source && pnpm typecheck' },
   { what: 'Chinese around a code block', source: '跑这个看看：\n```\npnpm test\n```\n不行再说', shown: '跑这个看看：不行再说' },
   { what: 'words around a code block', source: 'Run this:\n```\npnpm test\n```\n\n  then   tell me', shown: 'Run this: then tell me' },
   { what: 'a picture', source: IMAGE, shown: '[Image]' },
@@ -119,42 +126,127 @@ it.each([
   expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent).toBe(shown)
 })
 
-it('a retracted message is quoted as retracted, and pressing the line still goes to where it was', async () => {
+it('a retracted original reads as gone, the same before it is loaded and after, and pressing the line still goes there', async () => {
+  const gone = 'Message no longer available'
+  // Not loaded: the reply's preview of a retracted original has no words.
+  let v = await mount(true, false, 'question', false, null)
+  expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent, 'before it is loaded').toBe(gone)
+  harness.cleanup()
+  // Loaded: the reply still holds the preview it came with, and the loaded original says it is retracted.
   const retracted = message({ id: 'question', content: '', retracted_at: '2026-12-19T01:00:00.000Z', sender_user_id: 'owner' })
-  const v = await mount(true, false, 'question', false, 'Original question', new Map([['question', retracted]]))
-  expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent).toBe('Message retracted')
+  v = await mount(true, false, 'question', false, 'Original question', new Map([['question', retracted]]))
+  expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent, 'after it is loaded').toBe(gone)
   expect(v.quote!.textContent).not.toContain('Original question')
   await act(async () => { await userEvent.click(v.quote!.querySelector('button')!) })
   expect(jumps).toEqual(['question'])
 })
 
-it('on desktop the line is reached with Tab and opened with Enter', async () => {
+it('a loaded message of another chat with the same id is not taken for the original', async () => {
+  const elsewhere = message({ id: 'question', chat_id: 'another-chat', content: '', retracted_at: '2026-12-19T01:00:00.000Z', sender_user_id: 'owner' })
+  const v = await mount(true, false, 'question', false, 'Original question', new Map([['question', elsewhere]]))
+  expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent).toBe('Original question')
+})
+
+it('a reply that is itself retracted shows its placeholder alone, without the line it quoted', async () => {
+  await page.viewport(1100, 800)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'answer', content: '', retracted_at: '2026-12-19T01:00:00.000Z', is_mine: false, sender_user_id: 'agent', reply_to_message_id: 'question', reply_to_sender_user_id: 'owner', reply_to_content: 'Original question' })}
+    memberProfiles={{ owner: { displayName: 'Owner' } } as unknown as Record<string, MemberProfileCardModel>} isGroup
+    onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />)
+  expect(harness.container.textContent).toContain(i18n.t('message.retracted', { ns: 'messaging' }))
+  expect(harness.container.querySelector('[data-testid="message-reply-quote"]')).toBeNull()
+  expect(harness.container.textContent).not.toContain('Original question')
+})
+
+it('a quoted Agent card is named by its head, led by its mark, with its words after', async () => {
+  const v = await mount(true, false, 'question', false, '{"v":1,"type":"task","text":"Ship the release notes"}')
+  const open = v.quote!.querySelector<HTMLElement>('.gg-one-line-quote-open')!
+  expect(v.quote!.querySelector('.gg-one-line-quote-name')!.textContent).toBe(i18n.t(composerCardCopy.task.head, { ns: 'messaging' }))
+  expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent).toBe('Ship the release notes')
+  const [bar, mark, text] = [...open.children]
+  expect(bar!.classList.contains('gg-one-line-quote-bar')).toBe(true)
+  expect(text!.classList.contains('gg-one-line-quote-text')).toBe(true)
+  expect(mark!.getBoundingClientRect().width, 'the card\'s mark stands between the bar and the head').toBeGreaterThan(0)
+})
+
+it('on desktop Tab walks the bubble in order to the line, and Enter opens it', async () => {
   const v = await mount(true)
   const open = v.quote!.querySelector<HTMLButtonElement>('button')!
-  harness.container.querySelectorAll<HTMLElement>('button, [tabindex]').forEach(el => { if (el !== open && !el.contains(open)) el.setAttribute('tabindex', '-1') })
+  // Real key presses from outside the bubble: the line is reached in document order, nothing is taken out of the way.
+  const order = [...harness.container.querySelectorAll<HTMLElement>('button, a[href], input, textarea, [tabindex]')]
+    .filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0)
+  const steps = order.indexOf(open) + 1
+  expect(steps, 'the line is in the tab order').toBeGreaterThan(0)
   await act(async () => { await userEvent.click(harness.container.querySelector<HTMLElement>('[data-testid="away"]')!) })
-  await act(async () => { await userEvent.tab() })
-  expect(document.activeElement, 'Tab reaches the quote line').toBe(open)
+  for (let i = 0; i < steps; i++) await act(async () => { await userEvent.tab() })
+  expect(document.activeElement, `Tab reaches the quote line after ${steps} presses`).toBe(open)
   expect(getComputedStyle(open).outlineStyle, 'and shows where focus is').not.toBe('none')
   await act(async () => { await userEvent.keyboard('{Enter}') })
   expect(jumps).toEqual(['question'])
 })
 
-it.each([347, 900])('a cut sender name ends at its ellipsis, so the colon follows it (%ipx)', async (width) => {
-  await page.viewport(width + 20, 600)
+/**
+ * The blank between the last two inked runs of a sender ("…" then "："), read from a screenshot: what the reader sees,
+ * whatever the line does to get there. Ink is what stands apart from the line's own background (its first pixel).
+ */
+async function colonGap(sender: HTMLElement): Promise<number> {
+  const shot: unknown = await page.screenshot({ element: sender, base64: true, save: false })
+  const base64 = typeof shot === 'string' ? shot : (shot as { base64: string }).base64
+  const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob())
+  const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext('2d')!
+  context.drawImage(image, 0, 0)
+  const { data } = context.getImageData(0, 0, image.width, image.height)
+  const runs: Array<[number, number]> = []
+  for (let x = 0; x < image.width; x++) {
+    let inked = false
+    for (let y = 0; y < image.height && !inked; y++) {
+      const at = (y * image.width + x) * 4
+      inked = Math.abs(data[at]! - data[0]!) + Math.abs(data[at + 1]! - data[1]!) + Math.abs(data[at + 2]! - data[2]!) > 120
+    }
+    if (!inked) continue
+    const last = runs.at(-1)
+    if (last && last[1] === x - 1) last[1] = x
+    else runs.push([x, x])
+  }
+  const [before, colon] = runs.slice(-2)
+  return (colon![0] - before![1] - 1) * sender.getBoundingClientRect().width / image.width
+}
+
+const LONG_NAME = '产品设计组-月魁的超长显示名字用来测试省略'
+async function mountNames(width: number) {
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.cssText = `position:fixed;left:0;top:0;width:${width}px;container:gg-chat-list / inline-size`
-  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'answer', content: '收到', is_mine: false, sender_user_id: 'agent', reply_to_message_id: 'question', reply_to_sender_user_id: 'owner', reply_to_content: '名字最多占这一行的四成，原话照样露出来' })}
-    memberProfiles={{ owner: { displayName: '产品设计组-月魁的超长显示名字用来测试省略' } } as unknown as Record<string, MemberProfileCardModel>}
-    isGroup compactMobile={width < 400} onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />)
-  const name = harness.container.querySelector<HTMLElement>('.gg-one-line-quote-name')!
+  const reply = (id: string, sender: string) => <MessageBubble msg={message({ id, content: '收到', is_mine: false, sender_user_id: 'agent', reply_to_message_id: `${id}-q`, reply_to_sender_user_id: sender, reply_to_content: '名字最多占这一行的四成，原话照样露出来' })}
+    memberProfiles={{ long: { displayName: LONG_NAME }, short: { displayName: '产品设计…' } } as unknown as Record<string, MemberProfileCardModel>}
+    isGroup compactMobile={width < 400} onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />
+  await renderWithAppProviders(harness, <>{reply('cut', 'long')}{reply('written', 'short')}</>)
+  const [cut, written] = [...harness.container.querySelectorAll<HTMLElement>('.gg-one-line-quote-sender')]
+  return { cut: cut!, written: written!, name: cut!.querySelector<HTMLElement>('.gg-one-line-quote-name')! }
+}
+const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50))))
+
+// The colon after a cut name sits where it sits after a name that is written with "…": compared with that, not with a
+// sum of character widths.
+it.each([347, 900])('a cut sender name ends at its ellipsis, so the colon follows it (%ipx)', async (width) => {
+  await page.viewport(width + 20, 600)
+  const { cut, written, name } = await mountNames(width)
+  await settle()
   expect(name.scrollWidth, 'the name is cut').toBeGreaterThan(name.clientWidth)
-  const text = name.firstChild as Text, box = name.getBoundingClientRect().width
-  const probe = document.createElement('span'); probe.textContent = '…'; name.after(probe)
-  const ellipsis = probe.getBoundingClientRect().width; probe.remove()
-  const range = document.createRange(); range.setStart(text, 0)
-  let fit = 0, end = 0
-  for (const char of text.data) { end += char.length; range.setEnd(text, end); const w = range.getBoundingClientRect().width; if (w + ellipsis > box + 0.5) break; fit = w }
-  expect(box - (fit + ellipsis), 'no blank between the ellipsis and the colon').toBeLessThan(1)
+  expect(await colonGap(cut), 'no more blank before the colon than after a written ellipsis').toBeLessThanOrEqual(await colonGap(written) + 1)
+})
+
+it('the colon follows the ellipsis again when the text grows to 1.25x while the line is shown', async () => {
+  await page.viewport(367, 600)
+  document.documentElement.setAttribute('data-phone-root', '')
+  document.documentElement.style.setProperty('--text-scale', '1')
+  const { cut, written, name } = await mountNames(347)
+  await settle()
+  const before = parseFloat(getComputedStyle(name).fontSize)
+  document.documentElement.style.setProperty('--text-scale', '1.25')
+  await settle()
+  expect(parseFloat(getComputedStyle(name).fontSize), 'the text grew').toBeGreaterThan(before)
+  expect(name.scrollWidth, 'the name is cut').toBeGreaterThan(name.clientWidth)
+  expect(await colonGap(cut), 'no more blank before the colon than after a written ellipsis').toBeLessThanOrEqual(await colonGap(written) + 1)
 })

@@ -1000,7 +1000,6 @@ export default {
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",
-    "retracted": "原消息已撤回",
     "gone": "原消息已不在",
     "image": "[图片]",
     "file": "[文件] {{name}}",

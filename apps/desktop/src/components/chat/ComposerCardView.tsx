@@ -9,7 +9,6 @@ import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
 import { readFileLinkLines, type FileLinkLine } from '@gugu/core/shared/ui/fileLinkLines'
 import { FileMark } from '@gugu/session-ui/file-mark'
-import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Check, Clock, Sparkles } from '@/lib/icons'
 import { AgentHarnessIcon, EngineIcon } from '../AgentHarnessIdentity'
@@ -37,20 +36,9 @@ import { agentCardBirth } from '../../lib/messages/pendingAgentCardBridge'
  * 卡的记号:Agent 卡 画接手那个 agent 的引擎字形(和侧栏会话行同一枚),已安排卡画一枚钟。
  * 不知道是哪个 agent(引用块里引卡的是人)时画一枚通用的星。
  */
-function ComposerCardMark({ type, agentUserId, size }: { type: ComposerCard['type']; agentUserId: string | null; size: number }) {
+export function ComposerCardMark({ type, agentUserId, size }: { type: ComposerCard['type']; agentUserId: string | null; size: number }) {
   if (type === 'schedule') return <Clock size={size} />
   return agentUserId ? <AgentHarnessIcon agentId={agentUserId} size={size} /> : <Sparkles size={size} />
-}
-
-/** 引用块里的卡头「✳ 新任务」(agent 回群时引的是它那张卡):引的那一条是谁的不用说,卡上写着。 */
-export function ComposerCardHead({ type, agentUserId }: { type: ComposerCard['type']; agentUserId: string | null }) {
-  const { t } = useTranslation('messaging')
-  return (
-    <span className="inline-flex items-center gap-1 align-middle">
-      <ComposerCardMark type={type} agentUserId={agentUserId} size={12} />
-      {t(composerCardCopy[type].head)}
-    </span>
-  )
 }
 
 /**

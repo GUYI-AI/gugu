@@ -1003,7 +1003,6 @@ export default {
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>: ",
-    "retracted": "Message retracted",
     "gone": "Message no longer available",
     "image": "[Image]",
     "file": "[File] {{name}}",

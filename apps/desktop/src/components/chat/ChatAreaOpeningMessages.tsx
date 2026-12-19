@@ -6,7 +6,9 @@ import { rendererLogger } from '@/lib/log'
 import { notify } from '@/lib/notices'
 import { openLinkTarget } from '@/lib/session/guguLinks'
 import { OneLineQuote } from './OneLineQuote'
-import { topicOriginText } from './topicOriginText'
+import { quoteLineText } from './quoteLineText'
+import { ComposerCardMark } from './ComposerCardView'
+import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { useTopicOrigin } from './useTopicOrigin'
 
 const topicOriginLog = rendererLogger('chat/topic-origin')
@@ -15,8 +17,11 @@ const topicOriginLog = rendererLogger('chat/topic-origin')
 export function PhoneTopicOrigin({ origin }: { origin: NonNullable<ReturnType<typeof useTopicOrigin>> }) {
   const { t } = useTranslation('messaging')
   const { message } = origin
-  return <OneLineQuote testId="phone-topic-origin" className="mx-3 my-1" sender={origin.author}
-    text={topicOriginText(message, t('message.attachment'), t('message.widget'))} label={t('topic.origin')}
+  // The same line a reply's quote of this message shows (@@@quote-line-text).
+  const line = quoteLineText(t, { id: message.id, content: message.content, gone: !!message.retracted_at })
+  return <OneLineQuote testId="phone-topic-origin" className="mx-3 my-1"
+    lead={line.card && <ComposerCardMark type={line.card} agentUserId={null} size={12} />}
+    sender={line.card ? t(composerCardCopy[line.card].head) : origin.author} text={line.text} label={t('topic.origin')}
     onOpen={() => {
       openLinkTarget({ kind: 'chat', chatId: message.chat_id, messageId: message.id }).catch((error: unknown) => {
         topicOriginLog.error({ error, chatId: message.chat_id }, 'open the topic\'s original message failed')

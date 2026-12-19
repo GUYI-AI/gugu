@@ -81,8 +81,8 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     const name = quote.querySelector<HTMLElement>('.gg-one-line-quote-name')!, words = quote.querySelector<HTMLElement>('.gg-one-line-quote-words')!;
     expect(name.textContent).toBe('林知夏');
     expect(tier(quote), 'the quote line').toEqual(CAPTION);
-    expect(words.textContent!.endsWith('…'), 'the long excerpt is cut').toBe(true);
-    expect(getComputedStyle(words).textOverflow, 'and cut again where the bubble ends').toBe('ellipsis');
+    expect(words.scrollWidth, 'the long excerpt is cut where the bubble ends').toBeGreaterThan(words.clientWidth);
+    expect(getComputedStyle(words).textOverflow, 'with an ellipsis').toBe('ellipsis');
     expect(quote.getBoundingClientRect().height, 'one line').toBeLessThanOrEqual(CAPTION.leading + 6);
     // The reply itself stays the message tier.
     expect(tier(byText(root, '好的,就按这个办。')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);

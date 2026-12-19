@@ -13,22 +13,24 @@ function textWidth(text: string, font: string): number {
 }
 
 // @@@quote-name-snap - a cut name's box ends at its last whole character plus the ellipsis, so the colon follows the
-// ellipsis; CSS alone leaves the rest of the box blank (up to a character) between them.
+// ellipsis; CSS alone leaves the rest of the box blank (up to a character) between them. The longest start of the name
+// that fits beside the ellipsis is found by halving, one layout read per step.
 function snapCutName(name: HTMLElement) {
   name.style.maxWidth = ''
   const text = name.firstChild
   if (!(text instanceof Text) || name.scrollWidth <= name.clientWidth) return
-  const room = name.getBoundingClientRect().width
   const ellipsis = textWidth('…', getComputedStyle(name).font)
+  const room = name.getBoundingClientRect().width - ellipsis
+  const ends: number[] = []
+  for (const char of text.data) ends.push((ends.at(-1) ?? 0) + char.length)
   const range = document.createRange()
   range.setStart(text, 0)
-  let fit = 0, end = 0
-  for (const char of text.data) {
-    end += char.length
-    range.setEnd(text, end)
+  let low = 0, high = ends.length - 1, fit = 0
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    range.setEnd(text, ends[mid]!)
     const width = range.getBoundingClientRect().width
-    if (width + ellipsis > room) break
-    fit = width
+    if (width <= room) { fit = width; low = mid + 1 } else high = mid - 1
   }
   name.style.maxWidth = `${Math.ceil(fit + ellipsis)}px`
 }
@@ -41,10 +43,12 @@ function snapCutName(name: HTMLElement) {
  * with the sender in bold, for the message a draft replies to; `inline` is the line at the top of a bubble that
  * replies to another message: a tinted line led by the quote bar, which follows the bubble (`mine`).
  */
-export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply', mine }: {
+export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply', mine, lead }: {
   variant?: 'reply' | 'bar' | 'inline'
   /** `inline` only: the bubble is the reader's own. */
   mine?: boolean
+  /** After the bar, before the sender: what the quoted message is when that is not words alone (a card's mark). */
+  lead?: ReactNode
   sender: string | null
   text: string
   /** What pressing the line does (its tooltip); its accessible name stays the line it shows. */
@@ -58,20 +62,30 @@ export function OneLineQuote({ sender, text, label, onOpen, end, className, test
   useLayoutEffect(() => {
     const name = nameRef.current, line = name?.closest<HTMLElement>('.gg-one-line-quote')
     if (!name || !line) return
-    snapCutName(name)
-    // Only a new line width re-snaps: the snap itself may narrow a bubble that fits its content, which must not loop.
-    let width = line.clientWidth
-    const observer = new ResizeObserver(() => {
-      if (line.clientWidth === width) return
+    // A new line width or a new font (the text scale, a web font arriving) re-snaps. The key is read after each snap:
+    // the snap itself may narrow a bubble that fits its content, which must not loop.
+    let seen = ''
+    const keyOf = () => `${line.clientWidth}|${getComputedStyle(name).font}`
+    const resnap = (force: boolean) => {
+      if (!force && keyOf() === seen) return
       snapCutName(name)
-      width = line.clientWidth
-    })
+      seen = keyOf()
+    }
+    resnap(true)
+    // The name's own box changes height with its font size, so observing it catches a new text scale.
+    const observer = new ResizeObserver(() => resnap(false))
     observer.observe(line)
-    return () => observer.disconnect()
+    observer.observe(name)
+    // Every browser the app runs in has a FontFaceSet that tells when fonts load; the unit tests' DOM (jsdom) does not.
+    const fonts = typeof document.fonts?.addEventListener === 'function' ? document.fonts : null
+    const fontsLoaded = () => resnap(true)
+    fonts?.addEventListener('loadingdone', fontsLoaded)
+    return () => { observer.disconnect(); fonts?.removeEventListener('loadingdone', fontsLoaded) }
   }, [sender])
   // The sender's name gives way first, at most about 40% of the line, so the quoted words always show (@@@quote-name-cap).
   const body = <>
     {variant !== 'reply' ? <span className="gg-one-line-quote-bar" aria-hidden /> : <PhoneChatReply aria-hidden />}
+    {lead}
     <span className="gg-one-line-quote-text">
       {sender && <span className="gg-one-line-quote-sender"><Trans i18nKey="quoteLine.sender" ns="messaging" values={{ name: sender }}
         components={{ name: <span ref={nameRef} className="gg-one-line-quote-name" /> }} /></span>}
