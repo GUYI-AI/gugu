@@ -1075,6 +1075,10 @@ button, [role="button"] {
   :is(.gg-focus-ring-ink, .gg-focus-ring-ink *):focus-visible:not([data-pointer-focus]) { outline-color: var(--fg); }
   /* 指针模态下浏览器自带的 :focus-visible 轮廓也不要。 */
   [data-pointer-focus]:focus-visible { outline: none; }
+  /* @@@tab-panel-exit — Base UI keeps the tab panel being left mounted, and shown, until its exit transition ends:
+     for one frame both panels stack, and a popover holding them (the composer's emoji & stickers) jumps up by a
+     panel's height and back on every switch (owner msg:704aec8d). A tab panel has no exit motion: it goes at once. */
+  [role='tabpanel'][data-ending-style] { display: none; }
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
 }
 

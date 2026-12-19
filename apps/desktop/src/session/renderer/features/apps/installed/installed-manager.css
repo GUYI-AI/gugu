@@ -106,7 +106,9 @@
 .gg-installed-fold-toggle[aria-expanded='true'] .gg-installed-fold-arrow { transform: rotate(90deg); }
 .gg-installed-fold-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-fold-count { flex-shrink: 0; color: var(--text-secondary); font-size: var(--font-caption); }
-.gg-installed-skill-file { min-width: 0; overflow-wrap: anywhere; }
+/* The end space an open page keeps under its last line, as an App's page does (.mk-browse-page): ❌ text flush on the
+   dialog's bottom edge (owner msg:47f0dc3c). */
+.gg-installed-skill-file { min-width: 0; padding-bottom: 56px; overflow-wrap: anywhere; }
 .gg-installed-skill-file > header {
   margin-bottom: var(--spacing-xl);
   padding-bottom: var(--spacing-lg);
