@@ -672,8 +672,13 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             releaseSystemChrome()
             unbindMenu?.()
             request.items.forEach(item => item.release?.())
-            active = null
-            holding = false
+            // A viewer replaced in the window is taken down after its close (a timer later), when the newer one is already
+            // `active`: only the active one lets go. ❌ Forgetting the newer one: the next picture does not replace it, and
+            // two viewers' focus traps hand focus to each other for ever (the window's renderer hangs).
+            if (active === pswp) {
+              active = null
+              holding = false
+            }
             // Closed in its window (Esc or ×): the window goes too; replaced: the window stays.
             if (handle && windowed === handle) {
               windowed = null
