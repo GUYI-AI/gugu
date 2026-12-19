@@ -7,11 +7,6 @@ export interface TranscriptionLanguage { languages?: string[] }
 // ISO-639-1 codes: Simplified and Traditional Chinese share `zh`; the script is fixed afterwards by `transcriptScript`.
 const FIXED: Record<Exclude<VoiceInputLanguage, 'follow' | 'auto'>, string> = { 'zh-CN': 'zh', 'zh-TW': 'zh', en: 'en', ja: 'ja' }
 
-/** File transcription accepts one language. Do not turn UI hints into a forced choice. */
-export function explicitLanguage(choice: VoiceInputLanguage) {
-  return choice === 'auto' || choice === 'follow' ? undefined : FIXED[choice]
-}
-
 /** Auto leaves detection to the service. Follow uses the UI and preferred OS languages. */
 export function transcriptionLanguage(choice: VoiceInputLanguage, locale: SupportedLocale, preferred: readonly string[] = globalThis.navigator?.languages ?? []): TranscriptionLanguage {
   if (choice === 'auto') return {}
