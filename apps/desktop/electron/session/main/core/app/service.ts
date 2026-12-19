@@ -119,6 +119,19 @@ async function resolveOpenablePath(rawPath: string, workspaceRoot?: string): Pro
   return resolveHomeJailedPath(rawPath);
 }
 
+/** The path a request names is not on this computer: the renderer says so in its own words. */
+export class PathNotOnThisComputer extends Error {
+  constructor(readonly path: string) {
+    super(`Not on this computer: ${path}`);
+  }
+}
+
+/** A folder that runs when opened: a macOS app or other bundle (`Contents/Info.plist`), whatever it is named. */
+async function isRunnableBundle(realDirectory: string): Promise<boolean> {
+  if (extname(realDirectory).toLowerCase() === '.app') return true;
+  return stat(join(realDirectory, 'Contents', 'Info.plist')).then(() => true, () => false);
+}
+
 /** 缩略图能画出来的那几种(#5269)。表在这里而不是复用拖放那份:那一份还管 HEIC 转码。 */
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   '.png': 'image/png',
@@ -401,10 +414,13 @@ class AppService implements IInitializable, IDisposable {
       // 路径传进来之后就暴露了:owner 点「Finder」,macOS 按 .json 的默认程序开了 Cursor。
       // 目录 → 打开它本身;文件 → 在所在目录里选中它(showItemInFolder,三端都有)。
       // ❌ 别退回「一律 openPath」:那等于把这一项变成「用默认程序打开」,而它的标签写的是 Finder。
-      const isDirectory = await stat(target)
-        .then((info) => info.isDirectory())
-        .catch(() => false);
-      if (isDirectory) {
+      // 一个不在这台电脑上的路径说出来(PathNotOnThisComputer),❌ 交给 showItemInFolder 静默什么都不做。
+      // 一个程序(macOS 的 .app 是能运行的文件夹,经符号链接也算)只选中、❌ 打开:openPath 会运行它。
+      if (!isAbsolute(target)) throw new Error('Path must be absolute');
+      const real = await realpath(target).catch((error: NodeJS.ErrnoException) => {
+        throw error.code === 'ENOENT' || error.code === 'ENOTDIR' ? new PathNotOnThisComputer(target) : error;
+      });
+      if ((await stat(real)).isDirectory() && !(await isRunnableBundle(real))) {
         const errorMessage = await shell.openPath(target);
         if (errorMessage) throw new Error(errorMessage);
         return;

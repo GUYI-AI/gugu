@@ -32,7 +32,7 @@ import { GroupFileName } from './GroupFileName'
 const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.FilePicture })))
 const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
-import { besideLink, followLink } from '../../lib/guguLinks'
+import { besideLink, followMessageLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
@@ -144,7 +144,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
       renderMermaid: shared.renderMermaid,
       pageHeight: shared.htmlRenderHeight,
       setPageHeight: shared.setHtmlRenderHeight,
-      openLink: (url) => void (followLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
+      openLink: (url) => void (followMessageLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
       viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
       viewSvg: openDiagramViewer,
     })
@@ -236,7 +236,7 @@ export const Markdown = memo(function Markdown({
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
     const link = event.metaKey || event.ctrlKey ? besideLink(href) : href
-    return !!link && ((message ? followLink(link, { message }) : followLink(link)) || !!onOpenLink?.(href, event) || openWebLink(href, event))
+    return !!link && ((message ? followMessageLink(link, { message }) : followMessageLink(link)) || !!onOpenLink?.(href, event) || openWebLink(href, event))
   }
   const linkClick = (href: string) => (event: MouseEvent) => {
     // A link nobody claimed goes to the system browser only if it is a web, mail or phone link.
