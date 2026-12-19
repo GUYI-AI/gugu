@@ -533,11 +533,20 @@ jobs:
           test -x "$RUNNER_TEMP/standalone-chrome"
           echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/standalone-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
+      - name: DIAG host crash settings
+        run: |
+          uname -r; cat /proc/sys/kernel/core_pattern; ulimit -c; cat /proc/sys/kernel/yama/ptrace_scope
+          systemctl is-active apport || true; grep -v '^#' /etc/default/apport || true; nproc
       - name: Standalone Chrome regressions on the image's Chrome
-        run: >-
-          pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests
-          apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts
-          apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts
+        run: |
+          cat /proc/sys/kernel/core_pattern; ulimit -c
+          files="apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts"
+          (while sleep 1; do date +%T; ps -eo pid,ppid,stat,wchan:28,etimes,rss,args | grep -E '[t]ype=renderer|[c]rashpad|[a]pport|[c]oredump' | cut -c1-200; done) > "$RUNNER_TEMP/ps.log" 2>&1 &
+          sampler=$!
+          echo "== run A: as configured"; pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests $files || echo "RUN A FAILED"
+          kill $sampler; grep -B1 -A12 -E ' [DZ][a-z+<]* ' "$RUNNER_TEMP/ps.log" | head -150 || true; tail -40 "$RUNNER_TEMP/ps.log"
+          echo "== run B: ulimit -c 0"; ulimit -c 0; pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests $files || echo "RUN B FAILED"
+          ls -la core* 2>/dev/null | head || true
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}
