@@ -368,6 +368,65 @@ async function readCmdlineReal(pid: number, platform: NodeJS.Platform = process.
   }
 }
 
+/** One live process: its id, its parent and its full command line (argv joined by spaces). */
+export interface LiveProcess {
+  pid: number
+  ppid: number
+  command: string
+}
+
+// Callers hold installation locks while they read: a hung `ps` or PowerShell must fail the read, not block every install.
+// windowsHide: no console window flashes on each launch or settings read.
+const PROCESS_TABLE_OPTIONS = { maxBuffer: 64 * 1024 * 1024, timeout: 10_000, windowsHide: true }
+
+/**
+ * Every live process with its full command line, from the same per-platform sources as `readCmdlineReal`: Linux /proc,
+ * macOS `ps -ww`, Windows Win32_Process. Unlike the single-pid reader it throws when the table itself cannot be read:
+ * a caller deciding "nobody uses this" must not mistake an unreadable table for an empty one.
+ */
+export async function listLiveProcesses(platform: NodeJS.Platform = process.platform): Promise<LiveProcess[]> {
+  if (platform === 'linux') {
+    const rows = await Promise.all((await readdir('/proc')).filter((name) => /^\d+$/.test(name)).map(async (name) => {
+      try {
+        const [raw, stat] = await Promise.all([readFile(`/proc/${name}/cmdline`, 'utf8'), readFile(`/proc/${name}/stat`, 'utf8')])
+        // stat: `pid (comm) state ppid …`; comm may hold spaces and parentheses, so read after the last ')'.
+        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+        return [{ pid: Number(name), ppid, command: raw.replace(/\0/g, ' ').trim() }]
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? ''
+        // ENOENT/ESRCH: exited between listing and reading. EACCES: /proc mounted with hidepid hides other users'
+        // processes; a process this user cannot read is not this user's, so it cannot run from this user's directories.
+        if (['ENOENT', 'ESRCH', 'EACCES'].includes(code)) return []
+        throw error
+      }
+    }))
+    return rows.flat()
+  }
+  if (platform === 'darwin') {
+    const { stdout } = await execFileAsync('ps', ['-ww', '-axo', 'pid=,ppid=,command='], PROCESS_TABLE_OPTIONS)
+    return stdout.split('\n').flatMap((line) => {
+      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)
+      return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }] : []
+    })
+  }
+  if (platform === 'win32') {
+    const powershell = windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe')
+    // -InputObject keeps a one-process answer an array: piped into ConvertTo-Json, a single object loses its brackets.
+    const script = '[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine)'
+    const { stdout } = await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], PROCESS_TABLE_OPTIONS)
+    const rows: unknown = JSON.parse(stdout)
+    if (!Array.isArray(rows)) throw new Error('Win32_Process returned no process list')
+    return rows.map((row: { ProcessId: number; ParentProcessId: number; ExecutablePath: string | null; CommandLine: string | null }) => ({
+      pid: row.ProcessId, ppid: row.ParentProcessId,
+      // Both: Gugu's `%~dp0` launchers leave `mise-bin\..\mise\…` in a native agent's CommandLine, and only
+      // ExecutablePath gives its version directory resolved (measured, Windows 11, codex.exe). An npm agent's node.exe
+      // names its entry script, inside the version directory, in its CommandLine.
+      command: [row.ExecutablePath, row.CommandLine].filter(Boolean).join(' '),
+    }))
+  }
+  throw new Error(`No process table reader for ${platform}`)
+}
+
 function killWindowsProcessTreeReal(pid: number): void {
   execFileSync(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
 }
