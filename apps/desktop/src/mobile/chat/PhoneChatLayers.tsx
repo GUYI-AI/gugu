@@ -101,24 +101,27 @@ function afterMove(box: HTMLElement | null, done: () => void) {
 /**
  * @@@covered-without-inert - the conversation under a topic at rest is out of reach: the shade takes the presses, screen
  * readers pass it by, it keeps no focus, and what loops in it stands still. `inert` says all that in one word, but the
- * browser then styles the whole conversation again, and again when it is taken off. So it is said only to who needs it: a
- * Tab, which would walk into it. Who looks for what is in reach reads `data-covered-page` as it reads `inert`.
+ * browser then styles the whole conversation again, and again when it is taken off. So it is said only once something does
+ * get into it (a Tab, mostly), and the focus goes back to where it was. Who looks for what is in reach reads
+ * `data-covered-page` as it reads `inert`.
  */
 function coverConversation(box: HTMLElement, conversation: HTMLElement) {
-  const tab = (event: KeyboardEvent) => { if (event.key === 'Tab') box.inert = true }
-  const focused = () => { const active = box.ownerDocument.activeElement; if (box.contains(active)) (active as HTMLElement).blur() }
+  const keepOut = ({ target, relatedTarget: last }: FocusEvent) => {
+    box.inert = true
+    if (last instanceof HTMLElement && !box.contains(last)) last.focus({ preventScroll: true })
+    else (target as HTMLElement).blur()
+  }
+  const active = box.ownerDocument.activeElement
+  if (box.contains(active)) (active as HTMLElement).blur()
   box.setAttribute('aria-hidden', 'true')
   box.setAttribute('data-covered-page', '')
   holdAnimations(conversation, true)
-  focused()
-  box.addEventListener('focusin', focused)
-  window.addEventListener('keydown', tab, true)
+  box.addEventListener('focusin', keepOut)
   return () => {
     box.removeAttribute('aria-hidden')
     box.removeAttribute('data-covered-page')
     holdAnimations(conversation, false)
-    box.removeEventListener('focusin', focused)
-    window.removeEventListener('keydown', tab, true)
+    box.removeEventListener('focusin', keepOut)
     if (box.inert) box.inert = false
   }
 }

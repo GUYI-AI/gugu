@@ -155,21 +155,19 @@ it('rises over the group, which stays mounted where it was read, and goes down t
   expect(find('[data-phone-shell]')!.hasAttribute('data-phone-topic-stage')).toBe(false)
 })
 
-it('keeps the focus out of the group behind, by a Tab too, until the topic closes', async () => {
+it.each(['code', 'a Tab'])('keeps the focus out of the group behind, where %s would put it, until the topic closes', async (how) => {
   const { draw } = await mountPhone('group')
   const editor = () => panel('group')!.querySelector<HTMLElement>('[contenteditable]')!
+  editor().focus()
   await draw('t1')
   await still()
-  editor().focus()
   expect(behind().contains(document.activeElement)).toBe(false)
-  const typed = drawer()!.querySelector<HTMLElement>('[contenteditable]')!
-  typed.focus()
-  expect(document.activeElement).toBe(typed)
-  expect(behind().inert).toBe(false)
-  for (let tabs = 0; tabs < 12; tabs++) {
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-    expect(behind().contains(document.activeElement)).toBe(false)
-  }
+  const last = how === 'code' ? drawer()!.querySelector<HTMLElement>('[contenteditable]')! : find('[data-testid="phone-topic-gap"]')!
+  last.focus()
+  expect(behind().inert, 'nothing has tried yet').toBe(false)
+  if (how === 'code') editor().focus()
+  else await userEvent.keyboard('{Shift>}{Tab}{/Shift}') // from the first key after the group
+  expect(document.activeElement, 'it goes back to where it was').toBe(last)
   expect(behind().inert).toBe(true)
   await draw('group')
   await until('the drawer is gone', () => !drawer())
