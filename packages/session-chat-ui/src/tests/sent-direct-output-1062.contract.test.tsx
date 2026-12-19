@@ -36,7 +36,7 @@ it.each([['ADJ', 900], ['DISTANT', 900], ['FILE', 900], ['FILE', 390]] as const)
     await untilStable('the transcript geometry settles', () => host.querySelector('[data-chat-canvas]')?.getBoundingClientRect().height);
     expect(host.querySelector('[data-user-card="direct"]')?.textContent, host.textContent ?? '').toContain(directText);
     const direct = host.querySelector('[data-agent-conversation-message="direct"]')!;
-    expect(direct.querySelector('[data-slot="conversation-reference"]')).toBeNull();
+    expect(direct.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
     expect(host.querySelectorAll('[data-user-card="direct"]')).toHaveLength(1);
     expect(host.querySelector('[data-agent-conversation-message="silent"]')).toBeNull();
     expect(host.textContent).not.toContain('[NO_REPLY]');
