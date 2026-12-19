@@ -18,6 +18,7 @@ import {
   type CookieReadFailure,
   type CookieSource,
 } from './browser-cookie-mapping';
+import { CookieKeyError } from './standalone-cookie-key';
 import { writeProfileCookies } from './standalone-cookie-write';
 
 /**
@@ -38,7 +39,7 @@ type DefaultBrowserInfo = { name: string; supported: boolean };
 
 type CookieImportResult =
   | { ok: true; browser: string; imported: number; skipped: number; partial: 'keychain' | 'app-bound' | 'disk-access' | null }
-  | { ok: false; browser: string; reason: 'unsupported-browser' | CookieReadFailure; detail?: string };
+  | { ok: false; browser: string; reason: 'unsupported-browser' | 'cookie-key' | 'cookie-key-undetermined' | CookieReadFailure; detail?: string };
 
 function userDataRoot(source: CookieSource): string | null {
   return chromiumUserDataRoot(source, process.platform, { home: homedir(), localAppData: process.env.LOCALAPPDATA });
@@ -89,8 +90,16 @@ export async function importDefaultBrowserCookies(profileId: string): Promise<Co
 
   const mapped = cookies.map(toCdpCookie).filter((cookie): cookie is CdpCookieParam => cookie !== null);
   const partition = browserProfilePartition(profileId);
-  const written = await writeProfileCookies(
-    operation => browserPool().withProfileHost(partition, operation), mapped, { keepExisting: false });
+  let written;
+  try {
+    written = await writeProfileCookies(
+      operation => browserPool().withProfileHost(partition, operation), mapped, { keepExisting: false });
+  } catch (error) {
+    // The standalone Chrome could not keep what it would be given (standalone-cookie-key.ts): nothing was written.
+    if (!(error instanceof CookieKeyError)) throw error;
+    log.warn('Cookie import: the standalone browser has no cookie key', { browser: name, profileId, reason: error.reason });
+    return { ok: false, browser: name, reason: error.reason === 'unavailable' ? 'cookie-key' : 'cookie-key-undetermined' };
+  }
   const imported = written.written;
   // Partitioned cookies sweet-cookie left out count as skipped too, like the ones the mapping leaves out.
   const skipped = excludedPartitionedCount(warnings) + cookies.length - mapped.length + written.skipped;

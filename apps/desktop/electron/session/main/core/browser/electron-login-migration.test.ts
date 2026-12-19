@@ -41,9 +41,10 @@ function oldPartition(partition: string, store: Array<{ host: string; name: stri
 }
 
 /** A Chrome profile behind its page connection: cookies it already has, what was written, and which to refuse. */
-function chrome(present: Array<{ name: string; domain: string; path: string }> = [], refuse = new Set<string>()) {
+function chrome(present: Array<{ name: string; domain: string; path: string }> = [], refuse = new Set<string>(), cookieKeys = 1) {
   const written: Array<Record<string, unknown>> = [];
   const command = vi.fn<StandaloneHostCommand>(async (method, params) => {
+    if (method === 'Browser.getHistogram') return { histogram: { name: 'OSCrypt.EncryptorKeyCount.Available', sum: cookieKeys, count: 1 } };
     if (method === 'Network.getCookies') return { cookies: present };
     if (method === 'Network.setCookies') {
       const [cookie] = (params as { cookies: Array<Record<string, unknown>> }).cookies;
@@ -180,6 +181,17 @@ describe('Electron logins move into the standalone profile once', () => {
     expect(electronCookieStorePath('/u/Partitions/p', 'linux')).toBe(path.join('/u/Partitions/p', 'Cookies'));
     expect(electronCookieStorePath('/u/Partitions/p', 'darwin')).toBe(path.join('/u/Partitions/p', 'Cookies'));
     expect(electronCookieStorePath('/u/Partitions/p', 'win32')).toBe(path.join('/u/Partitions/p', 'Network', 'Cookies'));
+  });
+
+  it('writes nothing when Chrome has no cookie key (keychain locked or refused), and runs again at the next open', async () => {
+    oldPartition(work);
+    const browser = chrome([], new Set(), 0);
+    const { run, report, log } = migration([sid]);
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
+    expect(browser.written).toEqual([]);
+    expect(report).toHaveBeenCalledWith('tab-1', { outcome: 'failed' });
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('runs again'), expect.objectContaining({ error: expect.stringMatching(/no key/) }));
+    expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
   });
 
   it('logs and reports a failure and leaves no marker, so the next open tries again', async () => {
