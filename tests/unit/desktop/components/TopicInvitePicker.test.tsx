@@ -92,7 +92,10 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   await harness.render(<AddGroupMembers chatId="group" topic={{ id: 'topic', members: new Set([ME, 'seated']) }} snapshot={snapshot} settings={null}
     canInviteHumans onClose={vi.fn()} onReload={async () => undefined} />)
   expect((await source('group')).getAttribute('aria-checked')).toBe('true')
+  // Already in the topic: shown locked, and a click does not pick it.
   expect((await row('seated')).getAttribute('aria-disabled')).toBe('true')
+  await clickElement(await row('seated'))
+  expect(document.querySelector('[data-picker-source="group"]')?.textContent).not.toContain('✓')
   await clickElement(await row('teammate'))
   await clickElement(await row('their-agent-in-group'))
 
@@ -112,5 +115,6 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   const [topicId, , options] = store.sendMessageToChat.mock.calls[0] as [string, string, { toUserIds: string[] }]
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])
+  expect(options.toUserIds).not.toContain('seated')
   await vi.waitFor(() => expect(document.body.textContent).toContain(i18n.t('messaging:topic.invitedToGroupFirst')))
 })
