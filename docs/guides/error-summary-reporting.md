@@ -77,8 +77,8 @@ verify GlitchTip compatibility and enforce the server-side field contract. The
 intake forwards no client IP or request headers, so GlitchTip events carry no client IP
 (GlitchTip may add only the receiver's masked infrastructure IP).
 The edge access log is separate: as for every public route, nginx records the
-client IP, time and request path for `/v1/beta-errors` (query values masked, no
-headers or body) and keeps it for 190 days under the network-log retention
+client IP, time and request path for `/v1/beta-errors` (no query string,
+Referer, headers or body; see GUYI-AI/gugu-cloud#364) and keeps it for 190 days under the network-log retention
 policy. Receiver deployment and environment-specific credentials are managed
 separately from the client build.
 
