@@ -368,11 +368,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                   onPointerMove={() => {
                     if (!item.disabled) setSelectedIndex(index);
                   }}
-                  className={cx(
-                    menu.menuRow,
-                    itemStacked && styles.popupItemStacked,
-                    !item.disabled && index !== selectedIndex && styles.popupItemHover
-                  )}
+                  // The pointer highlights a row by moving onto it (onPointerMove above), the keyboard by its arrows: one
+                  // highlight, `data-highlighted`. ❌ a CSS :hover of its own: a resting pointer kept a second row lit.
+                  className={cx(menu.menuRow, itemStacked && styles.popupItemStacked)}
                 >
                   {item.avatarLabel ? (
                     <span className={styles.popupItemAvatar} aria-hidden="true">
