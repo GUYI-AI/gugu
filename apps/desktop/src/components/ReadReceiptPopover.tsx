@@ -54,7 +54,7 @@ function MemberRow({ member, mobile, profile, closeList }: { member: ReadReceipt
   return profile
     ? <Popover.Trigger handle={profile.handle} payload={profile.payload} nativeButton={false} data-receipt-member={member.id}
         onClick={mobile ? closeList : undefined} render={<div className="gg-list-row gg-row" title={name} />}>{content}</Popover.Trigger>
-    : <div className="gg-list-row" title={name} data-receipt-member={member.id}>{content}</div>
+    : <div className="gg-list-row" data-static="" title={name} data-receipt-member={member.id}>{content}</div>
 }
 
 export function ReadReceiptPopover({
