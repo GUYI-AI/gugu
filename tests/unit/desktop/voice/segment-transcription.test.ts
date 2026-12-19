@@ -154,3 +154,17 @@ it.each([
   expect(unhandled).not.toHaveBeenCalled()
   expect(request).toHaveBeenCalledTimes(2)
 })
+it('sends one warm-up when two recordings open at the same moment', async () => {
+  vi.resetModules()
+  const { segmentTranscriber: fresh, WARM_UP_FORMAT } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  const request = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', request)
+  const invoke = async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  })
+  const recording = new AbortController()
+  await Promise.all([fresh('fixture', {}, invoke).open(recording.signal), fresh('fixture', {}, invoke).open(recording.signal)])
+  expect(request.mock.calls.filter(([, init]) => (init.body as FormData).get('response_format') === WARM_UP_FORMAT)).toHaveLength(1)
+  recording.abort()
+})
