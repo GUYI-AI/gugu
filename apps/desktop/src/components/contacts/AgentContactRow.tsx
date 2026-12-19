@@ -6,7 +6,7 @@ import { useAgentDisplayStatus } from '@/hooks/useAgentDisplayStatus'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
 import { displayName } from '@/lib/contactsListSort'
 import { Avatar } from '../Avatar'
-import { agentContactPresentation, useShownAgentContactStatus, agentContactRowStatusClass } from '../contactAgentTone'
+import { agentContactPresentation, useShownAgentContactStatus, agentContactRowStatusClass, type AgentContactTone } from '../contactAgentTone'
 import { Chip } from '../ui/Chip'
 import { ListRow } from '../ui/ListRow'
 import { SelectionCheckbox } from './ContactSearch'
@@ -23,6 +23,16 @@ function rowAvatarSize(mobile: boolean, override?: number): number | 'md' | 'sm'
 
 // @@@agent-row-memo - 一个 agent 变了只重画那一行:props 只有这一行自己的数据 + 一份稳定的动作,
 // 行里读的也都是按 id 选择的外部 store(在线态、身份目录、设备目录),❌ 整份通讯录 / 设备 context。
+/** gugu-dev#2745 A bot's row: 「小M · Muse」 (where the viewer's own runs), and when it last came where a status would be. */
+function useRowLine(id: string, shownName: string, tone: AgentContactTone | null, statusLabel: string) {
+  const origin = useMyBot(id)?.origin
+  const bot = useHeldBot(id)
+  const { t } = useTranslation('messaging')
+  return bot
+    ? { title: origin ? `${shownName}${metadataSeparator()}${origin}` : shownName, tone: null, meta: groupBotPollLine(t, bot, Date.now()) }
+    : { title: shownName, tone, meta: statusLabel }
+}
+
 export const AgentContactRow = memo(function AgentContactRow({
   contact,
   selected,
@@ -54,10 +64,7 @@ export const AgentContactRow = memo(function AgentContactRow({
   const { allowsLiveActions } = agentContactPresentation(status)
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   const shownName = useShownAgentName({ name: displayName(contact), createdAt: selectionMode ? undefined : contact.created_at ?? undefined })
-  // gugu-dev#2745 A bot: 「小M · Muse」 (where the viewer's own runs), and when it last came where a status would be.
-  const origin = useMyBot(contact.id)?.origin
-  const bot = useHeldBot(contact.id)
-  const { t: mt } = useTranslation('messaging')
+  const line = useRowLine(contact.id, shownName, tone, statusLabel)
   const menu: ContactRowMenuActions | undefined = removeLabel === undefined ? undefined : {
     removeLabel, contact, isPinned: pinned, notifMuted,
     onStartChat: actions.onStartChat ? () => actions.onStartChat?.(contact) : undefined,
@@ -88,15 +95,14 @@ export const AgentContactRow = memo(function AgentContactRow({
             <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={rowAvatarSize(mobile, avatarSize)} isAgent agentStatus={tone ?? undefined} />
           </>
         }
-        title={origin ? `${shownName}${metadataSeparator()}${origin}` : shownName}
+        title={line.title}
         accessory={
           <>
             {allowsLiveActions && hasProfile(contact) && contact.agent_public ? <Chip>{ct('panel.shared')}</Chip> : null}
           </>
         }
         meta={
-          bot ? <span className={agentContactRowStatusClass(null)}>{groupBotPollLine(mt, bot, Date.now())}</span>
-            : <span className={agentContactRowStatusClass(tone)}>{statusLabel}</span>
+          <span className={agentContactRowStatusClass(line.tone)}>{line.meta}</span>
         }
         onClick={activate}
         onKeyDown={rowKeyActivate(activate)}

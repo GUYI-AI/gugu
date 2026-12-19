@@ -75,10 +75,16 @@ export function useGroupBot(chatId: string | null | undefined, userId: string | 
   return bots?.find((bot) => bot.id === userId) ?? null
 }
 
+/** Every bot held now: each group list read, then the viewer's own. */
+const heldBots = (): (GroupBot | MyBot)[] => [
+  ...groupBotList.entries().flatMap((entry) => valueOf(entry.reading) ?? []),
+  ...myBotList.entries().flatMap((entry) => valueOf(entry.reading) ?? []),
+]
+
 let knownBots: { key: string; ids: ReadonlySet<string> } = { key: '', ids: new Set() }
 /** Every bot any held list names (a group's, or the viewer's own), as one set that changes only when its members do. */
 function readKnownBots(): ReadonlySet<string> {
-  const ids = [...groupBotList.entries(), ...myBotList.entries()].flatMap((entry) => (valueOf(entry.reading) ?? []).map((bot) => bot.id))
+  const ids = heldBots().map((bot) => bot.id)
   const key = [...new Set(ids)].sort().join(',')
   if (key !== knownBots.key) knownBots = { key, ids: new Set(ids) }
   return knownBots.ids
@@ -94,13 +100,7 @@ const subscribeKnownBots = (listener: () => void) => {
  */
 export const isGroupBot = (userId: string) => readKnownBots().has(userId)
 
-const heldBot = (userId: string): GroupBot | MyBot | null => {
-  for (const entry of [...groupBotList.entries(), ...myBotList.entries()]) {
-    const bot = (valueOf(entry.reading) as (GroupBot | MyBot)[] | undefined)?.find((one) => one.id === userId)
-    if (bot) return bot
-  }
-  return null
-}
+const heldBot = (userId: string): GroupBot | MyBot | null => heldBots().find((bot) => bot.id === userId) ?? null
 
 /** The bot behind this agent as any held list has it (a group's, or the viewer's own), or null: when it last came. */
 export function useHeldBot(userId: string): GroupBot | MyBot | null {
