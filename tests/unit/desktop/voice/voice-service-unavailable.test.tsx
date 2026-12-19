@@ -10,8 +10,10 @@ import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 
 const fakes = vi.hoisted(() => ({
+  warn: vi.fn(),
   notify: vi.fn<(entry: { title?: string | (() => string); description?: () => string; action?: unknown }) => void>(),
 }))
+vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: fakes.warn, error: vi.fn() }) }))
 vi.mock('@/lib/notices', () => ({ notify: fakes.notify, dismissNotice: vi.fn() }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => ({ voiceInputLanguage: 'auto' }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async () => ({ stop: async () => {} }) }))
@@ -32,7 +34,7 @@ function VoiceButton() {
 }
 
 beforeEach(() => {
-  fakes.notify.mockClear(); retain.mockClear(); sockets.length = 0
+  fakes.notify.mockClear(); fakes.warn.mockClear(); retain.mockClear(); sockets.length = 0
   publishRendererSession('SIGNED_IN', { access_token: 'fixture-not-a-credential', user: { id: 'fixture-account' } } as Session)
 })
 afterEach(() => publishRendererSession('SIGNED_OUT', null))
@@ -42,11 +44,11 @@ const exhausted = { type: 'insufficient_quota', code: 'credit_balance_exhausted'
 const quota = { type: 'insufficient_quota', message: 'You exceeded your current quota.' }
 
 it.each([
-  ['zh-CN', exhausted, '语音服务暂时不可用', '转写服务暂时拒绝请求（credit_balance_exhausted），已经转出的文字还在。'],
-  ['en-US', exhausted, 'Voice service temporarily unavailable', 'The transcription service is refusing requests (credit_balance_exhausted). The text already transcribed is kept.'],
-  ['zh-CN', quota, '语音服务暂时不可用', '转写服务暂时拒绝请求（insufficient_quota），已经转出的文字还在。'],
-  ['en-US', quota, 'Voice service temporarily unavailable', 'The transcription service is refusing requests (insufficient_quota). The text already transcribed is kept.'],
-])('says the voice service is unavailable in %s for %o, names the code, keeps the draft and asks for no retry', async (lang, error, title, description) => {
+  ['zh-CN', exhausted, '语音服务暂时不可用', '转写服务在我们这边出了问题，现在重试也不会好。已经转出的文字还在。'],
+  ['en-US', exhausted, 'Voice service temporarily unavailable', 'The transcription service is down on our side; trying again now will not help. The text already transcribed is kept.'],
+  ['zh-CN', quota, '语音服务暂时不可用', '转写服务在我们这边出了问题，现在重试也不会好。已经转出的文字还在。'],
+  ['en-US', quota, 'Voice service temporarily unavailable', 'The transcription service is down on our side; trying again now will not help. The text already transcribed is kept.'],
+])('says the voice service is unavailable in %s for %o, logs the code, keeps the draft and asks for no retry', async (lang, error, title, description) => {
   await i18n.changeLanguage(lang)
   const harness = createReactHarness()
   await harness.render(createNode(VoiceButton, {}))
@@ -60,5 +62,6 @@ it.each([
     expect(entry.description?.()).toBe(description)
     expect(entry.action).toBeUndefined()
     expect(retain).toHaveBeenCalled()
+    expect(fakes.warn).toHaveBeenCalledWith({ reason: error.code ?? error.type }, expect.any(String))
   } finally { harness.cleanup() }
 })

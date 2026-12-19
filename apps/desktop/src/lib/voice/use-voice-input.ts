@@ -18,6 +18,9 @@ import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
 import { getLocaleSnapshot, i18n } from '@/i18n'
 import { openCreditSettings } from '@/lib/billing/settingsDestination'
+import { rendererLogger } from '@/lib/log'
+
+const log = rendererLogger('voice/input')
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run {
@@ -85,10 +88,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.failed = true
       cancel(false)
     }
-    // The voice service itself has no upstream credit: retrying cannot help. Name its code; the draft is kept above.
+    // The voice service itself has no upstream credit: retrying cannot help. The code goes to the log, not the
+    // notice; the draft is kept above.
     if (reason === 'insufficient_quota' || reason === 'credit_balance_exhausted') {
+      log.warn({ reason }, 'voice service refused: upstream has no credit')
       notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.serviceUnavailable'),
-        description: () => translate('voice.serviceUnavailableDescription', { code: reason }) })
+        description: () => translate('voice.serviceUnavailableDescription') })
       return
     }
     // The service has no voice route here: retrying cannot help, so say only that.
