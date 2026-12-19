@@ -15,6 +15,11 @@ const PROBE_SIDE = 100;
  * A capture the agent clipped itself is passed as asked: its own `clip.scale` already says what it wants. One that asks
  * for the whole page (`captureBeyondViewport`) is clipped to the page's content instead of its viewport.
  * Pinch zoom is not undone: the picture is of the layout viewport, as it was before.
+ *
+ * The viewport is the one the user sees, scrollbar included, so a point in the picture is the same point on screen:
+ * `cssLayoutViewport.clientWidth` leaves a classic scrollbar out (385 of 400 on Linux), so the size is read as
+ * `innerWidth`/`innerHeight` in an isolated world, where the page cannot redefine them. Overlay scrollbars (macOS)
+ * take no room, and the two agree there.
  */
 export async function cssPixelScreenshot(command: Command, params: Record<string, unknown> = {}): Promise<{ data: string }> {
   if (params.clip) return await command('Page.captureScreenshot', params) as { data: string };
@@ -22,13 +27,24 @@ export async function cssPixelScreenshot(command: Command, params: Record<string
     cssLayoutViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number };
     cssContentSize: { x: number; y: number; width: number; height: number };
   };
+  const { width, height } = await viewportSize(command);
   const side = Math.min(PROBE_SIDE, view.clientWidth, view.clientHeight);
   const probe = await command('Page.captureScreenshot', { format: 'png', clip: { x: view.pageX, y: view.pageY, width: side, height: side, scale: 1 } }) as { data: string };
   const scale = side / pngWidth(probe.data);
   const area = params.captureBeyondViewport === true
     ? { x: content.x, y: content.y, width: content.width, height: content.height }
-    : { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight };
+    : { x: view.pageX, y: view.pageY, width, height };
   return await command('Page.captureScreenshot', { ...params, clip: { ...area, scale } }) as { data: string };
+}
+
+/** The viewport in CSS pixels, scrollbars included, as the page's main frame reports it to a script it cannot touch. */
+async function viewportSize(command: Command): Promise<{ width: number; height: number }> {
+  const { frameTree } = await command('Page.getFrameTree') as { frameTree: { frame: { id: string } } };
+  const { executionContextId } = await command('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'gugu-css-pixel-picture' }) as { executionContextId: number };
+  const read = await command('Runtime.evaluate', { contextId: executionContextId, expression: '[innerWidth, innerHeight]', returnByValue: true }) as { result?: { value?: unknown }; exceptionDetails?: unknown };
+  const value = read.result?.value;
+  if (read.exceptionDetails || !Array.isArray(value) || !value.every(side => typeof side === 'number' && side > 0)) throw new Error('Chrome returned no viewport size for the page');
+  return { width: value[0], height: value[1] };
 }
 
 /** A PNG's width, from its header (the IHDR chunk is first). */

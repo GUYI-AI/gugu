@@ -9,11 +9,17 @@ function png(width: number) {
   return header.toString('base64');
 }
 
-/** Chrome as a page shows itself: `layout` is what the layout metrics say, `pixels` how many pixels a CSS pixel is drawn with. */
-function chrome({ pixels, layout }: { pixels: number; layout: number }) {
+/**
+ * Chrome as a page shows itself in a 400×800 viewport: `layout` is what the layout metrics say, `pixels` how many pixels
+ * a CSS pixel is drawn with, `scrollbar` the width a classic scrollbar takes from the client area (0 for overlay ones).
+ */
+function chrome({ pixels, layout, scrollbar = 0 }: { pixels: number; layout: number; scrollbar?: number }) {
   return vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' } } };
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: params.frameId === 'main' ? 7 : 0 };
+    if (method === 'Runtime.evaluate' && params.contextId === 7) return { result: { value: [400, 800] } };
     if (method === 'Page.getLayoutMetrics') return {
-      cssLayoutViewport: { pageX: 0, pageY: 500, clientWidth: 400, clientHeight: 800 },
+      cssLayoutViewport: { pageX: 0, pageY: 500, clientWidth: 400 - scrollbar, clientHeight: 800 },
       layoutViewport: { pageX: 0, pageY: 500, clientWidth: 400 * layout, clientHeight: 800 * layout },
       cssContentSize: { x: 0, y: 0, width: 400, height: 3000 },
     };
@@ -39,6 +45,13 @@ describe('an agent\'s picture of a page is in CSS pixels', () => {
     const plain = chrome({ pixels: 1, layout: 1 });
     await cssPixelScreenshot(plain, { format: 'jpeg', quality: 80 });
     expect(plain.mock.calls.at(-1)![1]).toEqual({ format: 'jpeg', quality: 80, clip: { x: 0, y: 500, width: 400, height: 800, scale: 1 } });
+  });
+
+  it('includes a classic scrollbar, as the user sees the page', async () => {
+    // Linux and Windows: the client area is 385 of the 400 the scrollbar sits in; a click at x=390 lands on the scrollbar.
+    const command = chrome({ pixels: 2, layout: 1, scrollbar: 15 });
+    await cssPixelScreenshot(command, { format: 'png' });
+    expect(finalClip(command)).toEqual({ x: 0, y: 500, width: 400, height: 800, scale: 0.5 });
   });
 
   it('pictures the whole page when the agent asks beyond the viewport', async () => {
