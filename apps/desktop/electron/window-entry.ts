@@ -6,7 +6,7 @@
 process.env.GUGU_DEVICE_KIND = 'desktop'
 // @@@desktop-browser-host - Only this entry provides the desktop's browser procedures (Chrome install, login import, data
 // clearing); the server's entry loads the same main without them, so its package never carries that code.
-void import('./session/main/core/browser/desktop-browser-host').then(({ hostDesktopBrowser }) => {
-  hostDesktopBrowser(() => import('./session/main/core/browser/browser-desktop-controller'))
+void import('./sessionpage/host-api/desktop-browser').then(({ provideDesktopBrowser }) => {
+  provideDesktopBrowser()
   return import('./main')
 })

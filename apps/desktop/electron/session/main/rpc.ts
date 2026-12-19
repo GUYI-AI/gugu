@@ -4,7 +4,7 @@ import { agentSessionController } from './core/sessions/agent-session-controller
 import { appController } from './core/app/controller';
 import { automationsController } from './core/automations/controller';
 import { browserController } from './core/browser/controller';
-import { desktopBrowserProcedures, type BrowserDesktopProcedures } from './core/browser/desktop-browser-host';
+import { withDesktopBrowser, type BrowserDesktopProcedures } from './core/browser/desktop-browser-host';
 import { sessionController } from './core/sessions/controller';
 import { editorBufferController } from './core/editor/controller';
 import { appLabel, appMcpServers, appMcpTools, appsController, enabledAppSkills } from './core/apps/library-contributions';
@@ -89,8 +89,7 @@ export const rpcRouter = createRPCRouter({
  * (desktop-browser-host.ts). The one place a host's capabilities shape its router.
  */
 export function hostRpcRouter(): RpcRouter {
-  const desktopBrowser = desktopBrowserProcedures();
-  return desktopBrowser ? { ...rpcRouter, browser: { ...rpcRouter.browser, ...desktopBrowser } } : rpcRouter as RpcRouter;
+  return withDesktopBrowser(rpcRouter) as RpcRouter;
 }
 
 type DesktopRequest<Handler> = Handler extends (event: never, ...args: infer Payload) => infer Result

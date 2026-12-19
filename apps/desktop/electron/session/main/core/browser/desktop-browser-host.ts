@@ -2,7 +2,7 @@ import type { browserDesktopController } from './browser-desktop-controller';
 
 /**
  * @@@desktop-browser-host - Where the desktop's browser procedures (browser-desktop-controller.ts) come from. The window's
- * entry (window-entry.ts) hands over a loader before it loads main; the server's entry does not, so nothing the server
+ * entry (window-entry.ts) hands over a loader (desktop-browser-provider.ts) before it loads main; the server's entry does not, so nothing the server
  * loads imports that controller, and the server package carries neither it nor the native LevelDB reader under it.
  * rpc.ts `hostRpcRouter` is the one place a host's router takes them.
  */
@@ -10,7 +10,7 @@ export type BrowserDesktopProcedures = typeof browserDesktopController;
 type Loader = () => Promise<{ browserDesktopController: BrowserDesktopProcedures }>;
 
 /** Every desktop procedure, by name: a procedure added to the controller does not compile without its row here. */
-const PROCEDURES = {
+export const DESKTOP_BROWSER_PROCEDURES = {
   kernelStatus: true, kernelAction: true, defaultBrowser: true, importDefaultBrowserCookies: true,
   clearData: true, clearProfileStorage: true, clearBrowsingData: true,
 } as const satisfies Record<keyof BrowserDesktopProcedures, true>;
@@ -26,10 +26,10 @@ export function hostDesktopBrowser(load: Loader): void {
     return (browserDesktopController[name] as (...given: unknown[]) => unknown)(...args);
   };
   // Over IPC every procedure answers asynchronously, so a loading wrapper has the controller's shape to its callers.
-  provided = Object.fromEntries(Object.keys(PROCEDURES).map(name => [name, procedure(name as keyof BrowserDesktopProcedures)])) as unknown as BrowserDesktopProcedures;
+  provided = Object.fromEntries(Object.keys(DESKTOP_BROWSER_PROCEDURES).map(name => [name, procedure(name as keyof BrowserDesktopProcedures)])) as unknown as BrowserDesktopProcedures;
 }
 
-/** The desktop's browser procedures when this host's entry provided them; none on a Gugu server. */
-export function desktopBrowserProcedures(): BrowserDesktopProcedures | undefined {
-  return provided;
+/** `router` with the desktop's browser procedures added to its `browser` namespace when this host's entry provided them. */
+export function withDesktopBrowser<Router extends { browser: object }>(router: Router): Router {
+  return provided ? { ...router, browser: { ...router.browser, ...provided } } : router;
 }
