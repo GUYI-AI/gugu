@@ -20,7 +20,8 @@ export type BellItem =
   | { kind: 'group'; key: string; entries: NotificationEntry[]; agents: AgentLine[] }
 
 const isAgentError = (entry: NotificationEntry) => entry.kind === 'agent' && entry.tone === 'error' && entry.at > 0
-const agentOf = ({ agent }: NotificationEntry) => agent?.userId ?? `${agent?.deviceId}/${agent?.sessionId}`
+// An error that names no agent is its own line: errors are folded by who failed, never by what is missing.
+const agentOf = ({ agent, key }: NotificationEntry) => agent?.userId ?? (agent ? `${agent.deviceId}/${agent.sessionId}` : key)
 
 function agentLines(run: readonly NotificationEntry[]): AgentLine[] {
   const lines = new Map<string, AgentLine>()

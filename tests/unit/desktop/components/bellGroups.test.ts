@@ -42,4 +42,8 @@ describe('bell error groups (@@@bell-error-groups)', () => {
     const shown = [of('air', 'a3', T), of('lead', 'l1', T - 10_000), of('air', 'a2', T - 20_000), of('air', 'a1', T - 30_000)]
     expect(shape(bellItems(shown, new Set(['group:a1'])))).toEqual(['group[a3,l1,a2,a1] 2 agents', '  a3 x3', '  l1'])
   })
+  it('errors that name no agent are never folded together', () => {
+    const bare = (key: string, at: number): NotificationEntry => ({ ...error(key, at), agent: undefined })
+    expect(shape(bellItems([bare('x', T), bare('y', T - 1000)], new Set()))).toEqual(['group[x,y] 2 agents'])
+  })
 })
