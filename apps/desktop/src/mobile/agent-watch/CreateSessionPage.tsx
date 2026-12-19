@@ -205,7 +205,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   // Nothing to start in: said above the input, which stays (a send asks for the folder).
   const placeNotice = !loading && error && devices.length === 0 ? (
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
-  ) : place.readFailed ? <MemoryReadFailed shown retry={place.retry} />
+  ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
   : place.unavailable && !loading && !error ? <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
     {!agentCardGroup && <PhoneHostSetupEntry />}

@@ -54,6 +54,8 @@
    parent stays readable. */
 .gg-phone-target-caption > button { min-width: 0; max-width: calc(50% - 3px); min-height: var(--control-h-touch); }
 .gg-phone-target-caption > button[data-collision-path] > .truncate { white-space: normal; overflow-wrap: anywhere; }
+/* The desktop's failed-read retry (MemoryReadFailed, one component) keeps a touch target's height on the phone. */
+.gg-phone-place-read-failed > [data-testid="place-read-failed"] { min-height: var(--control-h-touch); }
 /* The place and the model's words take at most half the row each (owner 12-18). The words take the room the place
    leaves, so their arriving or changing never resizes the place trigger. */
 .gg-phone-target-caption > .gg-phone-target-model { flex: 1 1 0; min-width: 0; max-width: calc(50% - 3px); margin-inline-start: auto; text-align: end; }
