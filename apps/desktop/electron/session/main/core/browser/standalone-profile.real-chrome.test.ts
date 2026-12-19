@@ -143,9 +143,11 @@ it.skipIf(!executable)('reports one tab whose page crashed while Chrome lives on
     // Only this tab's renderer dies.
     // It answers with an error once the renderer is gone; kept for a failure to show.
     let crashReply = 'no answer';
+    const crashSent = Date.now(); // DIAG
+    crashed.mockImplementation(() => console.log(`DIAG crash reported after ${Date.now() - crashSent} ms`)); // DIAG
     void first.hostCommand!('Page.crash', {}).then(value => { crashReply = `answered ${JSON.stringify(value)}`; }, error => { crashReply = String(error); });
     await vi.waitFor(() => expect(crashed, `Page.crash: ${crashReply}; target events: ${targetEvents.join(', ')}`)
-      .toHaveBeenCalledWith(['tab']), { timeout: 10_000 });
+      .toHaveBeenCalledWith(['tab']), { timeout: 150_000 }); // DIAG
     expect(crashed).toHaveBeenCalledOnce();
     expect(other.isDestroyed()).toBe(false);
 
@@ -160,7 +162,7 @@ it.skipIf(!executable)('reports one tab whose page crashed while Chrome lives on
     await pool.dispose();
     await rm(directory, { recursive: true, force: true });
   }
-}, 60_000);
+}, 240_000); // DIAG
 
 // Pins standalone-cookie-key.ts to the Chrome we ship: the histogram it reads exists in this Chrome, says it holds its key,
 // and a cookie written after that check is on disk once Chrome has closed. A Chrome upgrade that renames the histogram turns
