@@ -66,15 +66,15 @@ const HOST_RUNTIME_CAPABILITY = 1
 
 type DeviceHeartbeatResult = {
   error: { message: string } | null
-  data?: { runtimes: string[] | null }[] | null
+  count?: number | null
 }
 
 export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   from(table: 'gugu_devices'): {
     upsert(value: never, options: { onConflict: string }): PromiseLike<DeviceHeartbeatResult>
-    update(value: { status: 'online' | 'offline'; updated_at: string }): {
+    update(value: { status: 'online' | 'offline'; updated_at: string }, options?: { count: 'exact' }): {
       eq(column: 'device_id', value: string): PromiseLike<DeviceHeartbeatResult> & {
-        select(columns: 'runtimes:capabilities->runtimes'): PromiseLike<DeviceHeartbeatResult>
+        not(column: 'capabilities->>runtimes', operator: 'is', value: null): PromiseLike<DeviceHeartbeatResult>
       }
     }
     select(columns: string): {
