@@ -63,8 +63,8 @@ it.each(['light','dark'] as const)('%s: topic and Agent menus dismiss keyboard f
 /** The room menu's bottom drawer (PhoneRoomMenu) on a page without a keyboard. */
 function expectRoomDrawer(panel: HTMLElement) {
  const box=panel.getBoundingClientRect()
- expect([box.left,box.right]).toEqual([12,window.innerWidth-12])
- expect(box.bottom).toBeCloseTo(window.innerHeight-8,0)
+ expect([box.left,box.right]).toEqual([0,window.innerWidth])
+ expect(box.bottom).toBeCloseTo(window.innerHeight,0)
 }
 
 it('marks a topic that calls you in red and other unread with the grey dot, then dispatches the selected topic',async()=>{
@@ -74,7 +74,7 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  await waitForEntranceSettled(panel)
- // The shared menu as the composer's bottom drawer: 12 px from the sides, 8 px over the page's bottom, whichever key opened it.
+ // The compact bottom drawer: as wide as the page and flush with its bottom, whichever key opened it.
  expect(button.getBoundingClientRect().width).toBeGreaterThan(0)
  expectRoomDrawer(panel)
  // The drawer's title row (the composer sheet's): its name and Close; no search over two topics.
@@ -121,8 +121,7 @@ it('keeps the menu in a narrow viewport and exposes a real failed read with Retr
  await page.getByRole('button',{name:'重试',exact:true}).click();expect(retry).toHaveBeenCalledOnce()
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  await waitForEntranceSettled(panel);const box=panel.getBoundingClientRect()
- // The shared menu keeps 8 px from the screen's edges.
- expect(box.left).toBeGreaterThanOrEqual(8);expect(box.right).toBeLessThanOrEqual(312);expect(box.bottom).toBeLessThanOrEqual(640)
+ expect([box.left,box.right,box.bottom]).toEqual([0,320,640])
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
 })
 
