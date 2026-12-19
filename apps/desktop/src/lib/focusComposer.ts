@@ -69,7 +69,7 @@ const MAX_FOCUS_FRAMES = 40
 
 type ComposerTargetResolver = () => HTMLElement | null
 // #7199 主输入框不止一个(对话页一个、「助理」App 里那条私聊一个),两个都常驻、同一时刻至多一个摆在眼前:
-// 后登记的优先,但藏着的(visibility:hidden / display:none 的面里)和被盖住的(inert:手机话题抽屉下面那条会话)跳过 ——
+// 后登记的优先,但藏着的(visibility:hidden / display:none 的面里)和被盖住的(inert 或 data-covered-page:手机话题抽屉下面那条会话)跳过 ——
 // ❌ 光标落进看不见的那一个。
 // 会话内续接动作不看登记,由 context.target 指名动作发生的那个输入框。
 const registeredTargets: ComposerTargetResolver[] = []
@@ -87,7 +87,7 @@ export function registerComposerFocusTarget(resolve: ComposerTargetResolver): ()
 }
 
 function onScreen(element: HTMLElement): boolean {
-  return isElementVisible(element) && !element.closest('[inert]')
+  return isElementVisible(element) && !element.closest('[inert], [data-covered-page]')
 }
 
 function resolveComposer(target?: ComposerTargetResolver): HTMLElement | null {

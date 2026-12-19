@@ -148,7 +148,7 @@ it.each([
   longBubbleNode.append(referenceColor)
   expect.soft(getComputedStyle(time).color).toBe(getComputedStyle(referenceColor).color)
   referenceColor.remove()
-  expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('--gg-phone-fitted-width'))).toBeLessThanOrEqual(width - 102)
+  expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('inline-size'))).toBeLessThanOrEqual(width - 102)
   expect.soft(shortBubble.right).toBe(longBubble.right)
   expect.soft(shortInk.right).toBeLessThan(shortBubble.left)
   expect.soft(longBubble.width).toBeGreaterThan(shortBubble.width)
@@ -191,11 +191,11 @@ it.each([347, 390])('%s px: fitting keeps the original longest line instead of r
   const host = await mount('light', width, '请帮我确认一下设备当前登录的是哪个账号')
   const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
   const body = bubble.querySelector('.gg-md')!
-  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const fitted = bubble.style.getPropertyValue('inline-size')
   const fittedLines = renderedTextLines(body)
-  bubble.style.removeProperty('--gg-phone-fitted-width')
+  bubble.style.removeProperty('inline-size')
   const originalLines = renderedTextLines(body)
-  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  bubble.style.setProperty('inline-size', fitted)
   expect(fittedLines).toEqual(originalLines)
 })
 
@@ -205,11 +205,11 @@ async function settledReceiptAt(host: HTMLElement, width: number) {
   const body = bubble.querySelector('.gg-md')!
   await until('the phone frame responds to the actual viewport resize', () => host.querySelector('[data-phone-shell]')!.getBoundingClientRect().width === width)
   for (let frame = 0; frame < 5; frame++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const fitted = bubble.style.getPropertyValue('inline-size')
   const lines = renderedTextLines(body)
-  bubble.style.removeProperty('--gg-phone-fitted-width')
+  bubble.style.removeProperty('inline-size')
   const originalLines = renderedTextLines(body)
-  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  bubble.style.setProperty('inline-size', fitted)
   const padding = getComputedStyle(bubble)
   const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
   const mark = host.querySelector('[data-msg-id="long-outgoing"] [data-testid="message-read-receipt"]')!.getBoundingClientRect()

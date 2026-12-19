@@ -105,7 +105,7 @@ function useHeaderNarrow(ref: RefObject<HTMLElement | null>, mobile: boolean) {
   const stripNarrow = useStripNarrow(ref)
   const [pageNarrow, setPageNarrow] = useState(false)
   useEffect(() => {
-    if (ref.current?.closest('.session-tab-bar')) return
+    if (mobile || ref.current?.closest('.session-tab-bar')) return // a phone's is narrow: nothing to measure
     const header = ref.current?.closest<HTMLElement>('[data-chat-area-header]')
     if (!header) return
     const measure = () => setPageNarrow(header.getBoundingClientRect().width <= 560)
@@ -113,6 +113,6 @@ function useHeaderNarrow(ref: RefObject<HTMLElement | null>, mobile: boolean) {
     const observer = new ResizeObserver(measure)
     observer.observe(header)
     return () => observer.disconnect()
-  }, [ref])
+  }, [ref, mobile])
   return mobile || stripNarrow || pageNarrow
 }

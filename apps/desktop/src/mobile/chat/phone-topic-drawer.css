@@ -14,9 +14,20 @@
   min-block-size: 0;
 }
 .gg-phone-chat-stack[data-topic] { background: var(--phone-topic-stage); }
-[data-phone-shell] { transition: background-color var(--phone-topic-slide); }
-/* The shell's own background is inline: it is the status bar's, above this page. */
-[data-phone-shell][data-phone-topic-stage] { background-color: var(--phone-topic-stage) !important; }
+/* @@@moved-not-redrawn - everything that changes while the drawer moves is a box moved, scaled or faded, which the browser does
+   without the page. A colour, a corner or a rim that changes by itself is drawn again by the main thread at every step.
+   The status bar is the shell's, above this page: the stage's colour comes in over the shell's own. */
+[data-phone-shell]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: env(safe-area-inset-top);
+  background: var(--phone-topic-stage);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--phone-topic-slide);
+}
+[data-phone-shell][data-phone-topic-stage]::before { opacity: 1; }
 
 .gg-phone-topic-behind, .gg-phone-topic-behind-page {
   display: flex;
@@ -27,25 +38,48 @@
 .gg-phone-topic-behind {
   position: relative;
   transform-origin: top center;
-  transition: scale var(--phone-topic-slide), border-radius var(--phone-topic-slide), box-shadow var(--phone-topic-slide);
+  transition: scale var(--phone-topic-slide);
 }
 .gg-phone-topic-behind-page { transition: translate var(--phone-topic-slide); }
-.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind { overflow: hidden; background: var(--bg); }
+/* 1px more than the box: its rim is around it. */
+.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind { overflow: clip; overflow-clip-margin: 1px; background: var(--bg); }
 /* Its composer has the page's own bottom edge under it, not the keyboard's (@@@behind-the-keyboard). */
 .gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { --phone-keyboard-inset: 0px; }
-.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind {
-  scale: var(--phone-topic-behind-scale);
-  border-radius: var(--phone-topic-behind-radius) var(--phone-topic-behind-radius) 0 0;
-  box-shadow: 0 0 0 .75px var(--phone-topic-behind-rim), inset 0 1px 0 var(--phone-topic-behind-rim);
-}
+.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind { scale: var(--phone-topic-behind-scale); }
 .gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { translate: 0 var(--phone-topic-behind-drop); }
 /* @@@fixed-origin - what it has fixed to the screen (its details page, RightPanel) is fixed to the box that is drawn back, and
    starts where that does. Said to that page alone: a variable on the box would have the whole conversation styled again. */
 .gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind [data-phone-side-page] { inset-block-start: 0 !important; }
+/* Its two round corners, grown from the corner itself (@@@moved-not-redrawn): each is the curve with its rim, and the stage
+   over the page outside it. 1px more than the page, as the rim is. */
+.gg-phone-topic-behind-corner {
+  position: absolute;
+  inset: -1px auto auto -1px;
+  inline-size: calc(var(--phone-topic-behind-radius) + 1px);
+  block-size: calc(var(--phone-topic-behind-radius) + 1px);
+  overflow: clip;
+  transform-origin: 1px 1px;
+  scale: 0;
+  pointer-events: none;
+  transition: scale var(--phone-topic-slide);
+}
+.gg-phone-topic-behind-corner::before {
+  content: '';
+  position: absolute;
+  inset: 1px -2px -2px 1px;
+  border-top-left-radius: var(--phone-topic-behind-radius);
+  box-shadow: 0 0 0 .75px var(--phone-topic-behind-rim), inset 0 1px 0 var(--phone-topic-behind-rim), 0 0 0 var(--phone-topic-behind-radius) var(--phone-topic-stage);
+}
+.gg-phone-topic-behind-corner + .gg-phone-topic-behind-corner { inset: -1px -1px auto auto; transform-origin: calc(100% - 1px) 1px; }
+.gg-phone-topic-behind-corner + .gg-phone-topic-behind-corner::before { inset: 1px 1px -2px -2px; border-top-left-radius: 0; border-top-right-radius: var(--phone-topic-behind-radius); }
+.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-corner { scale: 1; }
 .gg-phone-topic-behind-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(var(--phone-topic-behind-sheen), transparent) top / 100% 36px no-repeat, var(--phone-topic-behind-shade);
+  box-shadow: 0 0 0 .75px var(--phone-topic-behind-rim);
+  /* The line along its top is between the corners: they have their own. */
+  background: linear-gradient(var(--phone-topic-behind-rim), var(--phone-topic-behind-rim)) top / calc(100% - 2 * var(--phone-topic-behind-radius)) 1px no-repeat,
+    linear-gradient(var(--phone-topic-behind-sheen), transparent) top / 100% 36px no-repeat, var(--phone-topic-behind-shade);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--phone-topic-slide);
@@ -81,7 +115,7 @@
 .gg-phone-topic-drawer :is(.gg-phone-chat-dock, [data-phone-chat-list]) { --bg: var(--card); }
 .gg-phone-chat-stack:is([data-topic='down'], [data-below]) .gg-phone-topic-drawer { translate: 0 104%; }
 .gg-phone-chat-stack[data-below] :is(.gg-phone-topic-gap, .gg-phone-topic-drawer),
-.gg-phone-chat-stack:is([data-pulling], [data-still]) :is(.gg-phone-topic-gap, .gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-shade) { transition: none; }
+.gg-phone-chat-stack:is([data-pulling], [data-still]) :is(.gg-phone-topic-gap, .gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner, .gg-phone-topic-behind-shade) { transition: none; }
 
 /* Its head: the topic's name over the conversation it came from, ⋯ and ✕ as 30px faces in their 44px keys. */
 .gg-phone-topic-head {

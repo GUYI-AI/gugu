@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { memo, useCallback, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { holdAnimations } from '@gugu/session-shared/animation-visibility'
 import { ActiveChatArea } from '@/components/ActiveChatArea'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { topicsOfChat } from '@/hooks/useTopics'
@@ -87,15 +88,43 @@ function useViewportBehind(under: boolean) {
   return under ? { viewport: withoutKeyboard.current, keyboard } : { viewport, keyboard: 0 }
 }
 
-/** Runs `done` when the move `box` has begun is over (at once when it has begun none), unless stopped first. */
+/** Runs `done` when the move `box` has begun is over (at once when it has begun none), unless stopped first. It looks in the
+ * next frame: asked at once, the browser works the styles out for the answer alone. */
 function afterMove(box: HTMLElement | null, done: () => void) {
   let stopped = false
-  void Promise.allSettled((box?.getAnimations() ?? []).map((move) => move.finished)).then(() => { if (!stopped) done() })
-  return () => { stopped = true }
+  const look = requestAnimationFrame(() => {
+    void Promise.allSettled((box?.getAnimations() ?? []).map((move) => move.finished)).then(() => { if (!stopped) done() })
+  })
+  return () => { stopped = true; cancelAnimationFrame(look) }
+}
+
+/**
+ * @@@covered-without-inert - the conversation under a topic at rest is out of reach: the shade takes the presses, screen
+ * readers pass it by, it keeps no focus, and what loops in it stands still. `inert` says all that in one word, but the
+ * browser then styles the whole conversation again, and again when it is taken off. So it is said only to who needs it: a
+ * Tab, which would walk into it. Who looks for what is in reach reads `data-covered-page` as it reads `inert`.
+ */
+function coverConversation(box: HTMLElement, conversation: HTMLElement) {
+  const tab = (event: KeyboardEvent) => { if (event.key === 'Tab') box.inert = true }
+  const focused = () => { const active = box.ownerDocument.activeElement; if (box.contains(active)) (active as HTMLElement).blur() }
+  box.setAttribute('aria-hidden', 'true')
+  box.setAttribute('data-covered-page', '')
+  holdAnimations(conversation, true)
+  focused()
+  box.addEventListener('focusin', focused)
+  window.addEventListener('keydown', tab, true)
+  return () => {
+    box.removeAttribute('aria-hidden')
+    box.removeAttribute('data-covered-page')
+    holdAnimations(conversation, false)
+    box.removeEventListener('focusin', focused)
+    window.removeEventListener('keydown', tab, true)
+    if (box.inert) box.inert = false
+  }
 }
 
 /** What `follow` writes on the boxes it moves. */
-const PULLED = ['scale', 'border-radius', 'translate', 'opacity']
+const PULLED = ['scale', 'translate', 'opacity']
 
 function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, stageShown, base, children }: {
   open: boolean
@@ -108,18 +137,19 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
 }) {
   const { t } = useTranslation('mobileRoomControls')
   const { viewport, keyboard } = useViewportBehind(open || leaving)
-  const stack = useRef<HTMLDivElement>(null), behind = useRef<HTMLDivElement>(null), behindPage = useRef<HTMLDivElement>(null)
+  const stack = useRef<HTMLDivElement>(null), behind = useRef<HTMLDivElement>(null), behindPage = useRef<HTMLDivElement>(null), conversation = useRef<HTMLDivElement>(null)
+  const cornerStart = useRef<HTMLDivElement>(null), cornerEnd = useRef<HTMLDivElement>(null)
   const shade = useRef<HTMLDivElement>(null), gap = useRef<HTMLButtonElement>(null), drawer = useRef<HTMLElement>(null)
   // Written on the boxes that move, ❌ a variable on the stack: it would restyle both conversations at every step.
   const follow = useCallback((dy: number | null, height: number) => {
     stack.current?.toggleAttribute('data-pulling', drawer.current?.hasAttribute('data-dragging') ?? false)
     if (dy === null) {
-      for (const box of [behind, behindPage, shade, gap]) for (const property of PULLED) box.current?.style.removeProperty(property)
+      for (const box of [behind, behindPage, cornerStart, cornerEnd, shade, gap]) for (const property of PULLED) box.current?.style.removeProperty(property)
       return
     }
     const whole = Math.max(0, Math.min(1, dy / (height * BEHIND_WHOLE_AT)))
     behind.current!.style.scale = `calc(var(--phone-topic-behind-scale) + (1 - var(--phone-topic-behind-scale)) * ${whole})`
-    behind.current!.style.borderRadius = `calc(var(--phone-topic-behind-radius) * ${1 - whole}) calc(var(--phone-topic-behind-radius) * ${1 - whole}) 0 0`
+    for (const corner of [cornerStart, cornerEnd]) corner.current!.style.scale = String(1 - whole)
     behindPage.current!.style.translate = `0 calc(var(--phone-topic-behind-drop) * ${1 - whole})`
     for (const box of [shade, gap]) box.current!.style.opacity = String(1 - whole)
   }, [])
@@ -133,25 +163,25 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
     onClickCapture: (event) => dragHandlers.current.onClickCapture(event),
   }), [])
 
+  // The drawer rises from below the page; or it is simply there, with the page, and nothing moves. What the attribute says
+  // is nothing to the styles: it is another one for another page, so React writes it again after it was taken off here.
+  const from = leaving ? undefined : open && rises ? 'data-below' : 'data-still'
   useLayoutEffect(() => {
     const box = stack.current!
     if (leaving) return afterMove(drawer.current, onGone)
     settle()
-    // The drawer rises from below the page; or it is simply there, with the page, and nothing moves.
-    const from = open && rises ? 'data-below' : 'data-still'
-    box.setAttribute(from, '')
+    // Where it starts from has been drawn with the page (`from`); now it goes.
     box.getBoundingClientRect()
-    box.removeAttribute(from)
-  }, [open, rises, leaving, onGone, settle])
+    if (from) box.removeAttribute(from)
+  }, [from, open, leaving, onGone, settle])
 
-  // @@@inert-at-rest - out of reach once the drawer is up: the browser styles the whole conversation again for it, a long
-  // frame while the drawer still moves. The shade takes the presses meanwhile.
   useLayoutEffect(() => {
     if (!open) return
-    const box = behind.current!, topic = drawer.current!
+    const box = behind.current!, held = conversation.current!, topic = drawer.current!
+    let uncover: (() => void) | undefined
     topic.setAttribute('data-rising', '')
-    const stop = afterMove(topic, () => { topic.removeAttribute('data-rising'); box.inert = true })
-    return () => { stop(); box.inert = false }
+    const stop = afterMove(topic, () => { topic.removeAttribute('data-rising'); uncover = coverConversation(box, held) })
+    return () => { stop(); uncover?.() }
   }, [open])
 
   // The status bar is the shell's, above this page: behind a topic it is the stage too.
@@ -161,10 +191,15 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
     return () => shell?.removeAttribute('data-phone-topic-stage')
   }, [open, stageShown])
 
-  return <div ref={stack} className="gg-phone-chat-stack" data-topic={open ? 'up' : leaving ? 'down' : undefined}>
+  return <div ref={stack} className="gg-phone-chat-stack" data-topic={open ? 'up' : leaving ? 'down' : undefined} {...(from && { [from]: open ? 'topic' : 'chat' })}>
     <div ref={behind} className="gg-phone-topic-behind" style={keyboard ? { marginBlockEnd: -keyboard } : undefined}>
-      <div ref={behindPage} className="gg-phone-topic-behind-page"><PhoneViewportContext.Provider value={viewport}><SurfaceShown shown={!covers}>{base}</SurfaceShown></PhoneViewportContext.Provider></div>
+      <div ref={behindPage} className="gg-phone-topic-behind-page">
+        {/* Its own loops are held while it is covered; the page around it still moves with the drawer. */}
+        <div ref={conversation} className="contents"><PhoneViewportContext.Provider value={viewport}><SurfaceShown shown={!covers}>{base}</SurfaceShown></PhoneViewportContext.Provider></div>
+      </div>
       <div ref={shade} className="gg-phone-topic-behind-shade" aria-hidden="true" />
+      <div ref={cornerStart} className="gg-phone-topic-behind-corner" aria-hidden="true" />
+      <div ref={cornerEnd} className="gg-phone-topic-behind-corner" aria-hidden="true" />
     </div>
     {/* Always here: a box that comes after the conversation and goes again makes it the last child no longer, then once
         more, and each time the browser works out the style of everything in it. */}
