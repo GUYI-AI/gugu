@@ -271,9 +271,9 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
   // 「展开显示」点开了没有,记在侧栏同一张表里,键与项目 / 任务分区分开。
   const foldKey = `chat:${anchor.chatId}`;
   const showAll = sidebarStore.idleExpandedProjectIds.has(foldKey);
-  // 主区打开着的会话(#2630):它的家族 ❌ 收进「展开显示」;是子会话就把它上面几层展开一次(之后照样能手动收起)。
+  // 主区打开着的会话(#2630):它的家族 ❌ 收进「展开显示」;是子会话就把它上面几层展开一次(之后照样能手动收起)。「其他群加入」那棵树同样。
   const open = windowId ? windowContent?.kind === 'session' ? windowContent.sessionId : null : openSessionId();
-  const ancestorsKey = openSessionAncestors(agents, open).join(',');
+  const ancestorsKey = [...openSessionAncestors(agents, open), ...openSessionAncestors(joined, open)].join(',');
   useEffect(() => {
     if (ancestorsKey) sidebarStore.expandSessions(ancestorsKey.split(','));
   }, [ancestorsKey]);
