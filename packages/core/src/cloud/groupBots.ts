@@ -21,6 +21,8 @@ export type GroupBot = {
   lastPolledAt: string | null
   origin: string | null
   disabled: boolean
+  /** Waiting in the approval queue of a group whose managers approve agents (unseated until approved). */
+  pending: boolean
 }
 
 export type MyBot = { id: string; homeChatId: string; seated: boolean; lastPolledAt: string | null; origin: string | null; disabled: boolean }
@@ -31,7 +33,7 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 export function groupBotFromRow(raw: unknown): GroupBot {
   const row = (raw ?? {}) as Record<string, unknown>
   const id = text(row.agent_user_id), name = text(row.display_name)
-  if (!id || !name || typeof row.seated !== 'boolean' || typeof row.disabled !== 'boolean') {
+  if (!id || !name || typeof row.seated !== 'boolean' || typeof row.disabled !== 'boolean' || typeof row.pending !== 'boolean') {
     throw new Error('group bot: database returned an incomplete row')
   }
   const listen = row.listen_mode
@@ -46,6 +48,7 @@ export function groupBotFromRow(raw: unknown): GroupBot {
     lastPolledAt: text(row.last_polled_at),
     origin: text(row.origin),
     disabled: row.disabled,
+    pending: row.pending,
   }
 }
 

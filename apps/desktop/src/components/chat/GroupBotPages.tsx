@@ -6,6 +6,7 @@ import { isImeComposing } from '@/lib/ime'
 import { formatRelativeTime } from '@/i18n/format'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
+import { Chip } from '../ui/Chip'
 import { Field } from '../ui/Field'
 import { SegmentedTabs } from '../ui/SegmentedTabs'
 import { useToast } from '../toastContext'
@@ -80,8 +81,9 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
   const [adding, setAdding] = useState(false)
   const list = bots.bots
   const now = Date.now()
-  const seated = list?.filter((bot) => bot.seated) ?? null
-  const full = (seated?.length ?? 0) >= GROUP_BOT_LIMIT
+  // In the group, or waiting for its managers' approval (「待审批」, as any agent added there); one removed is not listed.
+  const seated = list?.filter((bot) => bot.seated || bot.pending) ?? null
+  const full = (list?.filter((bot) => bot.seated).length ?? 0) >= GROUP_BOT_LIMIT
   const add = (variant: 'primary' | 'secondary') => (
     <Button variant={variant} className={variant === 'secondary' ? 'w-full' : undefined} disabled={full} data-testid="group-bot-add" onClick={() => setAdding(true)}>
       <Plus size={14} />{t('group.bots.add')}
@@ -114,7 +116,8 @@ export function GroupBotList({ chatId, bots, viewer, nameOf, head, bodyStyle, on
                   onKeyDown={own ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open() } } : undefined}>
                   <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={36} isAgent />
                   <div style={rowTextStyle}>
-                    <div>{bot.name}</div>
+                    <div className="flex items-center gap-1.5">{bot.name}
+                      {bot.pending ? <Chip appearance="filled" data-testid="group-bot-pending">{t('groupInvite.pendingApproval', { ns: 'contacts' })}</Chip> : null}</div>
                     <div style={rowLineStyle}>{line(bot)}</div>
                   </div>
                 </div>
@@ -141,6 +144,7 @@ function GroupBotCreateDialog({ chatId, bots, onClose, onCreated }: {
   onCreated: (botId: string) => void
 }) {
   const { t } = useTranslation('messaging')
+  const { toast } = useToast()
   const [name, setName] = useState('')
   const [origin, setOrigin] = useState('')
   const [bio, setBio] = useState('')
@@ -157,6 +161,8 @@ function GroupBotCreateDialog({ chatId, bots, onClose, onCreated }: {
     setBusy(false)
     if (!bot) return
     freshKeys.set(bot.id, bot.token)
+    // A group whose managers approve agents queues it, as any agent added there: the same notice says so.
+    if (groupBotList.peekValue(chatId)?.find((entry) => entry.id === bot.id)?.pending) toast(t('group.picker.agentRequestPending'), 'success')
     onCreated(bot.id)
   }
   const enter = (event: React.KeyboardEvent) => { if (event.key === 'Enter' && !isImeComposing(event)) void create() }

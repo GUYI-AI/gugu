@@ -284,6 +284,7 @@ export default {
     "groupCountSummary_one": "{{count}} group total",
     "groupCountSummary_other": "{{count}} groups total",
     "groupSectionTitle": "Groups",
+    "externalSectionTitle": "External",
     "localDeviceSectionTitle": "This device",
     "devicesHeading": "Devices",
     "deviceOffline": "Offline",
