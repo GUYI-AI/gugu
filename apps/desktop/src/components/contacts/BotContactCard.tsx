@@ -27,8 +27,8 @@ export function BotContactCard({ contact, bot }: { contact: ContactUser; bot: My
       <div className={cn(styles.avatarBase, styles.avatarRound)}>
         <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent />
       </div>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className={styles.name}>{contact.display_name}</span>
+      <div className={styles.name}>
+        <span className="min-w-0 truncate">{contact.display_name}</span>
         <Chip appearance="filled" className="shrink-0">{t('message.botTag')}</Chip>
       </div>
       <div className={styles.statusBase}>{[t('group.bots.external'), bot.origin].filter(Boolean).join(metadataSeparator())}</div>

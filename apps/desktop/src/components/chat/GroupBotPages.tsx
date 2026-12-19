@@ -308,7 +308,7 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
           {own ? <PictureButton onPick={(file) => { void bots.setAvatar(bot, file) }} /> : null}
         </div>
         {/* The create dialog's spacing: a field's title sits with its own input, not the one above. */}
-        <div className="flex flex-col gap-4">
+        <div className="mt-4 flex flex-col gap-4">
           {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
           {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
           {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}

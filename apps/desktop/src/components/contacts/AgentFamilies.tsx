@@ -6,6 +6,8 @@ import { useAgentDisplayStatus } from '@/hooks/useAgentDisplayStatus'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
 import { displayName } from '@/lib/contactsListSort'
 import { cn } from '@/lib/cn'
+import { metadataSeparator } from '@/i18n/format'
+import { useMyBot } from '../chat/useGroupBots'
 import { Avatar } from '../Avatar'
 import { useShownAgentContactStatus } from '../contactAgentTone'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
@@ -81,13 +83,15 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
+  const origin = useMyBot(contact.id)?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
+  const shown = origin ? `${name}${metadataSeparator()}${origin}` : name
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   return (
     <div className={cn('flex h-full w-full min-w-0 items-center', dim && 'opacity-40')}>
       <div
         role="button"
         tabIndex={0}
-        title={name}
+        title={shown}
         data-contact-id={contact.id}
         data-selected={selected || undefined}
         data-contact-option={picked === undefined ? undefined : contact.id}
@@ -100,7 +104,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
       >
         {picked === undefined ? null : <SelectionCheckbox checked={picked} />}
         <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent agentStatus={tone ?? undefined} />
-        <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] text-[var(--fg)]">{label ? label(contact, name) : name}</span>
+        <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] text-[var(--fg)]">{label ? label(contact, name) : shown}</span>
       </div>
       {menuPos ? <NodeMenu contact={contact} menuFor={menuFor} x={menuPos.x} y={menuPos.y} onClose={closeMenu} /> : null}
     </div>

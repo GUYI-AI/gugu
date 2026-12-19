@@ -395,9 +395,9 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
         <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={checkAtEnd ? 36 : mobile ? 'md' : 'sm'} isAgent={isAgent} />
       </>}
       title={nameText}
-      accessory={mobile ? marks : <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}
+      accessory={mobile ? marks : <>{marks}{faint && !bot ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}
       meta={checkAtEnd ? <SelectionCheckbox checked={checked} /> : pickerOptionTime(mobile, where, time)}
-      subtitle={mobile ? <>{where ? `${where} ` : ''}{faint}</> : undefined}
+      subtitle={mobile ? <>{where ? `${where} ` : ''}{faint}</> : bot ? faint : undefined /* a bot's 「…来取过」 under its name, as on the phone */}
       onClick={onToggle}
       onKeyDown={onKeyDown}
     />
