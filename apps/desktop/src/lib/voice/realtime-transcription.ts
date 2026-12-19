@@ -87,6 +87,13 @@ const PAUSED_SPEECH_BYTES = 2 * BYTES_PER_SECOND
 const CONTEXT_CHARS = 96
 const ATTEMPTS = 2
 
+/** The voice service itself has no upstream credit (OpenAI error `type`/`code`): no retry can help. */
+const SERVICE_UNAVAILABLE = new Set(['insufficient_quota', 'credit_balance_exhausted'])
+function serviceUnavailable(event: ServerEvent): string | undefined {
+  const error = event.error as { code?: unknown; type?: unknown } | undefined
+  return [error?.code, error?.type].find((value): value is string => typeof value === 'string' && SERVICE_UNAVAILABLE.has(value))
+}
+
 /** Words of spaced scripts and single Chinese or Japanese characters, which take about as long to say. */
 function wordCount(text: string) {
   return text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{N}])+/gu)?.length ?? 0
@@ -166,7 +173,10 @@ export class RealtimeTranscription {
     this.checkOffline()
   }
   private refuse(error: VoiceAccessError) {
-    this.deps.failure(error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription', error.reason)
+    this.fail(error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription', error.reason)
+  }
+  private fail(kind: VoiceFailure, reason: string) {
+    this.deps.failure(kind, reason)
     this.dispose(); this.publish()
   }
   /** Offline means that neither endpoint can be reached. Losing only the preview is not. */
@@ -247,7 +257,8 @@ export class RealtimeTranscription {
     this.upload(segment)
   }
   private upload(segment: Segment) {
-    if (segment.uploading || segment.file !== undefined || segment.speech < MIN_SPEECH_BYTES) return
+    // A click needs no file. A sound just as short that the live model did not hear may have been a word.
+    if (segment.uploading || segment.file !== undefined || segment.speech < (segment.missed ? 1 : MIN_SPEECH_BYTES)) return
     segment.uploading = true
     segment.attempts++
     const { signal } = this.uploads
@@ -292,7 +303,7 @@ export class RealtimeTranscription {
     // A quiet tail after the last cut holds no words to wait for.
     if (!speech || file !== undefined && this.text(segment) === file) return true
     if (!finished) return false
-    return file !== undefined || speech < MIN_SPEECH_BYTES || !missed && !unexpectedScript(live, this.deps.language)
+    return file !== undefined || !missed && (speech < MIN_SPEECH_BYTES || !unexpectedScript(live, this.deps.language))
   }
   /** After Stop, each segment takes whichever complete text arrives first, so waiting for the file never adds time. */
   private settle() {
@@ -413,16 +424,26 @@ export class RealtimeTranscription {
       case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
       case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
       case 'conversation.item.input_audio_transcription.failed': this.loseLive(this.segmentOf(event)); this.settle(); break
-      case 'error': this.disconnected(); break
+      case 'error': this.receiveError(event); break
     }
+  }
+  private receiveError(event: ServerEvent) {
+    const reason = serviceUnavailable(event)
+    if (reason) this.fail('transcription', reason)
+    else this.disconnected()
   }
   private listen() {
     clearTimeout(this.responseTimer)
     this.ready = true
     this.checkOffline()
-    // Bursting an old recording into a fresh connection can return a successful
-    // but truncated transcript. Preview from a new segment, with fresh samples only.
-    if (this.spoken?.finished && this.spoken.speech >= MIN_SPEECH_BYTES) this.seal(this.spoken)
+    const cut = this.spoken
+    if (cut?.finished) {
+      // Bursting an old recording into a fresh connection can return a successful
+      // but truncated transcript. Preview from a new segment, with fresh samples only.
+      if (cut.speech >= MIN_SPEECH_BYTES) this.seal(cut)
+      // Hardly begun, so the new connection hears it whole. Otherwise the rest of it would have no preview.
+      else Object.assign(cut, { sent: 0, item: undefined, live: '', unheard: 0, missed: false, finished: false })
+    }
     this.publish(); this.pump()
   }
   /** Items start and are committed in order, so an unknown one belongs to the first segment without one. */

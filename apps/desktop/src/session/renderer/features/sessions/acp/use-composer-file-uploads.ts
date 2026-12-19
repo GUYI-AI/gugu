@@ -9,7 +9,7 @@ import { transferBudgetText } from '@/lib/files/transferBudgetText';
 import { transferPercent } from '@/lib/files/transferPercent';
 import type { ComposerAttachment } from '@gugu/session-ui/react/components';
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
-import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
+import { AttachmentsError, attachmentSizeLimit } from '@gugu/core/cloud/attachmentsApi';
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint';
 import { holdTurnFile } from '@/lib/outbox/kinds/sessionInput';
@@ -89,8 +89,9 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
         : tooLarge ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed';
       // A used-up transfer allowance (`@@@transfer-full`) says so, with no retry into the same refusal.
       const full = transferBudgetText(error);
+      const limit = tooLarge ? attachmentSizeLimit(error) : null;
       patch(chipId, { state: 'error', progress: undefined, cancelable: undefined,
-        meta: full ?? readArgs().translate(key), retryable: !full && !tooLarge && code !== 'task_identity_missing' });
+        meta: full ?? (limit ? readArgs().translate('composer.attachmentOverLimit', { limit }) : readArgs().translate(key)), retryable: !full && !tooLarge && code !== 'task_identity_missing' });
       return false;
     });
     return upload.settled;

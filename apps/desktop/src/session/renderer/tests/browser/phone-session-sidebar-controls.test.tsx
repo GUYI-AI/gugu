@@ -101,8 +101,8 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
 afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.efforts=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
-// Topics and agents open the room's bottom drawer (PhoneRoomMenu), the shared menu: 12 px from the sides, 8 px over the
-// page's bottom, whichever control opened it.
+// Topics and agents open the room's bottom drawer (PhoneRoomMenu), the shared menu: as wide as the page and flush
+// with its bottom, whichever control opened it.
 async function expectRoomDrawer(trigger: 'phone-room-topics' | 'phone-room-agents') {
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
@@ -111,8 +111,8 @@ async function expectRoomDrawer(trigger: 'phone-room-topics' | 'phone-room-agent
  expect(panel.getAttribute('role')).toBe('menu')
  expect(button.getAttribute('aria-expanded')).toBe('true')
  const box=panel.getBoundingClientRect()
- expect([box.left,box.right]).toEqual([12,window.innerWidth-12])
- expect(box.bottom).toBeCloseTo(window.innerHeight-8,0)
+ expect([box.left,box.right]).toEqual([0,window.innerWidth])
+ expect(box.bottom).toBeCloseTo(window.innerHeight,0)
 }
 it('a group-entered task lists the same resident sessions and preserves the group entry when switching',async()=>{
  await mount('room-task','chat:room');await page.getByTestId('phone-room-agents').click()

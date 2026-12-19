@@ -9,11 +9,15 @@ import type { SegmentTranscriber } from '@/lib/voice/segment-transcription'
 
 const preferences = vi.hoisted(() => ({ voiceInputLanguage: 'auto', voiceInputModel: null as string | null }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => preferences }))
+const service = vi.hoisted(() => {
+  const offer = (preconnect?: boolean) => ({
+    models: [{ id: 'gpt-live-transcribe', name: '', tagline: '', preconnect }, { id: 'other', name: '', tagline: '' }],
+    default: 'gpt-live-transcribe',
+  })
+  return { offer, list: vi.fn(async () => offer(true)) }
+})
 vi.mock('@/lib/voice/voice-models', async original => ({
-  ...await original<typeof import('@/lib/voice/voice-models')>(),
-  voiceModels: { fetch: async () => ({
-    models: [{ id: 'gpt-live-transcribe' }, { id: 'other' }], default: 'gpt-live-transcribe',
-  }) },
+  ...await original<typeof import('@/lib/voice/voice-models')>(), voiceModels: { fetch: service.list },
 }))
 vi.mock('@/i18n', () => ({ getLocaleSnapshot: () => ({ resolvedLocale: 'en-US' }) }))
 
@@ -37,6 +41,13 @@ function claim() {
   void client.start()
   return { callbacks, client, dispose() { client.dispose(); access.dispose() } }
 }
+/** Leaves the composer, as a chat switch does, and opens another one. */
+async function openChat() {
+  harness.cleanup()
+  harness = createReactHarness()
+  await harness.render(createNode(Composer, {}))
+  await vi.advanceTimersByTimeAsync(300)
+}
 function Composer({ busy = false }: { busy?: boolean }) { useVoiceStandby(true, factory, busy); return null }
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
@@ -44,6 +55,7 @@ beforeEach(async () => {
   sockets.length = 0
   preferences.voiceInputModel = null
   preferences.voiceInputLanguage = 'auto'
+  service.list.mockImplementation(async () => service.offer(true))
   vi.clearAllMocks()
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia }, locks: { request: async (_name: string, _opts: unknown, run: (lock: object) => Promise<void>) => run({}) } })
   rememberVoiceUse('first')
@@ -102,16 +114,65 @@ it('never moves a configured socket between accounts', async () => {
 })
 
 it('shares one ticket across chat switches and expires after seven days without use', async () => {
-  harness.cleanup()
-  harness = createReactHarness()
-  await harness.render(createNode(Composer, {}))
-  await vi.advanceTimersByTimeAsync(300)
+  await openChat()
   expect(factory).toHaveBeenCalledOnce()
   harness.cleanup()
   await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000)
-  harness = createReactHarness()
-  await harness.render(createNode(Composer, {}))
-  await vi.advanceTimersByTimeAsync(300)
+  await openChat()
+  expect(factory).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['does not mark the model', async () => service.offer()],
+  ['has turned it off', async () => service.offer(false)],
+  ['cannot be read', async () => { throw new Error('offline') }],
+])('connects on the press when the service %s', async (_, answer) => {
+  await vi.advanceTimersByTimeAsync(135_000)
+  rememberVoiceUse('first')
+  service.list.mockImplementation(answer)
+  await openChat()
+  expect(service.list).toHaveBeenCalledTimes(2)
+  expect(factory).toHaveBeenCalledOnce()
+  const recording = claim()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(sockets).toHaveLength(2)
+  recording.dispose()
+})
+
+it('rests after an unused connection for as long as the last dictation was ago, and starts over with the next one', async () => {
+  const dictated = Number(localStorage.getItem('gugu.voice.last-use.first'))
+  const visitAt = async (seconds: number) => {
+    await vi.advanceTimersByTimeAsync(dictated + seconds * 1000 - Date.now())
+    document.dispatchEvent(new Event('visibilitychange'))
+    await openChat()
+    return factory.mock.calls.length
+  }
+  expect(await visitAt(140)).toBe(2)
+  expect(await visitAt(279)).toBe(2)
+  expect(await visitAt(285)).toBe(3)
+  // Unused and closed at once counts too: its ticket was issued.
+  window.dispatchEvent(new Event('pagehide'))
+  expect(await visitAt(300)).toBe(3)
+  expect(await visitAt(565)).toBe(3)
+  expect(await visitAt(575)).toBe(4)
+  await vi.advanceTimersByTimeAsync(135_000)
+  rememberVoiceUse('first')
+  await openChat()
+  expect(factory).toHaveBeenCalledTimes(5)
+})
+
+it('opens nine connections in eight hours for someone who changes chats every minute and does not dictate again', async () => {
+  for (let minute = 0; minute < 8 * 60; minute++) { await openChat(); await vi.advanceTimersByTimeAsync(60_000) }
+  expect(factory).toHaveBeenCalledTimes(9)
+})
+
+it('connects on the press when the profile cannot record that it connected', async () => {
+  await vi.advanceTimersByTimeAsync(135_000)
+  rememberVoiceUse('first')
+  const { localStorage: kept } = window
+  vi.stubGlobal('localStorage', { getItem: (key: string) => kept.getItem(key), setItem: () => { throw new Error('full') } })
+  await openChat()
+  vi.stubGlobal('localStorage', kept)
   expect(factory).toHaveBeenCalledOnce()
 })
 
@@ -129,6 +190,7 @@ it('does not preconnect for a new account and releases immediately on hide', asy
 it('does not warm another model, and cancels a visit shorter than 250 ms', async () => {
   harness.cleanup()
   publishRendererSession('SIGNED_OUT', null)
+  rememberVoiceUse('first')
   preferences.voiceInputModel = 'other'
   publishRendererSession('SIGNED_IN', user('first'))
   harness = createReactHarness()
@@ -137,6 +199,7 @@ it('does not warm another model, and cancels a visit shorter than 250 ms', async
   expect(factory).toHaveBeenCalledOnce()
   harness.cleanup()
   preferences.voiceInputModel = null
+  rememberVoiceUse('first')
   harness = createReactHarness()
   await harness.render(createNode(Composer, {}))
   await vi.advanceTimersByTimeAsync(249)
@@ -199,6 +262,7 @@ it.each(['cold', 'connecting', 'warm'])('keeps the same live messages and final 
 it('closes a late ticket if the page was hidden during issue', async () => {
   window.dispatchEvent(new Event('pagehide'))
   harness.cleanup()
+  rememberVoiceUse('first')
   const ticket = Promise.withResolvers<ReturnType<typeof connect>>()
   factory.mockReturnValueOnce({ dispose, connect: () => ticket.promise })
   harness = createReactHarness()

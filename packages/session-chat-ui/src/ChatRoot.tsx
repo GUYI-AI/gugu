@@ -83,7 +83,7 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, endedDelivery, inputShown, latestVisibleTurnId, withHeldDeliveries, pageRowsMemory, withPageRows, type HeldDeliveryCache } from './state/pending-prompt';
+import { activeTurnWithInputs, endedDelivery, inputTakenOver, latestVisibleTurnId, withHeldDeliveries, pageRowsMemory, withPageRows, type HeldDeliveryCache } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
@@ -825,8 +825,8 @@ export function ChatRoot(props: ChatRootProps) {
     const committedTurns = s.transcript.state.committedTurns;
     const hasActiveTurn = s.transcript.state.activeTurnSnapshot !== null;
     if (pendingPrompt && (pendingPrompt.delivery
-      ? inputShown(pendingPrompt.id, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
-      : hasActiveTurn || (!pendingPrompt.held && inputShown(pendingPrompt.id, committedTurns)))) {
+      ? inputTakenOver(pendingPrompt.id, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
+      : hasActiveTurn || (!pendingPrompt.held && inputTakenOver(pendingPrompt.id, committedTurns)))) {
       s.session.setPendingPrompt(null);
     }
   });

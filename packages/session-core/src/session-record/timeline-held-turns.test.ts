@@ -1,10 +1,11 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { RecordEntry, SessionRecordSource, SessionTimeline } from './index';
 import { memoryTurnStore } from './test-support';
 import { createSessionTimeline, emptyRecordSource } from './index';
 import { SessionRecordNotFoundError } from './sources/shared';
+import { decodeJournalTurn, shellOf } from './journal-v2';
 
 // A turn the runtime let go of is drawn until the fold has its journal line. When nothing else is awaited for that turn
 // (its record already has it), the fold stores it in the same read that brought the line, so the line never stands in
@@ -45,6 +46,18 @@ function turn(n: number, ended: boolean): TranscriptTurn {
       { kind: 'message', id: `${id}:message:msg-${n}`, seq: 1, role: 'assistant', text: `R-${n}` },
     ],
   } as TranscriptTurn;
+}
+
+/** An agent's record, fed by the test as the agent writes it. */
+function fedRecord(): SessionRecordSource & { append(entry: RecordEntry): void } {
+  let take: ((entries: RecordEntry[]) => void) | null = null;
+  const lines: RecordEntry[] = [];
+  return {
+    locator: { harness: 'codex', providerSessionId: 'S', roots: [] },
+    async start(events) { take = events.onEntries; if (lines.length) take(lines); },
+    stop() {},
+    append(entry) { lines.push(entry); take?.([entry]); },
+  };
 }
 
 /** An agent record the fold does not wait for: a journal line is all of its turn as soon as it is read. */
@@ -101,4 +114,108 @@ it('draws a turn once when the fold stored its journal line before the runtime l
     ['S:source:ref-1', 0, 'done'],
     ['S:source:ref-2', 1, 'done'],
   ]);
+});
+
+// A stopped turn's record can end it before it holds the agent's message: the journal line refers to words the record
+// lacks, the fold settles it (the record ended the turn too) and draws that line as "not here" until the host writes it
+// again with what the runtime drew (`@@@journal-fill`). The runtime's copy stays drawn until then, or the reply is
+// swapped for that line and back.
+describe('a turn the runtime let go of whose journal line the record does not hold yet', () => {
+  const stopped = (n: number): TranscriptTurn => ({ ...turn(n, true), outcome: { kind: 'cancelled' } } as TranscriptTurn);
+  /** Turn `n`'s line as the host writes it: the agent's message a reference into the record (`final`: nothing will fill it). */
+  const referring = (n: number, final = false): TranscriptTurn => {
+    const drawn = stopped(n);
+    const [asked, said] = drawn.items;
+    const items = [{ o: asked }, { r: `message:msg-${n}`, t: 'text', len: (said as { text: string }).text.length, ...(final ? { final: true } : {}), s: shellOf(said!) }];
+    return decodeJournalTurn({ ...drawn, items })!;
+  };
+  /** The agent's record of a stopped turn, as it writes it on a stop: the person's message, then the stop, not the reply. */
+  const recorded = (n: number): RecordEntry[] => {
+    const at = stopped(n).startedAt!;
+    return [{ key: `rec-${n}:user`, at, turn: `rec-${n}`, event: { kind: 'message', messageId: `u-${n}`, role: 'user', text: `Reply with exactly: R-${n}` } },
+      { key: `rec-${n}:end`, at: at + 5_000, boundary: { kind: 'turn_aborted' } }] as RecordEntry[];
+  };
+  const shown = async (timeline: SessionTimeline) => (await timeline.getSnapshot({ limit: 50 })).turns.map((one) => [one.id,
+    one.items.map((item) => item.kind === 'message' ? item.text : item.kind === 'session-notice' ? `[${item.code}]` : item.kind)]);
+
+  async function stoppedTurn(final: boolean, record = fedRecord(), written: RecordEntry[] = recorded(2)) {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await createSessionTimeline(record, {
+      sessionId: 'S', newEpoch: () => 'e', journal, journalPrimary: true,
+      turnStore: memoryStore(), reopen: () => ({ source: emptyRecordSource({ harness: 'codex', providerSessionId: 'S', roots: [] }), journal }),
+    });
+    disposers.push(() => timeline.dispose());
+    await settle();
+    timeline.syncActiveTurn(turn(2, false));
+    timeline.syncActiveTurn(null);
+    for (const entry of written) record.append(entry);
+    journal.append(referring(2, final));
+    await timeline.catchUp?.();
+    await settle();
+    return { timeline, journal, record };
+  }
+
+  it('draws the runtime\'s reply until the line is filled, then the line, never the "not here" line in between', async () => {
+    const { timeline, journal } = await stoppedTurn(false);
+    expect(timeline.journalMissing?.()).toEqual([{ line: `S:source:ref-2@${T0 + 2 * 60_000}`, refs: ['message:msg-2/text'] }]);
+    expect(await shown(timeline)).toEqual([
+      ['S:source:ref-1', ['Reply with exactly: R-1', 'R-1']],
+      ['S:source:ref-2', ['Reply with exactly: R-2', 'R-2']],
+    ]);
+    // The fill: the line written again with what was drawn. The journal draws it now, once.
+    journal.append(stopped(2));
+    await timeline.catchUp?.();
+    await settle();
+    expect(timeline.journalMissing?.()).toEqual([]);
+    expect(await shown(timeline)).toEqual([
+      ['S:source:ref-1', ['Reply with exactly: R-1', 'R-1']],
+      ['S:source:ref-2', ['Reply with exactly: R-2', 'R-2']],
+    ]);
+  });
+
+  it('lets the copy go when the line says nothing will fill its reference, and draws the "not here" line', async () => {
+    const { timeline } = await stoppedTurn(true);
+    expect(timeline.journalMissing?.()).toEqual([]);
+    expect(await shown(timeline)).toEqual([
+      ['S:source:ref-1', ['Reply with exactly: R-1', 'R-1']],
+      ['S:source:ref-2', ['Reply with exactly: R-2', '[transcript-entry-missing]']],
+    ]);
+  });
+  it('draws the runtime\'s reply while the record has not caught up with the turn, then the record\'s, never the turn without it', async () => {
+    // The record is late: it holds the person's message, not the reply, and has not ended the turn.
+    const [asked] = recorded(2);
+    const { timeline, record } = await stoppedTurn(false, fedRecord(), [asked!]);
+    expect(timeline.journalMissing?.()).toEqual([]);
+    expect(await shown(timeline)).toEqual([
+      ['S:source:ref-1', ['Reply with exactly: R-1', 'R-1']],
+      ['S:source:ref-2', ['Reply with exactly: R-2', 'R-2']],
+    ]);
+    // The record catches up: the reply, then the stop. The line is drawn whole from it now, once.
+    record.append({ key: 'rec-2:said', at: T0 + 2 * 60_000 + 1_000, event: { kind: 'message', messageId: 'msg-2', role: 'assistant', text: 'R-2' } } as RecordEntry);
+    record.append(recorded(2)[1]!);
+    await timeline.catchUp?.();
+    await settle();
+    expect(timeline.journalMissing?.()).toEqual([]);
+    expect(await shown(timeline)).toEqual([
+      ['S:source:ref-1', ['Reply with exactly: R-1', 'R-1']],
+      ['S:source:ref-2', ['Reply with exactly: R-2', 'R-2']],
+    ]);
+  });
+  it('draws the copy in its line\'s place when the next turn comes before the line is whole', async () => {
+    const { timeline, journal } = await stoppedTurn(false);
+    // The person sends again: turn 3 runs, ends and is journaled whole while turn 2's line still lacks its reply.
+    timeline.syncActiveTurn(turn(3, false));
+    await settle();
+    expect((await shown(timeline)).map(([id]) => id)).toEqual(['S:source:ref-1', 'S:source:ref-2', 'S:source:ref-3']);
+    timeline.syncActiveTurn(null);
+    journal.append(turn(3, true));
+    await timeline.catchUp?.();
+    await settle();
+    expect(await shown(timeline)).toEqual([
+      ['S:source:ref-1', ['Reply with exactly: R-1', 'R-1']],
+      ['S:source:ref-2', ['Reply with exactly: R-2', 'R-2']],
+      ['S:source:ref-3', ['Reply with exactly: R-3', 'R-3']],
+    ]);
+  });
 });

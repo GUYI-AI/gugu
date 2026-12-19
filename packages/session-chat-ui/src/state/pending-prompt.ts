@@ -41,6 +41,23 @@ export function inputShown(input: string | Pick<PendingPrompt, 'id' | 'text' | '
   return turns.some(turn => turn.items.some(item => showsInput(item, input)));
 }
 
+/**
+ * Whether the timeline has taken a sent input over from the page's copy (`PendingPrompt`): a turn of the agent shows it
+ * (the one running, or one that ran), or its own insert turn shows it where no run follows (failed, unknown, held for
+ * the person's choice). Shown in its insert turn on its way, it is not yet: the copy still draws the process row of the
+ * turn it starts (`activeTurnWithPending` draws only that row then), until the agent's turn takes over. Dropped on the
+ * insert alone, that row went for a frame and came back with the turn.
+ */
+export function inputTakenOver(input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>, turns: readonly TranscriptTurn[]): boolean {
+  const id = typeof input === 'string' ? input : input.id;
+  return turns.some(turn => turn.items.some(item => showsInput(item, input) && item.kind === 'message'
+    && (turn.id !== insertTurnId(id) || noRunFollows(item._meta?.[DELIVERY_META] as InsertDelivery | undefined))));
+}
+
+function noRunFollows(delivery: InsertDelivery | undefined): boolean {
+  return delivery?.state === 'failed' || delivery?.state === 'unknown' || delivery?.state === 'awaiting-choice';
+}
+
 function showsInput(item: TranscriptTurn['items'][number], input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
   const { id, text } = typeof input === 'string' ? { id: input, text: '' } : { id: input.id, text: input.received ? input.text : '' };
   return item.kind === 'message' && item.role === 'user'

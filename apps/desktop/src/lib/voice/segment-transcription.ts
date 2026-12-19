@@ -3,7 +3,7 @@ import type { TranscriptionLanguage } from './voice-language'
 
 const ROUTE = '/v1/audio/transcriptions'
 const MODEL = 'gpt-transcribe'
-const UPLOAD_LIMIT_MS = 15000
+const UPLOAD_TIMEOUT_MS = 15000
 export const BYTES_PER_SECOND = 24000 * 2
 
 /** PCM16 mono WAV. */
@@ -68,7 +68,7 @@ export function segmentTranscriber(userId: string | undefined, { languages = [] 
     if (before) body.set('prompt', `Previous text: ${before}`)
     const upload = new AbortController()
     const abort = () => upload.abort()
-    const timer = setTimeout(abort, UPLOAD_LIMIT_MS)
+    const timer = setTimeout(abort, UPLOAD_TIMEOUT_MS)
     if (signal.aborted) abort()
     signal.addEventListener('abort', abort, { once: true })
     try {

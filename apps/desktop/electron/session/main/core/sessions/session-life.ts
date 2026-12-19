@@ -1,4 +1,4 @@
-import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
+import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
@@ -226,6 +226,15 @@ export class SessionLife {
   private readonly reconcileAgain = new Set<string>();
   /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
   private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
+  /**
+   * @@@restart-gate Every start that retries a failed start (its backoff ran out, the backend came back, the workspace it
+   * failed on mounted) waits here and at most RESTART_CONCURRENCY of them are starting at once on this host. 12-19: the
+   * backend came back and eight failed sessions started in the same 1.7 s; all eight called the model at once and got 429.
+   */
+  private readonly restartWaiting = new Set<string>();
+  private readonly restartStarting = new Set<string>();
+  /** A failed start's next retry (retryBackoffMs of its consecutive start failures); a run that comes up resets it. */
+  private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> }>();
   private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -406,6 +415,10 @@ export class SessionLife {
     this.account = null;
     this.identityMigrationPause = null;
     this.entries.clear();
+    // The old account's failed starts go with it: no retry timer of theirs may fire into the next account.
+    for (const sessionId of [...this.startRetries.keys()]) this.dropStartRetry(sessionId);
+    this.restartWaiting.clear();
+    this.restartStarting.clear();
   }
 
   private async enter(userId: string): Promise<void> {
@@ -584,12 +597,11 @@ export class SessionLife {
 
   /** The backend is back: every session a start failure left holding rows starts again; `before` runs first for each. */
   startAfterOutage(before: (sessionId: string) => void): readonly string[] {
-    if (this.account === null || this.leaving || this.quitting) return [];
     const started: string[] = [];
-    for (const [sessionId, entry] of this.entries) {
-      if (!shouldStartAfterOutage(entry.life, this.ports.store(sessionId).pending(sessionId))) continue;
+    for (const sessionId of this.entries.keys()) {
+      if (!this.mayRestart(sessionId)) continue;
       before(sessionId);
-      this.send(sessionId, { k: 'start', origin: 'retry' });
+      this.restartFailedStart(sessionId);
       started.push(sessionId);
     }
     return started;
@@ -597,12 +609,65 @@ export class SessionLife {
 
   /** What one session's start failed for at `stage` is there again (its workspace mounts): it starts again, as after an outage. */
   startAfterRepair(sessionId: string, stage: StageName): boolean {
-    if (this.account === null || this.leaving || this.quitting) return false;
     const { life } = this.entry(sessionId);
     if (life.kind !== 'failed' || life.hold.reason !== 'start-failed' || life.hold.stage !== stage) return false;
-    if (!shouldStartAfterOutage(life, this.ports.store(sessionId).pending(sessionId))) return false;
-    this.send(sessionId, { k: 'start', origin: 'retry' });
+    if (!this.mayRestart(sessionId)) return false;
+    this.restartFailedStart(sessionId);
     return true;
+  }
+
+  private mayRestart(sessionId: string): boolean {
+    if (this.account === null || this.leaving || this.quitting) return false;
+    const entry = this.entries.get(sessionId);
+    return !!entry && shouldStartAfterOutage(entry.life, this.ports.store(sessionId).pending(sessionId));
+  }
+
+  /** The one way a failed start starts again: through the restart gate, in the order asked. */
+  private restartFailedStart(sessionId: string): void {
+    const retry = this.startRetries.get(sessionId);
+    if (retry) clearTimeout(retry.timer);
+    this.restartWaiting.add(sessionId);
+    this.pumpRestarts();
+  }
+
+  private pumpRestarts(): void {
+    for (const sessionId of this.restartWaiting) {
+      if (this.restartStarting.size >= RESTART_CONCURRENCY) return;
+      this.restartWaiting.delete(sessionId);
+      // Asked while it failed; by its turn it may have started some other way, been stopped or signed out.
+      if (!this.mayRestart(sessionId)) continue;
+      this.ports.logger.info('session-life: restarting a failed start', { sessionId, starting: this.restartStarting.size, waiting: this.restartWaiting.size });
+      this.send(sessionId, { k: 'start', origin: 'retry' });
+      if (this.entries.get(sessionId)?.life.kind === 'starting') this.restartStarting.add(sessionId);
+    }
+  }
+
+  /** A start failed for a passing reason and its rows still wait: start it again after its backoff. */
+  private scheduleStartRetry(sessionId: string): void {
+    const previous = this.startRetries.get(sessionId);
+    if (previous) clearTimeout(previous.timer);
+    const failures = (previous?.failures ?? 0) + 1;
+    const delayMs = retryBackoffMs(failures);
+    const timer = setTimeout(() => {
+      if (this.startRetries.get(sessionId)?.timer === timer && this.mayRestart(sessionId)) this.restartFailedStart(sessionId);
+    }, delayMs);
+    timer.unref?.();
+    this.startRetries.set(sessionId, { failures, timer });
+    this.ports.logger.info('session-life: start retry scheduled', { sessionId, failures, delayMs });
+  }
+
+  /** A session that came up or went away has no failed start left to retry. */
+  private dropStartRetry(sessionId: string): void {
+    const retry = this.startRetries.get(sessionId);
+    if (retry) { clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
+  }
+
+  /** After each committed transition: the restart gate's slots and a failed start's retry follow the session's life. */
+  private followRestart(sessionId: string, previous: Life, life: Life): void {
+    if (life.kind === previous.kind) return;
+    if (life.kind === 'ready') this.dropStartRetry(sessionId);
+    if (life.kind === 'failed' && this.mayRestart(sessionId)) this.scheduleStartRetry(sessionId);
+    if (life.kind !== 'starting' && this.restartStarting.delete(sessionId)) this.pumpRestarts();
   }
 
   /**
@@ -918,6 +983,7 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
+    this.followRestart(sessionId, previous, life);
     const busy = life.kind === 'ready' && life.agent === 'busy';
     if (!busy) entry.busyTurn = undefined;
     const retiredRetries = !busy && retireInsertCancellations(entry);
@@ -935,6 +1001,7 @@ export class SessionLife {
     if (removed) {
       this.settleStartWaiters(sessionId, hydrateLife({ archived: true, hold: null }));
       oldRun?.unlisten?.();
+      this.dropStartRetry(sessionId);
       this.ports.store(sessionId).remove(sessionId);
       this.entries.delete(sessionId);
       this.ports.removed(sessionId);
@@ -1203,6 +1270,13 @@ function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage
 }
 
 function assertNever(value: never): never { throw new Error(`Unhandled lifecycle effect: ${String(value)}`); }
+
+/**
+ * How many failed starts may be starting again at once on one host (@@@restart-gate). A slot frees when the start ends, not
+ * on a clock: 12-19 on a Linux desktop, 8 restarts after a backend outage came up over 5.5 s with 2, where without the gate
+ * all of them started within 25 ms.
+ */
+const RESTART_CONCURRENCY = 2;
 
 const ABORTED = Symbol('aborted');
 /**

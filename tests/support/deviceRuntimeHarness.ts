@@ -134,7 +134,7 @@ export class MemoryHeartbeatClient implements DeviceHeartbeatTableClient {
           const error = this.errorMessage ? { message: this.errorMessage } : null
           if (!error && value.status === 'offline') this.offlineUpdates.push({ deviceId, value: { ...value, status: 'offline' } })
           return Object.assign(Promise.resolve({ error }), {
-            select: async () => ({ error, data: error ? null : [{ runtimes: [] }] }),
+            not: async () => ({ error, count: error ? null : 1 }),
           })
         },
       }),

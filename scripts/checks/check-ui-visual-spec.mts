@@ -83,9 +83,10 @@ const OFF_LADDER_FONT_SIZE_LITERAL =
 // @@@type-custom-prop (Refs #6104) — 上面那组正则只看得见**组件里写死的字号**,看不见**自定义属性声明**本身:
 // token 才是字号的出处,闸开在消费点、不开在出处,等于只挡得住抄得笨的那一半。
 // ⇒ 任何 `--font-*` / `--text-*` 声明成旧字阶的值或半像素,一处都判红。
-// 唯一的例外按**名字**:`--text-code`(13)是等宽那一面自己的档(「你会敲进去的东西」),不是正文字阶的一级。
+// 例外只按**名字**:`--text-code`(13)是等宽那一面自己的档(「你会敲进去的东西」),不是正文字阶的一级;
+// `--font-phone-drawer-*` 是手机紧凑抽屉自己的字号(tokens.css @@@phone-drawer),设计稿逐屏批准过,只在那几张抽屉里用。
 // ❌ 别改成「按文件豁免 tokens.css」:那是全仓最该被盯住的一个文件。
-const OFF_LADDER_CUSTOM_PROPERTY = /--(?!text-code:)(?:font|text)[A-Za-z0-9-]*:\s*(?:1[1357]|\d+\.5)px(?![0-9.])/g
+const OFF_LADDER_CUSTOM_PROPERTY = /--(?!text-code:|font-phone-drawer-(?:title|field|action|status|fine):)(?:font|text)[A-Za-z0-9-]*:\s*(?:1[1357]|\d+\.5)px(?![0-9.])/g
 
 function bannedTypeHits(files: string[]): BannedTypeHit[] {
   const hits: BannedTypeHit[] = []

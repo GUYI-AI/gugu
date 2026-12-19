@@ -72,14 +72,14 @@ export type PublishedDeviceRows = Map<string, { registration: string; sessionDig
 
 type DevicePresenceResult = {
   error: { message: string } | null
-  data?: { runtimes: string[] | null }[] | null
+  count?: number | null
 }
 
 export interface DeviceRowClient extends DeviceRegistrationClient {
   from(table: 'gugu_devices'): {
-    update(value: { status: 'online'; last_seen_at: string; updated_at: string; session_digest?: unknown[] }): {
+    update(value: { status: 'online'; last_seen_at: string; updated_at: string; session_digest?: unknown[] }, options: { count: 'exact' }): {
       eq(column: 'device_id', value: string): {
-        select(columns: 'runtimes:capabilities->runtimes'): AbortablePromiseLike<DevicePresenceResult>
+        not(column: 'capabilities->>runtimes', operator: 'is', value: null): AbortablePromiseLike<DevicePresenceResult>
       }
     }
   }
@@ -110,14 +110,17 @@ export async function publishDeviceRow(
         updated_at: options.nowIso,
         ...(digest !== undefined && sessionDigest !== last.sessionDigest ? { session_digest: digest } : {}),
       }
-      const request = client.from('gugu_devices').update(presence).eq('device_id', input.device_id).select('runtimes:capabilities->runtimes')
-      const { data, error } = await (options.signal ? withAbortSignal(request, options.signal) : request)
+      // The row counts only while its capabilities still list runtimes; the count comes back without reading the row.
+      const request = client.from('gugu_devices').update(presence, { count: 'exact' }).eq('device_id', input.device_id)
+        .not('capabilities->>runtimes', 'is', null)
+      const { count, error } = await (options.signal ? withAbortSignal(request, options.signal) : request)
       if (error) throw new Error(error.message)
-      if (data?.[0]?.runtimes != null) {
+      if (count == null) throw new Error('device presence update returned no row count')
+      if (count > 0) {
         published.set(input.device_id, { registration, sessionDigest: sessionDigest ?? last.sessionDigest })
         return
       }
-      if (Array.isArray(data) && data.length === 0) log.warn({ device: input.device_id.slice(-8) }, 'device presence update affected 0 rows')
+      log.warn({ device: input.device_id.slice(-8) }, 'device presence update found no row with runtimes; registering in full')
     }
     await registerGuguDevice(client, input, options)
     published.set(input.device_id, { registration, sessionDigest })
