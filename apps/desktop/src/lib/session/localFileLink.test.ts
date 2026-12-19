@@ -22,11 +22,12 @@ it('shows the path a file: link names on this computer, whoever sent the message
   expect(followMessageLink('file://localhost/Applications/')).toBe(true)
   expect(followMessageLink('file:///C:/Users/me/a%20b.txt')).toBe(true)
   await vi.waitFor(() => expect(openIn).toHaveBeenCalledTimes(3))
-  expect(openIn.mock.calls).toEqual([
-    [{ app: 'finder', path: '/Users/Shared' }],
-    [{ app: 'finder', path: '/Applications' }],
-    [{ app: 'finder', path: 'C:/Users/me/a b.txt' }],
-  ])
+  // Each opens on its own: the order they reach main is not the order they were clicked in.
+  expect(openIn.mock.calls.map(([asked]) => asked)).toEqual(expect.arrayContaining([
+    { app: 'finder', path: '/Users/Shared' },
+    { app: 'finder', path: '/Applications' },
+    { app: 'finder', path: 'C:/Users/me/a b.txt' },
+  ]))
   expect(extensionsOpenLink).not.toHaveBeenCalled()
   expect(notify).not.toHaveBeenCalled()
 })

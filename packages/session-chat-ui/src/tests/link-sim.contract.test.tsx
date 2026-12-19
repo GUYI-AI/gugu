@@ -241,7 +241,7 @@ describe('link-sim', () => {
       expect(byId.get(id)?.anchors, `${id} should be an anchor`).toBe(1)
       expect(byId.get(id)?.classification, `${id} is not a working-copy path`).toBe('external')
     }
-    expect(opened.some((o) => o.path.includes('gugu-linktest-home/b.md') || o.path.includes('a,b.md'))).toBe(false)
+    expect(opened.some((o) => o.path.includes('逐条回放') || o.path.includes('a,b.md'))).toBe(false)
   })
 
   it('says a link whose address the sanitizer removed cannot be opened, instead of dropping its click', async () => {
