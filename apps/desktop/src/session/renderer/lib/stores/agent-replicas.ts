@@ -50,8 +50,6 @@ export const managementAgent = replica({
   ...ofMachine,
   read: (_owner, machine: Machine, id: string) => rpcOn(machine).agents.getManagement(id) as Promise<AgentPayload | null>,
   retry: RETRIES,
-  // One entry per Agent looked at: an unshown one goes.
-  keep: 5 * 60_000,
 });
 
 export const agentMetadata = replica({
@@ -59,8 +57,6 @@ export const agentMetadata = replica({
   ...ofMachine,
   read: (_owner, machine: Machine, id: string) => rpcOn(machine).agents.get(id) as Promise<AgentPayload | null>,
   fresh: 5 * 60_000,
-  // One entry per Agent looked at: an unshown one goes.
-  keep: 5 * 60_000,
 });
 
 /** This computer's icon table (the machine is always null: the tag's machine-first rule refreshes it with this computer's family). */

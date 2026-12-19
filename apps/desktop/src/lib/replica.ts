@@ -83,9 +83,9 @@ type Definition<A extends unknown[], V> = {
   fresh?: number
   /**
    * How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity), so what opens again
-   * draws its value at once. A model with an entry per thing looked at (an App's listing, an Agent) sets a finite one: its
-   * entries grow with browsing. A function decides per entry: an entry keyed by free text (a search typed) is never asked
-   * again, so it is kept briefly while the rest stay.
+   * draws its value at once: an entry that went is read again from nothing, and its surface shows its reading state first
+   * (an App's details showed 「正在读取应用」 for a few frames). A function decides per entry: an entry keyed by free
+   * text (a search typed) is never asked again, so it is kept briefly while the rest stay.
    */
   keep?: number | ((...args: Later<A>) => number)
   /**

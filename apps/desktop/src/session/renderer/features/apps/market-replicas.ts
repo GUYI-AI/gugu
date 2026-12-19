@@ -143,8 +143,6 @@ export const marketListing = replica({
   },
   // A version's listing never changes.
   fresh: Infinity,
-  // One entry per App and version looked at: an unshown one goes.
-  keep: 5 * 60_000,
 });
 
 export const marketVersionHistory = replica({
@@ -154,8 +152,6 @@ export const marketVersionHistory = replica({
   read: async (_owner: string, hostKey: string, appId: string): Promise<MarketVersionHistoryEntry[]> =>
     unwrap(await marketApiOf(hostKey).marketHistory({ extensionId: appId }), 'history'),
   fresh: Infinity,
-  // One entry per App looked at: an unshown one goes.
-  keep: 5 * 60_000,
   // A transient failure is read again before it is said.
   retry: 3,
 });
