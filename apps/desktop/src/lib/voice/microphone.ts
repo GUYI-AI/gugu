@@ -15,7 +15,7 @@ export async function captureMicrophone(signal: AbortSignal, audio: (pcm: Uint8A
     if (context && context.state !== 'closed') await context.close()
   }
   try {
-    context = new AudioContext()
+    context = new AudioContext({ sampleRate: 24000 })
     await context.audioWorklet.addModule(new URL('./pcm-worklet.mjs', import.meta.url).href)
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
     worklet = new AudioWorkletNode(context, 'gugu-dictation-pcm')
