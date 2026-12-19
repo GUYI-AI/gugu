@@ -11,11 +11,14 @@ const over = (limit?: number) => new AttachmentsError('upload', 413, 'too_large'
 it('a refused send names the limit the server gave, and says only that it was too large when none was given', () => {
   expect(chatSendFailureReason(over(268435456), t)).toBe('文件超过上限 256 MB，请缩小后重新发送')
   expect(chatSendFailureReason(over(), t)).toBe(t('composer.failureReason.tooLarge'))
-  expect(attachmentSizeLimit(over(1024 ** 3))).toBe('1.0 GB')
+  expect(attachmentSizeLimit(over(1024 ** 3))).toBe('1 GB')
+  // Rounded down, never up: just under 256 MB is not said to be 256 MB.
+  expect(attachmentSizeLimit(over(268435456 - 1))).toBe('255.9 MB')
+  expect(attachmentSizeLimit(over(1.55 * 1024 ** 3))).toBe('1.5 GB')
   expect(attachmentSizeLimit(new AttachmentsError('upload', 409, 'conflict', 'x'))).toBeNull()
 })
 
-it('reads limit_bytes from the server\'s 413, and a plan smaller than the file carries its own maximum', async () => {
+it('reads limit_bytes from the server\'s 413; a plan smaller than the file names no limit (its max_bytes is no product limit)', async () => {
   const refused = vi.fn<typeof globalThis.fetch>(async () => Response.json(
     { error: 'too_large', message: 'File exceeds configured upload size of 268435456 bytes', limit_bytes: 268435456 }, { status: 413 }))
   const endpoint = (fetch: typeof globalThis.fetch): AttachmentsEndpoint => ({ supabaseUrl: 'https://signer.invalid', anonKey: 'k', token: 't', fetch })
@@ -23,5 +26,7 @@ it('reads limit_bytes from the server\'s 413, and a plan smaller than the file c
   const scope = { chat_id: 'chat', as: 'me', request_id: 'r' }
   await expect(declareAttachment(endpoint(refused), file, scope)).rejects.toMatchObject({ status: 413, code: 'too_large', limitBytes: 268435456 })
   const small = vi.fn<typeof globalThis.fetch>(async () => Response.json({ url: 'https://storage.invalid/o', fields: {}, max_bytes: 4, staging_key: 'staging/me/x' }))
-  await expect(declareAttachment(endpoint(small), file, scope)).rejects.toMatchObject({ status: 413, code: 'too_large', limitBytes: 4 })
+  const local = await declareAttachment(endpoint(small), file, scope).catch((error: unknown) => error)
+  expect(local).toMatchObject({ status: 413, code: 'too_large' })
+  expect(attachmentSizeLimit(local)).toBeNull()
 })

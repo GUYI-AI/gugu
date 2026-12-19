@@ -15,7 +15,6 @@ import type { FileKeep } from '../shared/fileStorage'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import { blobSha256, fileSha256 } from '../shared/fileDigest'
 import { resolveAttachmentMimeType } from '../shared/imageMime.mjs'
-import { formatBytes } from './serverMachineHealth'
 
 type AttachmentByteProgress = { loaded: number; total?: number }
 export type AttachmentUploadTransport = (url: string, init: {
@@ -96,7 +95,7 @@ export class AttachmentsError extends Error {
    */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
   /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
-  /** `limitBytes`: only on too_large — the size limit it hit, as the server names it (`limit_bytes`) or the plan's maximum. */
+  /** `limitBytes`: only on a server's too_large — the size limit it hit, as the server names it (`limit_bytes`). */
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
     readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
@@ -135,7 +134,7 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
         typeof said.message === 'string' ? said.message : `HTTP ${response.status} ${text.slice(0, 200)}`,
         typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined,
         typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined,
-        typeof said.limit_bytes === 'number' ? said.limit_bytes : undefined)
+        Number.isSafeInteger(said.limit_bytes) && (said.limit_bytes as number) > 0 ? said.limit_bytes as number : undefined)
     }
     return json
   }
@@ -495,13 +494,19 @@ export type AttachmentUploadPlan = { expires_at?: string; url: string; fields: R
 /** A permit for the final object (asked with sha256), as opposed to a legacy staging copy. */
 const isDirectKey = (key: string | undefined) => !!key?.startsWith('direct/')
 
+// No limitBytes: a plan's max_bytes is the declared size (a direct permit) or a storage ceiling, not the product's limit.
 function requireUploadSize(size: number, maximum: number, name = 'file'): void {
-  if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`, undefined, undefined, undefined, maximum)
+  if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`)
 }
 
-/** The size limit a too-large refusal hit, for people (`256 MB`): the server's own number, never one the client assumes. */
+/**
+ * The size limit a too-large refusal hit, for people (`256 MB`, `1.5 GB`): the server's own number, never one the client
+ * assumes. Rounded down to one decimal, so the limit is never said to be larger than it is.
+ */
 export function attachmentSizeLimit(error: unknown): string | null {
-  return error instanceof AttachmentsError && error.limitBytes !== undefined ? formatBytes(error.limitBytes) : null
+  if (!(error instanceof AttachmentsError) || error.limitBytes === undefined) return null
+  const [unit, size] = error.limitBytes >= 1024 ** 3 ? ['GB', 1024 ** 3] : error.limitBytes >= 1024 ** 2 ? ['MB', 1024 ** 2] : ['KB', 1024]
+  return `${Math.floor(error.limitBytes / size * 10) / 10} ${unit}`
 }
 
 /** One upload under a plan the server already gave; signing remains server-side. */
