@@ -33,7 +33,7 @@ import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark
 import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
-import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
+import { useWelcomeSuggestions } from './welcome-suggestions';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
 import {
@@ -111,11 +111,6 @@ import type { SessionMessageKey } from '@renderer/localization/messages';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { ComposerForStore } from './acp-composer-for-store';
 import { declaredMessageKey } from '@renderer/localization/declared-message-key';
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-/** 空态最多摆几个建议芯片 —— 再多就成了一堵墙,而空态要的是「开个头」。 */
-const WELCOME_SUGGESTION_LIMIT = 3;
 
 // ── AcpChatPanel ──────────────────────────────────────────────────────────────
 //
@@ -588,22 +583,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     });
   }, []);
 
-  // 空态建议芯片的内容来自**用户自己的提示词库** —— 不是编出来的占位文案。
-  // 库为空时 `suggestions` 为空数组,ThreadWelcome 直接不渲染建议区;库还没读到时是 undefined(不知道 ≠ 没有),
-  // 空态等它读到再整块画出来。读失败也算知道了:没有建议。
-  const { value: promptLibrary, hasData: promptLibraryRead, error: promptLibraryError } = usePromptLibrary();
-  const promptLibraryKnown = promptLibraryRead || Boolean(promptLibraryError);
-  const welcomeSuggestions = useMemo<ThreadSuggestion[] | undefined>(
-    () =>
-      promptLibraryKnown
-        ? promptLibrary.slice(0, WELCOME_SUGGESTION_LIMIT).map((prompt) => ({
-            id: prompt.id,
-            title: prompt.title,
-            prompt: prompt.prompt,
-          }))
-        : undefined,
-    [promptLibrary, promptLibraryKnown]
-  );
+  const welcomeSuggestions = useWelcomeSuggestions();
   const hero = useSessionHeroCopy(sessionStore?.data);
   const handleSelectSuggestion = useCallback(
     (suggestion: ThreadSuggestion) => {

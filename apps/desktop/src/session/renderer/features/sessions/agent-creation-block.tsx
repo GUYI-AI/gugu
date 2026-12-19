@@ -19,7 +19,7 @@ import { readComposerVerbChat } from '@/lib/composerVerbBridge';
 import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
-import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
+import { agentFolderPlaces, agentHasFolder, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
@@ -85,11 +85,12 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     (mount) => available(mount) && !unavailable.some((failed) => sameFolder(failed, mount)));
   // Another computer's mount waits for the roster: outside a group it says which mounts are mine (places), in one whether they can be used.
   const waitingForDevices = mounts.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
-  // Whether the agent gets a folder: the picked one, else whether there is a default. Known from the mounts (a read-model
-  // snapshot), this computer and, for another computer's mount, the roster; the memory only ranks them, and the opened
-  // workspace is needed only to send (pending below). undefined = not known yet.
-  const placesKnown = mountsReading.state !== 'unknown' && Boolean(localDeviceId) && !waitingForDevices;
-  const hasFolder = selection ? Boolean(selection.folder) : placesKnown ? Boolean(defaultPlace) : undefined;
+  // The starters follow it; the opened workspace is needed only to send (pending below).
+  const hasFolder = agentHasFolder({
+    picked: selection ? Boolean(selection.folder) : undefined, defaultPlace,
+    mounts: mountsReading.state === 'unknown' ? undefined : mounts, thisComputer: localDeviceId ?? undefined,
+    rosterRead: remoteHostsStore.hasReadDevices,
+  });
   const waiting = !selection && (memory.state === 'unknown' || !localDeviceId || mountsReading.state === 'unknown' || waitingForDevices);
   const readFailed = !selection && Boolean(refreshFailure(memory) || refreshFailure(mountsReading));
   const missing = !chatId && !selection && !defaultPlace && Boolean(remembered && mounts.some(mount => sameFolder(mount, remembered)) && !ownedIds.includes(remembered.deviceId));

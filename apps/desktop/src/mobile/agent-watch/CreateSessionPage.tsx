@@ -180,7 +180,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
   // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows)
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
