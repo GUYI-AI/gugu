@@ -86,7 +86,9 @@ describe('read receipt list', () => {
     panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!.click();
     const card = () => document.querySelector<HTMLElement>('[data-testid="profile-card"]');
     await until('the card opened', () => !!card());
-    await until('the card placed', () => card()!.getBoundingClientRect().width > 0);
+    // Read once its open transition is over: two polls apart, the same box.
+    let last = '';
+    await until('the card settled', () => { const was = last; last = JSON.stringify(card()!.getBoundingClientRect()); return last === was; });
     const placed = card()!.getBoundingClientRect().toJSON();
     // A real press: pointerdown, focus moving out of the list into the card, click; then typing.
     await userEvent.click(card()!.querySelector('input')!);
