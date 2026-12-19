@@ -31,6 +31,8 @@ import { ConversationDestination } from './ConversationDestination';
 import { UserMessageActions } from './UserMessageActions';
 import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 import { UserMessageEditor } from './UserMessageEditor';
+import { ConversationQuoteLine } from './ConversationQuoteLine';
+import { QUOTE_LINE_GAP, QUOTE_LINE_HEIGHT } from './conversation-quote-line';
 import { SentMessageBodies } from './SentMessageBodies';
 import { InputSendStatus } from './InputSendStatus';
 import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
@@ -55,7 +57,8 @@ type UserMessageCardProps = {
   vars: MessageVars;
   conversation?: boolean;
   sender?: () => string | null;
-  bubbleReference?: () => JSX.Element;
+  /** The message this bubble replies to (`MeasureCtx.quoteLine` holds its line). */
+  quoteItemId?: string;
 };
 
 function useUserMessageTextMount(
@@ -144,6 +147,7 @@ function useUserMessageContent(
   const sent = () => body()?.sent;
   const annotations = () => body()?.annotations;
   const stack = () => body()?.stack;
+  const quote = () => body()?.quote ?? null;
   // Attachments sit outside the card and do not count towards the folding threshold.
   const fullContentH = () => {
     const measured = body(), v = vars();
@@ -154,13 +158,13 @@ function useUserMessageContent(
     const current = body();
     return current ? blocksPlainText(current.parsed) : props.data.text;
   };
-  return { streaming, bodies, sent, stack, annotations, fullContentH, plainText };
+  return { streaming, bodies, sent, stack, quote, annotations, fullContentH, plainText };
 }
 
 function useUserMessageDimensions(
   props: UserMessageCardProps,
   { mCtx, layout, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
-  { stack, sent, annotations, fullContentH }: ReturnType<typeof useUserMessageContent>,
+  { stack, sent, quote, annotations, fullContentH }: ReturnType<typeof useUserMessageContent>,
   { edit }: ReturnType<typeof useUserMessageEditor>,
 ) {
   const destination = () => props.conversation && props.ctx.measureCtx ? conversationDestinationLayout(props.data, props.ctx.measureCtx(), innerWidth()) : null;
@@ -187,7 +191,7 @@ function useUserMessageDimensions(
     if (!isDoubleColumnLayout(layout())) return available;
     const s = stack() ?? sent();
     const notes = annotations();
-    return userPillWidth(available, s || notes ? Math.max(s?.width ?? 0, notes?.width ?? 0, destination()?.width ?? 0) : null, vars(), layout());
+    return userPillWidth(available, s || notes ? Math.max(s?.width ?? 0, notes?.width ?? 0, destination()?.width ?? 0, quote()?.width ?? 0) : null, vars(), layout());
   });
 
   const isExpanded = () => mCtx()?.expandedId === props.data.id;
@@ -317,7 +321,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
   const props = cardProps.message;
   const {
     setMenuRoot, setTextRoot, isExpanded, isOverflowing, isGenerating, plainText, destination, cardH,
-    vars, streaming, stack, bodies, sent, annotations, mCtx, innerWidth, showStop, commands, translate,
+    vars, streaming, stack, bodies, sent, annotations, quote, mCtx, innerWidth, showStop, commands, translate,
   } = cardProps.state;
   return (
     <div
@@ -330,8 +334,10 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
       style={userBubbleStyle(cardProps)}
     >
       <div class={srOnly} role="note" aria-label={plainText()} />
+      <Show when={props.quoteItemId ? quote() : null}>{line =>
+        <ConversationQuoteLine line={line()} itemId={props.quoteItemId!} mine={props.data.role !== 'assistant'} />}</Show>
       <div ref={setTextRoot} data-conversation-text={props.conversation ? props.data.id : undefined}
-        style={destination() ? { height: `${Math.max(0, cardH() - 2 * vars().userCardPadY - 2 * vars().cardBorder)}px`, overflow: 'hidden' } : undefined}>
+        style={destination() ? { height: `${Math.max(0, cardH() - 2 * vars().userCardPadY - 2 * vars().cardBorder - (quote() ? QUOTE_LINE_HEIGHT + QUOTE_LINE_GAP : 0))}px`, overflow: 'hidden' } : undefined}>
         <Show when={annotations()}>{notes => <div style={{ 'margin-bottom': stack() ? `${CITATION_GAP}px` : undefined }}>
           <MessageAnnotations annotations={props.data.annotations!} layout={notes()} />
         </div>}</Show>
@@ -344,12 +350,6 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
       <Show when={!isExpanded() && isOverflowing()}>
         <div class={cardFadeOverlay} style={destination() ? { bottom: `${destination()!.height + vars().userCardPadY}px` } : undefined} />
       </Show>
-      {/* The reply mark in the bubble's bottom-right corner, on the room its last line keeps (a chat bubble's place for it). */}
-      <Show when={props.bubbleReference}>{reference =>
-        <span data-bubble-reply-mark style={{ position: 'absolute', right: `${vars().userCardPadX}px`, display: 'inline-flex',
-          bottom: `${vars().userCardPadY + (destination()?.height ?? 0)}px`, height: `${mCtx()!.theme.fonts.body.lineHeight}px`, 'align-items': 'center' }}>
-          {reference()()}
-        </span>}</Show>
       <Show when={destination()}>{target => <ConversationDestination text={target().text} width={target().width} />}</Show>
       <Show when={showStop()}>
         <button

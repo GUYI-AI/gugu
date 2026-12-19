@@ -47,7 +47,9 @@ import { readWholeOpenedFile } from '@/components/session-watch/opened-output-op
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
 import { offerSentMessageSlot } from '@/components/chat/sentMessageSlots';
 import { safeFailureLine } from '@renderer/features/sessions/gugu-reason';
-import { ConversationSourcePopover } from './conversation-source-popover';
+import { useTranslation } from 'react-i18next';
+import { OneLineQuote } from '@/components/chat/OneLineQuote';
+import { quoteLineText } from '@/components/chat/quoteLineText';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -133,6 +135,17 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     return () => setTooltips(current => current.filter(entry => entry !== target));
   }, []);
 
+  // The line a reply's bubble opens with is the chat's one-line quote, its words written as every quoted line is.
+  const { t } = useTranslation('messaging');
+  const tRef = useRef(t);
+  tRef.current = t;
+  const quoteText = useCallback<NonNullable<ChatCommands['quoteLineText']>>(content => quoteLineText(tRef.current, { id: '', content }).text, []);
+  const [quoteLines, setQuoteLines] = useState<TranscriptQuoteLine[]>([]);
+  const onQuoteLineMount = useCallback<NonNullable<ChatCommands['onQuoteLineMount']>>(target => {
+    setQuoteLines(current => [...current, target]);
+    return () => setQuoteLines(current => current.filter(entry => entry !== target));
+  }, []);
+
   const [inputFailures, setInputFailures] = useState<TranscriptInputFailure[]>([]);
   const onInputSendFailureMount = useCallback<NonNullable<ChatCommands['onInputSendFailureMount']>>(target => {
     setInputFailures(current => [...current, target]);
@@ -197,7 +210,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
         composer: current.composer, composerPlacement: current.composerPlacement, contentOverlay: current.contentOverlay,
         stickToBottom: current.stickToBottom, padTop: current.padTop, embedded: current.embedded,
         class: current.class ? 'gg-scroll-top-fade ' + current.class : 'gg-scroll-top-fade', contentClass: current.contentClass,
-        commands: transcriptCommands({ popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, current.commands),
+        commands: transcriptCommands({ popupContainer, onTooltipMount, onQuoteLineMount, quoteLineText: quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, current.commands),
         onReachStart: current.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
         onAtBottomChange: current.onAtBottomChange ? bottom => propsRef.current.onAtBottomChange?.(bottom) : undefined,
         onActiveUserMessageVisibilityChange: current.onActiveUserMessageVisibilityChange
@@ -217,7 +230,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       viewRef.current = null;
       if (hadView) propsRef.current.onDisposed?.();
     };
-  }, [popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown]);
+  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown]);
 
   useLayoutEffect(() => {
     viewRef.current?.setShown(shown);
@@ -233,8 +246,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
-    viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
-  }, [popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
+    viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onQuoteLineMount, quoteLineText: quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
+  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -249,7 +262,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     ref,
     style: { height: '100%', ...props.style },
     className: props.className,
-  }), tooltips.map(renderTranscriptTooltip), inputFailures.map(entry =>
+  }), tooltips.map(renderTranscriptTooltip), quoteLines.map(renderTranscriptQuoteLine), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
       label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
@@ -261,7 +274,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
 type TranscriptTooltip = Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0];
 type TranscriptInputFailure = Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0];
-type TranscriptMountCommands = Pick<ChatCommands, 'popupContainer' | 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount' | 'onFileLinksShown'>;
+type TranscriptQuoteLine = Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0];
+type TranscriptMountCommands = Pick<ChatCommands, 'popupContainer' | 'onTooltipMount' | 'onQuoteLineMount' | 'quoteLineText' | 'onInputSendFailureMount' | 'onMessageBodyMount' | 'onFileLinksShown'>;
 
 function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
   return {
@@ -274,10 +288,14 @@ function transcriptCommands(mountCommands: TranscriptMountCommands, commands: Ch
 }
 
 function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
-  return createPortal(entry.onOpenOriginal ? createElement(ConversationSourcePopover,
-    { text: entry.text, head: entry.head, label: entry.originalLabel ?? entry.text, onOpenOriginal: entry.onOpenOriginal }) : createElement(Hint, { label: entry.text, side: 'top', children:
+  return createPortal(createElement(Hint, { label: entry.text, side: 'top', children:
     createElement('span', { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, entry.text),
   }), entry.root, String(index));
+}
+
+function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
+  return createPortal(createElement(OneLineQuote, { variant: 'inline', mine: entry.mine, sender: entry.sender, text: entry.text,
+    label: entry.label, onOpen: entry.onOpen }), entry.root, `quote-${index}`);
 }
 
 // Re-export imperative types so consumers don't need to import from @gugu/session-chat-ui directly.

@@ -9,9 +9,10 @@ import type { ChatMessage } from '@session-chat/model';
 import { isMessageEditing, messageEditorMetrics } from './message-editor-metrics';
 import { inputSendStatusHeight } from './InputSendStatus';
 import { sentBodiesLayout } from './SentMessageBodies';
+import { quoteLineLayout, quoteLineRoom } from './conversation-quote-line';
 import {
   actionGap, attachStripHeight, effectiveMessageVars, messageAttachmentGap, userAvailableWidth, userInnerWidth,
-  userMessageActionsHeight, replyMarkRoom, type MessageVars,
+  userMessageActionsHeight, type MessageVars,
 } from './metrics';
 
 /** Both typed and delivered inputs use the same measured user-message body. */
@@ -46,14 +47,15 @@ export function userBubbleBody(item: ChatMessage, ctx: MeasureCtx, inner: number
   const sent = bodies?.length ? sentBodiesLayout(bodies, ctx, inner) : null;
   const annotations = !sent && item.annotations?.length ? annotationBodyLayout(item.annotations, ctx, inner) : null;
   const parsed = messageBlocks(item, ctx.caches);
-  const { blocks, extra } = replyMarkRoom(sent ? [] : parsed, ctx.replyMarkInBubble);
+  const blocks = sent ? [] : parsed;
   const stack = blocks.length ? layoutBlockStack(blocks, { ...ctx, width: inner }, { isCollapsed: ctx.isCollapsed }) : null;
   if (!sent && !stack && !annotations && !item.streaming) return null;
   const notes = annotations?.height ?? 0;
   const height = sent?.height ?? (stack || notes
     ? notes + (notes && stack?.height ? CITATION_GAP : 0) + (stack?.height ?? 0)
     : ctx.theme.fonts.body.lineHeight);
-  return { height: height + extra, sent, annotations, parsed, stack };
+  // The quote line sits above the words, inside the bubble (@@@conversation-quote-line).
+  return { height: height + quoteLineRoom(ctx), sent, annotations, parsed, stack, quote: quoteLineLayout(ctx, inner) };
 }
 
 export function estimateUserMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {
@@ -68,7 +70,7 @@ export function estimateUserMessage(item: ChatMessage, ctx: MeasureCtx, baseVars
     + (item.attachments?.length ? conversationDestinationLayout(item, ctx, userInnerWidth(available, vars))?.height ?? 0 : 0)
     + userMessageActionsHeight(vars, actionGap(ctx.theme.layout));
   const lines = Math.max(1, Math.ceil(item.text.length / 60));
-  const fullHeight = proseLinesHeight(lines, ctx.theme) + 2 * vars.userCardPadY + 2 * vars.cardBorder;
+  const fullHeight = proseLinesHeight(lines, ctx.theme) + quoteLineRoom(ctx) + 2 * vars.userCardPadY + 2 * vars.cardBorder;
   const cap = ctx.expandedId === item.id ? vars.expandedMaxH : vars.collapsedMaxH;
   return attachments + Math.min(fullHeight, cap) + (conversationDestinationLayout(item, ctx, userInnerWidth(available, vars))?.height ?? 0) + userMessageActionsHeight(vars, actionGap(ctx.theme.layout));
 }
