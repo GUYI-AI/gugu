@@ -804,6 +804,11 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       this.mainFrame = frame.id;
       this.captureDocument.id = frame.loaderId || 'uncommitted';
       await this.readHistory(wait);
+      // @@@load-before-frame-tree - Chrome can finish the first load between Page.enable and this frame tree: its
+      // frameStoppedLoading then arrives while the main frame is still unknown and is dropped, and the title stays the
+      // address read before the page had one. So read the title now. (The icons need no such read: a tab asks for them
+      // with announceFavicons when it starts listening.)
+      void this.readTitle();
     } catch (error) {
       if (this.standalone && this.watchSession === sessionId) {
         this.watchSession = null;

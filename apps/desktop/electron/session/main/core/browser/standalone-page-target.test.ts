@@ -30,6 +30,14 @@ async function fixture(replies: Record<string, (params: Record<string, unknown>,
   return { connection, target, event, settle, sentMethods };
 }
 
+describe('a standalone page: its title', () => {
+  it('reads the title of a page whose first load ended before the main frame was known, when no stop event is left to read it', async () => {
+    const f = await fixture({ 'Runtime.evaluate': () => ({ result: { value: 'Loaded' } }) });
+    await f.settle();
+    expect(f.target.getTitle()).toBe('Loaded');
+  });
+});
+
 describe('a standalone page: Chrome closes it', () => {
   it('tells when the page closes itself, as window.close() does, but not when Gugu closed it', async () => {
     const f = await fixture();

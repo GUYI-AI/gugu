@@ -81,6 +81,8 @@ async function recordedSum(command: StandaloneHostCommand): Promise<number | nul
 
 function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
+    // A Cancel during the histogram read has already fired: no abort event is left to wake the sleep.
+    if (signal?.aborted) { reject(signal.reason); return; }
     const done = () => { signal?.removeEventListener('abort', stop); resolve(); };
     const timer = setTimeout(done, ms);
     const stop = () => { clearTimeout(timer); reject(signal!.reason); };

@@ -13,6 +13,10 @@ import { appsService } from '../apps/apps-root';
  * (`program/lib/install-browser.mjs`, Computer Use 0.6.0): it pins each platform's archive by sha256 and checks it
  * before the folder is used. Gugu runs it on its own Node with the egress proxy, reads one JSON object per stdout line,
  * and never downloads Chrome itself.
+ * Before moving to a new Chrome for Testing build, run the standalone Chrome regressions with it by hand
+ * (`GUGU_TEST_CHROMIUM=<its chrome> pnpm exec vitest run --project session-main --no-file-parallelism` on
+ * standalone-profile.real-chrome.test.ts and standalone-ime.real-chrome.test.ts): CI runs them only on the build its
+ * Playwright image pins. The first pins the cookie key histogram (standalone-cookie-key.ts) that a new build may rename.
  */
 export const ENGINE_APP_ID = 'computer-use';
 const INSTALLER = ['program', 'lib', 'install-browser.mjs'];
