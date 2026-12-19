@@ -47,7 +47,8 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
+  // Inviting into a topic is not sharing the group: no link or code there.
+  const inviteLink = useMemo(() => topic ? null : groupInviteLinkFor(settings), [topic, settings])
   const reloadRequests = () => myAgentJoinRequests.refresh(chatId)
   const group = useMemo((): ContactUser[] | undefined => topic && [...snapshot.humans, ...snapshot.agents].flatMap((member) => {
     const identity = identitiesById[member.id]
@@ -124,8 +125,8 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         initialSelectedIds={initialSelectedIds}
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
         note={note}
-        actions={inviteLink && !topic ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
-        empty={inviteLink && !topic ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
+        actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
+        empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (
           <p role={error || !notice ? 'alert' : 'status'} className={error || !notice ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]' : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'}>{error ?? notice ?? requestsError}</p>
         ) : null}
