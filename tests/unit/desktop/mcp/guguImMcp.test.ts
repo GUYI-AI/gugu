@@ -574,10 +574,10 @@ describe('the gugu MCP server requires an explicit chat target', () => {
   })
   test('a public_id the agent cannot see fails at the tool boundary and says why', async () => {
     const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => {
-      throw new RpcHttpError(400, { detail: 'There is no chat 999999. — chat_not_readable' })
+      throw new RpcHttpError(400, { detail: 'You cannot read this chat: it does not exist, or you are not a member of it. — chat_not_readable' })
     })
     await expect(callTool('message_members', { chat_id: '999999' }, { restGet: vi.fn(async () => []), restRpc }))
-      .rejects.toThrow('There is no chat 999999.')
+      .rejects.toThrow('You cannot read this chat: it does not exist, or you are not a member of it.')
     expect(restRpc).toHaveBeenCalledTimes(1)
   })
   test('a correct UUID reaches the member lookup unchanged', async () => {

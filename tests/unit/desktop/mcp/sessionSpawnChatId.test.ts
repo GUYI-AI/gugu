@@ -17,8 +17,8 @@ const restGet = async (path: string) => { throw new Error(`unexpected read ${pat
 const restRpc = async (name: string, body: Record<string, unknown>) => {
   if (name === 'chat_facts') {
     if (body.p_chat_id === '229808') return [{ id: GROUP, kind: 'group', public_id: 229808 }]
-    // The database refuses a number no chat has (GCR01).
-    throw new RpcHttpError(400, { detail: `There is no chat ${String(body.p_chat_id)}. — chat_not_readable` })
+    // The database refuses a number no chat has (GCR01), in the words a chat the caller is not in gets.
+    throw new RpcHttpError(400, { detail: 'You cannot read this chat: it does not exist, or you are not a member of it. — chat_not_readable' })
   }
   if (name !== 'list_owner_groups_as') throw new Error(`unexpected rpc ${name}`)
   return [{ chat_id: GROUP, public_id: 229808, name: 'Team', member_count: 2, joined: true, agent_join_needs_approval: false }]
@@ -76,7 +76,7 @@ describe('session_spawn chat_id', () => {
     const { result, dispatched } = await spawn({ prompt: 'go', chat_id: '999999' })
     const answer = await result as { isError?: boolean; content: { text: string }[] }
     expect(answer.isError).toBe(true)
-    expect(answer.content[0]!.text).toContain('There is no chat 999999.')
+    expect(answer.content[0]!.text).toContain('You cannot read this chat: it does not exist, or you are not a member of it.')
     expect(dispatched).toEqual([])
   })
 
