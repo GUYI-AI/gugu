@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { createServerSessionBrowser } from './server-session-browser';
 import { StandaloneBrowserPool } from './standalone-browser-pool';
+import { COOKIE_KEY_DECISION_LIMIT_MS } from './standalone-cookie-key';
 import { writeProfileCookies } from './standalone-cookie-write';
 
 // Pins standalone-cookie-key.ts to the Chrome we ship: the histogram it reads exists in this Chrome, says it holds its key,
@@ -24,9 +25,9 @@ it.skipIf(!executable)('the cookie key check passes on the shipped Chrome, and w
   });
   try {
     const partition = 'persist:gugu-browser-profile-keycheck';
-    const result = await writeProfileCookies(operation => pool.withProfileHost(partition, operation), [{
+    const result = await writeProfileCookies(operation => pool.holdProfileHost(partition, operation), [{
       url: 'https://keycheck.test/', name: 'probe', value: 'p1', path: '/', secure: false, httpOnly: false, expires: Math.floor(Date.now() / 1000) + 86_400,
-    }], { keepExisting: false });
+    }], { keepExisting: false, keyLimitMs: COOKIE_KEY_DECISION_LIMIT_MS });
     expect(result.written).toBe(1);
     expect(pool.inUse).toBe(false);
     const db = new DatabaseSync(path.join(pool.directoryFor(partition), 'Default', 'Cookies'), { readOnly: true });

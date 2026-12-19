@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StandaloneHostCommand } from './standalone-browser-pool';
-import { COOKIE_KEY_HISTOGRAM, requireCookieKey } from './standalone-cookie-key';
+import { COOKIE_KEY_DECISION_LIMIT_MS, COOKIE_KEY_HISTOGRAM, COOKIE_KEY_MIGRATION_LIMIT_MS, requireCookieKey } from './standalone-cookie-key';
 
 /** Chrome's answers to Browser.getHistogram, one per call; a string is a CDP error. */
 function chrome(...answers: Array<number | string>): StandaloneHostCommand {
@@ -20,17 +20,22 @@ describe('whether the standalone Chrome holds its cookie key', () => {
     expect(COOKIE_KEY_HISTOGRAM.available(0)).toBe(false);
   });
 
+  it('waits up to 10 minutes for the person in an import, 15 seconds in the login migration (which holds the profile\'s tabs)', () => {
+    expect(COOKIE_KEY_DECISION_LIMIT_MS).toBe(600_000);
+    expect(COOKIE_KEY_MIGRATION_LIMIT_MS).toBe(15_000);
+  });
+
   it('passes when Chrome holds a key', async () => {
-    await expect(requireCookieKey(chrome(1))).resolves.toBeUndefined();
+    await expect(requireCookieKey(chrome(1), { limitMs: 1_000 })).resolves.toBeUndefined();
   });
 
   it('refuses when Chrome has none: the keychain was locked or refused it', async () => {
-    await expect(requireCookieKey(chrome(0))).rejects.toMatchObject({ name: 'CookieKeyError', reason: 'unavailable' });
+    await expect(requireCookieKey(chrome(0), { limitMs: 1_000 })).rejects.toMatchObject({ name: 'CookieKeyError', reason: 'unavailable' });
   });
 
   it('waits while Chrome is still deciding (its keychain dialog is open), then follows its answer', async () => {
     const command = chrome('Cannot find histogram', 'Cannot find histogram', 1);
-    await expect(requireCookieKey(command, { pollMs: 1 })).resolves.toBeUndefined();
+    await expect(requireCookieKey(command, { limitMs: 60_000, pollMs: 1 })).resolves.toBeUndefined();
     expect(command).toHaveBeenCalledTimes(3);
   });
 
@@ -41,6 +46,6 @@ describe('whether the standalone Chrome holds its cookie key', () => {
   });
 
   it('passes on any other failure of the connection as it is', async () => {
-    await expect(requireCookieKey(chrome('Target closed'))).rejects.toThrow('Target closed');
+    await expect(requireCookieKey(chrome('Target closed'), { limitMs: 1_000 })).rejects.toThrow('Target closed');
   });
 });

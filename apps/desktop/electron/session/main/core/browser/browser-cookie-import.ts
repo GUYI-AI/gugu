@@ -18,7 +18,7 @@ import {
   type CookieReadFailure,
   type CookieSource,
 } from './browser-cookie-mapping';
-import { CookieKeyError } from './standalone-cookie-key';
+import { COOKIE_KEY_DECISION_LIMIT_MS, CookieKeyError } from './standalone-cookie-key';
 import { writeProfileCookies } from './standalone-cookie-write';
 
 /**
@@ -92,8 +92,9 @@ export async function importDefaultBrowserCookies(profileId: string): Promise<Co
   const partition = browserProfilePartition(profileId);
   let written;
   try {
-    written = await writeProfileCookies(
-      operation => browserPool().withProfileHost(partition, operation), mapped, { keepExisting: false });
+    // Held outside the profile's queue: the key check may wait minutes for the person at Chrome's keychain dialog.
+    written = await writeProfileCookies(operation => browserPool().holdProfileHost(partition, operation), mapped,
+      { keepExisting: false, keyLimitMs: COOKIE_KEY_DECISION_LIMIT_MS });
   } catch (error) {
     // The standalone Chrome could not keep what it would be given (standalone-cookie-key.ts): nothing was written.
     if (!(error instanceof CookieKeyError)) throw error;

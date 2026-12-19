@@ -485,6 +485,7 @@ describe('standalone profile host operations', () => {
             commands.push({ method, tab: id });
             // A command Chrome does not answer in time: its signal ends it.
             if (commandSignal?.aborted) throw new Error('The command timed out');
+            if (!pages.has(id)) throw new Error('Target closed');
             return {};
           }) };
           pages.set(id, page);
@@ -492,7 +493,7 @@ describe('standalone profile host operations', () => {
         }),
         existingPage: vi.fn(async () => null),
         closeSession: vi.fn(async id => { pages.delete(id); }),
-        dispose: vi.fn(async () => {}),
+        dispose: vi.fn(async () => { pages.clear(); }),
       };
       drivers.push(driver);
       return driver;
@@ -506,6 +507,76 @@ describe('standalone profile host operations', () => {
     await f.pool.withProfileHost(profile, async command => { await command('Network.setCookies', {}, signal); });
     expect(f.commands).toEqual([{ method: 'Network.setCookies', tab: expect.stringMatching(/^profile-data:/) }]);
     expect(f.pool.livePartitions).toEqual([]);
+  });
+
+  describe('held outside the queue (the cookie key check may wait minutes for the person)', () => {
+    const open = (f: ReturnType<typeof hostFixture>, browserId: string) =>
+      f.pool.pageFor({ browserId, partition: profile, signal, url: 'https://example.test' });
+
+    it('lets tabs of the same profile open and close while the operation waits, in one Chrome process', async () => {
+      const f = hostFixture();
+      const waiting = deferred<void>();
+      const held = f.pool.holdProfileHost(profile, async command => {
+        await command('Browser.getHistogram', {}, signal);
+        await waiting.promise;
+        await command('Network.setCookies', {}, signal);
+      });
+      await vi.waitFor(() => expect(f.commands).toHaveLength(1));
+      await open(f, 'tab');
+      await f.pool.closeTab('tab');
+      waiting.resolve();
+      await held;
+      expect(f.create).toHaveBeenCalledOnce();
+      expect(f.commands.map(command => command.method)).toEqual(['Browser.getHistogram', 'Network.setCookies']);
+      expect(f.pool.livePartitions).toEqual([]);
+    });
+
+    it('keeps Chrome running when the person closes the profile\'s last tab meanwhile, and stops it after', async () => {
+      const f = hostFixture();
+      await open(f, 'tab');
+      const waiting = deferred<void>();
+      const held = f.pool.holdProfileHost(profile, async command => {
+        await waiting.promise;
+        await command('Network.setCookies', {}, signal);
+      });
+      await f.pool.closeTab('tab');
+      expect(f.drivers[0]!.dispose).not.toHaveBeenCalled();
+      expect(f.pool.livePartitions).toEqual([profile]);
+      waiting.resolve();
+      await held;
+      expect(f.commands.map(command => command.method)).toEqual(['Network.setCookies']);
+      expect(f.drivers[0]!.dispose).toHaveBeenCalledOnce();
+      expect(f.pool.livePartitions).toEqual([]);
+    });
+
+    it('fails the operation when the profile is cleared meanwhile, and still finishes its own closing', async () => {
+      const f = hostFixture();
+      const waiting = deferred<void>();
+      const held = f.pool.holdProfileHost(profile, async command => {
+        await waiting.promise;
+        await command('Network.setCookies', {}, signal);
+      });
+      await vi.waitFor(() => expect(f.pool.livePartitions).toEqual([profile]));
+      await f.pool.resetProfile(profile, async () => {});
+      waiting.resolve();
+      await expect(held).rejects.toThrow('Target closed');
+      expect(f.pool.inUse).toBe(false);
+    });
+
+    it('fails the operation when the pool closes meanwhile (the app quits), leaving no page behind', async () => {
+      const f = hostFixture();
+      const waiting = deferred<void>();
+      const held = f.pool.holdProfileHost(profile, async command => {
+        await waiting.promise;
+        await command('Network.setCookies', {}, signal);
+      });
+      await vi.waitFor(() => expect(f.pool.livePartitions).toEqual([profile]));
+      await f.pool.dispose();
+      waiting.resolve();
+      await expect(held).rejects.toThrow('Target closed');
+      expect(f.drivers[0]!.dispose).toHaveBeenCalled();
+      expect(f.pool.livePartitions).toEqual([]);
+    });
   });
 
   it('runs an operation in the process its open tabs share, which keeps running', async () => {

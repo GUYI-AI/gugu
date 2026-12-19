@@ -23,7 +23,7 @@ vi.mock('electron', () => ({ app: { getApplicationNameForProtocol: () => electro
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('./browser-page-views', () => ({
   browserPool: () => ({
-    withProfileHost: async (partition: string, operation: (command: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<void>) => {
+    holdProfileHost: async (partition: string, operation: (command: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<void>) => {
       store.partitions.push(partition);
       await operation(async (method, params) => {
         if (method === 'Browser.getHistogram') return { histogram: { name: 'OSCrypt.EncryptorKeyCount.Available', sum: store.cookieKeys, count: 1 } };

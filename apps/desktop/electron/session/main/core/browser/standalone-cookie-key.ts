@@ -11,7 +11,7 @@ import type { StandaloneHostCommand } from './standalone-browser-pool';
  *   keychain item's access list lacks Chrome, Deny        Available 0, rows on disk 0
  *   Chrome started without a window session (ssh)         Available 0, rows on disk 0
  * The name is Chrome's internal telemetry: a Chrome upgrade that renames it turns "the key is missing" into "cannot tell",
- * never into a silent pass (standaloneCookieKey.test.ts pins the name).
+ * never into a silent pass (standalone-cookie-key.test.ts pins the name).
  */
 export const COOKIE_KEY_HISTOGRAM = {
   name: 'OSCrypt.EncryptorKeyCount.Available',
@@ -21,9 +21,17 @@ export const COOKIE_KEY_HISTOGRAM = {
 
 /**
  * How long Chrome may take to decide: its keychain dialog waits for the person, and the histogram only appears once they
- * have answered.
+ * have answered. The import waits this long, outside the profile's queue (`holdProfileHost`), so tabs keep opening and
+ * closing meanwhile.
  */
 export const COOKIE_KEY_DECISION_LIMIT_MS = 10 * 60_000;
+/**
+ * The Electron login migration runs while the profile's first tab opens, inside the profile's queue: that tab and every
+ * other tab of the profile wait for it. It waits only this long. Normally Chrome answers within seconds (it reads the
+ * keychain item it made itself, without a dialog); when its dialog is up longer, the migration fails this time, leaves no
+ * marker and runs again at the next open.
+ */
+export const COOKIE_KEY_MIGRATION_LIMIT_MS = 15_000;
 const POLL_MS = 500;
 const COMMAND_TIMEOUT_MS = 15_000;
 
@@ -36,10 +44,10 @@ export class CookieKeyError extends Error {
 
 /** Throws unless this Chrome holds its cookie key; waits while Chrome is still deciding, up to `limitMs`. */
 export async function requireCookieKey(
-  command: StandaloneHostCommand, options: { limitMs?: number; pollMs?: number; now?: () => number } = {},
+  command: StandaloneHostCommand, options: { limitMs: number; pollMs?: number; now?: () => number },
 ): Promise<void> {
   const now = options.now ?? Date.now;
-  const deadline = now() + (options.limitMs ?? COOKIE_KEY_DECISION_LIMIT_MS);
+  const deadline = now() + options.limitMs;
   for (;;) {
     const sum = await recordedSum(command);
     if (sum !== null) {
