@@ -87,8 +87,8 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.failed = true
       cancel(false)
     }
-    // The service has no voice route here: retrying cannot help, so say only that.
-    if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
+    // The service offers no transcription here: retrying cannot help, so say only that.
+    if (reason === 'model_unavailable' || reason === 'not_offered') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
     if (kind === 'device-free-credits-full') {
       notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
         description: () => i18n.t('usage.na.deviceFull', { ns: 'settings' }),
@@ -154,7 +154,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const convert = await transcriptConverter(transcriptScript(choice, locale))
       if (current.current !== run) return
       const { client, access } = takeVoiceSession(createAccess, {
-        transcribe: segmentTranscriber(run.userId, transcriptionLanguage(choice, locale)),
+        files: segmentTranscriber(run.userId, transcriptionLanguage(choice, locale)),
         autoStop: () => { if (current.current === run) void finish() },
         append: segments => flushSync(() => draft.append(segments.map(convert))),
         partial: segments => {

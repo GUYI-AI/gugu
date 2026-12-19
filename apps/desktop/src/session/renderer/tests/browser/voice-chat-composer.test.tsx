@@ -14,7 +14,7 @@ import { i18n } from '@/i18n'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
-import type { TranscribeSegment } from '@/lib/voice/segment-transcription'
+import type { SegmentTranscriber } from '@/lib/voice/segment-transcription'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -25,9 +25,9 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 const capture = vi.hoisted(() => ({ audio: null as null | ((pcm: Uint8Array, level: number) => void), failed: undefined as undefined | (() => void), stop: vi.fn() }))
-const transcribe = vi.hoisted(() => vi.fn<TranscribeSegment>(() => new Promise(() => {})))
+const transcribe = vi.hoisted(() => vi.fn<SegmentTranscriber['transcribe']>(() => new Promise(() => {})))
 vi.mock('@/lib/voice/segment-transcription', async original => ({
-  ...await original<typeof import('@/lib/voice/segment-transcription')>(), segmentTranscriber: () => transcribe,
+  ...await original<typeof import('@/lib/voice/segment-transcription')>(), segmentTranscriber: () => ({ open: async () => {}, transcribe }),
 }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio, failed?: () => void) => {
   capture.audio = audio; capture.failed = failed
@@ -356,6 +356,26 @@ it.each(['no_credits', 'credits_exhausted'])('shows the conversation quota words
   } finally {
     window.removeEventListener(UI_EVENTS.openSettings, openSettings)
   }
+})
+
+it.each([false, true])('dictates with the file endpoint alone where the service has no live model (phone=%s)', async mobile => {
+  const editor = createRef<PromptEditorRef>()
+  transcribe.mockResolvedValueOnce('第一段。').mockResolvedValueOnce('第二段。')
+  host = document.body.appendChild(document.createElement('div')); host.style.width = mobile ? '390px' : '768px'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><VoiceChatComposer mobile={mobile} editorApiRef={editor} onSubmit={vi.fn()} createVoiceAccess={() => ({
+    connect: async () => { throw new VoiceAccessError('model_unavailable') }, dispose: vi.fn(),
+  })} /></SessionLocalizationProvider>)
+  await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
+  host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  await until('capturing', () => !!capture.audio)
+  capture.audio!(new Uint8Array(6 * 48000).fill(0x22), .5); capture.audio!(new Uint8Array(9600), 0)
+  await until('first segment while recording', () => host!.querySelector('.gugu-dictation-partial')?.textContent === '第一段。')
+  expect(host.querySelector('[data-slot="voice-offline"]')).toBeNull()
+  capture.audio!(speech(), .5)
+  host.querySelector('[data-slot="voice-stop-glyph"]')!.closest('button')!.click()
+  await until('whole text in the draft', () => editor.current!.getText() === '第一段。第二段。')
+  expect(persistentNotices.read().filter(({ key }) => key === 'voice-input')).toEqual([])
 })
 
 it('inserts the desktop transcript in the middle of a draft without moving it to the end', async () => {

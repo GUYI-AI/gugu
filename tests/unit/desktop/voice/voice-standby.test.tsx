@@ -5,7 +5,7 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { rememberVoiceUse, takeVoiceSession, useVoiceStandby } from '@/lib/voice/voice-standby'
 import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
-import type { TranscribeSegment } from '@/lib/voice/segment-transcription'
+import type { SegmentTranscriber } from '@/lib/voice/segment-transcription'
 
 const preferences = vi.hoisted(() => ({ voiceInputLanguage: 'auto', voiceInputModel: null as string | null }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => preferences }))
@@ -31,7 +31,8 @@ const factory = vi.fn(() => ({
   connect: async () => connect(sockets, 'gpt-live-transcribe'),
 }))
 function claim() {
-  const callbacks = { append: vi.fn(), partial: vi.fn(), failure: vi.fn(), changed: vi.fn(), transcribe: vi.fn<TranscribeSegment>(() => new Promise(() => {})) }
+  const transcribe = vi.fn<SegmentTranscriber['transcribe']>(() => new Promise(() => {}))
+  const callbacks = { append: vi.fn(), partial: vi.fn(), failure: vi.fn(), changed: vi.fn(), files: { open: vi.fn(async () => {}), transcribe } }
   const { client, access } = takeVoiceSession(factory, callbacks)
   void client.start()
   return { callbacks, client, dispose() { client.dispose(); access.dispose() } }
@@ -216,11 +217,11 @@ it('closes a late ticket if the page was hidden during issue', async () => {
 it('keeps the file result for a disconnect after takeover', async () => {
   sockets[0].onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
   const { client, callbacks, dispose } = claim()
-  callbacks.transcribe.mockResolvedValue('恢复')
+  callbacks.files.transcribe.mockResolvedValue('恢复')
   client.audio(new Uint8Array(14400).fill(0x22))
   sockets[0].onclose?.({ code: 1006 } as CloseEvent)
   await client.finish()
-  expect(callbacks.transcribe).toHaveBeenCalledOnce()
+  expect(callbacks.files.transcribe).toHaveBeenCalledOnce()
   expect(callbacks.append).toHaveBeenCalledExactlyOnceWith(['恢复'])
   dispose()
 })

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
-import type { TranscribeSegment } from '../../../../apps/desktop/src/lib/voice/segment-transcription'
+import type { SegmentTranscriber } from '../../../../apps/desktop/src/lib/voice/segment-transcription'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RealtimeTranscription, type VoiceSocket } from '../../../../apps/desktop/src/lib/voice/realtime-transcription'
+import { VoiceAccessError } from '../../../../apps/desktop/src/lib/voice/voice-access'
 import { transcriptConverter, transcriptionLanguage, transcriptScript, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
 import { VOICE_INPUT_LANGUAGES, type VoiceInputLanguage } from '../../../../apps/desktop/shared/device-preferences'
 
@@ -15,19 +16,21 @@ class Socket implements VoiceSocket {
   close() { this.readyState = 3 }
   event(type: string, extra = {}) { this.onmessage?.({ data: JSON.stringify({ type, ...extra }) }) }
 }
-function fixture(language: TranscriptionLanguage = {}) {
+/** `live`: what asking for a live session fails with. */
+function fixture(language: TranscriptionLanguage = {}, { live }: { live?: Error } = {}) {
   const sockets: Socket[] = []
   /** Each uploaded segment, with its answer withheld. */
   const files: { audio: Buffer; before: string; signal: AbortSignal; answer(text: string): void; fail(): void }[] = []
-  const transcribe = vi.fn<TranscribeSegment>((audio, before, signal) => new Promise((answer, reject) => {
+  const transcribe = vi.fn<SegmentTranscriber['transcribe']>((audio, before, signal) => new Promise((answer, reject) => {
     files.push({ audio: Buffer.concat(audio), before, signal, answer, fail: () => reject(new Error('offline')) })
   }))
+  const open = vi.fn<SegmentTranscriber['open']>(async () => {})
   const append = vi.fn(), partial = vi.fn(), failure = vi.fn(), changed = vi.fn()
   const client = new RealtimeTranscription({
-    connect: async () => { const socket = new Socket(); sockets.push(socket); return { socket, model: 'gpt-live-transcribe', release: vi.fn() } },
-    language, transcribe, append, partial, failure, changed,
+    connect: async () => { if (live) throw live; const socket = new Socket(); sockets.push(socket); return { socket, model: 'gpt-live-transcribe', release: vi.fn() } },
+    language, files: { open, transcribe }, append, partial, failure, changed,
   })
-  return { client, sockets, files, transcribe, append, partial, failure, changed }
+  return { client, sockets, files, open, transcribe, append, partial, failure, changed }
 }
 type Fixture = ReturnType<typeof fixture>
 async function settle() { for (let i = 0; i < 12; i++) await Promise.resolve() }
@@ -313,16 +316,31 @@ describe('Realtime dictation', () => {
     expect(f.files[0].signal.aborted).toBe(true)
     expect(f.append).not.toHaveBeenCalled()
   })
-  it('stops on a service error without exposing the server message', async () => {
-    const f = fixture(); const s = await ready(f); f.client.audio(speech())
-    s.event('error', { error: { code: 'invalid_api_key', message: 'do not expose this' } })
-    expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription')
+  it.each([
+    ['a service error', (s: Socket) => s.event('error', { error: { code: 'invalid_api_key', message: 'do not expose this' } })],
+    ['a closed session', (s: Socket) => s.onclose?.({ code: 1008 })],
+    ['an unreadable message', (s: Socket) => s.onmessage?.({ data: 'not JSON' })],
+  ])('finishes from the file after %s in the live session', async (_, breaks) => {
+    const f = fixture(); const s = await ready(f); f.client.audio(speech()); delta(s, 'a', '预')
+    breaks(s)
     expect(s.readyState).toBe(3)
+    const done = f.client.finish(); f.files[0].answer('定稿。'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['定稿。'])
+    expect(f.failure).not.toHaveBeenCalled()
+  })
+  it('takes one segment from its file when the live model fails on that item, and keeps the session', async () => {
+    const f = fixture(); const s = await ready(f); sentence(f, s, 'a'); acknowledge(s, 'a')
+    s.event('conversation.item.input_audio_transcription.failed', { item_id: 'a', content_index: 0, error: {} })
+    f.client.audio(second()); const done = f.client.finish(); complete(s, 'b', '第二段。'); await settle()
+    expect(f.append).not.toHaveBeenCalled()
+    f.files[0].answer('一二三四五六。'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['一二三四五六。', '第二段。'])
+    expect(f.sockets).toHaveLength(1)
   })
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
     let resolve: ((connection: { socket: Socket; model: string; release(): void }) => void) | undefined
     const connect = vi.fn(() => new Promise<{ socket: Socket; model: string; release(): void }>(done => { resolve = done }))
-    const client = new RealtimeTranscription({ connect, language: {}, transcribe: vi.fn(), append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
+    const client = new RealtimeTranscription({ connect, language: {}, files: { open: vi.fn(), transcribe: vi.fn() }, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
     const pending = client.start(); client.reconnectNow(); client.reconnectNow()
     expect(connect).toHaveBeenCalledOnce()
     resolve!({ socket: new Socket(), model: 'gpt-live-transcribe', release: vi.fn() }); await pending
@@ -336,6 +354,68 @@ describe('Realtime dictation', () => {
     expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }))
     f.files[0].answer('补回'); await settle()
     expect(f.append).toHaveBeenCalledExactlyOnceWith(['补回'])
+  })
+})
+describe('Recording without the live model', () => {
+  const none = () => new VoiceAccessError('model_unavailable')
+  const states = (f: Fixture) => f.changed.mock.calls.map(([state]) => state)
+  /** Six seconds of speech and the gap that ends a segment. */
+  const say = (f: Fixture) => { for (let i = 0; i < 6; i++) f.client.audio(second()); f.client.audio(new Uint8Array(9600)) }
+
+  it('records with the file endpoint alone where the service offers no live model', async () => {
+    vi.useFakeTimers()
+    const f = fixture({}, { live: none() }); await f.client.start(); await settle()
+    say(f); f.files[0].answer('第一段。'); await settle()
+    expect(f.partial).toHaveBeenLastCalledWith(['第一段。'])
+    // Longer than the offline limit: this recording is not offline.
+    await vi.advanceTimersByTimeAsync(180_000)
+    say(f)
+    expect(f.files[1].before).toBe('第一段。')
+    const done = f.client.finish(); f.files[1].answer('第二段。'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['第一段。', '第二段。'])
+    expect(f.failure).not.toHaveBeenCalled()
+    expect(states(f).some(({ offline }) => offline)).toBe(false)
+    expect(f.sockets).toHaveLength(0)
+  })
+  it('keeps words said before the service answers that it has no live model', async () => {
+    const f = fixture({}, { live: none() }); const started = f.client.start(); f.client.audio(speech()); await started
+    const done = f.client.finish(); f.files[0].answer('很短'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['很短'])
+  })
+  it.each(['model_unavailable', 'not_offered', 'credits_exhausted'])('says so at once when the file endpoint is refused too (%s)', async reason => {
+    for (const late of [false, true]) {
+      const f = fixture({}, { live: none() })
+      f.open.mockImplementation(async () => { if (late) await drain(); throw new VoiceAccessError(reason) })
+      await f.client.start(); await drain(); await drain()
+      expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription', reason)
+      expect(f.changed).toHaveBeenLastCalledWith({ recording: false, pending: false, offline: false })
+      expect(states(f).some(({ offline }) => offline)).toBe(false)
+    }
+  })
+  it('does not go on when the account is refused, which holds for both endpoints', async () => {
+    const f = fixture({}, { live: new VoiceAccessError('membership_required') }); await f.client.start(); await settle()
+    expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription', 'membership_required')
+  })
+  it('keeps recording past two minutes while only the live endpoint cannot be reached', async () => {
+    vi.useFakeTimers()
+    const f = fixture({}, { live: new VoiceAccessError('gateway_unreachable', true) }); await f.client.start(); await settle()
+    say(f); f.files[0].answer('第一段。'); await vi.advanceTimersByTimeAsync(180_000)
+    expect(f.failure).not.toHaveBeenCalled()
+    expect(states(f).some(({ offline }) => offline)).toBe(false)
+    f.client.dispose()
+  })
+  it('is offline when the files fail as well, and asks again for the missing text once one gets through', async () => {
+    vi.useFakeTimers()
+    const f = fixture({}, { live: none() }); await f.client.start(); await settle()
+    say(f); f.files[0].fail(); await settle()
+    expect(states(f).at(-1)).toMatchObject({ recording: true, offline: true })
+    say(f); f.files[1].answer('第二段。'); await settle()
+    expect(states(f).at(-1)).toMatchObject({ recording: true, offline: false })
+    f.files[2].answer('第一段。'); await settle()
+    expect(f.partial).toHaveBeenLastCalledWith(['第一段。', '第二段。'])
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(f.failure).not.toHaveBeenCalled()
+    f.client.dispose()
   })
 })
 

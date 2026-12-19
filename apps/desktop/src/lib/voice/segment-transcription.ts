@@ -1,4 +1,4 @@
-import { gatewayVoiceInvoke, VoiceAccessError, type VoiceAccessInvoke } from './voice-access'
+import { explainNoCredits, gatewayVoiceInvoke, spendBlocked, VoiceAccessError, type VoiceAccessInvoke } from './voice-access'
 import type { TranscriptionLanguage } from './voice-language'
 
 const ROUTE = '/v1/audio/transcriptions'
@@ -22,14 +22,19 @@ function wav(frames: readonly Uint8Array[]) {
   return new File([data], 'dictation.wav', { type: 'audio/wav' })
 }
 
-/** `before`: the words just before this segment. `signal` lasts as long as the recording. */
-export type TranscribeSegment = (audio: readonly Uint8Array[], before: string, signal: AbortSignal) => Promise<string>
+/** `signal` lasts as long as the recording. */
+export interface SegmentTranscriber {
+  /** Gets the ticket. Rejects with the reason if this account cannot use the endpoint. */
+  open(signal: AbortSignal): Promise<unknown>
+  /** `before`: the words just before this segment. */
+  transcribe(audio: readonly Uint8Array[], before: string, signal: AbortSignal): Promise<string>
+}
 
 interface Ticket { url: string; token: string; renewAt: number }
 
 /** Same account, ticket purpose and model as the desktop audio transcription tool. One recording shares a ticket. */
 export function segmentTranscriber(userId: string | undefined, { languages = [] }: TranscriptionLanguage,
-  invoke: VoiceAccessInvoke = body => gatewayVoiceInvoke(body, userId)): TranscribeSegment {
+  invoke: VoiceAccessInvoke = body => gatewayVoiceInvoke(body, userId)): SegmentTranscriber {
   let held: { ticket: Promise<Ticket>; renewAt: number } | undefined
   const issue = async (signal: AbortSignal): Promise<Ticket> => {
     signal.throwIfAborted()
@@ -41,9 +46,10 @@ export function segmentTranscriber(userId: string | undefined, { languages = [] 
     signal.throwIfAborted()
     const routes = result.callable_routes as Record<string, string[]> | undefined
     const renewAt = Date.parse(String(result.renew_at))
-    if (result.spend_blocked || !routes?.[ROUTE]?.includes(MODEL) || result.session_id !== request.session_id
-      || typeof result.token !== 'string' || !result.token || typeof result.relay_url !== 'string' || !renewAt
-      || new URL(result.relay_url).protocol !== 'https:') throw new VoiceAccessError('unavailable')
+    if (result.spend_blocked) throw await explainNoCredits(spendBlocked(result.spend_blocked), userId)
+    if (!routes?.[ROUTE]?.includes(MODEL)) throw new VoiceAccessError('model_unavailable')
+    if (result.session_id !== request.session_id || typeof result.token !== 'string' || !result.token
+      || typeof result.relay_url !== 'string' || !renewAt || new URL(result.relay_url).protocol !== 'https:') throw new VoiceAccessError('internal')
     return { url: result.relay_url.replace(/\/$/, '') + ROUTE, token: result.token, renewAt }
   }
   // A recording can outlast a ticket. Uploads already using the old one finish before it expires.
@@ -54,7 +60,7 @@ export function segmentTranscriber(userId: string | undefined, { languages = [] 
     }
     return held.ticket
   }
-  return async (audio, before, signal) => {
+  return { open: ticket, async transcribe(audio, before, signal) {
     const { url, token } = await ticket(signal)
     const body = new FormData()
     body.set('file', wav(audio)); body.set('model', MODEL); body.set('response_format', 'json')
@@ -69,13 +75,13 @@ export function segmentTranscriber(userId: string | undefined, { languages = [] 
       const response = await fetch(url, {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: upload.signal, redirect: 'error',
       })
-      if (!response.ok) throw new VoiceAccessError('transcription')
+      if (!response.ok) throw new VoiceAccessError('transcription', true)
       const value = await response.json() as { text?: unknown }
-      if (typeof value.text !== 'string') throw new VoiceAccessError('transcription')
+      if (typeof value.text !== 'string') throw new VoiceAccessError('transcription', true)
       return value.text
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
     }
-  }
+  } }
 }

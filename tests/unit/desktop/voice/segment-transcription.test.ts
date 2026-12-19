@@ -12,7 +12,7 @@ const setup = ({ blocked = false, language = {} as TranscriptionLanguage } = {})
   vi.stubGlobal('fetch', request)
   const recording = new AbortController()
   const actions = () => invoke.mock.calls.map(([body]) => body.action)
-  return { invoke, request, recording, actions, transcribe: segmentTranscriber('fixture', language, invoke) }
+  return { invoke, request, recording, actions, ...segmentTranscriber('fixture', language, invoke) }
 }
 const second = () => new Uint8Array(BYTES_PER_SECOND).fill(34)
 const body = (request: ReturnType<typeof setup>['request'], call = 0) => request.mock.calls[call][1].body as FormData
@@ -66,6 +66,18 @@ it('never uploads when spending is blocked, and asks again next time', async () 
   expect(request).not.toHaveBeenCalled()
   recording.abort()
   expect(actions()).toEqual(['issue', 'issue', 'revoke', 'revoke'])
+})
+it('gets the ticket before the first upload, and tells why the account has none', async () => {
+  const { invoke, recording, actions, open, transcribe } = setup()
+  await open(recording.signal); await transcribe([second()], '', recording.signal)
+  expect(actions()).toEqual(['issue'])
+  for (const [answer, reason] of [
+    [{ spend_blocked: { reason: 'credits_exhausted' } }, 'credits_exhausted'], [{ spend_blocked: { reason: 'no_credits' } }, 'no_credits'],
+    [{ callable_routes: {} }, 'model_unavailable'],
+  ] as const) {
+    const refused = segmentTranscriber('fixture', {}, async body => ({ ...await invoke(body), ...answer }))
+    await expect(refused.open(recording.signal)).rejects.toMatchObject({ reason, retryable: false })
+  }
 })
 it('gives up on an upload after 15 seconds, and at once when the recording ends', async () => {
   vi.useFakeTimers()

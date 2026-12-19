@@ -73,7 +73,7 @@ async function transcribe(item: Case) {
   const failures: string[] = []
   const client = new RealtimeTranscription({
     connect: () => access.connect(), language: language(item.language, item.locale),
-    transcribe: segmentTranscriber(getRendererSession()?.user.id, language(item.language, item.locale)),
+    files: segmentTranscriber(getRendererSession()?.user.id, language(item.language, item.locale)),
     append: segments => { draft += segments.map(convert).join('') }, partial: () => {}, changed: () => {},
     failure: (kind, reason) => failures.push(reason ? `${kind}:${reason}` : kind),
   })

@@ -78,9 +78,10 @@ function reserve(factory: Factory, settings: ReturnType<typeof selection>) {
       changed: state => handlers?.changed(state),
       autoStop: () => handlers?.autoStop?.(),
       completed: () => handlers?.completed?.(),
-      transcribe: (audio, before, signal) => {
-        if (!handlers) throw new Error('No active recording')
-        return handlers.transcribe(audio, before, signal)
+      // Only a recording uses the file endpoint, and the press that starts it brings the handlers.
+      files: {
+        open: signal => handlers!.files.open(signal),
+        transcribe: (audio, before, signal) => handlers!.files.transcribe(audio, before, signal),
       },
       failure: (kind, reason) => handlers ? handlers.failure(kind, reason) : close(),
     })

@@ -1,5 +1,5 @@
 import { SegmentCutter } from './segment-cutter'
-import { BYTES_PER_SECOND, type TranscribeSegment } from './segment-transcription'
+import { BYTES_PER_SECOND, type SegmentTranscriber } from './segment-transcription'
 import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
 import { unexpectedScript, type TranscriptionLanguage } from './voice-language'
 
@@ -19,7 +19,7 @@ export interface TranscriptionOptions {
   connect(): Promise<VoiceConnection>
   /** Read once per recording from Settings → General → Voice input language. */
   language: TranscriptionLanguage
-  transcribe: TranscribeSegment
+  files: SegmentTranscriber
   /** The finished recording, one entry per segment; the same segments, in the same order, as `partial`. */
   append(segments: readonly string[]): void
   partial(segments: readonly string[]): void
@@ -31,7 +31,8 @@ export interface TranscriptionOptions {
 type ServerEvent = Record<string, unknown>
 /**
  * A few seconds of speech. While it is spoken the live model previews it. Once it ends, the live item is committed and
- * the same audio goes to the file endpoint, whose text replaces the preview.
+ * the same audio goes to the file endpoint, whose text replaces the preview. Without a live model, or while it cannot
+ * be reached, the recording goes on with the file endpoint alone and has no preview.
  *
  * One live item per recording is not enough: the live model sometimes stops writing in the middle of an item, and drops
  * everything said until the next commit. Five of six runs of two public recordings did.
@@ -104,6 +105,7 @@ export class RealtimeTranscription {
   private active = true
   private recording = false
   private generation = 0
+  /** The live model is gone, unlike one still connecting, which gets everything said so far. */
   private interrupted = false
   private limitTimer?: ReturnType<typeof setTimeout>
   private stopping = false
@@ -111,6 +113,11 @@ export class RealtimeTranscription {
   private retryable = false
   private deadline?: ReturnType<typeof setTimeout>
   private offline = false
+  /** The service offers no live model: record with the file endpoint alone. */
+  private filesOnly = false
+  private filesRefusal?: VoiceAccessError
+  /** Whether the file endpoint answered last time. Unknown at first. */
+  private answered?: boolean
   private reconnect?: ReturnType<typeof setTimeout>
   private offlineTimer?: ReturnType<typeof setTimeout>
   private responseTimer?: ReturnType<typeof setTimeout>
@@ -134,7 +141,47 @@ export class RealtimeTranscription {
     this.idle = false
     this.recording = true
     this.publish()
+    void this.openFiles()
     if (!this.connection) await this.open()
+  }
+  private async openFiles() {
+    const { signal } = this.uploads
+    try {
+      await this.deps.files.open(signal)
+      if (!signal.aborted) this.filesAnswered()
+    } catch (error) { if (!signal.aborted) this.filesFailed(error) }
+  }
+  private filesAnswered() {
+    this.answered = true
+    this.checkOffline()
+    if (this.recording) this.uploadMissed()
+  }
+  private filesFailed(error: unknown) {
+    if (error instanceof VoiceAccessError && !error.retryable) {
+      this.filesRefusal = error
+      if (this.filesOnly) this.refuse(error)
+      return
+    }
+    this.answered = false
+    this.checkOffline()
+  }
+  private refuse(error: VoiceAccessError) {
+    this.deps.failure(error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription', error.reason)
+    this.dispose(); this.publish()
+  }
+  /** Offline means that neither endpoint can be reached. Losing only the preview is not. */
+  private checkOffline() {
+    const offline = this.recording && !this.ready && this.answered === false
+    if (offline === this.offline) return
+    this.offline = offline
+    clearTimeout(this.offlineTimer)
+    if (offline) {
+      this.offlineTimer = setTimeout(() => {
+        this.deps.failure('offline-timeout')
+        this.autoStop()
+      }, OFFLINE_LIMIT_MS)
+    }
+    this.publish()
   }
   audio(chunk: Uint8Array) {
     if (!this.active || !this.recording || this.stopping || !chunk.length) return
@@ -205,20 +252,26 @@ export class RealtimeTranscription {
     segment.attempts++
     const { signal } = this.uploads
     const before = this.texts(this.segments.indexOf(segment)).join('').slice(-CONTEXT_CHARS)
-    this.deps.transcribe(segment.chunks, before, signal).then(text => {
+    this.deps.files.transcribe(segment.chunks, before, signal).then(text => {
       if (signal.aborted) return
       segment.uploading = false
       segment.file = text.trim()
+      this.filesAnswered()
       this.preview()
       this.settle()
-    }, () => {
+    }, error => {
       if (signal.aborted) return
       segment.uploading = false
-      // While recording, the preview stands. Stop tries again.
-      if (!this.finishPromise || this.settled(segment)) return
+      this.filesFailed(error)
+      // While recording, the preview stands. Stop tries again, as does the next answer if there is no preview.
+      if (!this.active || !this.finishPromise || this.settled(segment)) return
       if (segment.attempts < ATTEMPTS) this.upload(segment)
       else this.settle()
     })
+  }
+  /** Segments without a preview to stand in for a failed upload. */
+  private uploadMissed() {
+    for (const segment of this.segments) if (segment.sealed && segment.missed) this.upload(segment)
   }
   private text({ file, live }: Segment) {
     // Losing over a quarter of the words is a stronger signal of truncation than of normal corrections. Not letters:
@@ -277,7 +330,9 @@ export class RealtimeTranscription {
     }
   }
   reconnectNow() {
-    if (!this.active || !this.recording || this.connection || this.connecting) return
+    if (!this.active || !this.recording) return
+    this.uploadMissed()
+    if (this.connection || this.connecting) return
     clearTimeout(this.reconnect)
     void this.open()
   }
@@ -315,7 +370,7 @@ export class RealtimeTranscription {
       pending: !this.retryable && this.segments.some(segment => !this.settled(segment)) })
   }
   private async open() {
-    if (!this.active || this.connecting || this.retryable) return
+    if (!this.active || this.connecting || this.retryable || this.filesOnly) return
     this.connecting = true
     const generation = ++this.generation
     try {
@@ -333,22 +388,22 @@ export class RealtimeTranscription {
       }
       socket.onmessage = event => {
         if (!this.active || generation !== this.generation) return
-        try { this.receive(JSON.parse(event.data) as ServerEvent) } catch { this.fail('transcription') }
+        try { this.receive(JSON.parse(event.data) as ServerEvent) } catch { this.disconnected() }
       }
-      socket.onclose = event => {
-        if (!this.active || generation !== this.generation) return
-        if (event.code === 1008) this.fail('transcription')
-        else this.disconnected()
-      }
+      socket.onclose = () => { if (this.active && generation === this.generation) this.disconnected() }
       this.responseTimer = setTimeout(() => this.disconnected(), 15000)
       // Native WebSocket may already have opened while the credential factory was resolving.
       if (socket.readyState === 1) socket.onopen(new Event('open'))
     } catch (error) {
       if (!this.active || generation !== this.generation) return
-      if (error instanceof VoiceAccessError && !error.retryable) {
-        const kind = error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription'
-        this.deps.failure(kind, error.reason); this.dispose(); this.publish()
-      } else this.disconnected()
+      if (!(error instanceof VoiceAccessError) || error.retryable) this.disconnected()
+      else if (this.idle || error.reason !== 'model_unavailable') this.refuse(error)
+      else if (this.filesRefusal) this.refuse(this.filesRefusal)
+      else {
+        this.filesOnly = this.interrupted = true
+        this.loseLive(...this.segments)
+        this.settle()
+      }
     } finally { this.connecting = false }
   }
   private receive(event: ServerEvent) {
@@ -357,13 +412,14 @@ export class RealtimeTranscription {
       case 'input_audio_buffer.committed': this.segmentOf(event); break
       case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
       case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
-      case 'conversation.item.input_audio_transcription.failed':
-      case 'error': this.fail('transcription'); break
+      case 'conversation.item.input_audio_transcription.failed': this.loseLive(this.segmentOf(event)); this.settle(); break
+      case 'error': this.disconnected(); break
     }
   }
   private listen() {
-    clearTimeout(this.responseTimer); clearTimeout(this.offlineTimer)
-    this.ready = true; this.offline = false; this.retryDelay = 1000
+    clearTimeout(this.responseTimer)
+    this.ready = true
+    this.checkOffline()
     // Bursting an old recording into a fresh connection can return a successful
     // but truncated transcript. Preview from a new segment, with fresh samples only.
     if (this.spoken?.finished && this.spoken.speech >= MIN_SPEECH_BYTES) this.seal(this.spoken)
@@ -383,6 +439,7 @@ export class RealtimeTranscription {
     const segment = this.segmentOf(event)
     if (!segment || typeof event.delta !== 'string') return
     segment.live += event.delta
+    this.retryDelay = 1000
     if (/[\p{L}\p{N}]/u.test(event.delta)) segment.unheard = 0
     this.preview()
   }
@@ -417,36 +474,28 @@ export class RealtimeTranscription {
       }
     } catch { this.disconnected() }
   }
-  /** The connection is gone: segments it had not finished keep their preview and wait for the file result. */
-  private loseLive() {
-    for (const segment of this.segments) if (!segment.finished) segment.finished = segment.missed = true
+  /** Segments the live model will not finish keep their preview and wait for the file result. */
+  private loseLive(...segments: (Segment | undefined)[]) {
+    for (const segment of segments) if (segment && !segment.finished) segment.finished = segment.missed = true
   }
   private disconnected() {
     if (!this.active) return
     // No recording owns an idle connection. Never reconnect or recover in the background.
-    if (this.idle) { this.fail('transcription'); return }
+    if (this.idle) { this.refuse(new VoiceAccessError('transcription')); return }
+    // A working session that drops may mean the network is gone. One that never worked says nothing about it,
+    // unless nothing else can finish the recording.
+    if (this.ready || this.filesRefusal) this.answered = false
     this.interrupted = true
     this.generation++; clearTimeout(this.responseTimer)
     this.ready = false
-    this.loseLive()
+    this.loseLive(...this.segments)
     this.closeConnection()
     if (!this.recording) { this.settle(); return }
-    if (!this.offline) {
-      this.offline = true
-      this.offlineTimer = setTimeout(() => {
-        this.deps.failure('offline-timeout')
-        this.autoStop()
-      }, OFFLINE_LIMIT_MS)
-    }
+    this.checkOffline()
     this.publish()
     clearTimeout(this.reconnect)
     this.reconnect = setTimeout(() => { void this.open() }, this.retryDelay)
     this.retryDelay = Math.min(this.retryDelay * 2, 8000)
-  }
-  private fail(kind: VoiceFailure) {
-    if (!this.active) return
-    this.deps.failure(kind)
-    this.dispose(); this.publish()
   }
   private closeConnection() {
     const connection = this.connection; this.connection = undefined
@@ -467,7 +516,7 @@ export class RealtimeTranscription {
     if (!this.active || this.retryable) return
     this.disconnect()
     clearTimeout(this.deadline)
-    this.loseLive()
+    this.loseLive(...this.segments)
     this.uploads.abort(); this.uploads = new AbortController()
     for (const segment of this.segments) segment.uploading = false
     this.offline = false
