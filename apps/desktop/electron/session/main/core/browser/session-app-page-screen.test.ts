@@ -76,6 +76,8 @@ describe('a task page watched from another computer', () => {
     expect(packets.filter(p => p.type === 'frame').map(p => p.type === 'frame' && p.frame)).toEqual([
       { sequence: 1, width: 1280, height: 720, mime: 'image/jpeg', data: 'aGVsbG8=' }]);
     await viewer.receive({ type: 'ack', generation, frame: 1 });
+    // Chrome sends the next frame when the page paints: an acknowledged picture asks for no new capture.
+    expect(page.startScreen).toHaveBeenCalledOnce();
     await viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
     expect(page.input).toHaveBeenCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mousePressed', x: 640, y: 360 }));
     viewer.close();
@@ -105,6 +107,8 @@ describe('a task page watched from another computer', () => {
     const first = fakePage(), second = fakePage();
     const local = await connectSessionAppPageScreen('local-1', async () => first.page, () => {});
     const remote = await connectSessionAppPageScreen('task', async () => first.page, () => {});
+    // The viewer that joined has no picture yet: the page is painted again for it.
+    expect(first.page.startScreen).toHaveBeenCalledTimes(2);
     const replacement = await connectSessionAppPageScreen('task', async () => second.page, () => {});
     local.close();
     await tick();

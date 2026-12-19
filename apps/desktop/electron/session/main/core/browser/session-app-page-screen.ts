@@ -12,7 +12,9 @@ const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
-type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void> };
+type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void>;
+  /** A viewer is about to connect: it has no picture yet, so the next `refresh` paints one at once. */
+  connecting(): void };
 const open = new WeakMap<SessionAppPageScreenTarget, Promise<Open>>();
 
 type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText' | 'Input.imeSetComposition'; params: Record<string, unknown> };
@@ -75,7 +77,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   const held = new Map<string, HeldInput>();
   let sequence = 0;
   let starting: Promise<void> | null = null;
-  let refreshQueued = false, stopped = false;
+  let stopped = false, connecting = false;
   let offFeedback = () => {};
   const start = () => {
     starting = page.startScreen(frame => {
@@ -102,19 +104,16 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
       held.delete(viewer);
       if (own) for (const command of releaseHeld(own)) await page.input(command.method, command.params).catch(() => {});
     },
-    // A new viewer gets the current picture: starting the screencast again paints it at once.
-    refresh: start,
+    // A new viewer gets the current picture: starting the screencast again paints it at once. After a viewer acknowledges
+    // a picture nothing is captured: Chrome sends the next frame when the page paints (@@@page-frames). Restarting on
+    // every acknowledgement made Chrome repaint a standing page ~25 times a second and held scrolling to ~5 frames.
+    refresh: () => { if (!connecting) return; connecting = false; start(); },
     async close() { stopped = true; offFeedback(); await starting?.catch(() => {}); await page.stopScreen(); },
   });
-  offFeedback = page.feedback?.subscribe(() => {
-    // Reuse the page's existing capture path. A moved cursor never decorates the previous capture.
-    handle.present(null);
-    if (refreshQueued || stopped) return;
-    refreshQueued = true;
-    void Promise.resolve().then(() => { refreshQueued = false; if (!stopped) start(); });
-  }) ?? (() => {});
+  // A moved cursor never decorates the previous picture; the capture paints the page again with it (@@@page-frames).
+  offFeedback = page.feedback?.subscribe(() => handle.present(null)) ?? (() => {});
   page.once('destroyed', () => { void handle.close(); });
-  return { sessionId, id: handle.id, viewers: 0, page, close: () => handle.close() };
+  return { sessionId, id: handle.id, viewers: 0, page, close: () => handle.close(), connecting: () => { connecting = true; } };
 }
 
 /**
@@ -142,6 +141,7 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
   }
   let viewer: ReturnType<AppProjections['connect']>;
   try {
+    screen.connecting();
     viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId: screen.sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
   } catch (error) {
     // The page went away since: the next watch opens it afresh.
