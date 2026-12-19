@@ -27,9 +27,9 @@ export type AgentWatchAlert = {
 }
 
 /** conversationId → 上次见到的读数。null 表示这条会话还没有状态。 */
-export type AgentWatchStatusMap = Readonly<Record<string, AgentStatusView | null>>
+type AgentWatchStatusMap = Readonly<Record<string, AgentStatusView | null>>
 
-export function statusMapOf(sessions: readonly SessionpageSessionSummary[]): AgentWatchStatusMap {
+function statusMapOf(sessions: readonly SessionpageSessionSummary[]): AgentWatchStatusMap {
   const map: Record<string, AgentStatusView | null> = {}
   for (const session of sessions) map[session.conversationId] = sessionReading(session)
   return map
@@ -41,7 +41,7 @@ export function statusMapOf(sessions: readonly SessionpageSessionSummary[]): Age
  * 第一次见到这条会话不报 —— 那是在报旧闻（进一次页面就把历史上所有等待都弹一遍）。
  * 同一件等待被重推不报(shouldNotify 比前后两份读数)。
  */
-export function diffAlerts(
+function diffAlerts(
   previous: AgentWatchStatusMap,
   sessions: readonly SessionpageSessionSummary[],
   onScreen: (sessionId: string) => boolean,

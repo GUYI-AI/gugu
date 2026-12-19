@@ -6,14 +6,13 @@
  * measurement (layout.ts), so `measure()` equals the painted height. What the
  * paint adds on top never moves a box:
  *  - mention icons fill a fixed-size slot the measurement already reserved;
- *  - streaming fades the text appended since the last paint (opacity only);
  *  - code is coloured in place (monospace, no wrap);
  *  - a figure is drawn in the box the measurement sized (figures.ts).
  */
 
 import { useCaches } from '@session-chat/components/contexts/CachesContext';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { useStreamAnimation } from '@session-chat/components/contexts/StreamContext';
+import { useStreaming } from '@session-chat/components/contexts/StreamContext';
 import { useTheme } from '@session-chat/components/contexts/ThemeContext';
 import { BlockFrame } from '@session-chat/components/engine/block-frame';
 import { FileMark, MentionAtIcon, MentionIssueIcon, MentionSymbolIcon } from '@session-chat/components/primitives/icons';
@@ -28,7 +27,7 @@ import { useChatTranslator } from '@session-chat/localization';
 import { useViewShown } from '@session-chat/view-visibility';
 import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
-import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
+import { applyBodyType, htmlBlockClass, measureHtml } from './layout';
 
 const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
 type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -52,96 +51,19 @@ function hydrateMentionIcons(root: HTMLElement): () => void {
   return () => disposers.forEach((dispose) => dispose());
 }
 
-// ArcMD's answer stream (itself LobeHub Streamdown's char animation): each new letter is born a pace after the one
-// before it, the pace spreading a paint's letters over the time since the last paint, so the text keeps gliding in.
-// Faded a word at a time, each word born at its first letter's time: a span per letter breaks kerning at its edges and
-// moves glyphs by fractions of a pixel, while text is never shaped across a space.
-const FADE_MS = 180;
-const LETTER_PACE_MS = 18;
-const words = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
-
-/** The text cut into words, each with the spaces and punctuation after it (only the first piece may lack a word). */
-function splitWords(text: string): string[] {
-  const pieces = words ? Array.from(words.segment(text), ({ segment, isWordLike }) => ({ segment, isWordLike: !!isWordLike })) : text.split(/(\s+)/).map((segment) => ({ segment, isWordLike: !!segment.trim() }));
-  const out: string[] = [];
-  for (const { segment, isWordLike } of pieces) {
-    if (!segment) continue;
-    if (out.length && !isWordLike) out[out.length - 1] += segment;
-    else out.push(segment);
-  }
-  return out;
-}
-
-/**
- * Wraps each word past `from` characters in a fading span, each a pace per letter later than the one before (`gapMs`: the time
- * since this block last painted); returns the block's character count. Opacity and delay only: no box moves.
- */
-function fadeFreshText(root: HTMLElement | DocumentFragment, from: number, gapMs: number): number {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) =>
-      node.parentElement?.closest('.katex, .gg-md-mention, .gg-md-code, .gg-md-figure') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-  });
-  const texts: { node: Text; start: number }[] = [];
-  let offset = 0;
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    texts.push({ node, start: offset });
-    offset += node.data.length;
-  }
-  const freshTexts = texts.filter(({ node, start }) => start + node.data.length > from);
-  const freshCount = freshTexts.reduce((sum, { node, start }) => sum + node.data.length - Math.max(0, from - start), 0);
-  const gap = Math.min(160, Math.max(16, gapMs));
-  const pace = Math.min(LETTER_PACE_MS, Math.max(2, gap / Math.max(1, freshCount)));
-  const lastDelay = Math.round(FADE_MS + gap);
-  let born = 0;
-  for (const { node, start } of freshTexts) {
-    const fresh = from > start ? node.splitText(from - start) : node;
-    if (!fresh.data.trim()) {
-      born += fresh.data.length;
-      continue;
-    }
-    const spans = document.createDocumentFragment();
-    const first = born;
-    for (const word of splitWords(fresh.data)) {
-      // Once the delay is capped, the rest of this text node fades as one.
-      const delay = Math.min(Math.round(born * pace), lastDelay);
-      const text = delay === lastDelay ? fresh.data.slice(born - first) : word;
-      const span = document.createElement('span');
-      span.className = 'gg-md-fresh';
-      span.style.setProperty('--gg-md-fresh-delay', `${delay}ms`);
-      span.textContent = text;
-      spans.append(span);
-      born += text.length;
-      if (delay === lastDelay) break;
-    }
-    fresh.replaceWith(spans);
-  }
-  return offset;
-}
-
 function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const commands = useCommands();
   const caches = useCaches();
-  const stream = useStreamAnimation();
+  const streaming = useStreaming();
   const theme = useTheme();
   const translate = useChatTranslator();
   const viewShown = useViewShown();
   let root!: HTMLDivElement;
-  let lastPaint = -Infinity;
   hookLinkIconFallback();
-
-  function fade(target: HTMLElement | DocumentFragment, id: string, offset = 0) {
-    if (!stream?.streaming()) return;
-    const now = performance.now();
-    // Text already visible when the row mounted does not fade.
-    const from = stream.frontier.get(id) ?? (stream.grewSinceMount() ? 0 : Infinity);
-    stream.frontier.set(id, offset + fadeFreshText(target, from - offset, now - lastPaint));
-    lastPaint = now;
-  }
 
   // The block stays mounted across re-measures of the same source block (domFromContentOnly): a width change only
   // moves and resizes its frame. What is painted follows the html (a collapsed block's is empty) and the theme's type.
   createEffect(() => applyBodyType(root, theme()));
-  createEffect(() => applyTailRoom(root, props.node.layout.raw));
   // A memo, so a re-measure that hands over the same html notifies nothing.
   const html = createMemo(() => {
     const { raw, html } = props.node.layout;
@@ -184,21 +106,19 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
           }));
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
-        highlightCodeBlocks(root, caches, stream?.streaming() ? root.querySelector<HTMLElement>(':scope > .gg-md-code:last-child pre > code') : null);
-        fade(root, id);
+        highlightCodeBlocks(root, caches, streaming?.() ? root.querySelector<HTMLElement>(':scope > .gg-md-code:last-child pre > code') : null);
       },
     ),
   );
 
   // Only the appended inline content is new. Leave the earlier nodes and their native selection in place.
   createEffect((painted: number) => {
-    const { raw, html, id } = props.node.layout;
+    const { raw, html } = props.node.layout;
     if (!html || !raw.paragraph) return 0;
     const { inline } = raw.paragraph;
     if (inline.length > painted) {
       const added = document.createElement('template');
       added.innerHTML = inline.slice(painted);
-      fade(added.content, id, stream?.frontier.get(id));
       root.lastElementChild!.append(added.content);
     }
     return inline.length;

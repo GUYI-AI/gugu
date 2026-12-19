@@ -51,6 +51,11 @@ export const menuRowLabelClassName = menuItemLabel
 export const menuButtonRowClassName = cn(menuItem, menu.menuButtonRow)
 /** The chosen row's trailing check, for a list of plain button rows (a Base UI row draws it from `checked`). */
 export const menuRowCheckClassName = menu.menuRowCheck
+/** A plain button row's 20px icon slot, its trailing hint (a key, a ›) and the line between groups, for a popup that is not
+ * a Base UI menu (my menu at the sidebar's foot): the same pieces a menu row draws (@@@one-menu-look). */
+export const menuRowIconClassName = menuItemIcon
+export const menuRowTrailingClassName = menu.menuRowTrailing
+export const menuSeparatorClassName = cn('gg-menu-separator', menu.menuSeparator)
 const menuInset = 'data-[inset=true]:[padding-inline-start:2rem]'
 
 export function useMenuLayerStyle(override?: number | string) {
@@ -163,7 +168,7 @@ export function Menu({
 }
 
 /** Measure the actual label on hover instead of guessing from its length or the menu tier. */
-export function MenuTextLabel({ children, hint, truncate = true }: { children: ReactNode; hint?: ReactNode; truncate?: boolean }) {
+function MenuTextLabel({ children, hint, truncate = true }: { children: ReactNode; hint?: ReactNode; truncate?: boolean }) {
   const label = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<ReactNode>()
@@ -420,6 +425,8 @@ type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 's
   alignOffset?: number
   anchor?: MenuPrimitive.Positioner.Props['anchor']
   zIndex?: number | string
+  /** Renders a backdrop beneath the popup, as `Menu`'s; a press on it is an outside press. */
+  backdropClassName?: string
 }
 
 export function DropdownMenuContent({
@@ -432,12 +439,14 @@ export function DropdownMenuContent({
   anchor,
   ref,
   zIndex: zIndexProp,
+  backdropClassName,
   ...props
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
   return (
     <MenuPrimitive.Portal container={portalContainer}>
+      {backdropClassName && <MenuPrimitive.Backdrop className={backdropClassName} style={layerStyle} />}
       <MenuPrimitive.Positioner
         className="gg-menu-positioner"
         positionMethod="fixed"

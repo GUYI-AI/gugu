@@ -1,5 +1,6 @@
 import { action, makeObservable, observable } from 'mobx';
-import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
+import { onViewStateAccount, takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
+import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 
 /** 一个 App 摆在哪条会话里:那条会话页(项目 + 会话)。 */
 interface AppPlacement {
@@ -17,14 +18,13 @@ interface AppPlacement {
  * 只记**常驻的那一页**(App 为自己开的)。为某个文件开的那种不在这里:一个文件一枚,关就是关。
  * 没摆在任何会话里(从没放过、关掉了、退出了)= 没有记录;点左栏它的图标就整页打开。
  *
- * 按 App 的页签类型记。这是这个账号在这台电脑上怎么摆的视图状态(lib/viewStateTable),不是 App 的数据。以前存在
+ * 按 App 的页签类型记。这是这个账号在这台电脑上的工作区(lib/workspace 的 `placement.app`),不是 App 的数据。以前存在
  * localStorage 里、不分账号,搬一次进这时的账号。
  */
 const LEGACY_KEY = 'gugu.app-placement.v1';
-const PLACEMENT: ViewPanel = { conversation: '', panel: 'app-placement' };
 type Stored = { placements: Record<string, AppPlacement> };
 takeLegacyLocalStorageForAccount((key) => key === LEGACY_KEY, (_, raw, account) =>
-  writeViewState<Stored>({ ...PLACEMENT, account }, { placements: JSON.parse(raw) as Record<string, AppPlacement> }));
+  writeWorkspace<Stored>('placement', 'app', { placements: JSON.parse(raw) as Record<string, AppPlacement> }, account));
 
 class AppPlacementStore {
   readonly placements = observable.map<string, AppPlacement>({}, { deep: false });
@@ -61,14 +61,14 @@ class AppPlacementStore {
   }
 
   private load(): void {
-    for (const [kind, at] of Object.entries(readViewState<Stored>(PLACEMENT).placements ?? {})) {
+    for (const [kind, at] of Object.entries(readWorkspace<Stored>('placement', 'app')?.placements ?? {})) {
       const { projectId, sessionId } = (at ?? {}) as Partial<AppPlacement>;
       if (typeof projectId === 'string' && typeof sessionId === 'string') this.placements.set(kind, { projectId, sessionId });
     }
   }
 
   private save(): void {
-    writeViewState<Stored>(PLACEMENT, { placements: this.placements.size ? Object.fromEntries(this.placements) : undefined });
+    writeWorkspace<Stored>('placement', 'app', this.placements.size ? { placements: Object.fromEntries(this.placements) } : undefined);
   }
 }
 

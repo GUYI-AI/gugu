@@ -18,6 +18,10 @@ import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
  * Renders one extension's surface: a <webview> on the extension's own
  * partition, loading its entry over gugu-ext://.
  *
+ * Only a chat's tab in a window of its own draws its page here (GroupTabContent): that window's document never moves.
+ * Everywhere else a page lives in the resident layer (app-view-layer) and its slot claims it, because a webview moved in
+ * the DOM reloads, and a session's page moves whenever another conversation is shown.
+ *
  * Mounting waits for activation. The main process refuses to attach a webview
  * whose session it has not hardened, so mounting first would show an empty
  * frame that reads as a broken extension rather than an unmet precondition.

@@ -6,7 +6,7 @@ import { makeObservable, observable, runInAction } from 'mobx';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry, type MachineListSource } from '@renderer/lib/machine-routing';
 import { machineLinkState, subscribeMachineLink } from '@renderer/lib/machine-clients';
-import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
+import { readWorkspace } from '@/lib/workspace/workspace';
 import { log } from '@renderer/utils/logger';
 import { projectCreatedChannel, projectDeletedChannel, projectRootRestoredChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
@@ -294,7 +294,7 @@ export class ProjectManagerStore {
 
     const promise = Promise.all([
       rpc.projects.openProject(projectId),
-      viewStateCache.read(`projectRoot:${projectId}`),
+      readWorkspace(['projects', projectId], 'view'),
     ])
       .then(async ([openResult, savedSnapshot]) => {
         if (!openResult.success) {

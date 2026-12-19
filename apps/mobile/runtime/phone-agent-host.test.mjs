@@ -49,11 +49,13 @@ function fakeCloud() {
     from: (table) => {
       let filters = []
       let patch
+      let columns
       const result = () => {
         if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
         if (table === 'gugu_devices') {
           const matching = devices.filter((device) => filters.every(([key, value]) => device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
+          if (columns === 'runtimes:capabilities->runtimes') return { data: matching.map((device) => ({ runtimes: device.capabilities?.runtimes ?? null })), error: null }
           return { data: matching, error: null }
         }
         if (table === 'chats') return { data: [{ id: groupId, kind: 'group', status: 'active' }], error: null }
@@ -79,7 +81,7 @@ function fakeCloud() {
           else devices.push(structuredClone(row))
           return { data: null, error: null }
         },
-        select: () => query,
+        select: (value) => { columns = value; return query },
         update: (value) => { patch = value; return query },
         eq: (key, value) => { filters.push([key, value]); return query },
         in: (key, value) => { filters.push([key, value]); return query },
@@ -313,9 +315,10 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
     const beforeIdle = idleWrites()
     armed = true; finishTurn()
     await idleStarted
-    const beforeHeartbeat = fx.calls.filter(([name]) => name === 'upsert_device').length
+    const deviceWrites = () => fx.calls.filter(([name]) => name === 'upsert_device' || name === 'update_device').length
+    const beforeHeartbeat = deviceWrites()
     heartbeat = fx.host.handle({ type: 'configure', config: fx.config })
-    await until(() => fx.calls.filter(([name]) => name === 'upsert_device').length > beforeHeartbeat, fx.events)
+    await until(() => deviceWrites() > beforeHeartbeat, fx.events)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(idleWrites() - beforeIdle, 1)
     finishIdle(); await heartbeat
@@ -1729,11 +1732,25 @@ test('a phone registration conflict stays failed without adopting or changing th
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device'
     ? Promise.resolve({ data: null, error: { code: 'P0001', message: 'PHONE_DEVICE_ID_CONFLICT' } }) : original(name, args)
   try {
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /PHONE_DEVICE_ID_CONFLICT/)
+    const deviceRow = { ...fx.config.deviceRow, label: '改名的手机' }
+    await assert.rejects(fx.host.handle({ type: 'configure', config: { ...fx.config, deviceRow } }), /PHONE_DEVICE_ID_CONFLICT/)
     assert.equal(fx.host.state().ready, false)
     assert.equal(fx.host.state().deviceId, deviceId)
     assert.equal(fx.host.state().errorCode, 'P0001')
     assert.deepEqual(fx.devices, before)
+  } finally { await fx.close() }
+})
+
+test('an unchanged phone heartbeat renews presence without registering the device row again', async () => {
+  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  try {
+    const registrations = () => fx.calls.filter(([name]) => name === 'register_gugu_device').length
+    const before = registrations()
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    assert.equal(registrations(), before)
+    const presence = fx.calls.filter(([name]) => name === 'update_device').slice(-2).map(([, call]) => Object.keys(call.patch).sort())
+    assert.deepEqual(presence, [['last_seen_at', 'status', 'updated_at'], ['last_seen_at', 'status', 'updated_at']])
   } finally { await fx.close() }
 })
 
@@ -1744,7 +1761,9 @@ test('a failed heartbeat changes admission state and other healthy signals canno
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device' && fail
     ? Promise.resolve({ data: null, error: { message: 'heartbeat unreachable' } }) : original(name, args)
   try {
-    await assert.rejects(fx.host.handle({ type: 'configure', config: fx.config }), /heartbeat unreachable/)
+    // A changed row has to be registered; an unchanged beat would renew presence alone.
+    const config = { ...fx.config, deviceRow: { ...fx.config.deviceRow, label: '改名的手机' } }
+    await assert.rejects(fx.host.handle({ type: 'configure', config }), /heartbeat unreachable/)
     assert.equal(fx.host.state().ready, false)
     assert.equal(fx.host.state().status, 'failed')
     fx.connectivityChanged(true)
@@ -1802,7 +1821,7 @@ test('closing the task host withdraws runtimes and preserves its owner-scoped de
     assert.equal(device.capabilities.futureCapability, 'preserve')
     assert.equal(device.capabilities.host_runtime_capability, before.capabilities.host_runtime_capability)
     assert.deepEqual(device.capabilities.runtimes, [])
-    assert.deepEqual(fx.calls.find(([name]) => name === 'update_device')[1].filters, [['device_id', deviceId], ['user_id', ownerId]])
+    assert.deepEqual(fx.calls.find(([name, call]) => name === 'update_device' && call.patch.capabilities)[1].filters, [['device_id', deviceId], ['user_id', ownerId]])
   } finally { await fx.close() }
 })
 

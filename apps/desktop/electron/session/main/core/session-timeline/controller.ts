@@ -30,6 +30,7 @@ import {
 } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import * as create from './create-session';
+import { resolveFolderWorkspace } from './folder-workspace';
 import { createSkills } from '../agents/create-skills';
 import * as service from './service';
 import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
@@ -80,6 +81,8 @@ function trimmed<T>(result: service.SessionTimelineResult<T>, trim: boolean | un
 
 export const sessionTimelineController = createRPCController({
   sessionsList: async () => service.listSessions(),
+  // A group folder of this machine, as another machine watches it: the same project and workspace its reads resolve to.
+  resolveFolderWorkspace: (path: string) => resolveFolderWorkspace(path),
   sessionOfAgent: (agentUserId: string) => service.sessionOfAgent(agentUserId),
   sessionNativeAttachment: service.nativeAttachment,
   sessionReadState: (input: { conversationId: string }) => ({ unreadKeys: nativeConversationUnread(input.conversationId), ownerNotificationUnreadKeys: nativeOwnerNotificationUnread(input.conversationId) }),

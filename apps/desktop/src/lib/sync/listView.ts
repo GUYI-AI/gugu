@@ -17,7 +17,7 @@ const word = (raw: Preview, field: string): string | null => typeof raw[field] =
 const number = (raw: Preview, field: string): number | null => typeof raw[field] === 'number' ? raw[field] as number : null
 
 /** A message's line in the list. `quoted`: the line of one that quotes a message or a widget, once its label is read. */
-export function messageLine(raw: Preview, quoted: string | null | undefined): string | null {
+function messageLine(raw: Preview, quoted: string | null | undefined): string | null {
   const line = quoted ?? word(raw, 'preview')
   return line === null ? null : composerCardLine(line)
 }

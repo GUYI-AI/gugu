@@ -76,7 +76,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   );
 
   return (
-    <div className="flex min-h-[480px] items-start gap-6 pb-14" data-testid="expert-market-panel">
+    <div className="mk-browse-pair flex min-h-[480px] items-start gap-6 pb-14" data-browsing={open ? '' : undefined} data-testid="expert-market-panel">
       {/* What narrows this section: its kinds and categories, in the rail where every section puts them. */}
       <MarketShellSlot slot="rail">
         <MarketRailList label={translate('apps.infoCategory')}>
@@ -162,7 +162,7 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
   return (
     // Fitted into the page's scroller (@@@fit-in-scroller): it stays where it starts beside the list and ends 16px above
     // the scroller's bottom, so its 「Use this expert」 is always in view; what does not fit scrolls inside it.
-    <aside ref={page} className="sticky top-[var(--fit-top)] flex h-[min(720px,calc(var(--fit-height)-16px))] w-[376px] flex-none flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
+    <aside ref={page} className="sticky top-[var(--fit-top)] flex h-[min(720px,calc(var(--fit-height)-16px))] min-w-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
       <button type="button" className="absolute right-3 top-3 rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={onClose}>
         <X className="size-4" aria-hidden />
       </button>

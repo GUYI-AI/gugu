@@ -82,11 +82,10 @@ async function lockRemoval(root: string): Promise<() => Promise<void>> {
   } finally { await unlink(candidate); }
 }
 
-export async function removeInstallation(root: string, selectBuiltin: () => Promise<void>): Promise<void> {
+export async function removeInstallation(root: string): Promise<void> {
   await mkdir(root, { recursive: true });
   const unlock = await lockRemoval(root);
   try {
-    await selectBuiltin();
     for (const name of await readdir(root)) {
       if (/^chromium-\d+$/.test(name) || name.startsWith('.staging-') || /^installation\.json\.[\w-]+\.tmp$/.test(name)) {
         await rm(path.join(root, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

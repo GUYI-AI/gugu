@@ -312,7 +312,7 @@ it('opening the new task model list refreshes the directory without re-probing t
 it('New task shares the one tray: expressions and attachments take the keyboard\'s place in turn', async () => {
   await mount('light')
   const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
-  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 40], [44, 40]])
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 32], [44, 32]])
   const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   await page.getByTestId('chat-composer-expressions').click()
   await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
@@ -359,7 +359,7 @@ it.each([false, true])('New agent (in a group: %s): Send and Expand do not move 
   await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
   const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
   const before = keys()
-  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 40], [36, 40]])
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 32], [36, 32]])
   let jump = 0
   for (const step of ['expand', 'collapse']) {
     await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
@@ -589,7 +589,7 @@ it.each([false, true])('uses one title and keeps the creation and draft icons ce
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
   const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
   const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
-  expect([folder.height, agent.height]).toEqual([40, 40])
+  expect([folder.height, agent.height]).toEqual([32, 32])
   expect(folder.top).toBe(agent.top)
   const bar = surface.querySelector<HTMLElement>('.gg-phone-create-controls .gg-phone-composer-controls-items')!.getBoundingClientRect()
   expect(folder.left - bar.left).toBeCloseTo(agent.left - folder.right, 1)

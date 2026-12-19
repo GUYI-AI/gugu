@@ -22,9 +22,8 @@
   --member-ink-l: 0.5;
   --member-ink-c: 0.13;
 }
-/* 先缩归属标签,再省略名字;回复入口始终留在同一行。 */
+/* 先缩归属标签,再省略名字。 */
 .msg-sender-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.msg-sender:has(> .gg-chat-reply-quote) > .msg-sender-name { max-width: calc(100% - var(--lh-caption) - 6px); }
 .msg-sender-link { border: 0; border-radius: 0; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 .msg-sender-link:hover, .msg-sender-link:focus-visible:not([data-pointer-focus]) { text-decoration: underline; }
 .msg-sender > .gg-chip { flex-shrink: 100000; font-weight: var(--font-weight-regular); }
@@ -61,7 +60,7 @@
 [data-message-bubbleless] > .msg-time:not([data-mine]):not([data-inline]) { justify-content: flex-start; }
 :where(:root[data-phone-root]) .msg-time[data-inline] { bottom: 1px; }
 :where(:root[data-phone-root]) .msg-time:not([data-inline]) { margin-top: 0; }
-/* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
+/* 时间在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
 [data-star-slot] {
   --msg-star-space: 24px;
   --gg-md-tail-room: calc(10px + var(--msg-star-space));
@@ -73,7 +72,6 @@
 :where(:root[data-phone-root]) [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
 [data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
 :where(:root[data-phone-root]) .msg-star-slot:empty { display: none; }
-[data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
    尾巴只画气泡外面那 8px 弯角,贴着气泡边、不与气泡重叠;那一角改成直角接上它。
@@ -232,7 +230,6 @@
   line-height: var(--lh-caption);
 }
 
-[data-phone-chat-bubble][data-message-reply-footer] { --gg-md-tail-room: calc(6px + 14px + 4px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(56px + var(--msg-star-space, 0px)); }
 /* D1.5.2 chat prose 15/19; names and timestamps use the 10/14 metadata scale. */
 [data-phone-chat-bubble] .gg-md.gg-md--compact { line-height: calc(19px * var(--text-scale, 1)); }
 [data-phone-chat-bubble] :is(.msg-sender, .msg-time) {

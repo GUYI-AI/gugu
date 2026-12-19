@@ -49,4 +49,15 @@ The answer is also the only source for whether a service exists. Platform-kept c
 when the answer lacks `cloud_computer`; with it, a gateway 404 or `not_open` is a failed request, reported as such, and
 changes nothing on the device.
 
-Feature names decide visibility only. The server still checks every operation and remains authoritative for paid access.
+Billing is also refused in the transport. The billing schema exists only where `billing` is offered, and every billing
+request selects it through `billingSchema(client)` (`packages/core/src/cloud/billingSchema.ts`). That function waits for
+the installation's answer and throws `BillingNotOfferedError` (code `billing_unavailable`) before any request is sent when
+billing is absent. While the answer cannot be read, billing reads fail too, also where billing is offered; they are never
+guessed. Screens show this as `credits.v2.not-offered`. The same gate test lists `billingSchema` as the only place that
+selects the billing profile: `.schema('billing')`, a `schema: 'billing'` client option, an Accept-Profile or
+Content-Profile header naming `billing` (in TypeScript, JavaScript, Swift, Kotlin or Java), and the profile argument of
+the agent tools' REST helpers all fail it anywhere else. Sites are matched line by line, so a selection split across
+lines is outside what it can see, as is a profile name assembled at run time or passed through a variable first.
+
+For the other services, feature names decide what the client shows and which calls it makes; they protect nothing. The
+server still checks every operation and remains authoritative for paid access.

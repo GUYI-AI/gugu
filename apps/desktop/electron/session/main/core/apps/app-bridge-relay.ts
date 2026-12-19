@@ -241,7 +241,7 @@ export function invokeInEmbedder(embedderId: number | null, method: string, para
 }
 
 /** How long an install waits for the window to take the new set in before answering anyway (摩擦单 F52). */
-export const INSTALLED_CHANGED_WAIT_MS = 1500;
+const INSTALLED_CHANGED_WAIT_MS = 1500;
 
 /**
  * The install has happened; this tells the window, and says whether it took it in: `shown` when it confirmed within

@@ -6,9 +6,7 @@ import { createLogger } from './lib/logger'
 import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
 
 // @@@touchid-passkey 内嵌描述文件启用 Touch ID；先选界面语言，系统提示沿用该语言。
-export function enableMacTouchIdPasskeys(
-  loadEmdashBridge: () => Pick<typeof import('./sessionpage/emdash-main-bridge'), 'emdashVisibleHostOfPage'> | null,
-): void {
+export function enableMacTouchIdPasskeys(): void {
   // A server has no window or person at it for Touch ID, and its electron stand-in has no configureWebAuthn.
   if (process.platform !== 'darwin' || !app.isPackaged || process.env.GUGU_SERVER_MODE === '1') return
   const logger = createLogger('webauthn')
@@ -28,9 +26,6 @@ export function enableMacTouchIdPasskeys(
     parentFor: (frame) => {
       const contents = frame ? webContents.fromFrame(frame) : undefined
       if (!contents || contents.isDestroyed()) return null
-      // 会话页决定内置网页的可见窗口；旧页面用 webContents 的原生窗口。
-      const page = loadEmdashBridge()?.emdashVisibleHostOfPage(contents)
-      if (page !== undefined) return page
       const owner = BrowserWindow.fromWebContents(contents)
       return owner && !owner.isDestroyed() && owner.isVisible() && !owner.isMinimized() ? owner : null
     },

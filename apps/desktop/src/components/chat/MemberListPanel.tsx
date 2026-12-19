@@ -35,7 +35,7 @@ import { Popover } from '../ui/Popover'
 import { useGroupMemberPanelControls } from './GroupMemberPanelControls'
 import { groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useViewState } from '../../lib/viewStateTable'
+import { useWorkspace } from '../../lib/workspace/workspace'
 import type { ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -231,6 +231,9 @@ export type MemberListPanelProps = {
   onWhisper?: (target: MemberProfileChatTarget) => void
 }
 
+type MembersView = { query: string; myAgentsExpanded: boolean }
+const MEMBERS_DEFAULT: MembersView = { query: '', myAgentsExpanded: true }
+
 export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
@@ -270,9 +273,14 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   })
 
   // @@@6418 搜索:名字、主人、引擎、模型、设备,与行上看得见的字一致(看不见的字段不参与匹配)。
-  // Each chat keeps its own search words and fold (view-state table): switching chats, closing the panel or a remount keeps them.
-  const [view, setView] = useViewState({ conversation: chatId, panel: 'members' }, { query: '', myAgentsExpanded: true })
-  const { query, myAgentsExpanded } = view
+  // Each chat keeps its own search words and fold (its workspace node): switching chats, closing the panel, a remount or a
+  // restart keeps them. A field back at its default is not kept.
+  const [kept, keep] = useWorkspace<Partial<MembersView> | null>(['chats', chatId], 'members', null)
+  const { query, myAgentsExpanded } = { ...MEMBERS_DEFAULT, ...kept }
+  const setView = (patch: Partial<MembersView>) => {
+    const next = Object.fromEntries(Object.entries({ ...kept, ...patch }).filter(([field, value]) => value !== MEMBERS_DEFAULT[field as keyof MembersView]))
+    keep(Object.keys(next).length ? next as Partial<MembersView> : null)
+  }
   const setQuery = (next: string) => setView({ query: next })
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const mobile = useMobileShell()

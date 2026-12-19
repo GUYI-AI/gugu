@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { QuestionCard } from '@gugu/core/shared/ui/agentCardModels'
@@ -6,7 +6,6 @@ import type { Settlement, SettlementQuestion } from '@gugu/session-core/session-
 import { parseQuestionAnswers, questionAnswerError } from '@gugu/session-core/session-record/question-answer'
 import { useTimelineSession } from '@/components/session-watch/use-timeline-session'
 import { useDevicesStore } from '../../store/devicesContext'
-import { useChatStore } from '../../store/chatContext'
 import { useAuth } from '../../store/auth'
 import { questionAnsweredText } from '../../lib/questionCardAnswer'
 import { AgentMarkGlyph } from '../AgentMarkGlyph'
@@ -15,7 +14,6 @@ import { useAvatarIdentity } from '../../lib/avatarIdentity'
 import { unknownMemberName } from '../../lib/memberFallbackName'
 import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { AgentHarnessIcon } from '../AgentHarnessIdentity'
-import { Button } from '../ui/Button'
 import { openAgentCardSession } from './openAgentCardSession'
 import { AgentQuestionCard } from './AgentQuestionCard'
 import { AgentQuestionAnswers } from './AgentQuestionAnswers'
@@ -25,13 +23,12 @@ import '../../i18n/registerQuestionsCatalog'
 /**
  * gugu-dev#181 ⑨ 问题卡:agent 在群里问它的主人,引用它正回的那一条。与 Agent 卡 同一个面:是什么(右上时刻)、问题、选项、一行状态。
  * 待答时主人读会话结算；结束后宿主更新原消息，让同事及离线回来的设备读取同一份结果。
- * 主人的完整题目沿用同一宿主结算口,统一核对后提交；旧宿主没有完整题目时保留原有引用回答路径。
+ * 主人的完整题目沿用同一宿主结算口,统一核对后提交；旧宿主只发选项时,那张卡就是一道单选题,照样在卡上作答。
+ * 回复卡片只是一条消息(叫醒 agent、不作答):作答只在卡上。
  * 群里的同事不读取主人的私有会话,仍只展示消息中公开的题目和选项。
  */
-export function QuestionCardView({ card, chatId, messageId, agentUserId, time, mobile = false }: {
+export function QuestionCardView({ card, agentUserId, time, mobile = false }: {
   card: QuestionCard
-  chatId: string
-  messageId: string
   agentUserId: string
   time: ReactNode
   mobile?: boolean
@@ -46,17 +43,27 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
   const mine = addressedToMe && Boolean(device)
   const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('needsOwner', { name: ownerName })
   const read = useTimelineSession(sessionTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
-  const settlement = read.timeline.settlements[card.questionId] ?? null
+  const hosted = read.timeline.settlements[card.questionId] ?? null
+  const settlement = hosted && !hosted.questions?.length && optionQuestion(card) ? { ...hosted, questions: optionQuestion(card)! } : hosted
   const label = { agentUserId, time, t }
   if (card.settled) return renderPublishedReceipt({ ...label, head, settled: card.settled, questions: card.questions })
-  // The authoritative timeline already carries every question, including cards sent by older hosts.
-  // Only the addressee reads that private timeline. Everyone else reads the public question snapshot.
+  // The authoritative timeline carries every question. Only the addressee reads that private timeline.
+  // Everyone else reads the public question snapshot.
   if (canShowHostQuestion(mine, settlement, read)) {
     return renderHostQuestion({ ...label, card, mobile, settlement, questions: settlement.questions, read })
   }
-  if (card.questions?.length) return renderPublicQuestion({ ...label, head, questions: card.questions, mobile, ownerName })
-  const openable = mine && device?.is_current_device === true && card.options.length === 0
-  return renderLegacyQuestion({ ...label, card, chatId, messageId, settlement, mine, openable })
+  const shown = card.questions?.length ? card.questions : optionQuestion(card)
+  if (shown) return renderPublicQuestion({ ...label, head, questions: shown, mobile, ownerName })
+  const openable = mine && device?.is_current_device === true
+  return renderLegacyQuestion({ ...label, card, settlement, mine, openable })
+}
+
+/**
+ * A host that sends only a card's options (no `questions`) asked one single-choice question, its choices named by their
+ * words (`SettlementQuestion`: optionId is the label). In that shape it is answered on the card like every question card.
+ */
+function optionQuestion(card: QuestionCard): readonly SettlementQuestion[] | null {
+  return card.options.length ? [{ question: card.text, multiSelect: false, options: card.options.map(option => ({ optionId: option, name: option })) }] : null
 }
 
 type QuestionCardLabel = { agentUserId: string; time: ReactNode; t: TFunction<'questions'> }
@@ -134,10 +141,8 @@ function openLegacyQuestionFromKeyboard(event: KeyboardEvent<HTMLElement>, card:
   }
 }
 
-function renderLegacyQuestion({ agentUserId, time, t, card, chatId, messageId, settlement, mine, openable }: QuestionCardLabel & {
+function renderLegacyQuestion({ agentUserId, time, t, card, settlement, mine, openable }: QuestionCardLabel & {
   card: QuestionCard
-  chatId: string
-  messageId: string
   settlement: Settlement | null
   mine: boolean
   openable: boolean
@@ -166,8 +171,7 @@ function renderLegacyQuestion({ agentUserId, time, t, card, chatId, messageId, s
         <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
       </span>
       <span className="line-clamp-6 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{card.text}</span>
-      {card.options.length > 0 && <QuestionCardOptions card={card} chatId={chatId} messageId={messageId} answerable={mine && settlement?.state === 'pending'} />}
-      {mine && <QuestionCardState settlement={settlement} inSession={card.options.length === 0} />}
+      {mine && <QuestionCardState settlement={settlement} />}
     </Root>
   )
 }
@@ -190,31 +194,15 @@ function ReadonlyAgentQuestions({ questions, mobile }: { questions: readonly Set
   </div>
 }
 
-function QuestionCardOptions({ card, chatId, messageId, answerable }: { card: QuestionCard; chatId: string; messageId: string; answerable: boolean }) {
-  const { sendMessageToChat } = useChatStore('sendMessageToChat')
-  const [sending, setSending] = useState(false)
-  const pick = (option: string) => {
-    setSending(true)
-    void sendMessageToChat(chatId, option, { replyToMessageId: messageId }).finally(() => setSending(false))
-  }
-  return (
-    <span className="flex flex-wrap gap-1">
-      {card.options.map((option) => (
-        <Button key={option} variant="secondary" size="sm" disabled={!answerable || sending} onClick={() => pick(option)}>{option}</Button>
-      ))}
-    </span>
-  )
-}
-
-/** 一行状态:待你回答 = 需要你的三角(AgentMarkGlyph,同头像角);答了 =「已回答：X」;收回了 = 这次提问已结束。 */
-function QuestionCardState({ settlement, inSession }: { settlement: Settlement | null; inSession: boolean }) {
+/** 分几部分、要到会话里答的旧卡的一行状态:待答 = 需要你的三角(AgentMarkGlyph,同头像角)+ 到智能体里回答;答了 =「已回答：X」;收回了 = 这次提问已结束。 */
+function QuestionCardState({ settlement }: { settlement: Settlement | null }) {
   const { t } = useTranslation('questions')
   if (!settlement) return null
   if (settlement.state === 'pending') {
     return (
       <span className="flex h-5 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
         <AgentMarkGlyph kind="warn" className="mx-[3px]" />
-        {inSession ? t('message.agentCard.questionInSession', { ns: 'messaging' }) : t('waiting')}
+        {t('message.agentCard.questionInSession', { ns: 'messaging' })}
       </span>
     )
   }

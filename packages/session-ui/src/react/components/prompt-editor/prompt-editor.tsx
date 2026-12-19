@@ -277,6 +277,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clearOnSubmit = true,
     onMentionInsert,
     onMentionMenuOpenChange,
+    menuAnchorRef,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -697,6 +698,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
   }), [editor, clearDocument]);
 
+  // A docked menu is laid against its box, read when the menu draws (the composer grows as its draft does).
+  const menuAnchorOf = (caret: DOMRect | null): DOMRect | null => caret && (menuAnchorRef ? menuAnchorRef.current?.getBoundingClientRect() ?? null : caret);
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));
   const commandItems = commandSuggestion.items.filter((item): item is CommandItem => !isSettledCommandEmpty(item));
@@ -794,7 +797,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             items={mentionPopupItems}
             emptyLabel={mentionProvider?.emptyLabel}
             keepActiveOnChange={mentionSuggestion.refreshed}
-            anchorRect={mentionSuggestion.rect}
+            anchorRect={menuAnchorOf(mentionSuggestion.rect)}
+            docked={!!menuAnchorRef}
             onSelect={(popupItem) => {
               const original = mentionSuggestion.items.find((m) => m.id === popupItem.id);
               if (original) mentionSuggestion.onSelect(original);
@@ -814,7 +818,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             // Where Enter is a new line (a phone), it must not pick what the person never chose.
             autoSelectFirst={enterBehavior === 'submit' && firstCommandNamed}
             keepActiveOnChange={commandSuggestion.refreshed}
-            anchorRect={commandSuggestion.rect}
+            anchorRect={menuAnchorOf(commandSuggestion.rect)}
+            docked={!!menuAnchorRef}
             stacked
             onSelect={(popupItem, key) => {
               const original = commandItems.find((c) => c.id === popupItem.id);

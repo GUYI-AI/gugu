@@ -1,5 +1,8 @@
-/* Reserve one 36px microphone key, another for Send when present, and 8px of clearance. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 44px; -webkit-font-smoothing: auto; }
+/* Reserve one 36px microphone key, another for Send when present, and 8px of clearance. The keys are 32px high: the
+   compact composer keeps the input area plus the keyboard within 5/9 of the screen. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 44px; --phone-key-height: 32px; --phone-send-inset: 0 2px; -webkit-font-smoothing: auto; }
+/* The key row under the text: the 32px keys 4px off the card's edge, 2px clear of the text, and room for the notification capsule's line at a larger system text size. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-key-band: max(38px, calc(var(--lh-caption) + 14px)); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 80px; }
 /* The phone queue is a row on the opaque dock, not a second rounded input card. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-queued-prompts'] {
@@ -26,12 +29,13 @@
   border-radius: 24px;
   background: transparent;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'] {
-  min-height: calc(60px + var(--lh-prose));
-  max-height: calc(60px + 4 * var(--lh-prose));
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'],
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice][data-phone-chat-actions] [data-slot='composer-input'] {
+  min-height: calc(8px + var(--gg-phone-key-band) + var(--lh-prose));
+  max-height: calc(8px + var(--gg-phone-key-band) + 3 * var(--lh-prose));
   margin-inline-end: 0;
   padding-inline: 16px;
-  border-bottom-width: 48px;
+  border-bottom-width: var(--gg-phone-key-band);
   border-radius: 20px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded][data-phone-chat-actions] [data-slot='composer-input'] {
@@ -39,14 +43,14 @@
   max-height: none;
   margin-inline-end: 0;
   padding-inline: 16px;
-  border-bottom-width: 48px;
+  border-bottom-width: var(--gg-phone-key-band);
   border-radius: 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { padding: 8px 8px 0; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
   position: absolute;
   right: 4px;
-  bottom: 4px;
+  bottom: 8px; /* the middle of the one-line 48px capsule */
   z-index: 2;
   display: flex;
   align-items: center;
@@ -59,20 +63,21 @@
   margin: 0;
   position: relative;
 }
-/* The signed 36x40 boxes keep their painted layout and pitch. A transparent 2px extension at each
+/* The 36x32 boxes keep their painted layout and pitch. A transparent 6px extension at each
    block edge gives the same native button a 44px hit span without competing for its neighbor's column. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-send], [data-voice-microphone])::after,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle]::after {
-  content: ''; position: absolute; inset: -2px 0;
+  content: ''; position: absolute; inset: -6px 0;
 }
-/* The Send face is inset by its border, so include that border before adding the hit extension. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button[data-phone-send]::after { inset: -6px 0; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button[data-voice-microphone] {
   color: var(--muted-fg);
   padding: 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: var(--phone-send-inset, 4px 2px); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:is([data-phone-multiline], [data-phone-notice]) [data-slot='composer-phone-chat-tools'] { bottom: 4px; }
+/* A one-line draft with the notification capsule keeps its text where one line sits, over the key row. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice]:not([data-phone-multiline]) [data-slot='composer-input'] { border-top-width: 12px; min-height: calc(12px + var(--gg-phone-key-band) + var(--lh-prose)); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > [data-voice-microphone] > svg {
   width: 24px;
   height: 24px;
@@ -91,8 +96,8 @@
   margin: 0 0 4px 4px;
   width: 36px;
   min-width: 36px;
-  height: 40px;
-  min-height: 40px;
+  height: 32px;
+  min-height: 32px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] button[data-voice-microphone][data-listening] { color: var(--live); }
 /* Provisional widgets are contenteditable=false; don't inherit the phone input's final-text color. */
@@ -123,17 +128,17 @@
 /* Let overflowing text continue under the signed top fade; the button band remains outside the scrollport. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'] {
   border-top-width: 0;
-  padding-top: 12px;
+  padding-top: 8px;
 }
 /* Keep the overflowing compact text above the keys’ transparent hit extension.
    Moving the scrollport (not its end padding) keeps its text and clip together.
-   The first 2px are blank top inset; the card and the 48px key band stay in flow. */
+   The first 2px are blank top inset; the card and the key band stay in flow. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'][data-phone-draft-overflow] {
   position: relative;
   inset-block-start: -2px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-input'] {
-  mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - 48px), transparent calc(100% - 48px));
+  mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - var(--gg-phone-key-band)), transparent calc(100% - var(--gg-phone-key-band)));
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'][data-phone-editor-scrolled] { --gg-phone-draft-fade: 16px; }
 
@@ -142,13 +147,13 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
-  padding: 0 12px calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 40px);
+  padding: 0 12px calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
   border-radius: 0;
   animation: none; /* growPhoneEditor moves it from the compact card */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
   right: 16px;
-  bottom: calc(4px + var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 40px);
+  bottom: calc(4px + var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
 }
 
 /* Animate the Send face independently of the touch target. Stop uses the shared session button. */
@@ -215,7 +220,7 @@
   display: grid;
   place-items: center;
   width: 36px;
-  height: 40px;
+  height: 32px;
   color: var(--text-secondary);
   opacity: 0;
   pointer-events: none;

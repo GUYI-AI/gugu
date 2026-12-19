@@ -444,9 +444,9 @@ async function mountedFoldersOfChat(token: string, chatId: string): Promise<Exte
   const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
   const mounts = (await listMyMounts(identity as unknown as GroupMountsRpcClient)).filter((mount) => mount.chatId === chatId);
   if (!mounts.length) return [];
-  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', [...new Set(mounts.map((mount) => mount.deviceId))]);
+  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status, capabilities').in('device_id', [...new Set(mounts.map((mount) => mount.deviceId))]);
   if (machines.error) throw new AppFileError('failed', machines.error.message);
-  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string }[]).map((device) => [device.device_id, device]));
+  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string; capabilities: { folder_watch?: unknown } | null }[]).map((device) => [device.device_id, device]));
   return mounts.map((mount) => {
     const machine = machineOf.get(mount.deviceId);
     return {
@@ -454,6 +454,7 @@ async function mountedFoldersOfChat(token: string, chatId: string): Promise<Exte
       path: mount.path,
       machine: machine?.label || machine?.hostname || mount.deviceId,
       online: !!machine && isDeviceOnline(machine.status as Parameters<typeof isDeviceOnline>[0]),
+      liveChanges: machine?.capabilities?.folder_watch === 1,
     };
   });
 }

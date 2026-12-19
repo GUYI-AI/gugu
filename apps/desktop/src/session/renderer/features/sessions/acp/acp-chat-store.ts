@@ -1,4 +1,5 @@
 import { projectSenderSessionInputs } from '@/lib/pendingSessionInput';
+import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
@@ -9,7 +10,7 @@ import type {
   PendingPrompt,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-import { connectSession, createChatState, inputShown, pinTopMode, runningBackgroundTaskIds } from '@gugu/session-chat-ui/headless';
+import { connectSession, createChatState, inputShown, pinTopMode, runningBackgroundTaskIds, type ScrollMode } from '@gugu/session-chat-ui/headless';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
@@ -341,6 +342,7 @@ export class AcpChatStore {
     if (runtimeView && sourceMachine) machineRegistry.register(sourceMachine, [runtimeView.id]);
     this.chatContext = getSharedChatContext();
     this.chatState = createChatState(this.chatContext, { uri: runtimeSessionId });
+    if (!runtimeView) this._keepReadingPosition(sessionId);
     const historyChanged = () => {
       this._seedFromTimeline();
       const settlements = this._history!.state.settlements;
@@ -408,7 +410,10 @@ export class AcpChatStore {
       commands: computed,
       permissionQueue: computed,
       queuedPrompts: computed,
-      affordances: computed,
+      // A new object on every transcript sync (`transcriptRevision`): compared by value, or the composer redraws with every
+      // streamed chunk of the agent's reply.
+      affordances: computed.struct,
+      committedTurns: computed,
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
@@ -648,6 +653,16 @@ export class AcpChatStore {
    */
   get runningBackgroundTaskIds(): readonly string[] | null {
     return this.session ? this._runtimeBackgroundTaskIds : [];
+  }
+
+  /**
+   * The finished turns, for a mobx reader: a new array only when one of them changed (`_seedFromTimeline` seeds only then),
+   * so a streamed reply, which syncs the transcript per chunk, does not reach it. The array is solid-js state: read through
+   * `transcriptRevision`, the dependency its writers bump.
+   */
+  get committedTurns(): readonly TranscriptTurn[] {
+    void this.transcriptRevision;
+    return this.chatState.transcript.state.committedTurns;
   }
 
   /** 没挂着活会话 = 一个都不在跑。 */
@@ -2238,6 +2253,28 @@ export class AcpChatStore {
     }
   }
 
+  /**
+   * Where the reader left the transcript is in the session's workspace node (`reading`): read before the history opens,
+   * so `_openHistory` brings them back to that row after a restart, and written as it changes. The release reset
+   * (`_transcriptReleased`) is not a reader's position and is not written.
+   */
+  private _keepReadingPosition(sessionId: string): void {
+    const node: ['sessions', string] = ['sessions', sessionId];
+    const saved = readWorkspace<ScrollMode>(node, 'reading');
+    if (saved) this.chatState.scroll.set(saved);
+    const scroll = this.chatState.scroll;
+    const set = scroll.set;
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    scroll.set = (mode) => {
+      set(mode);
+      if (this._transcriptReleased || pending) return;
+      pending = setTimeout(() => {
+        pending = null;
+        if (!this._disposed) writeWorkspace(node, 'reading', scroll.get().kind === 'tail' ? undefined : scroll.get());
+      }, 250);
+    };
+  }
+
   private _bindTerminalOutputs(session: AcpLiveSession): () => void {
     return bindSessionTerminalOutputs(session, terminals => this.chatState.session.setTerminals(terminals));
   }
@@ -2351,6 +2388,8 @@ export class AcpChatStore {
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
   loadOlderHistory(until?: string): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, until); }
+  /** The list drew a page it was handed (`historyManagedByHost` false): the finished turns changed, and their readers hear it. */
+  olderTurnsShown(): void { runInAction(() => this._syncMessageCount()); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 

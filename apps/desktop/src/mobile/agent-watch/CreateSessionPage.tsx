@@ -245,7 +245,7 @@ function CreateOnMachine({
 }: {
   /** The chosen place's machine; none while the place is unread or not chosen yet (a send asks for the folder). */
   device: Device | null
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** Why there is nothing to start in, said above the input. */
   placeNotice: ReactNode
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
@@ -658,7 +658,7 @@ function CreateOnMachine({
       onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} controls={controls} folderChosen={!!cwd}
+          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
           prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}

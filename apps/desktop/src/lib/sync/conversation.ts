@@ -20,7 +20,7 @@ export type ChatFacts = {
 /** The server's preview object as it came; the list draws its words (a quoted message's line is read there). */
 export type Preview = { id: string; seq: number; created_at: string } & Record<string, unknown>
 type ReadPosition = { seq: number; version: number }
-export type Activity = { at: string | null; revision: string }
+type Activity = { at: string | null; revision: string }
 export type SeatFacts = {
   role: GroupMemberRole | null; is_pinned: boolean; notification_level: NotificationLevel; settings_version: number
   read: ReadPosition; activity: Activity

@@ -19,7 +19,7 @@ import { readComposerVerbChat } from '@/lib/composerVerbBridge';
 import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
-import { sameFolder, usableFirst } from './agent-folder-default';
+import { agentHasFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { MemoryReadFailed, useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder } from './group-agent-folder';
@@ -78,6 +78,13 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
       read: remoteHostsStore.hasReadDevices, local: localDeviceId,
       owned: (id) => ownedIds.includes(id), accepts: (id) => hostAcceptsWork(remoteHostsStore.device(id)),
     },
+  });
+  // The starters follow it (agentHasFolder, the phone's the same): unknown while the place is unread; the opened
+  // workspace is needed only to send (pending below).
+  const hasFolder = agentHasFolder({
+    picked: selection ? Boolean(selection.folder) : undefined, defaultPlace,
+    mounts: placesWaiting ? undefined : mounts, thisComputer: localDeviceId ?? undefined,
+    rosterRead: remoteHostsStore.hasReadDevices,
   });
   const waiting = !selection && (placesWaiting || !localDeviceId);
   const readFailed = !selection && placesReadFailed;
@@ -145,6 +152,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   });
   return {
     choice,
+    hasFolder,
     remote,
     host: context?.host ?? machineLibraryHost(null),
     readFailed,
@@ -283,7 +291,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   return (
     <AgentCreationBody testId={testId} title={title} hint={hint} draftKey={draftKey}
       groupName={chatId ? readComposerVerbChat(chatId)?.name : undefined}
-      folderChosen={Boolean(place.choice)} prompts={team.expert?.quickPrompts}
+      hasFolder={place.hasFolder} prompts={team.expert?.quickPrompts}
       notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
       controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
       <LibraryHostProvider value={place.host}>

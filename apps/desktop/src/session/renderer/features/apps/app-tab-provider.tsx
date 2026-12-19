@@ -9,7 +9,6 @@ import type { TabHistorySnapshot } from '@shared/view-state';
 import { declaredMenuCommands, runAppCommand } from './app-commands';
 import { AppTabBadge } from './app-tab-badge';
 import { TabKindMark } from './app-mark';
-import { AppTabPane } from './app-tab-pane';
 import { AppSharedSlot } from './app-shared-slot';
 import { appViewStore, residentPageKey, residentPlace } from './app-view-store';
 import { confirmCloseOfUnsaved, reloadAppPage } from './app-page-unsaved';
@@ -133,18 +132,19 @@ function createAppTabContent(appId: string, kind: string) {
     const { place } = ctx;
     const sessionId = place?.kind === 'session' ? place.sessionId : undefined;
     const viewState = history?.pages[history.index]?.viewState;
-    if (!resource.filePath && !resource.phone) return <AppSharedSlot tabKind={kind} sessionId={sessionId} tabId={activeTab.tabId}
-      chatId={place?.kind === 'chat' ? place.chatId : undefined} navigation={navigation} viewState={viewState} perSession={isPerSession(kind)} />;
+    // Every page, a file's and a phone's too, lives in the resident layer outside the session page (app-view-layer): this
+    // page's host moves when another conversation is shown, and a webview moved in the DOM reloads.
     const page = (
-      <AppTabPane
-        extensionId={appId}
+      <AppSharedSlot
         tabKind={kind}
-        sessionId={sessionId ?? null}
+        sessionId={sessionId}
         tabId={activeTab.tabId}
+        chatId={place?.kind === 'chat' ? place.chatId : undefined}
         navigation={navigation}
         viewState={viewState}
+        perSession={isPerSession(kind)}
         filePath={resource.filePath}
-        {...(resource.byHost ? { byHost: true } : {})}
+        byHost={resource.byHost}
       />
     );
     return resource.phone ? <div className="flex h-full justify-center overflow-x-auto"><div className="h-full w-[412px] shrink-0">{page}</div></div> : page;
@@ -169,12 +169,10 @@ function createAppTabBarItem(kind: string, titleOf: () => string) {
     const place = ctx.place;
     const sessionId = place?.kind === 'session' ? place.sessionId : null;
     const own = appSurfaceStore.state(sessionId, tab.tabId);
-    // 常驻的那一格对着的是这个任务里那张常驻页,它说的话按页记;认领文件的格才各记各的。
+    // 每一格都对着一张常驻页(文件的那张按文件分):它说的话按页记。
     const claimedFile = tab.resource instanceof AppTabResource ? tab.resource.filePath : undefined;
     const perSession = isPerSession(kind);
-    const surface = claimedFile || (tab.resource instanceof AppTabResource && tab.resource.phone)
-      ? own
-      : appSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession })));
+    const surface = appSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession, filePath: claimedFile })));
     // GenericTabItem 是 observer(= React.memo)。每次渲染给一个新数组身份,
     // 那层 memo 就永远比不中 —— 这是「稳定引用确有理由」的那种情况。
     const { translate } = useSessionMessages();

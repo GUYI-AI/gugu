@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useInterface } from '@/lib/viewStateTable';
+import { useInterface } from '@/lib/workspace/workspace';
 import { SidebarMenu } from './sidebar-primitives';
 
 const DEFAULT_TOPIC_ROWS = 6;

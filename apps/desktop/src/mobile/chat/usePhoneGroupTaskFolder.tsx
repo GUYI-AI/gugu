@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { mountFolder } from '@/lib/groups/groupMounts'
 import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
-import { sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
+import { agentHasFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
 import { useAgentPlaces } from '@renderer/features/sessions/agent-place'
 import { rememberGroupFolder } from '@renderer/features/sessions/group-agent-folder'
 import { rendererLogger } from '@/lib/log'
@@ -15,8 +15,7 @@ import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace,
  * The place chosen: the one picked while it can still be used, else (once read) the default folder, else a phone that can
  * work. Unread, or a read that failed: nothing but the one picked (❌ a guess said as the remembered place).
  */
-function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable: (place: Place) => boolean, defaultPlace: FolderPlace | undefined, unsettled: boolean): Place | null {
-  const picked = offered.find((place) => placeKey(place) === chosenKey && usable(place))
+function chosenPlace(offered: readonly Place[], picked: Place | undefined, usable: (place: Place) => boolean, defaultPlace: FolderPlace | undefined, unsettled: boolean): Place | null {
   if (picked) return picked
   if (unsettled) return null
   if (defaultPlace) return { folder: defaultPlace }
@@ -32,6 +31,17 @@ function startLocation(chosen: Place | null, rowOf: (deviceId: string) => Create
 }
 
 /**
+ * The desktop's decision (agentHasFolder): a phone is no computer of its own, and its rows are the roster. The mounts
+ * count as unread while the place is (`useAgentPlaces().waiting`), as on the desktop.
+ */
+function newTaskHasFolder(picked: Place | undefined, defaultPlace: FolderPlace | undefined, mounts: readonly FolderPlace[] | undefined, devicesRead: boolean) {
+  return agentHasFolder({
+    picked: picked ? !isPhone(picked) && Boolean(picked.folder.path) : undefined, defaultPlace,
+    mounts, thisComputer: null, rosterRead: devicesRead,
+  })
+}
+
+/**
  * Where a new task starts, in a group or not: the desktop's place (`useAgentPlaces`, owner 12-06: one component) — the
  * folder decides the computer; one whose computer does not take work now reads dimmed and cannot be picked. Outside a group
  * this phone is one more row (no folder; the desktop has no such row). Until the place is read nothing is chosen
@@ -41,7 +51,7 @@ function startLocation(chosen: Place | null, rowOf: (deviceId: string) => Create
 export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMachine[], devicesRead: boolean) {
   const { label: machineLabel } = useMachineLabel()
   const rowOf = (deviceId: string) => rows.find((row) => row.device.device_id === deviceId)
-  const { remembered, places, available, waiting, readFailed, retry, defaultPlace } = useAgentPlaces({
+  const { remembered, mounts, places, available, waiting, readFailed, retry, defaultPlace } = useAgentPlaces({
     chatId, memoryKey: chatId ?? NEW_SESSION_DRAFT_KEY, required: !!chatId,
     devices: {
       read: devicesRead, local: null,
@@ -58,7 +68,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const folders = browsed && !places.some(folder => sameFolder(folder, browsed)) ? [...places, browsed] : places
 
   const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
-  const chosen = chosenPlace(offered, chosenKey, usable, defaultPlace, waiting || readFailed)
+  const picked = offered.find((place) => placeKey(place) === chosenKey && usable(place))
+  const chosen = chosenPlace(offered, picked, usable, defaultPlace, waiting || readFailed)
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
   // `available` is `deviceAcceptsWork` (create-target.ts): a cloud computer asleep wakes on use, so it counts.
@@ -71,6 +82,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   return {
     machine,
     cwd,
+    hasFolder: newTaskHasFolder(picked, defaultPlace, waiting ? undefined : mounts, devicesRead),
     where: chosen && placeWords(chosen, machine, machineLabel, collisionParent),
     /** Nothing chosen yet because the place is still being read. */
     waiting: !chosen && waiting,

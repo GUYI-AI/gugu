@@ -108,6 +108,26 @@ describe('group manager storage notice', () => {
     expect(harness.container.textContent).toBe('')
     expect(fileStorageUsageClient.getQueryData(['file-storage-usage', 'user-1', chatId])).toBeUndefined()
   })
+  it('reads an installation without file transfer configured once: no retry, no polling', async () => {
+    // A community install without a global file_transfer_limits row refuses every read the same way; asking again changes nothing.
+    rpc.mockResolvedValue({ data: null, error: { message: 'File transfer is not configured', code: 'P0001', hint: 'file_transfer_not_configured', details: null } })
+    await render()
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await tick(10 * 60_000)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(console.error).toHaveBeenCalledTimes(1)
+    expect(shown()).toBeUndefined()
+    expect(harness.container.textContent).toBe('')
+  })
+  it('stops polling a verified reading once the installation answers not configured', async () => {
+    rpc.mockResolvedValueOnce({ data: healthy, error: null })
+      .mockResolvedValue({ data: null, error: { message: 'File transfer is not configured', code: 'P0001', hint: 'file_transfer_not_configured', details: null } })
+    await render()
+    await tick(60_000)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await tick(10 * 60_000)
+    expect(rpc).toHaveBeenCalledTimes(2)
+  })
   it('retains verified warning through a failed attachment refresh and clears only after a healthy read', async () => {
     rpc.mockResolvedValueOnce({ data: warning, error: null }).mockResolvedValue(unavailable)
     await render()

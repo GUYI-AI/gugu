@@ -5,31 +5,25 @@ import { readDisplayIdentities } from '@/lib/identityReadAdapter'
 import { subscribeMessageGone } from '@/lib/messageGone'
 import { subscribeRosterChanges } from '@/lib/rosterChanges'
 import { subscribeRoomChanges } from '@/lib/roomChanges'
-import { link } from '@/lib/connection/link'
-import { replica, useReplica } from '@/lib/replica'
-import { useSelect } from '@/lib/selectStore'
+import { replica, useReplica, valueOf } from '@/lib/replica'
 import { useChatsWhile } from '@/store/chatContext'
 
 type Origin = { message: MessageItem; author: string | null }
 type OriginKey = [topicId: string, sourceChatId: string, sourceMessageId: string, accountId: string]
 
-const canShowOrigin = {
-  get: () => link.state() !== 'down' && document.visibilityState !== 'hidden',
-  subscribe(listener: () => void) {
-    const stop = link.onChange(listener)
-    document.addEventListener('visibilitychange', listener)
-    return () => { stop(); document.removeEventListener('visibilitychange', listener) }
-  },
-}
-
-/** One authorized source reference per topic/account. No snapshot/local cache, receipt, notification or ingestion. */
+/**
+ * One authorized source reference per topic/account. No snapshot/local cache, receipt, notification or ingestion.
+ * A card once read stays until the message is retracted or deleted or the reader's access changes: a hidden page or a
+ * dropped link only delays a read that has not landed yet. Withdrawing it took the card out of the layout and put it
+ * back, which moved the reader of a short topic onto the bottom (A15).
+ */
 const topicOrigin = replica<OriginKey, Origin | null>({
   name: 'phoneTopicOrigin',
   scope: 'account',
   fresh: Infinity,
   keep: 0,
   networkRead: async ({ signal }, owner, _topicId, sourceChatId, sourceMessageId, accountId) => {
-    if (owner !== accountId || !canShowOrigin.get()) return null
+    if (owner !== accountId) return null
     const message = await readAuthorizedMessageById(sourceMessageId, owner, signal)
     if (!message || message.id !== sourceMessageId || message.chat_id !== sourceChatId
       || message.retracted_at || message.is_whisper || message.unreadable) return null
@@ -40,7 +34,7 @@ const topicOrigin = replica<OriginKey, Origin | null>({
       ? (await readDisplayIdentities([message.sender_user_id], signal))[0]?.display_name
       : message.via_webhook_name
     signal.throwIfAborted()
-    return canShowOrigin.get() ? { message, author: author ?? null } : null
+    return { message, author: author ?? null }
   },
   watch: {
     group: (...args) => JSON.stringify(args),
@@ -56,20 +50,16 @@ const topicOrigin = replica<OriginKey, Origin | null>({
       const stopSettings = subscribeRoomChanges((viewer, id, kind) => {
         if (viewer === owner && contains(id) && kind === 'settings') reset()
       })
-      const stopVisibility = canShowOrigin.subscribe(reset)
-      return () => { stopGone(); stopRoster(); stopSettings(); stopVisibility() }
+      return () => { stopGone(); stopRoster(); stopSettings() }
     },
   },
 })
 
 export function useTopicOrigin(topicId: string | undefined, sourceChatId: string | null | undefined,
   sourceMessageId: string | null | undefined, accountId: string | null): Origin | null {
-  const visible = useSelect(canShowOrigin, value => value)
-  const args: OriginKey | null = visible && topicId && sourceChatId && sourceMessageId && accountId
+  const args: OriginKey | null = topicId && sourceChatId && sourceMessageId && accountId
     ? [topicId, sourceChatId, sourceMessageId, accountId] : null
-  const reading = useReplica(topicOrigin, args)
-  if (reading.state !== 'value' || reading.stale || reading.error) return null
-  return reading.value
+  return valueOf(useReplica(topicOrigin, args)) ?? null
 }
 
 type TopicSource = { chat_id: string; source_message_id?: string | null }

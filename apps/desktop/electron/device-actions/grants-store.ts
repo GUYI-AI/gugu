@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { DeviceActionCallRecord } from '@gugu/core/cloud/deviceActionHost'
 
-export interface DeviceActionGrants {
+interface DeviceActionGrants {
   /** 连上了的组(`calendar`、`files.desktop`……)。 */
   groups: Record<string, boolean>
   /** 每组连上的时刻(ISO;设置页「连接时间」)。 */

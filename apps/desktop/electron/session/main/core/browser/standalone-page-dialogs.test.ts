@@ -16,10 +16,10 @@ function fixture(options: { screening?: boolean; agent?: boolean } = {}) {
   const ask = vi.fn<AskPerson>(({ type, message, signal }) => new Promise<boolean>(resolve => {
     shown.push({ type, message, signal, choose: resolve });
   }));
-  wireStandalonePageDialogs(page, ask);
+  const { hostChanged } = wireStandalonePageDialogs(page, ask);
   const open = (type: string, message = 'sure?') => page.emit('javascript-dialog', { type, message });
   const settle = () => new Promise(resolve => setTimeout(resolve, 5));
-  return { page, ask, shown, open, settle };
+  return { page, ask, shown, open, settle, hostChanged };
 }
 
 describe('standalone page dialogs', () => {
@@ -73,6 +73,26 @@ describe('standalone page dialogs', () => {
     f.shown[0]!.choose(true);
     await f.settle();
     expect(f.page.answers).toEqual([true]); // Only the answer given while it was hidden.
+  });
+
+  it('dismisses the old host and rehosts without answering twice', async () => {
+    const f = fixture();
+    f.open('alert', 'rehost');
+    const first = f.shown[0]!;
+    f.hostChanged();
+    expect(first.signal.aborted).toBe(true);
+    expect(f.shown).toHaveLength(2);
+    first.choose(true);
+    f.page.screening = false;
+    f.page.emit('screening');
+    expect(f.shown[1]!.signal.aborted).toBe(true);
+    f.page.emit('javascript-dialog-closed'); // Acknowledges the background acceptance.
+    f.page.screening = true;
+    f.page.emit('screening');
+    expect(f.shown[2]!.message).toBe('rehost');
+    f.shown[2]!.choose(true);
+    await f.settle();
+    expect(f.page.answers).toEqual([true]);
   });
 
   it('leaves a hidden page waiting for the agent that holds it, and shows the dialog when the person arrives', async () => {

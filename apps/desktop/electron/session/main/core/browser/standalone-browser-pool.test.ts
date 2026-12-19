@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import path from 'node:path';
-import { StandaloneBrowserPool, type StandaloneBrowserDriver, type StandaloneHostCommand, type StandaloneProfilePage } from './standalone-browser-pool';
+import { StandaloneBrowserPool, type PrepareProfile, type StandaloneBrowserDriver, type StandaloneHostCommand, type StandaloneProfilePage } from './standalone-browser-pool';
 
 type Page = { id: string; hostCommand?: StandaloneHostCommand };
 type Screen = StandaloneProfilePage;
@@ -471,4 +471,92 @@ describe('standalone browser profile lifetime', () => {
     await f.pool.dispose();
   });
 
+});
+
+describe('standalone profile host operations', () => {
+  function hostFixture(prepareProfile?: PrepareProfile) {
+    const commands: Array<{ method: string; tab: string }> = [];
+    const drivers: Driver[] = [];
+    const create = vi.fn((): Driver => {
+      const pages = new Map<string, Page>();
+      const driver: Driver = {
+        pageFor: vi.fn(async id => {
+          const page = pages.get(id) ?? { id, hostCommand: vi.fn(async (method: string, _params?: Record<string, unknown>, commandSignal?: AbortSignal) => {
+            commands.push({ method, tab: id });
+            // A command Chrome does not answer in time: its signal ends it.
+            if (commandSignal?.aborted) throw new Error('The command timed out');
+            return {};
+          }) };
+          pages.set(id, page);
+          return page;
+        }),
+        existingPage: vi.fn(async () => null),
+        closeSession: vi.fn(async id => { pages.delete(id); }),
+        dispose: vi.fn(async () => {}),
+      };
+      drivers.push(driver);
+      return driver;
+    });
+    const pool = new StandaloneBrowserPool({ profilesRoot, installation: async () => installed('158.0.1.1'), create, prepareProfile });
+    return { pool, create, commands, drivers };
+  }
+
+  it('starts an idle profile for one operation and stops it afterwards', async () => {
+    const f = hostFixture();
+    await f.pool.withProfileHost(profile, async command => { await command('Network.setCookies', {}, signal); });
+    expect(f.commands).toEqual([{ method: 'Network.setCookies', tab: expect.stringMatching(/^profile-data:/) }]);
+    expect(f.pool.livePartitions).toEqual([]);
+  });
+
+  it('runs an operation in the process its open tabs share, which keeps running', async () => {
+    const f = hostFixture();
+    await f.pool.pageFor({ browserId: 'tab', partition: profile, signal, url: 'https://example.test' });
+    await f.pool.withProfileHost(profile, async command => { await command('Network.setCookies', {}, signal); });
+    expect(f.create).toHaveBeenCalledTimes(1);
+    expect(f.pool.livePartitions).toEqual([profile]);
+    await f.pool.dispose();
+  });
+
+  it('prepares a profile in the Chrome process the first tab starts, not again for tabs that join it', async () => {
+    const prepared: string[] = [];
+    const f = hostFixture(async ({ partition, browserId, directory, withHost }) => {
+      prepared.push(`${partition} ${browserId}`);
+      expect(directory).toBe(path.join(profilesRoot, path.basename(directory)));
+      await withHost(async command => { await command('Network.setCookies', {}, signal); });
+    });
+    await f.pool.pageFor({ browserId: 'first', partition: profile, signal, url: 'https://example.test' });
+    await f.pool.pageFor({ browserId: 'second', partition: profile, signal, url: 'https://example.test' });
+    expect(prepared).toEqual([`${profile} first`]);
+    expect(f.commands.map(command => command.method)).toEqual(['Network.setCookies']);
+    expect(f.commands[0]!.tab).toMatch(/^profile-data:/);
+    // One Chrome start: the preparation ran in the process the first tab opened in.
+    expect(f.create).toHaveBeenCalledTimes(1);
+    expect(f.pool.livePartitions).toEqual([profile]);
+    await f.pool.dispose();
+  });
+
+  it('keeps the process a tab is opening in when a preparation command times out: only the preparation fails', async () => {
+    const failures: string[] = [];
+    const f = hostFixture(async ({ withHost }) => {
+      await withHost(async command => { await command('Network.setCookies', {}, AbortSignal.abort()); })
+        .catch((error: unknown) => { failures.push(String(error)); });
+    });
+    const page = await f.pool.pageFor({ browserId: 'first', partition: profile, signal, url: 'https://example.test' });
+    expect(page.id).toBe('first');
+    expect(failures).toHaveLength(1);
+    expect(f.create).toHaveBeenCalledTimes(1);
+    expect(f.drivers[0]!.dispose).not.toHaveBeenCalled();
+    expect(f.pool.livePartitions).toEqual([profile]);
+    // The temporary page is no tab of the profile: closing the one real tab ends the process.
+    await f.pool.closeTab('first');
+    expect(f.drivers[0]!.dispose).toHaveBeenCalledTimes(1);
+    expect(f.pool.livePartitions).toEqual([]);
+  });
+
+  it('stops a process only the interrupted operation used, and waits for it to exit', async () => {
+    const f = hostFixture();
+    await expect(f.pool.withProfileHost(profile, async command => { await command('Network.setCookies', {}, AbortSignal.abort()); })).rejects.toThrow();
+    expect(f.drivers[0]!.dispose).toHaveBeenCalledTimes(1);
+    expect(f.pool.livePartitions).toEqual([]);
+  });
 });

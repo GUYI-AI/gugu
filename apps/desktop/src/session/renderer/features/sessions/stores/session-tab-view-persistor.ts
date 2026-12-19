@@ -12,7 +12,7 @@ import { resolveWorkspacePath } from './workspace-path';
 
 /** Task-only normalization and migration; persistence itself is shared by all tab hosts. */
 export function createSessionTabPersistor(ctx: SessionTabContext): TabViewPersistor {
-  return new TabViewPersistor(`session:${ctx.viewId}`, {
+  return new TabViewPersistor(['sessions', ctx.viewId], {
     normalize: (snapshot) => normalizeTabGroupsSnapshot(snapshot, ctx.workspacePath),
     migrate: (aggregate) => migrateLegacyTabs(aggregate as SessionViewSnapshot | undefined),
   });

@@ -19,7 +19,7 @@ function getIconUrl(iconPath: string): string | undefined {
   return iconModules[`../../../assets/images/${iconPath}`];
 }
 
-export interface OpenInApps {
+interface OpenInApps {
   icons: Partial<Record<OpenInAppId, string>>;
   labels: Partial<Record<OpenInAppId, string>>;
   /** Which tools this device has (absent = not detected). */

@@ -33,6 +33,24 @@ import { SESSION_JOURNAL_DIR } from '../../../../../shared/session-layout';
  * before the rename, so both live readers and readers reopening the session start over. Recommitting an unchanged
  * turn in the same run writes nothing.
  */
+/**
+ * @@@turn-lifecycle - Where one turn of a session is, from its runtime drawing it to a reader, and what ends each copy.
+ * The journal line and the agent's record are the facts; every other row is a copy that goes once a later row has it.
+ *
+ * | # | Copy | Where | Written by | Gone when |
+ * |---|------|-------|------------|-----------|
+ * | 1 | the running turn | memory, host (`RecordTimeline.runtimeTurn`) | `syncActiveTurn` | the runtime's next turn: it moves to row 3 |
+ * | 2 | running copy (@@@running-turn-copy) | `running/<session>.<turn>.running` | `keepRunningTurn` | its commit (`journalCommittedTurn`); one a crash left: committed as an error at boot (`commitLeftRunningTurns`) |
+ * | 3 | let go, not read back yet | memory, host (`RecordTimeline.heldTurns`) | `syncActiveTurn` | the fold read its line (`journaled`) or stored it (`onFold`), or the runtime took it back (`tookOver`) |
+ * | 4 | journal line | `<session>.v2.jsonl` (`lineOf` → `encodeJournalTurn`) | `commitTurn` | never: a later line with its key replaces it, a revert line removes it |
+ * | 5 | held copy (@@@held-turn-copy), as drawn | `held/<session>.<line key>.held` | `commitTurn`, when the line refers to the record | `journal-fill.ts`: the fold stored it with all it refers to (`releaseHeldTurn`), or said what the record lacks (`fillJournalTurn`); a record nothing more is read past (`keepHeldWhole`) |
+ * | 6 | folded turn | fold process: `TurnFold` tail, then turn store segments (@@@no-resident-turns) | the fold (@@@one-fold) | a later line of it replaces it in place (`replaceStored`); the fold starting over drops the store generation |
+ * | 7 | reader's turn | desktop and phone (`timeline-cache.ts`, `agent-watch-store.ts`) | patches by turn id | the patch that removes its id, or a snapshot after a reset |
+ *
+ * A reader sees row 6, with rows 3 and 1 drawn over it (`RecordTimeline.liveTurns`) until the fold has them. Rows 2 and
+ * 5 are never read by the fold: they only make the journal line (row 4) whole after a crash or a record that lacks
+ * something.
+ */
 const DIRECTORY = SESSION_JOURNAL_DIR;
 
 function root(): string {
@@ -742,7 +760,7 @@ async function commitTurn(sessionId: string, turn: TranscriptTurn, source: Journ
 }
 
 /**
- * @@@held-turn-copy - A committed turn whose line refers to its agent's record, as the runtime drew it, until the fold
+ * @@@held-turn-copy - Row 5 of @@@turn-lifecycle. A committed turn whose line refers to its agent's record, as the runtime drew it, until the fold
  * has read the record past it: the record holds all it refers to (the copy goes), or not (what it lacks is written
  * again in the turn's line from this copy: `fillJournalTurn`, which the host does when the fold says so,
  * `journal-fill.ts`). Never read by the fold: what the record holds is the fold's alone to find. A record nothing more
@@ -860,12 +878,13 @@ async function namesIn(dir: string): Promise<string[]> {
 }
 
 /**
- * @@@running-turn-copy - A late commit or revision may arrive after another turn has already written its copy.
+ * @@@running-turn-copy - Row 2 of @@@turn-lifecycle. A late commit or revision may arrive after another turn has already written its copy.
  * Key both the atomic replacement and its removal by the same turn identity as the journal. A failed append leaves
  * that turn's last good copy recoverable even as the next turn streams.
  */
 const RUNNING = 'running';
-let generation = randomUUID();
+/** This run of the host: a running copy it wrote itself (`owner`) is not left from a crash. Renewed by each sweep. */
+let runId = randomUUID();
 
 function runningFileOf(sessionId: string, turn: TranscriptTurn): string {
   return join(root(), RUNNING, `${checked(sessionId)}.${digest(journalLineId(turn))}.running`);
@@ -873,7 +892,7 @@ function runningFileOf(sessionId: string, turn: TranscriptTurn): string {
 
 /** `source`: the record the turn's references will be into (`recordSource`). */
 export function keepRunningTurn(sessionId: string, source: JournalSource | null, turn: TranscriptTurn): Promise<void> {
-  const owner = generation;
+  const owner = runId;
   return queued(sessionId, async () => {
     if (journalClosed(sessionId)) return;
     const file = runningFileOf(sessionId, turn);
@@ -897,7 +916,7 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
   }
   // A copy kept before it named its record (`source`) is committed whole.
   const left = JSON.parse(raw) as { at: number; source?: JournalSource | null; turn: TranscriptTurn; owner?: string };
-  if (left.owner === generation) return false;
+  if (left.owner === runId) return false;
   const key = journalLineId(left.turn);
   let saved = false;
   await eachTurnLine(sessionId, (id) => { saved ||= id === key; });
@@ -912,7 +931,7 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
 
 /** At boot or worker restart, recover only copies from before the sweep, including older <session>.json files. */
 export async function commitLeftRunningTurns(): Promise<string[]> {
-  generation = randomUUID();
+  runId = randomUUID();
   const dir = join(root(), RUNNING);
   const committed: string[] = [];
   for (const name of await namesIn(RUNNING)) {

@@ -11,7 +11,7 @@ import { isAccountSessionDir } from '../../../../shared/session-layout';
 // lives in a JSON file under userData: the session database holds one account's data (session-data-dir.ts). On a computer
 // that kept it in the session database, the first read adopts that copy once: it is written here, then deleted there.
 
-export interface MachineRecordAdoption<T> {
+interface MachineRecordAdoption<T> {
   found: Partial<T>;
   /** Deletes the adopted copy; called after the file holds it. */
   remove(): void;

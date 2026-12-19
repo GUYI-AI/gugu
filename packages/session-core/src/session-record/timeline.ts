@@ -52,7 +52,11 @@ const NO_STEPS: readonly ToolNode[] = [];
  * with the record's questions, actions and subagents. Folded here (`TurnFold`), or on another thread and followed.
  */
 export interface TurnFeed {
-  /** The fold's generation: a new one when it started over, and every turn read before is gone. */
+  /**
+   * The fold's start-over id (`TurnFold.epoch`): a new one when it started over, and every turn read before is gone.
+   * Usually the store's `generation`; a fold that goes on from earlier records' segments (`FoldSegment.base`) keeps
+   * their generation and takes a new id here. Not the reader's `RecordCursor.epoch`, which `RecordTimeline` owns.
+   */
   readonly epoch: string;
   /** Merged turns in the store; the tail's first turn has this `seq`. */
   readonly storedCount: number;
@@ -227,10 +231,11 @@ class RecordTimeline implements SessionTimeline {
   private readonly newEpoch: () => string;
   private readonly defaultLimit: number;
 
+  /** Readers' `RecordCursor.epoch`: new per timeline and per reset, never reused across processes (`defaultNewEpoch`). */
   private epochValue: string;
   private seq = 0;
-  /** The fold's generation this timeline's turns are of. */
-  private folded: string;
+  /** The `TurnFeed.epoch` this timeline's turns are of: when the feed's differs, the timeline starts over (`reset`). */
+  private foldEpoch: string;
   /** 上一次发布出去的每一轮，按 id。用来判"这一轮到底变了没有"。 */
   private published = new Map<string, PublishedTurn>();
   /**
@@ -271,7 +276,7 @@ class RecordTimeline implements SessionTimeline {
   /** The same, by the id of the turn each is drawn as. */
   private undeliveredTurns = new Map<string, Placeholder>();
   private liveReply: SessionLiveReply | null = null;
-  /** The runtime's turn in progress (`syncActiveTurn`): live like the rest of the side channels, never stored. */
+  /** The runtime's turn in progress (`syncActiveTurn`): live like the rest of the side channels, never stored. Row 1 of @@@turn-lifecycle (desktop `session-journal.ts`). */
   private runtimeTurn: TranscriptTurn | null = null;
   /** The turns that had ended when the runtime's turn started: none of them is a copy of it (`withoutCopiesOf`). */
   private endedBeforeRuntime: ReadonlySet<string> = new Set();
@@ -282,7 +287,7 @@ class RecordTimeline implements SessionTimeline {
    * The turns the runtime let go of that the fold has not drawn from the journal yet, oldest first: each is shown until
    * it is (`journaled`, or stored: `onFold`), so a turn never leaves the timeline between its runtime letting go and its line being read. One
    * the runtime took back instead of ending (a prompt its agent refused) is never written: it goes when the runtime's
-   * turn holds its message (`tookOver`).
+   * turn holds its message (`tookOver`). Row 3 of @@@turn-lifecycle (desktop `session-journal.ts`).
    */
   private heldTurns: DrawnTurn[] = [];
   /** The runtime's turn, when the fold stored it before the runtime let go of it: it is not held then (`onFold`). */
@@ -333,7 +338,7 @@ class RecordTimeline implements SessionTimeline {
     this.newEpoch = deps.newEpoch ?? defaultNewEpoch;
     this.defaultLimit = deps.defaultLimit ?? DEFAULT_LIMIT;
     this.epochValue = this.newEpoch();
-    this.folded = feed.epoch;
+    this.foldEpoch = feed.epoch;
     for (const question of feed.questions().values()) this.settlements.set(question.itemId, question);
     this.stopFeed = feed.subscribe((change) => this.onFold(change));
     const hostEnds = deps.hostTurnEnds;
@@ -346,7 +351,7 @@ class RecordTimeline implements SessionTimeline {
   /** The fold read more of either source, or started over. */
   private onFold(change: FoldChange): void {
     if (this.disposed) return;
-    if (change.reset || this.feed.epoch !== this.folded) this.reset(change.reset ?? 'source_replaced');
+    if (change.reset || this.feed.epoch !== this.foldEpoch) this.reset(change.reset ?? 'source_replaced');
     else if (change.left) {
       for (const turn of change.left) this.leaving.set(turn.id, turn);
       // The runtime's turns stored now are drawn from the store: the fold stores a turn in the same read that brought its
@@ -860,7 +865,7 @@ class RecordTimeline implements SessionTimeline {
   /** The fold started over: a new epoch, and what was published of the old one is gone. */
   private reset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void {
     this.epochValue = this.newEpoch();
-    this.folded = this.feed.epoch;
+    this.foldEpoch = this.feed.epoch;
     this.lastResetReason = reason;
     this.seq = 0;
     this.echoes.reset();

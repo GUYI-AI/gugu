@@ -191,7 +191,7 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   sessionEvents._emit('session:deleted', row.id);
   await Promise.all([
     forgetSessionPlatformModel(row.id), forgetSessionOutputs(row.id),
-    viewStateService.del(`session:${row.id}`), viewStateService.del(`session:${row.id}:tabs`),
+    viewStateService.forgetWorkspaceNode('sessions', row.id),
   ]);
   if (row.workspaceId) dropWorkspaceRowIfUnused(row.workspaceId);
   // Files are derived or engine records; the row is already gone, so a file that will not go is logged, not a failure.

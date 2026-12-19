@@ -244,7 +244,8 @@ export default {
       "unknown": "The current credit version or account balance could not be confirmed.",
       "account-changed": "The signed-in account changed. Refresh to read its credits.",
       "not-installed": "This environment does not have the new credit read interface installed.",
-      "inconsistent": "Credit version information is missing or inconsistent. Refresh and try again."
+      "inconsistent": "Credit version information is missing or inconsistent. Refresh and try again.",
+      "not-offered": "This server does not offer credits or billing."
     },
     "activityError": "Could not load usage activity: {{error}}",
     "modelUsage": "Model usage"

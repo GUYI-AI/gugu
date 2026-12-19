@@ -42,6 +42,28 @@ async function mount(raw: ChatMessage, width = 600, commands: ChatCommands = {},
   return { host, item, ctx, update: (next: ChatMessage) => setData(normalizeMessage(next)), dispose: () => { dispose(); host.remove(); } };
 }
 
+const QUOTE_LINE = '[data-slot="conversation-quote-line"]';
+const QUOTE_OPEN = '[data-slot="conversation-quote-open"]';
+/** The line a reply's bubble opens with: once in the row, inside the bubble, 24px high, above every line of its words. */
+function expectQuoteLineAtTop(row: HTMLElement, text: string): HTMLElement {
+  const lines = row.querySelectorAll<HTMLElement>(QUOTE_LINE);
+  expect(lines).toHaveLength(1);
+  const line = lines[0]!, bubble = line.closest<HTMLElement>('[data-user-card]');
+  expect(bubble, 'the quote line is inside the bubble').not.toBeNull();
+  expect(line.textContent).toBe(text);
+  const box = line.getBoundingClientRect(), card = bubble!.getBoundingClientRect();
+  expect(box.height).toBe(24);
+  expect(box.top - card.top).toBeLessThanOrEqual(16);
+  const walker = document.createTreeWalker(bubble!.querySelector<HTMLElement>('[data-conversation-text]')!, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const range = document.createRange(); range.selectNodeContents(node);
+    for (const rect of Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0)) {
+      expect(rect.top, `${JSON.stringify(node.textContent)} sits below the quote line`).toBeGreaterThanOrEqual(box.bottom - 0.5);
+    }
+  }
+  return line;
+}
+
 it('copies only projected Codex reply text', async () => {
   const writeClipboardText = vi.fn(async (_text: string) => {});
   const raw = 'Answer.<oai-mem-citation>synthetic</oai-mem-citation>';
@@ -66,7 +88,7 @@ it('does not render the removed quote-to-composer footer action for a legacy hos
   } finally { view.dispose(); }
 });
 
-it.each([188, 220, 390, 600])('keeps collapse, time and copy in one measured footer and the source mark in the bubble corner at %spx', async width => {
+it.each([188, 220, 390, 600])('keeps collapse, time and copy in one measured footer and the quote line at the bubble\'s top at %spx', async width => {
   const item: ChatMessage = { kind: 'message', id: 'expanded-density', sourceItemId: 'source-expanded', role: 'assistant',
     text: 'A long Markdown paragraph with **emphasis**.\n\n'.repeat(35), at: 1700000000000,
     conversationTail: true, conversationPreviousSpeaker: '$agent', sentReplyTo: 'older',
@@ -83,13 +105,9 @@ it.each([188, 220, 390, 600])('keeps collapse, time and copy in one measured foo
     const centers = controls.map(element => { const b = element.getBoundingClientRect(); return b.top + b.height / 2; });
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
     expect(footer.querySelectorAll('button')).toHaveLength(2);
-    // The source mark sits in the bubble's bottom-right corner, as a chat bubble's reply mark does.
-    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
-    const mark = view.host.querySelector<HTMLElement>('[data-user-card] [data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
-    expect(footer.querySelector('[data-slot="conversation-quote"]')).toBeNull();
-    expect(mark.right).toBeLessThanOrEqual(bubble.right);
-    expect(bubble.right - mark.right).toBeLessThanOrEqual(16);
-    expect(bubble.bottom - mark.bottom).toBeLessThanOrEqual(16);
+    // The quoted message opens the bubble, as a chat bubble's quote line does; the footer carries none.
+    expectQuoteLineAtTop(view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, 'Peer: The earlier source');
+    expect(footer.querySelector(QUOTE_LINE)).toBeNull();
     expect(legacyQuote).not.toHaveBeenCalled();
     expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
     expect(controls[0].getAttribute('data-collapse-id')).toBe(key);
@@ -98,18 +116,17 @@ it.each([188, 220, 390, 600])('keeps collapse, time and copy in one measured foo
   } finally { view.dispose(); }
 });
 
-it('uses the same bounded Markdown preview in the standalone shared transcript', async () => {
+it('keeps a long Markdown quote to one cut line in the standalone shared transcript', async () => {
   const text = '| Key | Value |\n| --- | --- |\n' + '| **Opening** | Value |\n'.repeat(30) + 'TAIL_MARKER';
   const view = await mount({ kind: 'message', id: 'markdown-source', role: 'assistant', text: 'Reply', sentReplyTo: 'source',
     conversationReply: { itemId: 'source', text, from: 'Peer' } }, 390, { onConversationReply: () => {} });
   try {
-    view.host.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-    const preview = document.querySelector<HTMLElement>('[data-conversation-source-markdown]')!;
-    expect(preview.querySelector('table')).not.toBeNull();
-    expect(preview.querySelector('strong')?.textContent).toBe('Opening');
-    expect(preview.textContent).not.toContain('TAIL_MARKER');
-    expect(preview.getBoundingClientRect().height).toBeLessThanOrEqual(54);
-    expect(preview.hasAttribute('data-source-truncated')).toBe(true);
+    const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+    const open = expectQuoteLineAtTop(row, `Peer: ${text}`).querySelector<HTMLElement>(QUOTE_OPEN)!;
+    expect(getComputedStyle(open).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(open).textOverflow).toBe('ellipsis');
+    expect(open.scrollWidth).toBeGreaterThan(open.clientWidth);
+    expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
   } finally { view.dispose(); }
 });
 
@@ -187,8 +204,8 @@ describe('agent-centered conversation bubbles', () => {
         expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
         const bubble = row.querySelector<HTMLElement>('[data-user-card]')!;
         const name = row.querySelector<HTMLElement>('span[title]');
-        // Explicit native and IM quotes keep one place on either side: the header, or the bubble's corner when there is no name.
-        expect(row.querySelectorAll('[data-slot="conversation-quote"]')).toHaveLength(1);
+        // Explicit native and IM quotes open the bubble on either side, as a chat bubble's quote line does.
+        expectQuoteLineAtTop(row, '你好');
         expect(row.textContent).not.toContain('你好↵');
         const actions = row.querySelector<HTMLElement>('[data-user-message-actions]')!;
         expect(actions.querySelectorAll('time')).toHaveLength(1);
@@ -203,11 +220,9 @@ describe('agent-centered conversation bubbles', () => {
           expect(getComputedStyle(copy).opacity).toBe('0');
         } else {
           expect(Math.abs(bubble.getBoundingClientRect().right - row.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-          // What the reader typed here carries no name row (owner 2026-11-07); its quote sits in the bubble's bottom-right
-          // corner, as a chat bubble's reply mark does (owner 2026-12-01).
+          // What the reader typed here carries no name row (owner 2026-11-07).
           expect(name).toBeNull();
-          expect(actions.querySelector('[data-slot="conversation-quote"]')).toBeNull();
-          expect(bubble.querySelector('[data-bubble-reply-mark] [data-slot="conversation-quote"]')).not.toBeNull();
+          expect(actions.querySelector(QUOTE_LINE)).toBeNull();
         }
       } finally { view.dispose(); }
     }
@@ -311,36 +326,33 @@ describe('agent-centered conversation bubbles', () => {
     } finally { view.dispose(); }
   });
 
-  it('keeps both delivery rows and the open quote when the second reply changes', async () => {
+  it('keeps both delivery rows and the focused quote line when the second reply changes', async () => {
     const first = '<gugu_delivery route="chat" from="A" from_id="user:a" msg="msg:first"><![CDATA[first body]]></gugu_delivery>';
     const second = '<gugu_delivery route="chat" from="B" from_id="user:b" msg="msg:second"><reply_to msg="msg:older" from="Other" from_id="user:other"><![CDATA[old preview]]></reply_to><![CDATA[second body]]></gugu_delivery>';
     const message = { kind: 'message', id: 'batch', role: 'user', text: first + '\n' + second } as const;
     const reveal = vi.fn();
     const view = await mount(message, 320, { onConversationReply: reveal });
     try {
-      const rows = () => view.host.querySelectorAll('[data-agent-conversation-message]');
+      const rows = () => view.host.querySelectorAll<HTMLElement>('[data-agent-conversation-message]');
       const [a, b] = rows();
-      const arrow = b!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
-      arrow.focus();
-      const preview = () => document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent;
-      expect(preview()).toContain('old preview');
+      const open = expectQuoteLineAtTop(b!, 'Other: old preview').querySelector<HTMLButtonElement>(QUOTE_OPEN)!;
+      open.focus();
       const next = { ...message, text: message.text.replace('old preview', 'new preview').replace('second body', 'updated body') };
       view.update(next);
       expect(rows()[0]).toBe(a);
       expect(rows()[1]).toBe(b);
       expect(b!.textContent).toContain('updated body');
-      expect(document.activeElement).toBe(arrow);
-      expect(preview()).toContain('new preview');
+      expect(document.activeElement).toBe(open);
+      expect(b!.querySelector(QUOTE_LINE)?.textContent).toBe('Other: new preview');
       expect(Math.abs(view.host.offsetHeight - messageUnitDef.measure(normalizeMessage(next), view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
       view.update({ ...message, text: next.text.replace('from="B" from_id="user:b"', 'from="C" from_id="user:c"').replace('msg:older', 'msg:other') });
       expect(rows()[1]!.querySelector('span[title]')?.textContent).toBe('C');
-      rows()[1]!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!.click();
+      rows()[1]!.querySelector<HTMLButtonElement>(QUOTE_OPEN)!.click();
       expect(reveal).toHaveBeenCalledExactlyOnceWith('other');
       view.update({ ...message, text: first });
       expect(rows()).toHaveLength(1);
       expect(rows()[0]!.textContent).toContain('first body');
-      expect(view.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
-      expect(preview()).toBeUndefined();
+      expect(view.host.querySelector(QUOTE_LINE)).toBeNull();
     } finally { view.dispose(); }
   });
 
@@ -351,13 +363,10 @@ describe('agent-centered conversation bubbles', () => {
     const view = await mount({ kind: 'message', id: 'batch-replies', role: 'user', text: raw }, 320, { onConversationReply: reveal });
     try {
       const rows = view.host.querySelectorAll('[data-agent-conversation-message]');
-      expect(rows[0]!.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+      expect(rows[0]!.querySelector(QUOTE_LINE)).toBeNull();
       expect(rows[1]!.querySelector('span[title="Peer"]')).toBeNull();
-      const arrow = rows[1]!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
-      expect(arrow.textContent).toBe('');
-      arrow.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Other\noriginal message');
-      arrow.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('older');
+      expectQuoteLineAtTop(rows[1] as HTMLElement, 'Other: original message').querySelector<HTMLButtonElement>(QUOTE_OPEN)!.click();
+      expect(reveal).toHaveBeenCalledExactlyOnceWith('older');
       expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
@@ -438,48 +447,44 @@ describe('agent-centered conversation bubbles', () => {
     } finally { view.dispose(); }
   });
 
-  it('keeps only the return mark in the header and never repeats it on the body', async () => {
+  it('draws a reply\'s quote on its bubble, never on its head', async () => {
     const quote = { itemId: 'src', text: '这是被引用的那条消息，'.repeat(12), from: '小王' };
     const quoted = await mount({ kind: 'message', id: 'send:head', role: 'assistant', text: '', at: Date.now(), conversationPart: 'head', sentReplyTo: 'src', conversationReply: quote,
       conversationProcess: { id: 'send:process', startedAt: 1000, endedAt: 2000 } }, 600, { onConversationReply: () => {} });
+    const body = await mount({ kind: 'message', id: 'send:sent:a', role: 'assistant', text: '答你', at: Date.now(), conversationPart: 'body', sentReplyTo: 'src', conversationReply: quote });
     const plain = await mount({ kind: 'message', id: 'call:sent:b', role: 'assistant', text: '答你', at: Date.now(), conversationPart: 'body', conversationReply: quote });
     try {
-      const line = quoted.host.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!;
-      expect(line.textContent).toBe('');
+      expect(quoted.host.querySelector(QUOTE_LINE)).toBeNull();
       expect(quoted.host.textContent).not.toContain('小王');
       const row = quoted.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(quoted.item, quoted.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-      expect(line.parentElement?.parentElement?.textContent).toContain('Codex 11');
-      expect(line.parentElement?.parentElement).toBe(row.querySelector('[data-conversation-process]')!.parentElement?.parentElement);
+      const bodyRow = body.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+      expectQuoteLineAtTop(bodyRow, `小王: ${quote.text}`);
+      expect(Math.abs(bodyRow.getBoundingClientRect().height - messageUnitDef.measure(body.item, body.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
       // 没传 reply_to_message_id ⇒ 不画(❌ 猜)。
-      expect(plain.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
-    } finally { quoted.dispose(); plain.dispose(); }
+      expect(plain.host.querySelector(QUOTE_LINE)).toBeNull();
+    } finally { quoted.dispose(); body.dispose(); plain.dispose(); }
   });
   it.each([false, true])('shows no sender for a quote without a known source (clickable: %s)', async clickable => {
     const view = await mount({ kind: 'message', id: 'reply', role: 'assistant', text: 'answer',
       sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'original words' } }, 600, clickable ? { onConversationReply: () => {} } : {});
     try {
-      const quote = view.host.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!;
-      expect(quote.textContent).toBe('');
-      expect(view.host.textContent).not.toContain('original words');
-      quote.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      const preview = document.querySelector('[data-slot="conversation-quote-preview"]')!;
-      expect(preview.textContent).toBe('original words');
-      expect(preview.textContent).not.toContain('刘威');
+      const line = expectQuoteLineAtTop(view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, 'original words');
+      expect(line.textContent).not.toContain('刘威');
+      expect(Boolean(line.querySelector(QUOTE_OPEN))).toBe(clickable);
       expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
 
   it.each([
-    [{ from: 'Peer' }, 'Peer\noriginal words'],
-    [{ fromId: 'user:owner' }, '刘威\noriginal words'],
-    [{ self: true }, 'Codex 11\noriginal words'],
+    [{ from: 'Peer' }, 'Peer: original words'],
+    [{ fromId: 'user:owner' }, '刘威: original words'],
+    [{ self: true }, 'Codex 11: original words'],
   ] as const)('uses known source identity %j for an explicit quote', async (identity, expected) => {
     const view = await mount({ kind: 'message', id: 'reply', role: 'assistant', text: 'answer',
       sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'original words', ...identity } }, 600, { onConversationReply: () => {} });
     try {
-      view.host.querySelector('[data-slot="conversation-quote"]')!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe(expected);
+      expectQuoteLineAtTop(view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, expected);
     } finally { view.dispose(); }
   });
 
@@ -488,10 +493,10 @@ describe('agent-centered conversation bubbles', () => {
     const quoted: ChatMessage = { kind: 'message', id: 'reply', role: 'assistant', text: 'reply', sentReplyTo: 'original-1', conversationReply: { itemId: 'original-1', text: 'same words' } };
     const view = await mount(quoted, 600, { onConversationReply });
     try {
-      view.host.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!.click();
+      view.host.querySelector<HTMLButtonElement>(QUOTE_OPEN)!.click();
       expect(onConversationReply).toHaveBeenLastCalledWith('original-1');
       view.update({ ...quoted, id: 'reply-2', sentReplyTo: 'original-2', conversationReply: { itemId: 'original-2', text: 'same words' } });
-      view.host.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!.click();
+      view.host.querySelector<HTMLButtonElement>(QUOTE_OPEN)!.click();
       expect(onConversationReply).toHaveBeenLastCalledWith('original-2');
     } finally { view.dispose(); }
   });
@@ -520,7 +525,7 @@ describe('agent-centered conversation bubbles', () => {
     const reference = 'gugu-session://task?message=opaque%2FID';
     const view = await mount({ kind: 'message', id: 'reply', role: 'assistant', text: 'follow up', conversationReply: { itemId: reference, text: 'original words', from: 'Agent', unloaded: true } }, 600, { onConversationReply });
     try {
-      expect(view.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+      expect(view.host.querySelector(QUOTE_LINE)).toBeNull();
       expect(view.host.textContent).not.toContain('original words');
       expect(view.host.textContent).not.toContain('gugu-session:');
       expect(onConversationReply).not.toHaveBeenCalled();
@@ -605,13 +610,8 @@ describe('conversation density', () => {
       const process = row.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
       expect(process.right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
       expect(process.bottom).toBeLessThanOrEqual(row.getBoundingClientRect().bottom + 1);
-      row.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      const quote = row.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!;
-      const arrow = quote.querySelector('svg')!.getBoundingClientRect();
-      expect(arrow.left).toBeGreaterThanOrEqual(quote.getBoundingClientRect().left - 1);
-      expect(arrow.right).toBeLessThanOrEqual(quote.getBoundingClientRect().right + 1);
-      expect(arrow.right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
+      // The quote is the reply bubble's, not the head's.
+      expect(row.querySelector(QUOTE_LINE)).toBeNull();
     } finally { view.dispose(); }
   });
   it('hides a repeated speaker without leaving header space, including a distant reply', async () => {
@@ -623,43 +623,37 @@ describe('conversation density', () => {
       view.update({ ...original, sentReplyTo: 'older', conversationReply: { itemId: 'older', text: '前面的消息' } });
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       expect(view.host.querySelector('span[title="Codex 11"]')).toBeNull();
-      const quote = view.host.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
-      expect(quote.getBoundingClientRect().width).toBe(18);
+      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+      expectQuoteLineAtTop(row, '前面的消息');
+      expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(normalizeMessage({ ...original, sentReplyTo: 'older', conversationReply: { itemId: 'older', text: '前面的消息' } }), view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
-  it('opens a message preview only on arrow hover, without moving its click target', async () => {
+  it('draws a split reply\'s quote on its bubble, not its head, and goes to that source', async () => {
     const reveal = vi.fn();
-    const head: ChatMessage = { kind: 'message', id: 'head', role: 'assistant', text: '', conversationPart: 'head', sentReplyTo: 'real-source',
-      conversationReply: { itemId: 'real-source', text: '原始私聊', from: 'Cleo' } };
-    const view = await mount(head, 600, { onConversationReply: reveal }, { kind: 'message', id: 'body', role: 'assistant', text: '回复正文', conversationPart: 'body', conversationHead: 'head', conversationTail: true });
+    const quote = { itemId: 'real-source', text: '原始私聊', from: 'Cleo' };
+    const head: ChatMessage = { kind: 'message', id: 'head', role: 'assistant', text: '', conversationPart: 'head', sentReplyTo: 'real-source', conversationReply: quote };
+    const reply: ChatMessage = { kind: 'message', id: 'body', role: 'assistant', text: '回复正文', conversationPart: 'body', conversationHead: 'head', conversationTail: true,
+      sentReplyTo: 'real-source', conversationReply: quote };
+    const view = await mount(head, 600, { onConversationReply: reveal }, reply);
     try {
       const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message="head"]')!;
       const body = view.host.querySelector<HTMLElement>('[data-agent-conversation-message="body"]')!;
-      const quote = row.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
-      const before = quote.getBoundingClientRect(), height = row.getBoundingClientRect().height;
-      expect(quote.textContent).toBe('');
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')).toBeNull();
-      body.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')).toBeNull();
-      quote.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Cleo\n原始私聊');
-      expect(row.getBoundingClientRect().height).toBe(height);
-      expect(quote.getBoundingClientRect().left).toBe(before.left);
-      expect(document.elementFromPoint(before.left + before.width / 2, before.top + before.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(quote);
-      quote.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('real-source');
+      expect(row.querySelector(QUOTE_LINE)).toBeNull();
+      const open = expectQuoteLineAtTop(body, 'Cleo: 原始私聊').querySelector<HTMLButtonElement>(QUOTE_OPEN)!;
+      expect(Math.abs(body.getBoundingClientRect().height - messageUnitDef.measure(normalizeMessage(reply), view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+      const box = open.getBoundingClientRect();
+      expect(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(QUOTE_OPEN)).toBe(open);
+      open.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('real-source');
     } finally { view.dispose(); }
   });
-  it('opens a touch preview before its source action navigates', async () => {
+  it('goes to the source on a tap of the quote line, with no preview first', async () => {
     const reveal = vi.fn();
     const view = await mount({ kind: 'message', id: 'touch', role: 'assistant', text: '回复', sentReplyTo: 'source',
       conversationReply: { itemId: 'source', text: '触摸原文', from: 'Peer' } }, 320, { onConversationReply: reveal });
     try {
-      const quote = view.host.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
-      quote.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })); quote.click();
-      expect(reveal).not.toHaveBeenCalled();
-      const preview = document.querySelector<HTMLDivElement>('[data-slot="conversation-quote-preview"]')!;
-      expect(preview.textContent).toBe('Peer\n触摸原文');
-      preview.querySelector<HTMLElement>('[data-slot="conversation-quote-preview-content"]')!.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('source');
+      const open = expectQuoteLineAtTop(view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, 'Peer: 触摸原文').querySelector<HTMLButtonElement>(QUOTE_OPEN)!;
+      open.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })); open.click();
+      expect(reveal).toHaveBeenCalledExactlyOnceWith('source');
     } finally { view.dispose(); }
   });
   it('truncates long destinations inside each bubble and mounts the existing host tooltip with full text', async () => {
@@ -732,7 +726,7 @@ it('reviewer: a collapsed adjacent quote does not leave an empty repeated-speake
   try {
     const plainRow = plain.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     const replyRow = reply.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
-    expect(replyRow.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(replyRow.querySelector(QUOTE_LINE)).toBeNull();
     const geometry = { plainHeight: plainRow.getBoundingClientRect().height, replyHeight: replyRow.getBoundingClientRect().height };
     console.info('REVIEW1071_COLLAPSED_HEADER', JSON.stringify(geometry));
     expect(geometry.replyHeight, 'collapsed quote must not create a blank header when neither name nor process is shown').toBe(geometry.plainHeight);
@@ -751,21 +745,16 @@ it('reviewer: a sent file without a caption retains exactly one destination', as
   } finally { view.dispose(); }
 });
 
-it.each([220, 320, 600])('puts a repeated speaker message reference before its process at width %s', async width => {
-  const reveal = vi.fn();
+it.each([220, 320, 600])('draws no quote on a repeated speaker\'s head beside its process at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'same:head', role: 'assistant', text: '', conversationPart: 'head',
     conversationPreviousSpeaker: '$agent', sentReplyTo: 'older', conversationReply: { itemId: 'older', text: '旧消息', from: 'Peer' },
-    conversationProcess: { id: 'same:process', startedAt: 1000, endedAt: 2000, steps: 1 } }, width, { onConversationReply: reveal });
+    conversationProcess: { id: 'same:process', startedAt: 1000, endedAt: 2000, steps: 1 } }, width, { onConversationReply: () => {} });
   try {
     expect(view.host.querySelector('span[title="Codex 11"]')).toBeNull();
-    const quote = view.host.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
     const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!;
-    expect(quote.textContent).toBe(''); expect(view.host.textContent).not.toContain('旧消息');
-    expect(view.host.querySelector('[data-slot="conversation-reference-separator"]')?.textContent).toBe(' ');
-    expect(quote.getBoundingClientRect().right).toBeLessThan(process.getBoundingClientRect().left);
+    expect(view.host.querySelector(QUOTE_LINE)).toBeNull(); expect(view.host.textContent).not.toContain('旧消息');
     expect(process.getBoundingClientRect().right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right + 1);
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-    quote.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('older');
   } finally { view.dispose(); }
 });
 it.each([
@@ -832,13 +821,9 @@ it.each([188, 220, 320, 390, 600])('shared name and process prefixes stay visibl
       const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, header = row.firstElementChild as HTMLElement;
       const name = header.querySelector<HTMLElement>('[title]')!;
       assertVisiblePrefix(name, header);
-      const arrow = header.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!.getBoundingClientRect();
+      expect(header.querySelector(QUOTE_LINE), 'the header holds no quote').toBeNull();
       const process = header.querySelector<HTMLElement>('[data-conversation-process]');
-      if (process) {
-        const box = process.getBoundingClientRect();
-        expect(Math.abs((arrow.top + arrow.bottom) / 2 - (box.top + box.bottom) / 2), 'arrow shares the process band').toBeLessThanOrEqual(1);
-        assertVisiblePrefix(process.querySelector('span')!, header);
-      }
+      if (process) assertVisiblePrefix(process.querySelector('span')!, header);
     } finally { view.dispose(); }
   }
 });
@@ -853,7 +838,7 @@ it.each([188, 220, 320, 390, 600])('destination prefix stays visible and capped 
   } finally { view.dispose(); }
 });
 
-it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the bubble corner at width %s', async width => {
+it.each([188, 220, 320, 600])('opens a repeated speaker\'s bubble with its quote line at width %s', async width => {
   for (const source of ['delivery', 'tool', 'native-input'] as const) {
     const reveal = vi.fn(), target = source === 'native-input' ? 'gugu-session://11111111-1111-4111-8111-111111111111?message=original' : 'original';
     const raw: ChatMessage = { kind: 'message', id: `repeat-${source}`, role: source === 'tool' ? 'assistant' : 'user', at: 1700000000000,
@@ -863,32 +848,18 @@ it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the bubble 
     const view = await mount(raw, width, { onConversationReply: reveal });
     const plain = await mount({ ...raw, conversationReply: undefined, sentReplyTo: undefined }, width);
     try {
-      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, bubble = row.querySelector<HTMLElement>('[data-user-card]')!;
-      const reference = bubble.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-reference"]')!, arrow = reference.querySelector<HTMLButtonElement>('button')!;
-      expect(row.querySelectorAll('[data-slot="conversation-reference"]')).toHaveLength(1);
-      expect(reference).not.toBeNull(); expect(arrow.textContent).toBe('');
-      expect(getComputedStyle(reference).opacity).toBe('1'); expect(getComputedStyle(reference).pointerEvents).toBe('auto');
-      // In the bubble's bottom-right corner, on the last line's free end: a short message keeps its height.
-      const box = arrow.getBoundingClientRect(), card = bubble.getBoundingClientRect();
-      expect(box.right).toBeLessThanOrEqual(card.right); expect(card.right - box.right).toBeLessThanOrEqual(16);
-      expect(box.bottom).toBeLessThanOrEqual(card.bottom); expect(card.bottom - box.bottom).toBeLessThanOrEqual(16);
-      expect(row.getBoundingClientRect().height).toBe(plain.host.firstElementChild!.getBoundingClientRect().height);
+      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+      const open = expectQuoteLineAtTop(row, 'Other: Exact original').querySelector<HTMLButtonElement>(QUOTE_OPEN)!;
+      // The line and its gap are all the quote adds: a header is drawn for neither.
+      expect(Math.abs(row.getBoundingClientRect().height - plain.host.firstElementChild!.getBoundingClientRect().height - 28)).toBeLessThanOrEqual(1);
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-      expect(row.textContent).not.toContain('Exact original');
-      row.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')).toBeNull();
-      arrow.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Other\nExact original');
-      arrow.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith(target);
-      reference.dispatchEvent(new PointerEvent('pointerleave'));
-      arrow.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })); arrow.click();
-      expect(reveal).toHaveBeenCalledTimes(1);
-      document.querySelector<HTMLElement>('[data-slot="conversation-quote-preview-content"]')!.click();
+      open.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith(target);
+      open.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })); open.click();
       expect(reveal).toHaveBeenCalledTimes(2); expect(reveal).toHaveBeenLastCalledWith(target);
     } finally { view.dispose(); plain.dispose(); }
   }
 });
-it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words and the measured height at width %s', async width => {
+it.each([188, 220, 320, 600])('keeps the quote line above the words and the measured height at width %s', async width => {
   const texts = ['ok', '一二三四五六七八九十'.repeat(3), 'a line that runs long enough to reach the end of the bubble '.repeat(3), 'first\n\nsecond paragraph', 'see:\n\n```\ncode()\n```'];
   for (const [index, text] of texts.entries()) {
     const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
@@ -897,37 +868,23 @@ it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words an
     try {
       const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-      const mark = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
-      // Short of the fold threshold (a folded bubble keeps the mark in its corner, over the fade).
       expect(row.querySelector('[data-user-card-expandable]')).toBeNull();
-      // The words' own line boxes (text nodes), not the blocks around them, which span the bubble's width.
-      const walker = document.createTreeWalker(row.querySelector<HTMLElement>('[data-conversation-text]')!, NodeFilter.SHOW_TEXT);
-      const lines: DOMRect[] = [];
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const range = document.createRange(); range.selectNodeContents(node);
-        lines.push(...Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0));
-      }
-      expect(lines.length).toBeGreaterThan(0);
-      for (const line of lines) {
-        const apart = line.right <= mark.left + 0.5 || line.left >= mark.right - 0.5 || line.bottom <= mark.top + 0.5 || line.top >= mark.bottom - 0.5;
-        expect(apart, `${JSON.stringify(text)}: the mark overlaps the words`).toBe(true);
-      }
+      expectQuoteLineAtTop(row, 'Other: Original');
     } finally { view.dispose(); }
   }
 });
-it('keeps the reply mark in a folded bubble\'s corner, above its fade', async () => {
+it('keeps the quote line at the top of a folded bubble, clear of its fade', async () => {
   const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
+  const reveal = vi.fn();
   const view = await mount({ kind: 'message', id: 'mark-folded', role: 'user', at: 1700000000000, text: '这是一条很长的消息，用来验证折叠。\n\n'.repeat(30),
-    conversationPreviousSpeaker: '$owner', conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, 320, { onConversationReply: () => {} });
+    conversationPreviousSpeaker: '$owner', conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, 320, { onConversationReply: reveal });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     expect(row.querySelector('[data-user-card-expandable]')).not.toBeNull();
     expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-    const card = row.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
-    const arrow = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!, mark = arrow.getBoundingClientRect();
-    expect(mark.right).toBeLessThanOrEqual(card.right); expect(mark.bottom).toBeLessThanOrEqual(card.bottom);
-    expect(card.bottom - mark.bottom).toBeLessThanOrEqual(16);
-    expect(document.elementFromPoint(mark.left + mark.width / 2, mark.top + mark.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(arrow);
+    const open = expectQuoteLineAtTop(row, 'Other: Original').querySelector<HTMLButtonElement>(QUOTE_OPEN)!, box = open.getBoundingClientRect();
+    expect(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(QUOTE_OPEN)).toBe(open);
+    open.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith(target);
   } finally { view.dispose(); }
 });
 it('binds the message menu to the file strip of a message of files alone', async () => {
@@ -942,18 +899,27 @@ it('binds the message menu to the file strip of a message of files alone', async
     expect(target.root).toBe(strip); expect(target.menuRoot).toBe(strip); expect(target.root.isConnected).toBe(true);
   } finally { view.dispose(); }
 });
-it('mounts one host source control and cleans it when the reference moves from name to bubble', async () => {
-  const cleanup = vi.fn(), mountSource = vi.fn(() => cleanup);
+it('mounts the host quote line with the host\'s words, and remounts it when the quote changes', async () => {
+  const cleanup = vi.fn(), targets: Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0][] = [];
+  const mountLine = vi.fn((target: Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0]) => { targets.push(target); return cleanup; });
+  const reveal = vi.fn();
   const raw: ChatMessage = { kind: 'message', id: 'host-reference', role: 'assistant', text: 'follow-up', at: 1700000000000,
     sentReplyTo: 'original', conversationReply: { itemId: 'original', text: 'Original', from: 'Other' } };
-  const view = await mount(raw, 320, { onTooltipMount: mountSource, onConversationReply: () => {} });
+  const view = await mount(raw, 320, { onQuoteLineMount: mountLine, quoteLineText: content => `«${content}»`, onConversationReply: reveal });
   try {
-    expect(mountSource).toHaveBeenCalledTimes(1);
-    view.update({ ...raw, conversationPreviousSpeaker: '$agent' });
+    expect(mountLine).toHaveBeenCalledTimes(1);
+    expect(targets[0]).toMatchObject({ sender: 'Other', text: '«Original»', mine: false });
+    const line = view.host.querySelector<HTMLElement>(QUOTE_LINE)!;
+    expect(targets[0]!.root).toBe(line);
+    // The host paints the line: no words of the plain line underneath.
+    expect(line.textContent).toBe('');
+    expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+    targets[0]!.onOpen!(); expect(reveal).toHaveBeenCalledExactlyOnceWith('original');
+    view.update({ ...raw, conversationReply: { itemId: 'original', text: 'Changed', from: 'Other' } });
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    expect(cleanup).toHaveBeenCalledTimes(1); expect(mountSource).toHaveBeenCalledTimes(2);
-    expect(view.host.querySelectorAll('[data-slot="conversation-reference"]')).toHaveLength(1);
-    expect(view.host.querySelector('[data-user-card] [data-bubble-reply-mark] [data-slot="conversation-reference"]')).not.toBeNull();
+    expect(cleanup).toHaveBeenCalledTimes(1); expect(mountLine).toHaveBeenCalledTimes(2);
+    expect(targets.at(-1)!.text).toBe('«Changed»');
+    expect(view.host.querySelectorAll(QUOTE_LINE)).toHaveLength(1);
   } finally { view.dispose(); }
   expect(cleanup).toHaveBeenCalledTimes(2);
 });

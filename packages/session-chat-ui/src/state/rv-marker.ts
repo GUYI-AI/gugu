@@ -26,8 +26,8 @@ export type SaidState = 'held' | 'sending' | 'taken' | 'echoed' | 'echoed-unknow
  * waiting (the host has it, the agent has not taken it in: only a host receipt says so, ACP only), delivered, failed.
  * `state` keeps the finer reading the receipts give; `stage` is what the page says the person is shown.
  */
-export type MessageStage = 'sending' | 'waiting' | 'delivered' | 'failed';
-export type RvMarker = { kind: 'said'; id: string; state: SaidState; stage: MessageStage };
+type MessageStage = 'sending' | 'waiting' | 'delivered' | 'failed';
+type RvMarker = { kind: 'said'; id: string; state: SaidState; stage: MessageStage };
 
 /** The look a state is drawn with (#4915). */
 export const SAID_LOOK: Record<SaidState, 'sending' | 'delivered' | 'failed' | null> = {

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('./app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
-vi.mock('./app-tab-pane', () => ({ AppTabPane: ({ tabId }: { tabId: string }) => <i data-app-tab-pane={tabId} /> }));
 vi.mock('@/components/appSlot/ClaimedPage', () => ({ ClaimedPage: () => null }));
 vi.mock('@/components/appSlot/AppPeekSlot', () => ({ AppPeekSlot: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => 'private-chat', useAgentFolderChat: () => null, usePrivateChatFolderChat: () => null }));
@@ -58,7 +57,16 @@ describe('an App tab an agent works while another one is in front', () => {
     const phone = { ...tab, slot: 'p', phone: true };
     act(() => stageAppTab(phone));
     expect((stage() as HTMLElement).style.width).toBe('412px');
-    expect(stage()!.querySelector('[data-app-tab-pane="p"]')).not.toBeNull();
+    expect(appViewStore.claims.get(residentPageKey(tab.tabKind, residentPlace({ sessionId: 's', tabId: 'p' })))?.element.closest('[data-agent-stage]')).toBe(stage());
     act(() => unstageAppTab(phone));
+  });
+
+  it('draws a file tab on the stage as the resident page its tab claims', () => {
+    const file = { ...tab, slot: 'f', filePath: 'notes.md' };
+    act(() => stageAppTab(file));
+    const filePage = residentPageKey(tab.tabKind, residentPlace({ sessionId: 's', tabId: 'f', filePath: 'notes.md' }));
+    expect(appViewStore.claims.get(filePage)?.filePath).toBe('notes.md');
+    expect(appViewStore.claims.get(filePage)?.element.closest('[data-agent-stage]')).toBe(stage());
+    act(() => unstageAppTab(file));
   });
 });

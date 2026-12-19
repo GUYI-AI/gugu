@@ -68,7 +68,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       if (keyboard) editor.focus(); else editor.blur()
       window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: keyboard }))
     })
-    await until('session row mounted for both keyboard states', () => row.getBoundingClientRect().height === 40)
+    // The group's room row steps aside while the keyboard is up for the draft, and is back at 32px without it.
+    await until('session row settled for the keyboard state', () => keyboard ? row.hidden === true : row.getBoundingClientRect().height === 32)
     const dock = root.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
     const slot = dock.querySelector<HTMLElement>('[data-running-bar-slot]')!
     const composer = dock.querySelector<HTMLElement>('[data-chat-composer]')!
@@ -86,8 +87,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
     expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
-    expect(rect(button).height).toBe(40)
-    expect(rect(dock).bottom - rect(row).bottom).toBe(8)
+    if (!keyboard) expect(rect(button).height).toBe(32)
+    expect(rect(dock).bottom - rect(keyboard ? composer : row).bottom).toBe(8)
     if (token) {
       expect(rect(token).height).toBe(20)
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')
@@ -118,21 +119,18 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
         bar.style.removeProperty('font-family')
       }
     }
-    if (keyboard) {
-      expect(rect(row).height).toBe(40)
-      expect(row.hidden).toBe(false)
-    }
+    if (keyboard) expect(row.hidden).toBe(true)
     if (count === 0) expect(rect(slot).height).toBe(0)
     if (!keyboard) {
       expect(data.inputToRow).toBe(0)
       expect(rect(button).top).toBe(rect(row).top)
-      expect(rect(button.querySelector('svg')!).top - rect(input).bottom).toBe(8)
+      expect(rect(button.querySelector('svg')!).top - rect(input).bottom).toBe(4)
     }
     await page.screenshot({ element: harness.container, path: `__screenshots__/2904-${phase}-${width}-${theme}-${count}-${keyboard}.png` })
   })
 }
 
-it('updates the running marker while the signed room menu stays available during editing and room changes', async () => {
+it('updates the running marker while the signed room menu steps aside for typing and comes back across room changes', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -154,11 +152,12 @@ it('updates the running marker while the signed room menu stays available during
   await draw('room-a', 12)
   const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
   await act(async () => { editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
-  await until('editing retains the signed room menu and actual running status', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height === 40)
+  await until('typing puts the room menu away and keeps the actual running status', () => harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!.hidden === true)
   expect(harness.container.querySelector('[data-chat-bottom-dock]')!.hasAttribute('data-running-status')).toBe(true)
   await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); editor.blur() })
+  await until('the room menu is back once the keyboard goes', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height === 32)
   await draw('room-b', 0)
-  await until('the new empty room restores its menu without an old running slot', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height === 40)
+  await until('the new empty room restores its menu without an old running slot', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height === 32)
   expect(harness.container.querySelector('[data-running-bar-slot]')!.getBoundingClientRect().height).toBe(0)
 })
 

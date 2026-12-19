@@ -25,7 +25,7 @@ import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 import { LOAD_RETRY_DELAYS_MS } from '@/components/session-watch/read-retry';
-import { activeTurnWithInputs, withHeldDeliveries } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows } from '@session-chat/state/pending-prompt';
 import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
 
@@ -490,12 +490,12 @@ describe('a session this page created, before the host has prepared it', () => {
     await new Promise(resolve => setTimeout(resolve, 60));
     // Counted as the conversation draws it, ❌ as the store holds it: the host's row stays in state while the host holds
     // it, so its receipt can be drawn on the message, and the view is what must show one bubble. So this composes the
-    // turns exactly as ChatRoot does (`withHeldDeliveries`, then the rows still waiting on top) and counts the user
+    // turns exactly as ChatRoot does (`withHeldDeliveries`, `withPageRows`, then the rows still waiting on top) and counts the user
     // messages the reader would see.
     const session = store.chatState.session.state;
     const transcript = store.chatState.transcript.state;
-    const projected = withHeldDeliveries(transcript.committedTurns, transcript.activeTurnSnapshot);
-    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, session.pendingMessages, transcript.committedTurns);
+    const projected = withPageRows(withHeldDeliveries(transcript.committedTurns, transcript.activeTurnSnapshot), session.pendingMessages);
+    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, projected.waiting, transcript.committedTurns);
     const says = (turn: TranscriptTurn | null) => (turn?.items ?? [])
       .filter(item => item.kind === 'message' && item.role === 'user' && item.text === text).length;
     const inTurns = projected.committed.reduce((count, turn) => count + says(turn), 0);
@@ -591,6 +591,37 @@ describe('sender custody uses the ordinary transcript row', () => {
     runInAction(() => { store.transcriptRevision++; });
     inputsChanged();
     await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
+    store.dispose();
+  });
+
+  it('keeps its affordances through transcript syncs that change none of them: the composer does not redraw per streamed chunk', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    let told = 0;
+    const stop = reaction(() => store.affordances, () => { told++; });
+    // Read while observed: an unobserved computed is computed again on every read.
+    const before = store.affordances;
+    // What an agent's reply streaming in does to the store: a transcript sync per chunk (`_syncMessageCount`).
+    for (let chunk = 0; chunk < 5; chunk++) runInAction(() => { store.transcriptRevision++; });
+    expect(told).toBe(0);
+    expect(store.affordances).toBe(before);
+    stop();
+    store.dispose();
+  });
+
+  it('tells its finished turns only when one of them changed, not per transcript sync', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    let told = 0;
+    const stop = reaction(() => store.committedTurns, () => { told++; });
+    for (let chunk = 0; chunk < 5; chunk++) runInAction(() => { store.transcriptRevision++; });
+    expect(told).toBe(0);
+    store.chatState.transcript.history.seed([...store.chatState.transcript.state.committedTurns, turn('finished', 9)]);
+    runInAction(() => { store.transcriptRevision++; });
+    expect(told).toBe(1);
+    stop();
     store.dispose();
   });
 

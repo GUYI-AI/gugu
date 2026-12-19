@@ -61,7 +61,7 @@ export function useSidebarConversations(): ReadonlySet<string> {
 }
 
 /** A conversation found by name; `beside` (a Ctrl/Cmd pick): beside what the screen view shows, as its row's Ctrl/Cmd-click. */
-export function openConversation(id: string, beside = false): void {
+function openConversation(id: string, beside = false): void {
   followLink(beside ? besideLink(conversationLink(id)) : conversationLink(id));
 }
 /**
@@ -69,7 +69,7 @@ export function openConversation(id: string, beside = false): void {
  * on a Ctrl/Cmd pick (@@@one-to-one). Me, someone else's agent, and an identity the directory has not loaded yet: the card
  * (the last one is asked for, so the next pick knows it).
  */
-export function openIdentity(id: string, beside = false): void {
+function openIdentity(id: string, beside = false): void {
   const directory = readIdentityDirectoryBridge();
   const row = directory?.getSnapshot()?.[id];
   if (!row) directory?.ensure([id]);

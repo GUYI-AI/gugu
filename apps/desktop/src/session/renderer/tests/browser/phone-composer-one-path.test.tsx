@@ -178,7 +178,7 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   expect(group.attachTray.entries).toHaveLength(3)
   expect(group.expressionTray.height).toBeGreaterThan(0)
   expect(group.attachTray.height, 'attachments and expressions take the same keyboard place').toBe(group.expressionTray.height)
-  expect(group.empty.keys).toEqual([[44, 40], [44, 40]])
+  expect(group.empty.keys).toEqual([[44, 32], [44, 32]])
   expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {

@@ -82,12 +82,12 @@ function processToggleId(id: string, live: boolean): string {
   return live ? `${id}:live` : id;
 }
 
-export type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
+type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
 export type DisplayTurnGroup = {
   turn: TranscriptTurn; items: ChatItem[]; hidden: boolean; latest: boolean; live: boolean;
   run: readonly TranscriptTurn[]; opened: OpenedEntry[]; openedItems: ReadonlySet<ChatItem>; rewound?: ChatItem;
 };
-export type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
+type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
 export function createGroupPlanCache(): GroupPlanCache {
   return { projections: new WeakMap(), joins: new WeakMap(), prepared: new WeakMap(), groups: new WeakMap() };
 }

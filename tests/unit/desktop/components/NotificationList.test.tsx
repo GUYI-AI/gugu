@@ -15,7 +15,9 @@ import { installShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installShellIdentityBridge, publishShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
-const state = vi.hoisted(() => ({ sessions: [] as SessionpageSessionSummary[], mobile: false, readError: null as Error | null }))
+// `capabilities`: what the host's device row says; a host that keeps the bell's journal says `attention_events`.
+const state = vi.hoisted(() => ({ sessions: [] as SessionpageSessionSummary[], mobile: false, readError: null as Error | null,
+  capabilities: { attention_events: 1 } as Record<string, unknown> }))
 // Counts the conversation list's own renders: it reads the sidebar view once per render (ChatListPanel's body).
 const listRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('@/lib/sidebarChatsBridge', async original => {
@@ -29,7 +31,7 @@ vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => state.mobile, r
 vi.mock('@/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
-vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: {}, is_online: true }] }) }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: state.capabilities, is_online: true }] }) }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({ ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(), useLiveDeviceSessions: () => ({ server: { cached: false, error: null, sessions: state.sessions } }) }))
 // The host's journal (activity/journal.ts `attention`): each failure or wait the listed sessions went into, once, in order.
 const journal = vi.hoisted(() => ({ events: [] as AttentionEvent[], recorded: new Set<string>() }))
@@ -45,10 +47,12 @@ function record() {
       detail: session.status?.detail ?? null, unseen: status === 'needs_user' || session.unseen === true, title: session.title, agentUserId: session.agent?.userId ?? null })
   }
 }
-const attentionEvents = async (after: number | null) => {
+const attentionEvents = vi.hoisted(() => vi.fn(async (after: number | null) => {
+  // A host from before the journal answers as its routes do: no such method.
+  if (state.capabilities.attention_events !== 1) throw new Error("No handler registered for 'sessions.attentionEvents'")
   record()
   return { events: journal.events.filter(event => event.seq > (after ?? 0)), cursor: journal.events.length, more: false }
-}
+}))
 vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: { markSessionSeen: markSeen, attentionEvents } }) }))
 vi.mock('@/lib/agentPresenceMobx', () => ({ observedAgentPresence: (id: string) => ({ presentation: presentAgentStatus({ reading: state.sessions.find(session => session.agent?.userId === id)?.status as never ?? null }) }) }))
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { start: () => {} } }))
@@ -86,7 +90,7 @@ function sessionRow(id: string, status: 'error' | 'needs_user' = 'needs_user', u
     status: { status, detail: status === 'needs_user' ? 'approval' : null }, agent: { userId: id }, supported: true, unseen, lastInteractedAt: null }
 }
 beforeEach(() => {
-  vi.clearAllMocks(); state.mobile = false; state.readError = null
+  vi.clearAllMocks(); state.mobile = false; state.readError = null; state.capabilities = { attention_events: 1 }
   // The notification centre lives on globalThis (one per window): each test is a new window.
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]; localStorage.clear()
   // This bell already reads the host (from its first entry): what the host records from now on is new.
@@ -262,6 +266,15 @@ it('failed reads retain their item and display the original error', async () => 
   expect(list()?.querySelector('[role="alert"]')?.textContent).toContain('host write failed')
   expect(rows()).toHaveLength(1)
 })
+// A host from before the bell's journal (its device row does not say `attention_events`) has no journal to read: the bell
+// does not ask it, and says no failure for it.
+it('does not read the journal of a host whose device row does not say it keeps one, and says no failure for it', async () => {
+  state.capabilities = {}
+  state.sessions = [sessionRow('old-host-wait')]
+  await mount(); await open()
+  expect(attentionEvents).not.toHaveBeenCalled()
+  expect(list()?.querySelector('[role="alert"]')).toBeNull()
+})
 it('a hidden phone list does not mount notification rows or acknowledge errors', async () => {
   state.sessions = [sessionRow('error-a', 'error')]
   await mount(true); await open(); await mount(true, true)
@@ -307,7 +320,8 @@ it.each([false, true])('clicking the assistant\'s own row opens its chat and rea
 it('phone and desktop show the same notifications for the same tasks: old read failures listed but uncounted, no ⚡, nothing above Messages', async () => {
   const at = (day: number) => hoursAgo(40 - day)
   state.sessions = [
-    ...Array.from({ length: 40 }, (_, i) => ({ ...sessionRow(`old-${i}`, 'error', false), lastInteractedAt: at(1 + (i % 28)) })),
+    // Never two failures at one moment (nor at the three below): failures at about the same time fold into one group line (bellGroups).
+    ...Array.from({ length: 40 }, (_, i) => ({ ...sessionRow(`old-${i}`, 'error', false), lastInteractedAt: hoursAgo(40 - (1 + (i % 28)) + 0.25 + (i >= 28 ? 0.5 : 0)) })),
     { ...sessionRow('older-failure', 'error'), lastInteractedAt: at(3) },
     { ...sessionRow('wait', 'needs_user'), lastInteractedAt: at(30) },
     { ...sessionRow('newer-failure', 'error'), lastInteractedAt: at(20) },
@@ -361,7 +375,8 @@ it('opening and closing the phone bell does not re-render the conversation list'
 it.each([false, true])('mark all read keeps every row where it was, 60 rows of read and unread mixed (phone=%s)', async mobile => {
   const base = Date.UTC(2026, 11, 17, 3)
   // A failure already seen on its host is born read (the journal's unseen bit): every third one here.
-  state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 60_000).toISOString() }))
+  // Five minutes apart, so no two fall in one same-moment error group (bellGroups).
+  state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 5 * 60_000).toISOString() }))
   await mount(mobile); await open(); await idle()
   const newestFirst = state.sessions.map(session => session.conversationId)
   expect(rows().map(row => row.dataset.sessionLine), 'the newest first, read rows among the unread').toEqual(newestFirst)
@@ -370,6 +385,27 @@ it.each([false, true])('mark all read keeps every row where it was, 60 rows of r
   await idle()
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
   expect(rows().map(row => row.dataset.sessionLine), 'no row moved').toEqual(newestFirst)
+})
+
+// shuxue 12-18 (plan A): agents failing at about the same time are one line; opening it lists them and reads them all.
+it.each([false, true])('errors at the same moment are one line that opens in place and reads the group (phone=%s)', async mobile => {
+  state.sessions = [
+    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 4, 27) - i * 10_000).toISOString() })),
+    { ...sessionRow('approval'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 3)).toISOString() },
+  ]
+  await mount(mobile); await open()
+  const group = () => document.querySelector<HTMLElement>('[data-notification-group]')
+  expect(group(), 'one line for the four failures').not.toBeNull()
+  expect(rows().map(line => line.dataset.sessionLine), 'their own lines are folded away; the wait is not').toEqual(['approval'])
+  expect(group()!.querySelector('.gg-list-row-subtitle')?.textContent).toContain('lead')
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('5')
+  await act(async () => group()!.click())
+  expect(rows().map(line => line.dataset.sessionLine), 'open: the four under the group, newest first').toEqual(['lead', 'writer', 'tester', 'builder', 'approval'])
+  expect(rows().slice(0, 4).every(line => line.dataset.groupMember === 'true')).toBe(true)
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent, 'opening the group read it; the wait still counts').toBe('1')
+  expect(markSeen.mock.calls.map(([id]) => id).sort(), 'and read them on their host').toEqual(['builder', 'lead', 'tester', 'writer'])
+  await act(async () => group()!.click())
+  expect(rows().map(line => line.dataset.sessionLine), 'closed again').toEqual(['approval'])
 })
 
 // A long list mounts the rows around its visible part (@@@growing-list), not every task at once.

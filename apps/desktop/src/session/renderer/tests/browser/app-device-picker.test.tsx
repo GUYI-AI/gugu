@@ -17,7 +17,7 @@ type Device = { id: string; name: string; online: boolean }
 const reported = vi.hoisted(() => [] as Record<string, Device>[])
 vi.mock('@renderer/lib/ipc', async original => ({ ...await original<object>(),
   rpc: { extensions: { setPickedDevices: async ({ devices }: { devices: Record<string, Device> }) => { reported.push(devices); tell?.(devices.atlas) } } } }))
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => { const hosts = observable.map<string, { device: RemoteHostDevice }>(); return { remoteHostsStore: {
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => { const hosts = observable.map<string, { device: RemoteHostDevice }>(); return { remoteHostsStore: { hasReadDevices: true,
   hosts, start: vi.fn(), canAddMachine: false, device: (id: string) => hosts.get(id)?.device,
   connectionState: (id: string) => hosts.get(id)?.device.isOnline ? 'connected' : 'offline', wakeCloudComputer: vi.fn(),
 } } })

@@ -129,7 +129,7 @@ interface GuguLiveFile {
   close(): void;
 }
 
-export interface GuguPresence {
+interface GuguPresence {
   /** Me, as the server says: `userId` (`user:<uuid>`), `name`, `color`, and my `state`. */
   readonly self: { userId: string; name: string; color: string; state: unknown };
   /** Everyone else with the file open, one row a person (the page they moved in last). Your own other pages (another window) are you, not here. */
@@ -141,7 +141,7 @@ export interface GuguPresence {
 }
 
 /** The verbs of shared text: a text file's, and a JSON file's text field's. */
-export interface GuguText {
+interface GuguText {
   /** The whole text. */
   readonly text: string;
   /** Its length. */
@@ -162,12 +162,12 @@ export interface GuguText {
   resolve(anchor: string): number | null;
 }
 
-export interface GuguTextFile extends GuguLiveFile, GuguText {
+interface GuguTextFile extends GuguLiveFile, GuguText {
   /** `text`. */
   readonly type: 'text';
 }
 
-export interface GuguJsonFile extends GuguLiveFile {
+interface GuguJsonFile extends GuguLiveFile {
   /** `json`. */
   readonly type: 'json';
   /** The file's object, live: read it, write it, spread it. */
@@ -184,7 +184,7 @@ export interface GuguJsonFile extends GuguLiveFile {
   textAt(path: (string | number)[]): GuguText;
 }
 
-export interface GuguBinaryFile {
+interface GuguBinaryFile {
   /** `binary`. */
   readonly type: 'binary';
   /** The file's entry. */
@@ -203,33 +203,33 @@ export interface GuguBinaryFile {
   close(): void;
 }
 
-export interface GuguNavigation {
+interface GuguNavigation {
   /** Back or forward in this tab's history; whether it moved. `getContext().navigation` says what it can. @since 30 */
   go(delta: -1 | 1): Promise<boolean>;
   /** The phone's Back is your own step (a folder up) until the answer is called. A computer never calls it. */
   onBack(handler: () => void): Promise<() => Promise<void>>;
 }
 
-export interface GuguModal {
+interface GuguModal {
   /** Your page in gugu's dialog: what it was closed with, or `null` when the person cancelled. It reads `data` as `getContext().modal.data`. */
   open(options: { entry: string; title: string; size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'; data?: unknown }): Promise<unknown>;
   /** On the dialog's page: closes it with a result. */
   close(result?: unknown): Promise<void>;
 }
 
-export interface GuguClipboard {
+interface GuguClipboard {
   /** Onto the person's clipboard. */
   writeText(text: string): Promise<void>;
 }
 
-export interface GuguBind {
+interface GuguBind {
   /** A textarea, an input or a view you draw, kept equal to the text while several people type. The answer unbinds. */
   text(view: HTMLTextAreaElement | HTMLInputElement | { element: HTMLElement; read(): string; render(text: string, selection?: { anchor: number; head: number }): void; selection(): { anchor: number; head: number } | null }, file: GuguText): Off;
   /** A CodeMirror view from `gugu.codemirror()`: the text, others' cursors, undo of your own typing only. */
   codemirror(view: unknown, file: GuguText): Off;
 }
 
-export interface GuguChats {
+interface GuguChats {
   /** The chats the reader is in, last spoken first; a private chat's `name` is the other one's. */
   list(): Promise<{ chats: { id: string; name: string; kind: 'group' | 'topic' | 'dm'; lastMessageAt: string | null }[] }>;
   /** The people and agents in one. */
@@ -240,14 +240,14 @@ type Messages = {
   messages: { id: string; seq: number; chat: string; thread: string | null; sender: { id: string; name: string } | null; text: string; contentType: string; createdAt: string; refs: { file: string; at?: Record<string, string> }[] }[];
   next: number | null;
 };
-export interface GuguMessages {
+interface GuguMessages {
   /** A chat's timeline, newest first; `thread`, its first message's id: that thread alone. */
   history(options: { chat: string; thread?: string; before?: number; limit?: number }): Promise<Messages>;
   /** The messages holding `query` or citing `file`, threads too, newest first. Give one of the two. */
   search(options: { chat: string; query?: string; file?: Entry | string; before?: number; limit?: number }): Promise<Messages>;
 }
 
-export interface GuguPrompts {
+interface GuguPrompts {
   /** The person's prompts, and Apps' as they see them (their own version: `state: "modified"`). @since 34 */
   list(options?: { query?: string }): Promise<unknown>;
   /** A new one, or a change to `id`. @since 34 */
@@ -257,7 +257,7 @@ export interface GuguPrompts {
 }
 
 type Answer = { status: number; data: unknown; headers: Record<string, string> };
-export interface GuguCredentials {
+interface GuguCredentials {
   /** A GET with the person's credential. @since 61 */
   read(site: string, url: string, options?: { headers?: Record<string, string> }): Promise<Answer>;
   /** `POST`, `PUT`, `PATCH` or `DELETE`. A body that is not a string goes as JSON. @since 61 */
@@ -266,7 +266,7 @@ export interface GuguCredentials {
   choose(site: string, options?: { hint?: string; help?: string }): Promise<{ chosen: boolean }>;
 }
 
-export interface GuguCloud {
+interface GuguCloud {
   /** What your database function returns. Over GET: it must be STABLE or IMMUTABLE. @since 31 */
   read(name: string, args?: Json): Promise<unknown>;
   /** A function that writes. On a page in a click or key; in a program for the calling agent. @since 31 */
@@ -275,14 +275,14 @@ export interface GuguCloud {
   on(topic: string, event: string, handler: (heard: { subscribed: true } | { payload: Json }) => void): Off;
 }
 
-export interface GuguSessions {
+interface GuguSessions {
   /** The sessions recorded on a machine: the command line's, and those gugu runs there. */
   index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
   /** What was said in one; `view: 'context'`: the files it had loaded. */
   read(options: AppSessionReadOptions): Promise<AppSessionRead>;
 }
 
-export interface GuguBindings {
+interface GuguBindings {
   /** `bound` with an opaque `handle`, or `unbound`; `actions` are the granted ones. @since 37 */
   get(name: string): Promise<AppUnreadBinding>;
   /** One folder of its files by path (`''` the top; none: all). @since 40 */
@@ -297,7 +297,7 @@ export interface GuguBindings {
   onSchedulesChanged(name: string, handler: (change: { name: string }) => void): Off;
 }
 
-export interface GuguPageLease {
+interface GuguPageLease {
   /** What `pages.mount` takes. */
   readonly id: string;
   /** The page's title when lent. */
@@ -329,7 +329,7 @@ export interface GuguPages {
   mount(element: HTMLElement, id: string, options?: { error?(error: unknown): void }): Promise<{ close(): Promise<void> }>;
 }
 
-export interface GuguProjectionDriver {
+interface GuguProjectionDriver {
   /** One input, done or undone by the time it resolves. */
   input(input: ProjectionInput, context: { signal: AbortSignal; viewer: string; frame: { sequence: number; width: number; height: number } }): Promise<ProjectionInputOutcome | void>;
   /** Releases what that viewer held. */
@@ -340,7 +340,7 @@ export interface GuguProjectionDriver {
   close(): void | Promise<void>;
 }
 
-export interface GuguProjectionSource {
+interface GuguProjectionSource {
   /** What `projection.mount` takes. */
   readonly id: string;
   /** A picture: base64 PNG, JPEG or WebP, at most 512 KB; `width` and `height` are the input's coordinates. Answers its sequence. */
@@ -351,7 +351,7 @@ export interface GuguProjectionSource {
   close(): Promise<void>;
 }
 
-export interface GuguProjectionView {
+interface GuguProjectionView {
   /** Takes the viewer away. */
   close(): Promise<void>;
   /** Text the person typed that was not sent, or not confirmed. */
@@ -367,7 +367,7 @@ export interface GuguProjection {
   mount(element: HTMLElement, id: string, options?: { state?(state: string, reason?: string): void; error?(error: unknown): void; painted?(frame: { sequence: number; width: number; height: number } | null): void }): Promise<GuguProjectionView>;
 }
 
-export interface GuguSurface {
+interface GuguSurface {
   /** Its id. */
   readonly id: string;
   /** `false`: opening answers before anything shows. */
@@ -380,7 +380,7 @@ export interface GuguSurface {
   close(): Promise<void>;
 }
 
-export interface GuguSurfaces {
+interface GuguSurfaces {
   /** A page of your bundle floating at `bounds`. @since 36 */
   open(options: { entry: string; bounds: AppSurfaceBounds; data?: unknown; visible?: boolean; decorative?: boolean; relativeTo?: { windowId: string } | null }): Promise<GuguSurface>;
   /** The screen holding a box, in DIP. `windows-screen-pixels` works on Windows only. @since 36 */
@@ -431,10 +431,10 @@ export interface GuguApi {
   /** Your message card has drawn its content. @since 64 */
   ready(): Promise<unknown>;
 
-  /** Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet. */
+  /** Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet; `preselect` (85), one of their agents, is ticked there when the sheet lists it. */
   dispatch(text: string, options?: {
     to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true;
-    offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string;
+    offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string;
   }): Promise<{ to: Target; id?: string; deferred?: boolean } | { cancelled: true }>;
   /** gugu's sheet of the person's own agents, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. @since 31 */
   pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): Promise<{ agent: string; written?: unknown } | { cancelled: true }>;
@@ -447,21 +447,21 @@ export interface GuguApi {
   listAgents(options?: { report?: boolean }): Promise<ExtensionAgentView[] | Json>;
   /** These agents on this computer changed: list again. */
   onAgentsChanged(handler: (agentIds: readonly string[]) => void): Off;
-  /** Stops one on this computer. What it did stays. */
+  /** Stops one on this computer. What it did stays. A program has it from API 84. */
   stopAgent(agentId: string): Promise<unknown>;
-  /** One page of what an agent and its person said, oldest first. */
+  /** One page of what an agent and its person said, oldest first. A program has it from API 84. */
   readAgentHistory(agentId: string, before?: number): Promise<ExtensionAgentHistoryPage>;
-  /** What gugu's window shows now. */
+  /** What gugu's window shows now. A program has it from API 84. */
   getAppState(): Promise<ExtensionAppState>;
   /** That moved. The same state is not sent twice. */
   onAppStateChanged(handler: (state: ExtensionAppState) => void): Off;
 
-  /** A banner under your App's name; 10 a minute. The same `tag` updates one. `open`: what a click opens, else your own page. */
+  /** A banner under your App's name; 10 a minute. The same `tag` updates one. `open`: what a click opens, else your own page. A program has it from API 84. */
   notify(banner: { title: string; body?: string; tag?: string; data?: unknown; open?: { session: string; tab?: string } | { chat: string } | { file: FileRef } }): Promise<unknown>;
   /** Yours was clicked: the background page and the page it opened hear it. */
   onNotificationClicked(handler: (click: { tag?: string; data?: unknown }) => void): Off;
 
-  /** A tool of your own program. `device`: on that computer; `server`: one of several programs. */
+  /** A tool of your own program. `device`: on that computer; `server`: one of several programs. A program has it from API 84; its call without `device` is its own program on this computer. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
   /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
   approveScripts(scripts: { name: string; script: string }[]): Promise<{ approved: boolean }>;
@@ -469,11 +469,11 @@ export interface GuguApi {
   runScript(script: string, options?: { on?: string }): Promise<{ code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }>;
   /** Your program said something. After a `tools.js` call: `tools/called`, `{ tool }`. */
   onProgramNotification(handler: (note: { server: string; method: string; params?: unknown }) => void): Off;
-  /** A file of your data folder; `null`: none. */
+  /** A file of your data folder; `null`: none. A program has it from API 84. */
   readData(path: string): Promise<string | null>;
-  /** Writes one whole. */
+  /** Writes one whole. A program has it from API 84. */
   writeData(path: string, content: string): Promise<unknown>;
-  /** What is in a folder of it. */
+  /** What is in a folder of it. A program has it from API 84. */
   listData(dir?: string): Promise<{ path: string; kind: 'file' | 'directory' }[]>;
 
   /** Text several people type in, as a value in a JSON file. */

@@ -38,6 +38,7 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
+import '../../../../../../../tests/support/forget-workspace'
 
 const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
 // The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
@@ -154,7 +155,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
   onCloseApps: () => void
 }) {
   const receiptHandle = Popover.createHandle<string>()
-  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
+  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} opening={1} messages={[]} mobile={mobile} currentUserId="user-1"
     memberProfiles={shownRoster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
     groupCollabSnapshot={kind === 'dm' ? null : shownRoster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
@@ -702,10 +703,13 @@ it('Lane B F26: an empty phone topic shows its attributed source without adding 
   topicOriginFixture.enabled = true
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
   const origin = page.getByTestId('phone-topic-origin')
-  await expect.element(origin).toHaveTextContent('原消息 · 来源作者')
-  await expect.element(origin).toHaveTextContent('来源原文')
+  // One grey line, "sender：text", 28 high; the whole line is the button back to the original message.
+  await expect.element(origin).toHaveTextContent('来源作者：来源原文')
+  expect(origin.element().getBoundingClientRect().height).toBe(28)
+  const open = origin.element().querySelector('button')!
+  expect(open.title).toBe('跳到原消息')
+  expect(getComputedStyle(open.querySelector('.gg-one-line-quote-text')!).whiteSpace).toBe('nowrap')
   expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
-  expect(origin.element().querySelector('button')).toBeNull()
   await captureLaneB('F26-source')
 })
 
@@ -834,7 +838,11 @@ it('Lane B F32: selects several recipients and opens the real forwarding confirm
   const picker = sheet.element().querySelector('.gg-phone-forward-picker')!
   expect(picker).not.toBeNull()
   expect(picker.querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
-  expect(picker.querySelector('.gg-phone-forward-search > .gg-icon-btn')).not.toBeNull()
+  const field = picker.querySelector<HTMLElement>('[data-slot="search-field"]')!
+  const fieldBox = field.getBoundingClientRect()
+  const pickerBox = picker.getBoundingClientRect()
+  expect(pickerBox.right - fieldBox.right).toBeCloseTo(fieldBox.left - pickerBox.left, 0)
+  expect(field.querySelector('button')).toBeNull()
   await expect.element(sheet.getByRole('option', { name: /转发的样例话题/ })).toBeVisible()
   const topicRow = sheet.element().querySelector('[data-pick-row="target-topic"]')!
   expect(topicRow.querySelector('.gg-list-row-subtitle')?.textContent).toBe('设计组')

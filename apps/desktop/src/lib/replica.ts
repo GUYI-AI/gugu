@@ -82,8 +82,10 @@ type Definition<A extends unknown[], V> = {
   /** How long a value is fresh (ms); past it, a mount or `refresh` reads again in the background. Default 0. */
   fresh?: number
   /**
-   * How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity). A function decides per
-   * entry: an entry keyed by free text (a search typed) is never asked again, so it is kept briefly while the rest stay.
+   * How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity), so what opens again
+   * draws its value at once: an entry that went is read again from nothing, and its surface shows its reading state first
+   * (an App's details showed 「正在读取应用」 for a few frames). A function decides per entry: an entry keyed by free
+   * text (a search typed) is never asked again, so it is kept briefly while the rest stay.
    */
   keep?: number | ((...args: Later<A>) => number)
   /**
@@ -591,31 +593,33 @@ function ownEntries(snapshot: Snapshot, owner: string): Map<string, SnapshotEntr
   return byName
 }
 
-/** Seed the cache with the last run's values, dated when read; a model not registered yet is judged when it registers. */
-function hydrateSnapshot(owner: string): void {
-  const snapshot = readSnapshot(owner)
-  const dropped: SnapshotEntry[] = []
-  for (const [name, entries] of ownEntries(snapshot, owner)) {
-    const definition = definitions.get(name)
-    const keep = definition ? admitted(definition, entries) : entries
-    dropped.push(...entries.filter((entry) => !keep.includes(entry)))
-    for (const entry of keep) {
-      if (queryClient.getQueryData(entry.key) === undefined) restoreEntry(entry.key, entry.value, entry.at)
-    }
+/** Restore what a model admits of its kept entries, dated when read; the rest leave the snapshot. */
+function restoreAdmitted(owner: string, snapshot: Snapshot, definition: Definition<unknown[], unknown>, entries: SnapshotEntry[]): void {
+  const keep = admitted(definition, entries)
+  for (const entry of keep) {
+    if (queryClient.getQueryData(entry.key) === undefined) restoreEntry(entry.key, entry.value, entry.at)
   }
-  dropFromSnapshot(owner, snapshot, dropped)
+  dropFromSnapshot(owner, snapshot, entries.filter((entry) => !keep.includes(entry)))
 }
 
-/** A model registering for the first time: its kept entries it does not admit leave the cache and the snapshot. */
-function pruneSnapshot(definition: Definition<unknown[], unknown>): void {
+/**
+ * Seed the cache with the last run's values of the models defined so far; a model not registered yet is restored when it
+ * registers (`restoreOnRegister`). ❌ Into memory before: an entry of a model no build defines any more (a renamed one)
+ * would stay for good, and one of a lazy model would keep the default `keep` its definition was not there to give.
+ */
+function hydrateSnapshot(owner: string): void {
+  const snapshot = readSnapshot(owner)
+  for (const [name, entries] of ownEntries(snapshot, owner)) {
+    const definition = definitions.get(name)
+    if (definition) restoreAdmitted(owner, snapshot, definition, entries)
+  }
+}
+
+/** A model registering for the first time: its kept entries it admits come into the cache, the rest leave the snapshot. */
+function restoreOnRegister(definition: Definition<unknown[], unknown>): void {
   for (const owner of definition.scope === DEVICE ? [DEVICE] : account.id ? [account.id] : []) {
     const snapshot = readSnapshot(owner)
-    const entries = ownEntries(snapshot, owner).get(definition.name) ?? []
-    const keep = admitted(definition, entries)
-    const dropped = entries.filter((entry) => !keep.includes(entry))
-    // Seeded from the snapshot: nothing of this model was read before it was defined.
-    for (const entry of dropped) queryClient.removeQueries({ queryKey: entry.key, exact: true })
-    dropFromSnapshot(owner, snapshot, dropped)
+    restoreAdmitted(owner, snapshot, definition, ownEntries(snapshot, owner).get(definition.name) ?? [])
   }
 }
 
@@ -737,7 +741,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
   // A module evaluated again (hot reload, a test's module reset) defines its model again: the latest reader serves.
   const first = !definitions.has(definition.name)
   definitions.set(definition.name, definition as Definition<unknown[], unknown>)
-  if (first) pruneSnapshot(definition as Definition<unknown[], unknown>)
+  if (first) restoreOnRegister(definition as Definition<unknown[], unknown>)
   // Writes reuse equal values; reads can also merge. Freeze development values so readers safely compare identities.
   const written = (shown: unknown, next: unknown) => freezeInDev(replaceEqualDeep(shown, next))
   const read = definition.merge

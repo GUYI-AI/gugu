@@ -518,23 +518,20 @@ export async function writeAppFileText(page: DesktopFilePage, args: { ref?: unkn
 }
 
 /**
- * `files.onChanged({ workspace, id }, fn)`: one file. On its own computer from the change feed; on another, from the event
- * that machine's file changes already reach the window as (`app-file-watches-elsewhere`).
+ * `files.onChanged({ workspace, id }, fn)`: one file. On its own computer from the change feed; on another — a session's
+ * working copy or a project folder alike — from the event that machine's file changes already reach the window as
+ * (`app-file-watches-elsewhere`).
  */
 export async function watchAppFile(page: DesktopFilePage, value: unknown, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
   const ref = wholeFileRef(page, value, 'files:read', 'onChanged');
-  if (!(await elsewhereGated(page, ref))) {
-    const { watchWorkingCopyFile } = await import('./working-copy-files');
-    return watchWorkingCopyFile(ref, ref.id, hear, handedOf(page));
-  }
-  const session = workspaceSession(ref);
-  // A project folder's file elsewhere is read as it stands: no session there to hear it through.
-  return session ? hearElsewhere(session, { file: ref.id }, hear) : () => undefined;
+  if (await elsewhereGated(page, ref)) return hearElsewhere(ref.workspace, { file: ref.id }, hear);
+  const { watchWorkingCopyFile } = await import('./working-copy-files');
+  return watchWorkingCopyFile(ref, ref.id, hear, handedOf(page));
 }
 
-/** `files.onChanged({ workspace, folder }, fn)`: what changed below a folder, on a machine the page may reach. */
+/** `files.onChanged({ workspace, folder }, fn)`: what changed below a folder, on a machine the page may reach, as one file is heard. */
 export async function watchAppFolder(page: DesktopFilePage, place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
-  await elsewhereGated(page, place);
+  if (await elsewhereGated(page, place)) return hearElsewhere(place.workspace, { folder: folder ?? '' }, hear);
   const { watchWorkingCopy } = await import('./working-copy-files');
   return watchWorkingCopy(place, folder, hear);
 }

@@ -101,7 +101,9 @@ export function mergeSettlements(
   current: Readonly<Record<string, Settlement>>,
   incoming: readonly Settlement[],
   reopen = false,
-): Record<string, Settlement> {
+): Readonly<Record<string, Settlement>> {
+  // A batch with no settlement (an agent's reply streaming in) keeps the same object: its readers compare by identity.
+  if (incoming.length === 0) return current
   const next: Record<string, Settlement> = { ...current }
   for (const settlement of incoming) {
     const existing = next[settlement.itemId]

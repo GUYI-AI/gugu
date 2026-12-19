@@ -139,7 +139,7 @@ export const reopenConversation = (viewerId: string, chatId: string): Promise<bo
 /** Its list knows a message as new as `seq` (@@@behind): a current conversation that has not landed it reads what it missed. */
 export const conversationBehind = (viewerId: string, chatId: string, seq: number): void => entryOf(viewerId, chatId)?.behind(seq)
 /** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
-export const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
+const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
 
 /**
  * Subscribe `chat:<id>` and keep the conversation as the server has it (SPEC §2.2). It is read when it is opened and when

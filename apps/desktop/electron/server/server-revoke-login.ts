@@ -8,7 +8,7 @@ import { AccountInstanceLock } from './server-account-instance-lock'
 import { isServerSessionId } from './server-names'
 
 /** The server session a stored login is (renewals keep it; a new login is another), of `userId`'s account or an error. */
-export function loginSessionId(token: string, userId: string): string {
+function loginSessionId(token: string, userId: string): string {
   const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { sub?: unknown; session_id?: unknown }
   if (claims.sub !== userId || typeof claims.session_id !== 'string' || !isServerSessionId(claims.session_id)) {
     throw new Error('The stored login does not identify this account and server session')

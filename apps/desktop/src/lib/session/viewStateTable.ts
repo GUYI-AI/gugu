@@ -4,6 +4,7 @@ import { useSelect } from '../selectStore'
 import { rendererLogger } from '../log'
 import { replicaAccount } from '../replica'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
+import { forgetWorkspace, workspaceNodeBack, writeWorkspace } from '../workspace/workspace'
 
 /**
  * @@@view-state-table - view state (③ in the client state model) keyed by (account, conversation, panel): a panel's search
@@ -22,8 +23,6 @@ import { getRendererSession, observeRendererSession } from '../sessionPublicatio
  */
 export type ViewPanel = { conversation: string; panel: string; persist?: boolean; account?: string }
 
-/** The owner of view state that belongs to the device, not to an account (pane widths, folds). */
-export const DEVICE = '@device'
 
 // In-memory entries leave with their account, under the replica's rule: a real sign-out or another person signing in.
 let memoryOwner = getRendererSession()?.user?.id ?? replicaAccount().id
@@ -102,14 +101,15 @@ const left = new Set<string>()
 /** A viewport shows this conversation: it takes writes again. */
 export function showConversation(conversation: string): void {
   left.delete(conversation)
+  workspaceNodeBack(['chats', conversation])
 }
 
-/** A conversation left or deleted: its panels' entries and its tab strip go, and it takes no writes until shown again. */
+/** A conversation left or deleted: its panels' entries and its workspace layout go, and it takes no writes until shown again. */
 export function forgetConversation(conversation: string): void {
   left.add(conversation)
   const account = replicaAccount().id
   if (account) viewStateCache.forget(`${prefixOf(account)}${conversation}/`)
-  viewStateCache.forget(`chat:${conversation}:`)
+  forgetWorkspace(['chats', conversation])
 }
 
 /**
@@ -129,27 +129,10 @@ export function takeLegacyLocalStorage(match: (key: string) => boolean, move: (k
   }
 }
 
-const interfaceOf = (name: string, account: string): ViewPanel => ({ conversation: '', panel: `ui:${name}`, account })
-
-/** One small setting of the interface (a pane's width, a fold), the device's unless an account is named. */
-export function readInterface<T>(name: string, account: string = DEVICE): T | undefined {
-  return readViewState<{ value: T }>(interfaceOf(name, account)).value
-}
-
-/** Set it; undefined goes back to the interface's default (no entry). */
-export function writeInterface<T>(name: string, value: T | undefined, account: string = DEVICE): void {
-  writeViewState<{ value: T }>(interfaceOf(name, account), { value })
-}
-
-/** Moves one old localStorage value into an interface setting, parsed by `parse` (undefined = nothing worth keeping). */
+/** Moves one old localStorage value into an interface setting of the workspace (`ui`), parsed by `parse` (undefined =
+ * nothing worth keeping), once an account is known: the workspace is the account's. */
 export function takeLegacyInterface<T>(legacyKey: string, name: string, parse: (raw: string) => T | undefined): void {
-  takeLegacyLocalStorage((key) => key === legacyKey, (_, raw) => writeInterface(name, parse(raw)))
-}
-
-/** One interface setting as React state, read through useSelect; setting it back to `initial` keeps no entry. */
-export function useInterface<T>(name: string, initial: T, account: string = DEVICE): [T, (value: T) => void] {
-  const [stored, write] = useViewState<{ value: T }>(interfaceOf(name, account), { value: initial })
-  return [stored.value, useCallback((value: T) => write({ value }), [write])]
+  takeLegacyLocalStorageForAccount((key) => key === legacyKey, (_, raw, account) => writeWorkspace('ui', name, parse(raw), account))
 }
 
 /**

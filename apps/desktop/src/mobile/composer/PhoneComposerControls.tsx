@@ -7,7 +7,7 @@ import { ChevronLeft, X } from '@/lib/icons'
 import { PhoneBottomSheetHeader } from '../PhoneBottomSheetHeader'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { preserveComposerFocus, preservePanelComposerFocus } from './composer-focus'
-import { PhoneViewportContext } from '../usePhoneViewport'
+import { PhoneViewportContext, readPhonePage } from '../usePhoneViewport'
 import '../../components/session-watch/create-controls-catalog'
 import './phone-composer-controls.css'
 
@@ -16,10 +16,15 @@ const DraftKeys = createContext<ReactNode>(null)
 /** A DM has no room or session controls, so it only needs the draft keys. */
 export function PhoneComposerActions({ controls, children }: { controls: ReactNode; children: ReactNode }) {
   return controls ? <DraftKeys.Provider value={children}>{controls}</DraftKeys.Provider>
-    : <PhoneComposerControlRow>{children}</PhoneComposerControlRow>
+    : <PhoneComposerControlRow hideWithKeyboard>{children}</PhoneComposerControlRow>
 }
 
-export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
+/**
+ * The phone composer's row of keys under the draft, 32px high. A chat (`hideWithKeyboard`) puts it away while the native
+ * keyboard is up, so the input area plus the keyboard stays within 5/9 of the screen; it comes back, with the draft as it
+ * was, once the keyboard goes. Agent and task composers keep it: their model, device and permission are read while typing.
+ */
+export function PhoneComposerControlRow({ children, conversationKey, hideWithKeyboard = false }: { children: ReactNode; conversationKey?: string; hideWithKeyboard?: boolean }) {
   const draftKeys = useContext(DraftKeys)
   const row = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(false)
@@ -37,9 +42,27 @@ export function PhoneComposerControlRow({ children, conversationKey }: { childre
     sync()
     return () => { observer.disconnect(); composer?.removeAttribute('data-phone-menu-row') }
   }, [conversationKey])
-  return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty}>
+  // Away only while the native keyboard is up for the draft: the keyboard's own report (Android IME visibility), so a
+  // hardware keyboard leaves the row; and the draft's focus, so a menu's search field keeps the row its menu grows from.
+  const keyboardUp = useContext(PhoneViewportContext)?.keyboardVisible === true
+  const drafting = useDraftFocus(hideWithKeyboard)
+  return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty || hideWithKeyboard && keyboardUp && drafting}>
     <div key={conversationKey} ref={row} className="gg-phone-composer-controls-items">{children}{draftKeys}</div>
   </div>
+}
+
+/** Whether a composer's draft has focus, followed only where it matters. */
+function useDraftFocus(follow: boolean) {
+  const [drafting, setDrafting] = useState(false)
+  useLayoutEffect(() => {
+    if (!follow) return
+    const sync = () => setDrafting(!!document.activeElement?.closest('[data-slot="composer-input"]'))
+    sync()
+    document.addEventListener('focusin', sync)
+    document.addEventListener('focusout', sync)
+    return () => { document.removeEventListener('focusin', sync); document.removeEventListener('focusout', sync) }
+  }, [follow])
+  return drafting
 }
 
 /**
@@ -72,13 +95,9 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   const shade = useRef<HTMLDivElement | null>(null)
   const popup = useRef<HTMLDivElement | null>(null)
   const compact = !!anchor
-  // The phone shell's own height (@@@phone-keyboard-inset): in the app the keyboard does not shrink the visual viewport.
   const shell = useContext(PhoneViewportContext)
-  const shellHeight = shell?.viewportHeight ?? null, shellTop = shell?.viewportOffsetTop ?? 0
   const measure = useCallback(() => {
-    const viewport = window.visualViewport
-    const left = viewport?.offsetLeft ?? 0, top = shellHeight === null ? viewport?.offsetTop ?? 0 : shellTop
-    const width = viewport?.width ?? innerWidth, height = shellHeight ?? viewport?.height ?? innerHeight
+    const { left, top, width, height } = readPhonePage(shell)
     const anchorTop = anchor?.current?.getBoundingClientRect().top ?? 0
     const rowLeft = anchor?.current?.closest('[data-phone-composer-controls]')?.getBoundingClientRect().left
     const edge = taskPicker ? 8 : 12
@@ -94,7 +113,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     for (const [element, values] of geometry) {
       for (const [name, value] of Object.entries(values)) element?.style.setProperty(`--phone-control-${name}`, `${value}px`)
     }
-  }, [anchor, compact, taskPicker, shellHeight, shellTop])
+  }, [anchor, compact, taskPicker, shell])
   const setShade = useCallback((element: HTMLDivElement | null) => { shade.current = element; measure() }, [measure])
   const setPopup = useCallback((element: HTMLDivElement | null) => { popup.current = element; measure() }, [measure])
   useBackLayer(onBack ?? onClose, open)

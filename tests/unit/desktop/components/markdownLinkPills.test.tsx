@@ -165,20 +165,20 @@ describe('chat link pills, drawn in place', () => {
     expect(mentions.map(mention => !!mention.querySelector('svg'))).toEqual([false, false])
   })
 
-  it('names a message that is an attachment by its file, not its envelope', async () => {
+  it('names a message that is an attachment as a quote does, by its kind and file, not its envelope', async () => {
     mocks.getMessageById.mockResolvedValue({ id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: '[附件] plan.pdf (application/pdf)\n[Size] 2048\n[Kind] file', content_type: 'attachment', retracted_at: null })
     await render(`[the file](${conversationLink(CHAT, MESSAGE)})`)
-    await settle(() => expect(pills()[0]?.textContent).toBe('Alice：plan.pdf'))
+    await settle(() => expect(pills()[0]?.textContent).toBe('Alice：[文件] plan.pdf'))
   })
 
-  // The pill names an attachment by its file, so a click opens the file (an image: the viewer); any other message is gone to.
+  // The label is the message as quoteLineText writes it (an image: [图片]); a click still opens the attachment's file (an image: the viewer), and goes to any other message.
   it('opens the file of a message that is an attachment, and goes to any other message', async () => {
     const TEXT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
     mocks.getMessageById.mockImplementation(async (id: string) => id === MESSAGE
       ? { id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: '[附件] shot.png (image/png)\n[Size] 2048\n[Kind] image', content_type: 'attachment', file_item_id: DOC, retracted_at: null }
       : { id: TEXT, chat_id: CHAT, sender_user_id: ALICE, content: 'Ship it', retracted_at: null })
     await render(`[the shot](${conversationLink(CHAT, MESSAGE)}) [the decision](${conversationLink(CHAT, TEXT)})`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Alice：shot.png', 'Alice：Ship it']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Alice：[图片]', 'Alice：Ship it']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
     expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'file', itemId: DOC })

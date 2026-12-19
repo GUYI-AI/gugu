@@ -12,7 +12,7 @@ interface BarPopup<Content = ReactNode> {
   content: Content
 }
 
-export interface MessageActions {
+interface MessageActions {
   /** false while the reply streams in, or once the message is retracted: the slot stays, the buttons do not. */
   live: boolean
   react: BarPopup

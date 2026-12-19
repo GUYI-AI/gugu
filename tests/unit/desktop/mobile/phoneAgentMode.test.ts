@@ -78,7 +78,12 @@ beforeEach(() => {
   test.readEq.mockReturnValue(readQuery)
   test.select.mockReturnValue(readQuery)
   test.read.mockResolvedValue({ data: { capabilities: { host_kind: 'phone', runtimes: ['pi'], host_runtime_capability: 1, keep: 'unchanged' } }, error: null })
-  const updateQuery = { eq: test.updateEq, then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => test.updated().then(resolve, reject) }
+  const updateQuery = {
+    eq: test.updateEq,
+    // A heartbeat's presence update reads the row's runtimes back, as PostgREST answers that select.
+    select: () => ({ then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => test.updated().then((value: { error: unknown }) => ({ ...value, data: value.error ? null : [{ runtimes: [] }] })).then(resolve, reject) }),
+    then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => test.updated().then(resolve, reject),
+  }
   test.updateEq.mockReturnValue(updateQuery)
   test.update.mockReturnValue(updateQuery)
   test.updated.mockResolvedValue({ error: null })
@@ -419,6 +424,24 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.remove).toHaveBeenCalledWith(deviceId)
     expect(test.select).not.toHaveBeenCalled()
     expect(test.update).not.toHaveBeenCalled()
+  })
+
+  it('registers the full row again when the WebView endpoint resumes after the embedded host', async () => {
+    setPhoneDeviceEnabled(test.ownerId, true)
+    stop = start(false)
+    await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
+    stop(); stop = null
+    // The embedded host owns the row while it runs; the WebView endpoint writes nothing then.
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
+    expect(test.register).toHaveBeenCalledOnce()
+    stop(); stop = null
+    // Turning the host off starts a new WebView endpoint, with no record of what an earlier one published.
+    setPhoneAgentHostEnabled(test.ownerId, false)
+    stop = start(false)
+    await vi.waitFor(() => expect(test.register).toHaveBeenCalledTimes(2))
+    expect(test.register.mock.lastCall?.[0].capabilities.host_kind).toBe('phone')
   })
 
   it('keeps a newer revoked permission reading when an older heartbeat finishes later', async () => {

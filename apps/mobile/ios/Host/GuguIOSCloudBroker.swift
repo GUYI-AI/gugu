@@ -86,11 +86,11 @@ final class GuguIOSCloudBroker {
     /// be returned to the generic host-call adapter or written to the journal.
     func modelAccess(binding: GuguIOSHostBinding, body: [String: Any], completion: @escaping (Result<Any, Error>) -> Void) {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
-            completion(.failure(Self.failure("invalid_args", "Unknown model access operation"))); return
+            completion(.failure(Self.noEffect(Self.failure("invalid_args", "Unknown model access operation")))); return
         }
         platformModels { answer in
             switch answer {
-            case .failure(let error): completion(.failure(error))
+            case .failure(let error): completion(.failure(Self.noEffect(error)))
             case .success:
                 self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
             }
@@ -154,13 +154,20 @@ final class GuguIOSCloudBroker {
                     guard current.binding == binding, current.accessToken == ticket.accessToken, current.expiresAt > Date() else {
                         throw Self.failure("stale_context", "Native owner credentials changed during cloud operation")
                     }
-                    guard error == nil else { throw Self.failure("cloud_transport_uncertain", "Cloud request did not return a known result") }
+                    if let error {
+                        var failure = Self.failure("cloud_transport_uncertain", "Cloud request did not return a known result")
+                        failure.noEffect = Self.unconnected.contains((error as? URLError)?.code ?? .unknown)
+                        throw failure
+                    }
                     guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
                         if path == Self.runtimeStatePath, response is HTTPURLResponse, let bytes,
                            let body = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], body["message"] is String {
                             throw RuntimeStateRejection(body: body)
                         }
-                        throw Self.failure("cloud_http_error", "Cloud HTTP status \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        var failure = Self.failure("cloud_http_error", "Cloud HTTP status \(status)")
+                        failure.noEffect = (400..<500).contains(status)
+                        throw failure
                     }
                     guard let bytes, !bytes.isEmpty else { completion(.success(NSNull())); return }
                     let value: Any
@@ -169,7 +176,16 @@ final class GuguIOSCloudBroker {
                     completion(.success(value))
                 } catch { completion(.failure(error)) }
             }
-        } catch { completion(.failure(error)) }
+        } catch { completion(.failure(Self.noEffect(error))) }
+    }
+
+    /// URLSession errors raised before any connection carried the request.
+    private static let unconnected: Set<URLError.Code> = [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet,
+                                                         .secureConnectionFailed, .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL]
+    /// A failure raised before `send`: nothing left the phone.
+    static func noEffect(_ error: Error) -> Error {
+        guard var failure = error as? GuguHostFailure else { return error }
+        failure.noEffect = true; return failure
     }
 
     private struct Spec {

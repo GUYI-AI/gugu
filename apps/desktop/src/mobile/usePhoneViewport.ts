@@ -25,6 +25,24 @@ export interface PhoneViewport {
 
 export const PhoneViewportContext = createContext<PhoneViewport | null>(null)
 
+/** The page the phone shows, in client pixels. */
+export interface PhonePageBox { left: number; top: number; width: number; height: number }
+
+/**
+ * The page a phone overlay sits on: the shell's reading (PhoneViewportContext) where it has one, as in the App, whose
+ * keyboard does not shrink the visual viewport (@@@phone-keyboard-inset); otherwise the visual viewport.
+ */
+export function readPhonePage(shell: PhoneViewport | null): PhonePageBox {
+  const viewport = window.visualViewport
+  const shellHeight = shell?.viewportHeight ?? null
+  return {
+    left: viewport?.offsetLeft ?? 0,
+    top: shellHeight === null ? viewport?.offsetTop ?? 0 : shell!.viewportOffsetTop,
+    width: viewport?.width ?? innerWidth,
+    height: shellHeight ?? viewport?.height ?? innerHeight,
+  }
+}
+
 const INACTIVE: PhoneViewport = { viewportHeight: null, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: null }
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number'])
 

@@ -1,13 +1,10 @@
 /** @jsxImportSource solid-js */
 export { FileMark } from './icons/FileMark';
 export { IconCheck } from './icons/IconCheck';
-export { IconComment } from './icons/IconComment';
 export { IconCopy } from './icons/IconCopy';
 export { IconEdit } from './icons/IconEdit';
 export { IconError } from './icons/IconError';
-export { IconMaximize } from './icons/IconMaximize';
 export { IconRestorePrompt } from './icons/IconRestorePrompt';
-export { IconShieldAlert } from './icons/IconShieldAlert';
 export { IconStop } from './icons/IconStop';
 export { MentionAtIcon } from './icons/MentionAtIcon';
 export { MentionIssueIcon } from './icons/MentionIssueIcon';

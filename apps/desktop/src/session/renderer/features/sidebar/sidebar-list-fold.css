@@ -36,3 +36,10 @@
 [data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open]):active::after {
   background-image: linear-gradient(var(--press), var(--press));
 }
+
+/* The row's running mark again in its hover layer (RowMarkTip) turns only while that layer shows (sidebarRowHoverActionsClass:
+   the row hovered, or its actions holding keyboard focus). Hidden at opacity 0 it still stepped, a layer composited on every
+   beat; shown again, it starts again and joins the shared beat (joinSharedBeat). */
+.group\/row:not(:hover) .group\/row-actions:not([data-kbd-focus-within]) [data-row-mark-tip] .gg-running-glyph__strip {
+  animation: none;
+}

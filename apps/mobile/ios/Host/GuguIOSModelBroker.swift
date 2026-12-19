@@ -27,7 +27,7 @@ extension GuguIOSCloudBroker {
     func issueModel(binding: GuguIOSHostBinding, agentId: String, sessionId: String, modelId: String,
                     recordLease: @escaping (String) throws -> Void, completion: @escaping (Result<GuguIOSModelGrant, Error>) -> Void) {
         guard UUID(uuidString: agentId) != nil, UUID(uuidString: sessionId) != nil, !modelId.isEmpty else {
-            completion(.failure(Self.failure("invalid_args", "Model scope is missing"))); return
+            completion(.failure(Self.noEffect(Self.failure("invalid_args", "Model scope is missing")))); return
         }
         modelAccess(binding: binding, body: ["action": "issue", "agent_user_id": agentId, "engine_id": "pi", "model_id": modelId,
             "protocol": "openai-chat-completions", "provider_session_id": sessionId]) { result in

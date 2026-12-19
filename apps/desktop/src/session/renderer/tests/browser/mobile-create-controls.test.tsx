@@ -79,7 +79,7 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   for (const button of buttons) {
     const box = button.getBoundingClientRect()
     expect(box.right).toBeLessThanOrEqual(390)
-    expect([box.width, box.height]).toEqual([44, 40])
+    expect([box.width, box.height]).toEqual([44, 32])
     for (const y of [box.top + 2, box.bottom - 2]) {
       expect(button.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
     }
@@ -142,7 +142,7 @@ it.each(['model', 'path'] as const)('keeps the full phone creation %s label at 3
     const value = page.getByTestId(id).element()
     const original = kind === 'model' ? `Phone Agent · ${modelName}` : place
     expect(value.getAttribute('aria-label')).toContain(original)
-    expect(value.getBoundingClientRect().height).toBe(40)
+    expect(value.getBoundingClientRect().height).toBe(32)
     expect(value.querySelector('svg')!.getBoundingClientRect().width).toBe(24)
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375)
   } finally {
@@ -172,7 +172,7 @@ it('keeps both English controls fully visible at 320px and opens the second cont
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
     expect(button.getBoundingClientRect().right).toBeLessThan(320)
-    expect(button.getBoundingClientRect().height).toBe(40)
+    expect(button.getBoundingClientRect().height).toBe(32)
     expect(button.querySelectorAll('svg')).toHaveLength(1)
   }
   await page.elementLocator(buttons.at(-1)!).click()
@@ -215,10 +215,10 @@ it.each([360, 390])('%ipx: four shared controls retain equal padding and fit wit
   const gap = (row.clientWidth - 4 * 44) / 5
   for (const [index, button] of buttons.entries()) {
     const box = button.getBoundingClientRect(), icon = button.querySelector('svg')!.getBoundingClientRect()
-    expect([box.width, box.height]).toEqual([44, 40])
+    expect([box.width, box.height]).toEqual([44, 32])
     expect(box.left - row.getBoundingClientRect().left).toBeCloseTo(gap * (index + 1) + 44 * index, 1)
     expect(icon.left - box.left).toBe(10)
-    expect(icon.top - box.top).toBe(8)
+    expect(icon.top - box.top).toBe(4)
   }
 })
 
@@ -230,7 +230,7 @@ it.each([{ kind: 'create' }, { kind: 'session' }] as const)('$kind: editor stays
   const top = input.getBoundingClientRect().top
   editor.focus()
   expect(row.hidden).toBe(false)
-  expect(row.getBoundingClientRect().height).toBe(40)
+  expect(row.getBoundingClientRect().height).toBe(32)
   expect(input.getBoundingClientRect().top).toBe(top)
   editor.blur()
   await until('controls return after blur', () => !row.hasAttribute('hidden'))

@@ -89,7 +89,8 @@ func testChromiumProjection(t *testing.T, loseFirst bool) {
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	args := []string{"--headless=new", "--autoplay-policy=no-user-gesture-required", "--user-data-dir=" + t.TempDir()}
+	// --use-mock-keychain keeps the browser off the macOS login keychain, as headless-viewer.ts does; no effect elsewhere.
+	args := []string{"--headless=new", "--autoplay-policy=no-user-gesture-required", "--use-mock-keychain", "--user-data-dir=" + t.TempDir()}
 	// The pinned CI browser container runs as root. This is an isolated fixture,
 	// never a user's browser; production viewer sandbox settings are unaffected.
 	if os.Geteuid() == 0 {

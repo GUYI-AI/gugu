@@ -11,8 +11,12 @@ import { presentationAttention } from '@gugu/core/shared/agentStatusPresentation
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 
-/** A host whose session list was read live this time: the bell reads its journal when that list changes. */
-export type NeedsYouHostList = { deviceId: string; machine: string; local: boolean; phoneHost: boolean; sessions: readonly SessionpageSessionSummary[] }
+/**
+ * A host whose session list was read live this time: the bell reads its journal when that list changes. `journal`: the host
+ * keeps one, as its device row says (`attention_events`; this machine's own host, the same build, does); a host from before
+ * it has none to read.
+ */
+export type NeedsYouHostList = { deviceId: string; machine: string; local: boolean; phoneHost: boolean; journal: boolean; sessions: readonly SessionpageSessionSummary[] }
 
 export type NeedsYouSession = {
   deviceId: string
@@ -62,7 +66,8 @@ export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string 
   for (const device of devices) {
     const here = device.device_id === localId
     const reading = here ? localReading(directory[device.device_id]) : remoteReading(device.is_online, directory[device.device_id])
-    if (reading.fresh) hosts.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), sessions: reading.sessions })
+    if (reading.fresh) hosts.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device),
+      journal: here || device.capabilities.attention_events === 1, sessions: reading.sessions })
     for (const session of reading.sessions) collectSession(device, here, session, rows)
   }
   return { rows, error: localId ? directory[localId]?.error ?? null : null, hosts }

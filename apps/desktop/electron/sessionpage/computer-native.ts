@@ -6,7 +6,7 @@ import type { ComputerPageAction } from '../session/main/core/browser/computer-p
  * Stop, what it refuses to touch, and the system's own permissions.
  */
 export type ComputerUse = (tool: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<CallToolResult>
-export type NativeName = { name: string } | { windowId: number }
+type NativeName = { name: string } | { windowId: number }
 interface Window { window_id: number; pid: number; app_name?: string; title?: string; layer?: number; is_on_screen?: boolean }
 
 const BUTTONS = { left: 'click', right: 'right_click', middle: 'click' } as const

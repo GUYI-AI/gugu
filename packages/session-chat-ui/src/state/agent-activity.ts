@@ -146,7 +146,7 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
 }
 
 /** Prepending older adjacent activity must not silently close the group being read. */
-export function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
+function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
   const old = new Map<string, string>();
   for (const row of previous) if (row.kind === 'agent-activity') {
     for (const event of (row.data as AgentActivityGroup).events) old.set(event.id, row.id);
@@ -198,11 +198,4 @@ export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: rea
   const header = tailHeaderIndices.get(prefix);
   const index = header?.id === data.id ? header.index : -1;
   return index < 0 ? null : { index, unit: { ...prefix[index], data } };
-}
-
-export function appendActivityUnits(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): RenderUnit[] {
-  const result = [...prefix, ...tail];
-  const patch = continuedActivityHeader(prefix, tail);
-  if (patch) result[patch.index] = patch.unit;
-  return result;
 }

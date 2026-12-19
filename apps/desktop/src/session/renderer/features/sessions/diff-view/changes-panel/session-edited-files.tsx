@@ -24,11 +24,10 @@ export const SessionEditedFiles = observer(function SessionEditedFiles() {
   const { mode, setMode } = useChangesViewMode('unstaged');
   const machine = workspaceBackend(projectId).machine;
   const store = findAcpChatStore(sessionId);
-  void store?.transcriptRevision;
   if (!changesView) return null;
   // 对话没载入(页签关着)= 不知道:没读过的轮次 ❌ 说成「没编辑过」。
   const files = store
-    ? sessionFileChanges(store.chatState.transcript.state.committedTurns)
+    ? sessionFileChanges(store.committedTurns)
       .map(file => ({ ...file, additions: file.adds ?? 0, deletions: file.dels ?? 0 }))
     : null;
   const open = (file: NonNullable<typeof files>[number], intent: 'navigate' | 'newTab') => {
@@ -56,6 +55,7 @@ export const SessionEditedFiles = observer(function SessionEditedFiles() {
         {files?.length === 0 && <EmptyState label={translate('changes.noSessionEdits')} />}
         {!!files?.length && <div className="min-h-0 flex-1 px-1">
           <ChangesListOrTree
+            foldKey="edited"
             viewMode={mode}
             changes={files}
             rootPath={workspace.path}

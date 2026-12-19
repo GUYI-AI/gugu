@@ -92,7 +92,7 @@ function isLiveLogDelta(value: unknown): value is LiveLogDelta {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export function suffixFromByteOffset(text: string, offset: number): string {
+function suffixFromByteOffset(text: string, offset: number): string {
   if (offset <= 0) return text;
   const bytes = encoder.encode(text);
   if (offset >= bytes.byteLength) return '';

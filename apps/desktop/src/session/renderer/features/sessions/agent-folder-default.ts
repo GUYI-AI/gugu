@@ -37,3 +37,26 @@ export function agentFolderPlaces(mounts: readonly (ComposerFolderPlace & { crea
 export function usableFirst<T>(places: readonly T[], usable: (place: T) => boolean, between: readonly T[] = []): T[] {
   return [...places.filter(usable), ...between, ...places.filter((place) => !usable(place))];
 }
+
+/**
+ * Whether a new agent gets a folder, on the desktop's Create Agent page and the phone's create page alike — the starters
+ * shown follow it, so it is `undefined` until it is known (owner: open without a flash; ❌ "no folder" first).
+ * - `picked`: what the person picked decides (undefined: nothing picked).
+ * - Else whether there is a `defaultPlace` (`defaultFolder`), once what decides it is read: the `mounts` (undefined: not read
+ *   yet), this computer (`thisComputer`; undefined: not known yet, null: there is none, as on a phone) and, when a mount is on
+ *   another computer, the `rosterRead` that says whether it is mine and takes work.
+ * The folder memory is not an input: it ranks the mounts and never adds one (`agentFolderPlaces`), so whether there is a
+ * default does not depend on it, only which one.
+ */
+export function agentHasFolder({ picked, defaultPlace, mounts, thisComputer, rosterRead }: {
+  picked: boolean | undefined;
+  defaultPlace: ComposerFolderPlace | undefined;
+  mounts: readonly ComposerFolderPlace[] | undefined;
+  thisComputer: string | null | undefined;
+  rosterRead: boolean;
+}): boolean | undefined {
+  if (picked !== undefined) return picked;
+  if (!mounts || thisComputer === undefined) return undefined;
+  if (!rosterRead && mounts.some((mount) => mount.deviceId !== thisComputer)) return undefined;
+  return Boolean(defaultPlace);
+}

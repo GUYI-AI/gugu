@@ -42,7 +42,7 @@ describe('conversation hooks remain semantic process steps', () => {
     await until('the reply appears', () => v.host.textContent?.includes('Fixture done.') === true);
     const head = v.host.querySelector<HTMLElement>('[data-conversation-part="head"]')!;
     expect(head.textContent).toContain('Fixture agent');
-    expect(head.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(head.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
     expect(v.host.querySelectorAll('[data-conversation-part="head"]')).toHaveLength(1);
     expect(v.host.querySelector('[data-conversation-step="wake"]')).toBeNull();
     expect(v.host.textContent).not.toContain('RAW-WAKE-991');
@@ -74,7 +74,7 @@ describe('conversation hooks remain semantic process steps', () => {
       expect(v.host.textContent).not.toContain('checking-a-long-command-line');
     }
     await until('the process shows the completion phrase', () => v.host.querySelector('[data-slot="conversation-process-steps"]')?.textContent?.includes('1 background command finished') === true);
-    expect(v.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(v.host.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
   });
 
   it.each(['notice', 'legacy'] as const)('keeps the reply before a %s Stop hook in its own bubble and starts a new segment', async mode => {

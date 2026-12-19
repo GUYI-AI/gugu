@@ -186,7 +186,7 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
  * Where an ACP session's records are, for its journal to name which (`source` lines, `fold.ts`): the row's id is not
  * read, so a record the row has not caught up with, or has moved on from, is read all the same. Null: no harness record.
  */
-export function placeRow(row: SessionRow): RecordPlace | null {
+function placeRow(row: SessionRow): RecordPlace | null {
   const homes = recordHomes(row, false);
   if (typeof homes === 'string') return null;
   const place = locateRecordPlace(homes);

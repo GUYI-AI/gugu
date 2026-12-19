@@ -6,7 +6,6 @@ import { isImeComposing } from '@/lib/ime';
 import { clippedElementBox, elementBox, isElementVisible } from '@/lib/platform/elementVisibility';
 import { EdgeTrace } from '@/components/ui/EdgeTrace';
 import { deepActiveElement, sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
-import { heldPageElement } from '@renderer/features/browser/browser-host-focus';
 import { keysPressed } from '@renderer/lib/commands/keyboard-dispatcher';
 import { aModalIsOpen } from '@renderer/lib/modal/modal-open';
 import { getPortalContainer } from '@renderer/lib/portal-container';
@@ -215,8 +214,6 @@ function enter(frame: HTMLElement): void {
 }
 
 function focused(doc: Document): HTMLElement | null {
-  const held = heldPageElement(rootOf(doc), doc.defaultView?.name ?? '');
-  if (held) return held;
   const active = deepActiveElement(doc);
   return isDom(active, 'HTMLElement') && active !== doc.body ? active : null;
 }

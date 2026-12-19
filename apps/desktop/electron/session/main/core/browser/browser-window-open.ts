@@ -1,14 +1,8 @@
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { isGoogleAuthUrl } from './browser-user-agent';
 
-/**
- * What a window a page opens (window.open, target=_blank) becomes in the Gugu browser. One rule for both browsers:
- * the built-in one asks it from Electron's window-open handler, the standalone one from what Chrome reports.
- *
- * - `window`: a real window of its own, so the page keeps `window.opener` and can hear back from it (sign-in flows).
- * - `tab`: a new Gugu tab that loads the address on its own; the page that opened it has no `window.opener` to it.
- * - `deny`: nothing opens.
- */
+// A sign-in popup keeps its opener and may only open another sign-in popup.
+// Ordinary web links keep the original Chrome target in a sibling tab.
 export type WindowOpenDecision = 'window' | 'tab' | 'deny';
 
 export function isExternalHttpUrl(url: string): boolean {

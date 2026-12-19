@@ -89,7 +89,7 @@ export async function bindAgyTierObservation(
  * Its MCP configuration is empty: agy starts every configured MCP server on any command, a signed-out `agy models`
  * included (2026-11-10, measured), and a person's `npx …@latest` servers would each run on every status read.
  */
-export async function createAgyProbeRoot(managed: string, scratch: string): Promise<string> {
+async function createAgyProbeRoot(managed: string, scratch: string): Promise<string> {
   const root = join(scratch, '.gemini');
   await mkdir(join(root, 'config'), { recursive: true });
   await mkdir(join(root, 'antigravity-cli', 'conversations'), { recursive: true });

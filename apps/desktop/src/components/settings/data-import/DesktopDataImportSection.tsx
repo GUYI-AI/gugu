@@ -10,11 +10,15 @@ import { agentConfigImportHomes } from '@renderer/features/settings/subscription
 import { useExternalImportProviders } from './use-external-import-providers'
 import { importProviders } from './import-providers'
 import { terminalAppProvider } from './terminal-configuration-provider'
-import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
+import { LOCAL_DEVICE_SCOPE, settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
+import { machineRoster } from '@renderer/features/remote-hosts/device-scope-picker'
 
 export const DesktopDataImportSection = observer(function DesktopDataImportSection() {
   const { providers: external, historyDialog } = useExternalImportProviders()
-  const terminals = useTerminalApps(settingsDeviceStore.selected === 'local' ? null : settingsDeviceStore.selected)
+  // The machine in use, as the rest of the page reads it. null = not known yet (the machine list is not read): only this
+  // computer's homes are read, and DataImportSection draws nothing below the picker until it is known.
+  const machine = settingsDeviceStore.effective(machineRoster)
+  const terminals = useTerminalApps(machine === LOCAL_DEVICE_SCOPE ? null : machine)
   const providers = useMemo(() => [...terminals, ...external], [terminals, external])
   const models = useReplica(customModels, [null])
   const [importing, setImporting] = useState<readonly CustomModelConnection[] | null>(null)
