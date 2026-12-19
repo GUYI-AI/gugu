@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -14,23 +15,39 @@ import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 
-// A cited file or a comment addresses no one: the only RPC the composer calls here is the audience preview.
+// Whom a draft that names no one goes to. A cited link or a comment on someone's words addresses no one: the only RPC
+// the composer calls here is the audience preview. A comment on a chat folder file goes to the server's default, and the
+// preview sends the annotations the send carries so the server reads the same files.
 const rpcs = vi.hoisted(() => [] as string[])
+const previews = vi.hoisted(() => [] as Record<string, unknown>[])
 vi.mock('@/lib/supabase', async (original) => {
   const actual = await original<typeof import('@/lib/supabase')>()
-  const rpc = (fn: string) => {
+  const rpc = (fn: string, args: Record<string, unknown> = {}) => {
     rpcs.push(fn)
-    if (fn === 'preview_message_notifications') return Promise.resolve({ data: {
-      directed: false, everyone: false, everyoneAccepted: false, recipientIds: ['cite-agent'],
-      activeIds: ['cite-agent'], agentIds: ['cite-agent'], rawActiveCount: 1, blockedCount: 0,
-    }, error: null })
+    if (fn === 'preview_message_notifications') {
+      previews.push(args)
+      // The server's default for a file comment: the file's last agent editor (cite-writer) and the active agent.
+      const files = (args.p_annotations as { fileItemId?: string }[] | null ?? []).filter(a => a.fileItemId)
+      return Promise.resolve({ data: files.length ? {
+        directed: true, everyone: false, everyoneAccepted: true, recipientIds: ['cite-agent', 'cite-writer'],
+        activeIds: ['cite-agent'], agentIds: ['cite-agent', 'cite-writer'], rawActiveCount: 1, blockedCount: 0,
+      } : {
+        directed: false, everyone: false, everyoneAccepted: false, recipientIds: ['cite-agent'],
+        activeIds: ['cite-agent'], agentIds: ['cite-agent', 'cite-writer'], rawActiveCount: 1, blockedCount: 0,
+      }, error: null })
+    }
     return Promise.reject(new Error(`unexpected rpc ${fn}`))
   }
   return { ...actual, chatDb: new Proxy(actual.chatDb, { get: (target, key, receiver) => key === 'rpc' ? rpc : Reflect.get(target, key, receiver) }) }
 })
 
 const FILE = 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10#L3'
-const members = [{ id: 'cite-agent', name: 'Cite agent', type: 'agent' as const }, { id: 'cite-peer', name: 'Cite peer', type: 'human' as const }]
+const members = [{ id: 'cite-agent', name: 'Cite agent', type: 'agent' as const }, { id: 'cite-writer', name: 'Cite writer', type: 'agent' as const },
+  { id: 'cite-peer', name: 'Cite peer', type: 'human' as const }]
+const agents: GroupAgentItem[] = [
+  { id: 'cite-agent', role: 'member', type: 'agent', account_status: null, listen_mode: 'active' },
+  { id: 'cite-writer', role: 'member', type: 'agent', account_status: null, listen_mode: 'passive' },
+]
 let root: Root
 let host: HTMLDivElement
 const onSend = vi.fn(async (_content: string, _options?: { toUserIds?: string[] | null }) => {})
@@ -52,6 +69,7 @@ async function mountWithCite() {
 beforeEach(async () => {
   publishRendererSession('SIGNED_IN', { user: { id: 'cite-me' }, access_token: 'fixture-only' } as Session)
   rpcs.length = 0
+  previews.length = 0
   setLocalePreference('en-US')
   await page.viewport(1000, 720)
   onSend.mockClear()
@@ -134,15 +152,23 @@ it('sends comments on messages of members with no @ to no one in particular', as
   expect((onSend.mock.calls[0]?.[1] as { annotations?: unknown[] } | undefined)?.annotations).toHaveLength(2)
 })
 
-it('sends comments on a chat file with no @ to no one in particular', async () => {
+it('a comment on a chat folder file with no @ goes to the server default, and the composer shows that default', async () => {
+  const item = '0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10'
   const draft = sessionAnnotations.forConversation({ kind: 'chat', chatId: 'file-comment-room' })
   draft.clear()
-  draft.add({ kind: 'file', file: { name: 'notes.md', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [{ at: { lines: '3' } }], text: 'the part', annotation: 'why?' })
-  root.render(<LocalizationProvider><ChatMessageComposer chatId="file-comment-room" currentUserId="cite-me" isGroupChat onSend={onSend} groupMembers={members} /></LocalizationProvider>)
+  draft.add({ kind: 'file', file: { name: 'notes.md', target: `gugu-file://${item}` }, places: [{ at: { lines: '3' } }], text: 'the part', annotation: 'why?' })
+  root.render(<LocalizationProvider><ChatMessageComposer chatId="file-comment-room" currentUserId="cite-me" isGroupChat onSend={onSend}
+    groupMembers={members} groupAgents={agents} /></LocalizationProvider>)
   const send = page.getByRole('button', { name: 'Send message', exact: true })
+  const audience = page.getByTestId('composer-notification')
   await until('the comment can be sent alone', () => send.elements().length === 1 && !(send.element() as HTMLButtonElement).disabled)
+  // The preview carries the comment as sent, file included, and shows whom the server's default notifies, not "no agents".
+  await until('the default audience is shown', () => audience.elements().length === 1 && audience.element().getAttribute('data-kind') === 'directed')
+  expect(previews.at(-1)).toMatchObject({ p_chat_id: 'file-comment-room', p_to_user_ids: null, p_annotations: [{ fileItemId: item }] })
   await send.click()
   await until('sent', () => onSend.mock.calls.length === 1)
+  // The send names no one itself: the server applies the same default to the file the comment carries.
   expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual([])
+  expect((onSend.mock.calls[0]?.[1] as { annotations?: { fileItemId?: string }[] } | undefined)?.annotations?.[0]?.fileItemId).toBe(item)
   expect(rpcs.filter(fn => fn !== 'preview_message_notifications')).toEqual([])
 })

@@ -132,7 +132,7 @@ it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s rec
   await page.viewport(390, 760)
   await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}` })
   await type('你好')
-  await until('recipient prediction has resolved', () => notificationAudience.peek(`signed-recipient-${mode}`, null, null).state === 'value')
+  await until('recipient prediction has resolved', () => notificationAudience.peek(`signed-recipient-${mode}`, null, null, null).state === 'value')
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('the real submit flow completed', () => send.mock.calls.length === 1)
@@ -146,7 +146,7 @@ it('signed phone chat draws no line while the recipients are being looked up', a
   await type('你')
   await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  expect(notificationAudience.peek('signed-recipient-pending', null, null).state).toBe('unknown')
+  expect(notificationAudience.peek('signed-recipient-pending', null, null, null).state).toBe('unknown')
   expect(page.getByTestId('composer-notification-status').elements()).toHaveLength(0)
 })
 
@@ -155,7 +155,7 @@ it('keeps an actual phone recipient error not drawn in the signed chat', async (
   await mount(agents, undefined, { chatId: 'signed-recipient-error' })
   audienceRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'Fixture preview unavailable' } })
   await type('需要检查')
-  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null).state !== 'unknown')
+  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null, null).state !== 'unknown')
   await expect.element(page.getByTestId('composer-notification-status')).toBeVisible()
 })
 
@@ -298,7 +298,7 @@ it('previews inherited recipients and submits a self-reply without explicit ment
   await type('hello')
   await expect.element(page.getByText('只通知 Agent 2', { exact: true }).first()).toBeVisible()
   expect(audienceRpc).toHaveBeenCalledWith('preview_message_notifications', {
-    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null,
+    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null, p_annotations: null,
   })
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('reply sent', () => send.mock.calls.length === 1)
@@ -311,7 +311,7 @@ it('keeps sending available when the backend has no preview RPC', async () => {
   audienceRpc.mockResolvedValue({ data: null, error: missing })
   await type('hello')
   await until('missing RPC recorded', () => {
-    const reading = notificationAudience.peek('notification-room', null, null)
+    const reading = notificationAudience.peek('notification-room', null, null, null)
     return reading.state !== 'unknown' && reading.error?.message === missing.message
   })
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
