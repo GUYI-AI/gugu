@@ -180,7 +180,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
   // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows)
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
@@ -241,7 +241,7 @@ function CreateOnMachine({
   onCreated,
 }: {
   device: Device
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
@@ -644,7 +644,7 @@ function CreateOnMachine({
       onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} controls={controls} folderChosen={!!cwd}
+          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
           prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}

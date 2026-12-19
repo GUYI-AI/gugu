@@ -3,7 +3,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { valueOf } from '@/lib/replica'
 import { mountFolder, useAgentCreationMounts } from '@/lib/groups/groupMounts'
 import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
-import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
+import { agentFolderPlaces, agentHasFolder, defaultFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
 import { rememberGroupFolder, useGroupFolderMemory } from '@renderer/features/sessions/group-agent-folder'
 import { rendererLogger } from '@/lib/log'
 import type { CreateMachine } from '../../components/session-watch/create-target'
@@ -12,8 +12,7 @@ import { PhoneTaskPlaceMenu } from './PhoneTaskPlaceMenu'
 import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
 /** The place chosen: the one picked while it can still be used, else the default folder, else a phone that can work. */
-function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable: (place: Place) => boolean, fallback: FolderPlace | null | undefined): Place | null {
-  const picked = offered.find((place) => placeKey(place) === chosenKey && usable(place))
+function chosenPlace(offered: readonly Place[], picked: Place | undefined, usable: (place: Place) => boolean, fallback: FolderPlace | null | undefined): Place | null {
   if (picked) return picked
   if (fallback) return { folder: fallback }
   const phone = offered.find((place) => isPhone(place) && usable(place))
@@ -27,6 +26,14 @@ function startLocation(chosen: Place | null, rowOf: (deviceId: string) => Create
   return { machine: rowOf(deviceId), cwd: path, placeReady: !!path }
 }
 
+/** The desktop's decision (agentHasFolder): a phone is no computer of its own, and its rows are the roster. */
+function newTaskHasFolder(picked: Place | undefined, fallback: FolderPlace | undefined, reading: ReturnType<typeof useAgentCreationMounts>, devicesRead: boolean) {
+  return agentHasFolder({
+    picked: picked ? !isPhone(picked) && Boolean(picked.folder.path) : undefined, defaultPlace: fallback,
+    mounts: reading.state === 'unknown' ? undefined : valueOf(reading) ?? [], thisComputer: null, rosterRead: devicesRead,
+  })
+}
+
 /**
  * Where a new task starts, in a group or not — the desktop's rule (agent-creation-block, owner 12-06: one component): the
  * folder decides the computer. The folders offered are `agentFolderPlaces`'; one whose computer does not take work now
@@ -34,7 +41,7 @@ function startLocation(chosen: Place | null, rowOf: (deviceId: string) => Create
  * group this phone is one more row (no folder; the desktop has no such row). `missing` names the line shown when there is
  * nothing to start in.
  */
-export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMachine[]) {
+export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMachine[], devicesRead: boolean) {
   const { label: machineLabel } = useMachineLabel()
   const { memory } = useGroupFolderMemory(chatId ?? NEW_SESSION_DRAFT_KEY, !!chatId)
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined
@@ -55,7 +62,9 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const folders = browsed && !places.some(folder => sameFolder(folder, browsed)) ? [...places, browsed] : places
 
   const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
-  const chosen = chosenPlace(offered, chosenKey, usable, defaultFolder(places, remembered, available))
+  const picked = offered.find((place) => placeKey(place) === chosenKey && usable(place))
+  const fallback = defaultFolder(places, remembered, available)
+  const chosen = chosenPlace(offered, picked, usable, fallback)
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
   const onlineComputers = rows.filter(row => row.device.is_online && row.available && !isPhoneDevice(row.device))
@@ -69,6 +78,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     machine,
     onlineComputer: onlineComputers[0],
     cwd,
+    hasFolder: newTaskHasFolder(picked, fallback, reading, devicesRead),
     where: chosen && placeWords(chosen, machine, machineLabel, collisionParent),
     collisionParent,
     placeReady,
