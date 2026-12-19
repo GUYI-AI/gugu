@@ -18,7 +18,8 @@ import { i18n } from '@/i18n/runtime'
 export type CreateTopicInput = {
   topicId?: string
   sourceChatId: string
-  sourceMessageId: string
+  /** 话题讲的那条消息;不讲某一条消息就不给,服务端把它自己那行开话题提示记作来源。 */
+  sourceMessageId?: string | null
   /** 不给就由服务端截自来源消息首行前 40 字(spec:名字没人会认真起,不值得为它多一次等待)。 */
   name?: string | null
   /** 开的时候顺手带进来的人/agent。只收来源线里已有的成员,服务端过滤。 */
@@ -66,27 +67,28 @@ export const topicService = {
 
   /**
    * 从一条已有消息开一条话题。一步完成 —— ❌ 没有成员勾选、没有可见性开关、没有确认按钮。
-   * 必须有来源:服务端校验来源线存在、我在里面、来源消息真属于它,话题上不许再开话题。
+   * 服务端校验来源线存在、我在里面、给了来源就要真属于它且不是系统行,话题上不许再开话题。
    */
   async createTopic(input: CreateTopicInput): Promise<CreatedTopic> {
     const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('create_topic', {
       ...(input.topicId ? { p_topic_id: input.topicId } : {}),
       p_source_chat_id: input.sourceChatId,
-      p_source_message_id: input.sourceMessageId,
+      p_source_message_id: input.sourceMessageId ?? null,
       p_name: input.name?.trim() || null,
       p_member_user_ids: input.memberUserIds?.length ? input.memberUserIds : null,
     })
     if (error) throw new Error(error.message)
     const row = (Array.isArray(data) ? data[0] : data) as RawCreatedTopic | undefined
     const chatId = text(row?.chat_id)
+    const sourceMessageId = text(row?.source_message_id)
     // fail loud:RPC 回了空行说明来源校验在服务端就没过,❌ 不许静默返回一个假的空话题。
-    if (!row || !chatId) throw new Error('create_topic returned no topic; the source message may have been deleted')
+    if (!row || !chatId || !sourceMessageId) throw new Error('create_topic returned no topic; the source message may have been deleted')
     return {
       chat_id: chatId,
       public_id: typeof row.public_id === 'number' ? row.public_id : null,
       name: text(row.name) ?? i18n.t('topic.untitled', { ns: 'messaging' }),
       source_chat_id: text(row.source_chat_id) ?? input.sourceChatId,
-      source_message_id: text(row.source_message_id) ?? input.sourceMessageId,
+      source_message_id: sourceMessageId,
       creator_user_id: text(row.creator_user_id),
     }
   },

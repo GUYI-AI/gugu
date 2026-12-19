@@ -654,7 +654,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       const record = outboxRecordForMessage({ id, chat_id: input.sourceChatId, sender_user_id: senderUserId,
         content: input.name || i18n.t('history.createTopic', { ns: 'messaging' }), content_type: 'system' } as MessageItem,
         { kind: 'topic', input: { ...input, topicId: id } })
-      record.dependsOn = input.sourceMessageId
+      record.dependsOn = input.sourceMessageId ?? undefined
       topicResults.set(id, undefined)
       try {
         await outbox.enqueue(record)
