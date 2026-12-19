@@ -538,6 +538,7 @@ jobs:
           pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests
           apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts
           apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts
+          apps/desktop/electron/session/main/core/browser/agent-capture.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}
