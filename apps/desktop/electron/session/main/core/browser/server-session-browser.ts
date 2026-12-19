@@ -13,6 +13,7 @@ import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
 import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument } from './server-session-app-page-capture';
 import { SessionAppPageViewport } from './session-page-viewport';
+import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFailure } from './session-page-load-error';
 import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
 import { PageWindows } from './standalone-browser-window-targets';
@@ -881,9 +882,9 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     const target = read.result?.value;
     if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
     if (!control.capture) return { target };
-    const format = { format: 'png' };
-    const capture = await (this.standalone ? this.captureScreenshot(format)
-      : this.connection.send('Page.captureScreenshot', format, session)) as { data?: string };
+    // The comment's picture goes to the agent: CSS pixels, as its own pictures (@@@css-pixel-picture).
+    const capture = await cssPixelScreenshot((method, params = {}) => this.standalone && method === 'Page.captureScreenshot'
+      ? this.captureScreenshot(params) : this.connection.send(method, params, session), { format: 'png' });
     if (!capture.data || this.url !== target.url) throw new Error('The page changed during selection');
     return { target, screenshot: `data:image/png;base64,${capture.data}` };
   }
