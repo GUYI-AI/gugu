@@ -9,12 +9,16 @@ import { usePanelScroll } from '../../hooks/usePanelScroll'
 // #3934 群管理下面:Webhook 列表('webhooks')与每个 Webhook 一页(`webhook:<id>`)。
 type WebhookPage = `webhook:${string}`
 export type ManagePage = 'manage' | 'webhooks' | WebhookPage
-type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | 'folders' | ManagePage
+// gugu-dev#2745 群机器人:列表('bots')、一个机器人的设置(`bot:<id>`)、它的接入页(`bot-connect:<id>`);群里的人都进得来。
+export type BotPage = 'bots' | `bot:${string}` | `bot-connect:${string}`
+type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | 'folders' | ManagePage | BotPage
 /** Where the group info can be opened (its members' button, a webhook's message card). */
 export type OpenablePage = 'main' | 'members' | 'announcement' | WebhookPage
 
 export const webhookPage = (webhookId: string): WebhookPage => `webhook:${webhookId}`
 export const webhookIdOf = (page: SettingsPage): string | null => (page.startsWith('webhook:') ? page.slice('webhook:'.length) : null)
+export const botPage = (botId: string, connect = false): BotPage => (connect ? `bot-connect:${botId}` : `bot:${botId}`)
+export const isBotPage = (page: string): page is BotPage => page === 'bots' || page.startsWith('bot:') || page.startsWith('bot-connect:')
 export const isManagePage = (page: SettingsPage): page is ManagePage => page === 'manage' || page === 'webhooks' || webhookIdOf(page) !== null
 
 // Opened at a webhook, the way back walks its list and the group management above it.

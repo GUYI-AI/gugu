@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, GroupChatSettings } from '@gugu/core/shared/types/chat'
 import { groupInviteAccess } from '../../lib/groupMemberPermissions'
@@ -15,7 +15,9 @@ import { GroupAddMenu } from './GroupAddMenu'
 import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
-import { ChevronRight, Folder, Pencil, Tag } from '@/lib/icons'
+import { Bot, ChevronRight, Folder, Pencil, Tag } from '@/lib/icons'
+import { useReplica, valueOf } from '../../lib/replica'
+import { groupBotList } from './useGroupBots'
 
 // 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
 
@@ -69,6 +71,30 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, to
 }
 
 /** The mobile info page's shortcut to this chat's shared files tab. */
+/** 「机器人 3 个」(gugu-dev#2745):本群在座的机器人数,读到之前不写数。 */
+export function useGroupBotCount(chatId: string): string | undefined {
+  const { t } = useTranslation('messaging')
+  const bots = valueOf(useReplica(groupBotList, [chatId]))
+  return bots ? t('group.bots.count', { count: bots.filter((bot) => bot.seated).length }) : undefined
+}
+
+/** 手机群信息页:「设备与文件夹」和它下面的「机器人」两行。 */
+export function GroupFoldersAndBotsRows({ chatId, folderSummary, onOpenFolders, onOpenBots }: {
+  chatId: string; folderSummary: ReactNode; onOpenFolders: () => void; onOpenBots: () => void
+}) {
+  const { t } = useTranslation('messaging')
+  return <>
+    <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={onOpenFolders} />
+    <SettingsNavRow title={t('group.bots.title')} testId="group-settings-bots" value={useGroupBotCount(chatId)} onClick={onOpenBots} />
+  </>
+}
+
+/** 详情页的「机器人」一行,在「设备与文件夹」下面(设计稿)。 */
+export function GroupBotsRow({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
+  const { t } = useTranslation('messaging')
+  return <DetailsRow icon={<Bot />} label={t('group.bots.title')} testId="group-settings-bots" chevron end={useGroupBotCount(chatId)} onClick={onOpen} />
+}
+
 export function GroupChatFolderRow({ chatId }: { chatId: string }) {
   return <SettingsNavRow icon={<Folder size={20} aria-hidden />} title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
 }

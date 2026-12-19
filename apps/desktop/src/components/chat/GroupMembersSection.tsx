@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupAliasRow, GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupChatFolderRow, GroupFoldersAndBotsRows, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
-import { GroupFoldersPage } from './GroupFoldersPage'
+import { GroupSidePages } from './GroupSidePages'
 import { useGroupFolderDetails } from './useGroupFolderDetails'
 import { GroupTextSettings } from './GroupTextSettings'
 import { Button } from '../ui/Button'
@@ -18,7 +18,7 @@ import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
 import { firstLine, groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
-import { isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
+import { isBotPage, isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
 import { Settings } from '@/lib/icons'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
@@ -136,15 +136,9 @@ export function GroupMembersSection({
     content = <MemberListPanel settingsState={settingsState ?? ownSettings} chatId={chatId} chatKind="group" chatName={chat.alias?.trim() || groupName} snapshot={snapshot} error={snapshotError} onReload={onReload} onOpenUserChat={onOpenUserChat} onWhisper={onWhisper} head={subHead} />
   } else if (page === 'announcement') {
     content = <AnnouncementDrawer chatId={chatId} isAdmin={viewerIsManager} head={subHead} />
-  } else if (page === 'folders') {
-    content = <>
-      {subHead(t('group.folders.title'))}
-      <div style={bodyStyle}>
-        {errorLine}
-        <GroupFoldersPage key={chatId} chatId={chatId} mounts={folders.mounts} agents={snapshot?.agents ?? []}
-          ownerId={currentUserId} readOnly={mobileShell} onError={folders.setError} />
-      </div>
-    </>
+  } else if (page === 'folders' || isBotPage(page)) { // 设备与文件夹、机器人(gugu-dev#2745)
+    content = <GroupSidePages page={page} chatId={chatId} groupName={chat.alias?.trim() || groupName} snapshot={snapshot} viewer={{ id: currentUserId, canManage: viewerIsManager }}
+      readOnly={mobileShell} folders={folders} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (isManagePage(page) && settings) { // 群管理与它下面的 Webhook 页(#3934)
     content = <GroupManagePages scrollRef={mobileShell ? attachScroll : undefined} page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (page === 'rules' || page === 'description') {
@@ -212,7 +206,7 @@ function renderGroupMainSettings({
       <GroupChatFolderRow chatId={chatId} />
       <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
       <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
-      <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
+      <GroupFoldersAndBotsRows chatId={chatId} folderSummary={folderSummary} onOpenFolders={openFolders} onOpenBots={() => push('bots')} />
       <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
       <GroupAliasRow mobile chat={chat} />
       {viewerIsManager && settings ? (
