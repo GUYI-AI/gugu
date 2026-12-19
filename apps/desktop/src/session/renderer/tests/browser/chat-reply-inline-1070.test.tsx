@@ -24,7 +24,7 @@ const cases = [
 ]
 
 for (const mobile of [false, true]) for (const scenario of cases) {
-  it(`${mobile ? 'phone' : 'desktop'} ${scenario.label}: the reply mark shares an existing row without adding message height`, async () => {
+  it(`${mobile ? 'phone' : 'desktop'} ${scenario.label}: the quote is one line at the top of the bubble, inside it, and only adds that line`, async () => {
     await page.viewport(mobile ? 390 : 1100, 800)
     harness = createReactHarness()
     harness.container.className = 'gugu-skin emlight'
@@ -36,44 +36,37 @@ for (const mobile of [false, true]) for (const scenario of cases) {
       onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />
     await renderWithAppProviders(harness, <>{bubble(false)}{bubble(true)}</>)
     const [control, reply] = harness.container.querySelectorAll<HTMLElement>('[data-message-bubble-column]')
-    const mark = reply.querySelector<HTMLElement>('.gg-chat-reply-jump')!
-    const rowSelector = mobile ? '[data-message-time]' : scenario.row
-    const row = reply.querySelector<HTMLElement>(rowSelector)!
-    const messageBody = reply.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!
-    expect(row.contains(mark), 'the mark belongs to the existing sender or time row').toBe(true)
-    const a = mark.getBoundingClientRect(), b = row.getBoundingClientRect(), box = messageBody.getBoundingClientRect()
-    expect(Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2), 'mark and metadata share a baseline row').toBeLessThanOrEqual(1)
-    expect(a.left, 'mark stays inside the bubble').toBeGreaterThanOrEqual(box.left)
-    expect(a.right).toBeLessThanOrEqual(box.right)
-    expect(reply.getBoundingClientRect().height, 'a short reply adds no standalone line').toBe(control.getBoundingClientRect().height)
-    if (rowSelector === '[data-message-time]') {
-      // The time is the row's text; a star control may follow it.
-      const time = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
-      const range = document.createRange(); range.selectNodeContents(time)
-      expect(a.right, 'reply mark comes before the timestamp').toBeLessThanOrEqual(range.getBoundingClientRect().left + 0.5)
-    }
+    const quote = reply.querySelector<HTMLElement>('[data-testid="message-reply-quote"]')!
+    const box = reply.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!
+    const style = getComputedStyle(box), a = quote.getBoundingClientRect(), b = box.getBoundingClientRect()
+    expect(a.left, 'the quote stays inside the bubble').toBeGreaterThanOrEqual(b.left + parseFloat(style.paddingLeft) - 0.5)
+    expect(a.right).toBeLessThanOrEqual(b.right - parseFloat(style.paddingRight) + 0.5)
+    const name = reply.querySelector<HTMLElement>('[data-message-sender-name]')
+    expect(a.top, 'under the sender\'s name when there is one, else first in the bubble').toBeGreaterThanOrEqual((name?.getBoundingClientRect().bottom ?? b.top + parseFloat(style.paddingTop)) - 0.5)
+    const line = a.height + 2 // its margin below
+    expect(reply.getBoundingClientRect().height - control.getBoundingClientRect().height, 'the quote adds its own line and nothing else').toBeCloseTo(line + (parseFloat(style.rowGap) || 0), 0)
+    expect(reply.querySelector('[data-message-time] button'), 'the time row holds no reply mark').toBeNull()
   })
 }
 
-it.each([false, true])('keeps a card reply in its existing timestamp row (mobile=%s)', async (mobile) => {
+it.each([false, true])('a card reply carries the quote above the card, outside the card\'s own button (mobile=%s)', async (mobile) => {
   await page.viewport(mobile ? 390 : 1100, 800)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.width = mobile ? '370px' : '900px'
   const content = serializeComposerCard({ v: 1, type: 'task', text: 'Task', agentUserId: 'peer', agentName: 'Peer', agentType: 'codex', sessionId: 'session', projectId: 'project', deviceId: 'device', machineLabel: 'This computer' })
   const card = (reply: boolean) => <MessageBubble msg={message({ id: reply ? 'card-reply' : 'card', content_type: 'card', content, is_mine: true, reply_to_message_id: reply ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })}
-    memberProfiles={{ peer: sender }} compactMobile={mobile} isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />
+    memberProfiles={{ peer: sender }} compactMobile={mobile} isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />
   await renderWithAppProviders(harness, <>{card(false)}{card(true)}</>)
-  const [control, reply] = harness.container.querySelectorAll<HTMLElement>('[data-testid="composer-card"]')
-  const mark = reply.querySelector<HTMLElement>('.gg-chat-reply-jump')!
-  expect(mark.parentElement!.closest('button'), 'the reply action is not nested inside the card action').toBeNull()
-  const row = mark.parentElement!.parentElement!
-  expect(row.textContent).toMatch(/\d{1,2}:\d{2}/)
-  expect(row.getBoundingClientRect().height, 'the card timestamp remains one line').toBeLessThanOrEqual(20)
-  expect(reply.getBoundingClientRect().height).toBe(control.getBoundingClientRect().height)
+  const [control, reply] = harness.container.querySelectorAll<HTMLElement>('[data-testid="message-bubble-action-target"]')
+  const quote = reply.querySelector<HTMLElement>('[data-testid="message-reply-quote"]')!
+  const face = reply.querySelector<HTMLElement>('[data-testid="composer-card"]')!
+  expect(quote.closest('[data-testid="composer-card"]'), 'the quote is not inside the card').toBeNull()
+  expect(quote.getBoundingClientRect().bottom).toBeLessThanOrEqual(face.getBoundingClientRect().top + 0.5)
+  expect(face.getBoundingClientRect().height, 'the card itself keeps its height').toBe(control.querySelector<HTMLElement>('[data-testid="composer-card"]')!.getBoundingClientRect().height)
 })
 
-it.each([{ mobile: true, width: 370 }, { mobile: false, width: 240 }, { mobile: false, width: 320 }])('keeps the start of a clickable long name visible with end ellipsis and an inline reply mark ($mobile/$width)', async ({ mobile, width }) => {
+it.each([{ mobile: true, width: 370 }, { mobile: false, width: 240 }, { mobile: false, width: 320 }])('keeps the start of a clickable long name visible with end ellipsis on a reply ($mobile/$width)', async ({ mobile, width }) => {
   await page.viewport(mobile ? 390 : 1100, 800)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -96,13 +89,6 @@ it.each([{ mobile: true, width: 370 }, { mobile: false, width: 240 }, { mobile: 
   expect(label.scrollWidth, 'the long name needs truncation').toBeGreaterThan(label.clientWidth)
   expect(getComputedStyle(label).textOverflow, 'the end is marked with an ellipsis').toBe('ellipsis')
   expect(last.getBoundingClientRect().right).toBeGreaterThan(edge.right)
-  const mark = harness.container.querySelector<HTMLElement>('.gg-chat-reply-jump')!.getBoundingClientRect()
-  const row = harness.container.querySelector<HTMLElement>(mobile ? '[data-message-time]' : '[data-message-sender-name]')!.getBoundingClientRect()
-  expect(mark.width).toBe(mobile ? 14 : 18)
-  if (!mobile) expect(mark.left).toBeGreaterThanOrEqual(edge.right)
-  expect(mark.right).toBeLessThanOrEqual(row.right + 0.5)
-  expect(mark.top).toBeGreaterThanOrEqual(row.top - 0.5)
-  expect(mark.bottom).toBeLessThanOrEqual(row.bottom + 0.5)
 })
 
 for (const mobile of [false, true]) for (const quoted of [false, true]) {
@@ -130,20 +116,13 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     const cut = tag.querySelector<HTMLElement>('.truncate')! // Chip cuts its text in its own span
     expect(cut.scrollWidth, 'owner label yields space first').toBeGreaterThan(cut.clientWidth)
     expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
-    const mark = row.querySelector<HTMLElement>('.gg-chat-reply-jump')
-    expect(!!mark).toBe(quoted && !mobile)
-    if (mark) {
-      expect(mark.getBoundingClientRect().width).toBe(18)
-      expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
-    }
     harness.container.style.width = '160px'
     await expect.poll(() => row.hasAttribute('data-owner-hidden')).toBe(true)
     expect(name.getBoundingClientRect().left).toBeCloseTo(text.getBoundingClientRect().left, 0)
     expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
-    if (quoted && !mobile) expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
-    if (mark) expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
     harness.container.style.width = `${width}px`
     await expect.poll(() => row.hasAttribute('data-owner-hidden')).toBe(false)
     expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(name.getBoundingClientRect().right + 0.5)
+    if (quoted) expect(row.querySelector('[data-testid="message-reply-quote"]'), 'the quote is not in the name row').toBeNull()
   })
 }
