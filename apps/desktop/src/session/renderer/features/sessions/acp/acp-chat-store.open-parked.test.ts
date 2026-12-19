@@ -594,6 +594,22 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('keeps its affordances through transcript syncs that change none of them: the composer does not redraw per streamed chunk', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    let told = 0;
+    const stop = reaction(() => store.affordances, () => { told++; });
+    // Read while observed: an unobserved computed is computed again on every read.
+    const before = store.affordances;
+    // What an agent's reply streaming in does to the store: a transcript sync per chunk (`_syncMessageCount`).
+    for (let chunk = 0; chunk < 5; chunk++) runInAction(() => { store.transcriptRevision++; });
+    expect(told).toBe(0);
+    expect(store.affordances).toBe(before);
+    stop();
+    store.dispose();
+  });
+
   it('an upload holds the transcript slot; later ordinary and manual inputs each wait visibly once', async () => {
     const { store } = storeFor();
     store.bootstrap();

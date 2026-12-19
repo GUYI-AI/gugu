@@ -410,7 +410,9 @@ export class AcpChatStore {
       commands: computed,
       permissionQueue: computed,
       queuedPrompts: computed,
-      affordances: computed,
+      // A new object on every transcript sync (`transcriptRevision`): compared by value, or the composer redraws with every
+      // streamed chunk of the agent's reply.
+      affordances: computed.struct,
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
