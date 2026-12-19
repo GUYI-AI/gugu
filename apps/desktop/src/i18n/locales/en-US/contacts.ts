@@ -97,7 +97,8 @@ export default {
     "allProjects": "All",
     "allResults": "All results",
     "localDevice": "{{name}} (this device)",
-    "recent": "Recent"
+    "recent": "Recent",
+    "thisGroup": "This group"
   },
   "errors": {
     "friendRequestPending": "A contact request is already waiting for this person",

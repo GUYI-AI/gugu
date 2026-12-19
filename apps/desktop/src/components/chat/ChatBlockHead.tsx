@@ -6,7 +6,6 @@ import { Avatar } from '../Avatar'
 import { TAB_ICON_PX } from '@/lib/session/tabIcon'
 import { Popover } from '../ui/Popover'
 import { ChatConversationCard } from './ChatConversationCard'
-import { TopicInviteSheet } from './RoomCardActions'
 import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 import './group-details-entry-hint.css'
 
@@ -28,7 +27,6 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   const room = isRoomChat(chat.kind)
   const showDetailsHint = useGroupDetailsEntryHint() && chat.kind === 'group'
   const [open, setOpen] = useState(false)
-  const [inviting, setInviting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   // Focus goes back to the name only when the card is closed with Escape. Its rows close it on their way somewhere else
   // (search's input takes focus in the same render): handing focus back to the name there stole it from the search prompt.
@@ -59,11 +57,10 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
       <Popover.Portal><Popover.Positioner side="bottom" align={tabbed(trigger.current) ? 'start' : 'center'} sideOffset={3} collisionPadding={8}
         anchor={() => trigger.current?.closest<HTMLElement>('[data-chat-workspace-title], [data-chat-workspace-conversation-tab]') ?? trigger.current}>
         <Popover.Popup aria-label={name} finalFocus={() => escaped.current}>
-          <ChatConversationCard chat={chat} name={name} avatar={avatar} isAgent={isAgent} onClose={() => setOpen(false)} onInvite={() => { setOpen(false); setInviting(true) }} />
+          <ChatConversationCard chat={chat} name={name} avatar={avatar} isAgent={isAgent} onClose={() => setOpen(false)} />
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
-    {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
     {/* The face goes in a slot of its own: where the conversation is a tab, the tab draws it as its icon (TabChip preSlot),
         so its size and gap are the tab's like any other tab's, ❌ a size of this head's. */}
     {host.icon ? createPortal(<span className="flex" data-chat-block-avatar=""><Avatar

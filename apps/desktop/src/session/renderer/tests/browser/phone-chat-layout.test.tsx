@@ -12,6 +12,7 @@ import { ReadReceiptPopover } from '@/components/ReadReceiptPopover'
 import { Popover } from '@/components/ui/Popover'
 import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
 import { openImageViewer } from '@/lib/imageViewer'
+import { UI_EVENTS } from '@/lib/uiEvents'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { Download, Reply } from '@/lib/icons'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
@@ -670,8 +671,10 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByTestId('group-name-display')).toHaveTextContent('改名后的话题')
   expect(settings.write).toHaveBeenCalledWith('topic', { name: '改名后的话题' })
+  // The topic's「+」 opens the group's one member picker on this topic.
+  const opened = new Promise((resolve) => window.addEventListener(UI_EVENTS.addGroupMembers, (event) => resolve((event as CustomEvent).detail), { once: true }))
   await add.click()
-  await expect.element(page.getByTestId('topic-invite-picker')).toBeVisible()
+  expect(await opened).toEqual({ chatId: 'group', topicId: 'topic' })
 })
 
 it('Lane B F42: keeps the phone text document and its file actions visible at narrow width', async () => {

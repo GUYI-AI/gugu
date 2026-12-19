@@ -30,12 +30,12 @@ export function canInviteHumansToGroup(settings: {
 }
 
 /**
- * A group member can invite owned agents; human invites use the group's current policy. A topic's 「+」 names
- * source-line members in the topic (TopicInviteSheet): anyone seated there may.
+ * A member can invite owned agents; human invites use the group's current policy. A topic's 「+」 (anyone seated in the
+ * topic) opens its group's picker, so people from outside the group follow the group's policy there too.
  */
-export function groupInviteAccess(kind: 'group' | 'topic', settings: Parameters<typeof canInviteHumansToGroup>[0]) {
+export function groupInviteAccess(settings: Parameters<typeof canInviteHumansToGroup>[0]) {
   return {
     showInvite: Boolean(settings?.my_role),
-    canInviteHumans: kind === 'group' && canInviteHumansToGroup(settings),
+    canInviteHumans: canInviteHumansToGroup(settings),
   }
 }

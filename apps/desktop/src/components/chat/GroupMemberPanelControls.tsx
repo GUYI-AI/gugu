@@ -161,7 +161,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
 
   // 没有邀请权限时「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
-  const { showInvite } = groupInviteAccess(chatKind, settings)
+  const { showInvite } = groupInviteAccess(settings)
   const mobile = useMobileShell()
 
 

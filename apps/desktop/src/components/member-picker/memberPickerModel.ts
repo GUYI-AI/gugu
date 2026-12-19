@@ -13,6 +13,7 @@ import { partitionContactsByDevice, type ContactsDeviceSection } from '../contac
 // 一行的「最近」= 它那条任务最后一次交互与和它的聊天里较晚的那个。按它排,同智能体的那一种次序(compareByRecentActivity:
 // 没打过交道的按建的时刻,再按 id):不分父子、不置顶、不折叠。
 // 来源 = 最近(7 天内,人和 Agent 混排)、人(首字母序)、每台设备(那台上的 Agent);人多时靠来源与搜索,❌ 一条竖列翻到底。
+// 邀请进话题时最前面多一个「本群」(话题所在群的成员,不必是联系人),默认就在它上面;其余来源 = 所有人和 Agent。
 
 const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -26,11 +27,13 @@ export interface PickerEntry {
 }
 
 export type PickerSource =
+  | { key: 'group'; kind: 'group'; entries: PickerEntry[] }
   | { key: 'recent'; kind: 'recent'; entries: PickerEntry[] }
   | { key: 'people'; kind: 'people'; entries: PickerEntry[] }
   | { key: string; kind: 'device'; section: ContactsDeviceSection; entries: PickerEntry[] }
 
 export function pickerSourceLabel(source: PickerSource, t: TFunction<'contacts'>): string {
+  if (source.kind === 'group') return t('memberPicker.thisGroup')
   if (source.kind === 'recent') return t('memberPicker.recent')
   if (source.kind === 'people') return t('panel.contactSectionTitle')
   const { scope, displayLabel, key } = source.section
@@ -80,8 +83,10 @@ const folderName = (path: string | null | undefined) => {
 const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry.lastAt || activityMs(null, entry.contact.created_at) })
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
-export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true }: {
+export function pickerModel({ contacts, group, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true }: {
   contacts: ContactUser[]
+  /** Inviting into a topic: its group's members, the 「本群」 source. They are there already, so no contact or invite rule applies. */
+  group?: readonly ContactUser[]
   currentUserId: string | null
   /** The retired personal assistant never starts again, so it is no one to add to a group (gugu-dev#2318). */
   retiredAssistantId?: string | null
@@ -111,24 +116,32 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       project: session?.project ?? folderName(contact.project_path),
     })
   }
-  const entryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
+  const contactEntryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
+  const members = (group ?? []).filter((member) => member.id !== currentUserId)
+    .map((member) => contactEntryOf.get(member.id) ?? { contact: member, lastAt: recentChats.get(member.id) ?? 0, session: null, project: null })
+  const inGroup = new Set(members.map((entry) => entry.contact.id))
+  const groupOnly = members.filter((entry) => !contactEntryOf.has(entry.contact.id))
+  const entryOf = new Map([...contactEntryOf, ...groupOnly.map((entry) => [entry.contact.id, entry] as const)])
   const sections = partitionContactsByDevice(agents.map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
   const sectionOf = new Map(sections.flatMap((section) => section.agents.map((agent) => [agent.id, section] as const)))
   const isRecent = (entry: PickerEntry) => entry.lastAt > now - RECENT_WINDOW_MS
   const sources: PickerSource[] = [
+    ...(group ? [{ key: 'group', kind: 'group', entries: [...members].sort(byRecent) } as const] : []),
     { key: 'recent', kind: 'recent', entries: [...people, ...agents].filter(isRecent).sort(byRecent) },
     { key: 'people', kind: 'people', entries: groupContacts(people.map((entry) => entry.contact)).flatMap((group) => group.items.map((contact) => entryOf.get(contact.id)!)) },
     ...sections.map((section): PickerSource => ({ key: section.key, kind: 'device', section, entries: section.agents.map((agent) => entryOf.get(agent.id)!).sort(byRecent) })),
   ]
   return {
-    people,
-    agents,
+    people: [...people, ...groupOnly.filter((entry) => entry.contact.type !== 'agent')],
+    agents: [...agents, ...groupOnly.filter((entry) => entry.contact.type === 'agent')],
     sources,
     lastAt: new Map([...entryOf].map(([id, entry]) => [id, entry.lastAt])),
     sourcesOf: (id) => {
       const entry = entryOf.get(id)
       if (!entry) return []
-      const keys = isRecent(entry) ? ['recent'] : []
+      const keys = inGroup.has(id) ? ['group'] : []
+      if (!contactEntryOf.has(id)) return keys
+      if (isRecent(entry)) keys.push('recent')
       const section = sectionOf.get(id)
       return entry.contact.type === 'agent' ? (section ? [...keys, section.key] : keys) : [...keys, 'people']
     },
