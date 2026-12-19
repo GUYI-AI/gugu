@@ -31,6 +31,8 @@
 }
 .gg-phone-topic-behind-page { transition: translate var(--phone-topic-slide); }
 .gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind { overflow: hidden; background: var(--bg); }
+/* Its composer has the page's own bottom edge under it, not the keyboard's (@@@behind-the-keyboard). */
+.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { --phone-keyboard-inset: 0px; }
 .gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind {
   scale: var(--phone-topic-behind-scale);
   border-radius: var(--phone-topic-behind-radius) var(--phone-topic-behind-radius) 0 0;
@@ -61,6 +63,8 @@
 }
 .gg-phone-chat-stack:is([data-topic='down'], [data-below]) .gg-phone-topic-gap { opacity: 0; pointer-events: none; }
 
+/* Its messages start below the screen, where the browser would leave them out (@@@chat-offscreen-rows): they would come up empty. */
+.gg-phone-topic-drawer[data-rising] .gg-msg-row > [data-row-body] { content-visibility: visible; }
 /* At rest it has no transform of any kind: its details and folder pages are fixed to the screen, not to it. */
 .gg-phone-topic-drawer {
   --ta-panel-bg: var(--card);

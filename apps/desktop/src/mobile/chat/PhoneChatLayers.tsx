@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { memo, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActiveChatArea } from '@/components/ActiveChatArea'
 import { openTopicChat } from '@/hooks/useTopicSurface'
@@ -9,6 +9,7 @@ import { SurfaceShown } from '@/lib/retainedSurface'
 import { useActiveChatIdentity, useChatStoreSelect } from '@/store/chatContext'
 import { focusedChatTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
 import { usePhoneDrawerDrag } from '../usePhoneDrawerDrag'
+import { PhoneViewportContext } from '../usePhoneViewport'
 import { PhoneTopicHeadDragContext, type PhoneTopicHeadDrag } from './phoneTopicHeadDrag'
 import './room-composer-catalog'
 import './phone-topic-drawer.css'
@@ -73,6 +74,26 @@ function usePhoneChatLayers(chatId: string | null): { base: string | null; topic
   return { base, topic: source === undefined ? null : chatId }
 }
 
+/**
+ * @@@behind-the-keyboard - the keyboard is the topic's. The conversation behind is laid out for the page without it: as tall
+ * (`keyboard`: what it would lose), and with its own keys in place. Made shorter and tall again, a list read near its end
+ * lands on its end, and the reader comes back to another place.
+ */
+function useViewportBehind(under: boolean) {
+  const viewport = useContext(PhoneViewportContext)
+  const keyboard = Math.max(0, Math.round(window.innerHeight - (viewport?.viewportHeight ?? window.innerHeight)))
+  const withoutKeyboard = useRef(viewport)
+  if (!keyboard && viewport?.keyboardVisible !== true) withoutKeyboard.current = viewport
+  return under ? { viewport: withoutKeyboard.current, keyboard } : { viewport, keyboard: 0 }
+}
+
+/** Runs `done` when the move `box` has begun is over (at once when it has begun none), unless stopped first. */
+function afterMove(box: HTMLElement | null, done: () => void) {
+  let stopped = false
+  void Promise.allSettled((box?.getAnimations() ?? []).map((move) => move.finished)).then(() => { if (!stopped) done() })
+  return () => { stopped = true }
+}
+
 /** What `follow` writes on the boxes it moves. */
 const PULLED = ['scale', 'border-radius', 'translate', 'opacity']
 
@@ -86,6 +107,7 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
   stageShown: boolean; base: ReactNode; children: ReactNode
 }) {
   const { t } = useTranslation('mobileRoomControls')
+  const { viewport, keyboard } = useViewportBehind(open || leaving)
   const stack = useRef<HTMLDivElement>(null), behind = useRef<HTMLDivElement>(null), behindPage = useRef<HTMLDivElement>(null)
   const shade = useRef<HTMLDivElement>(null), gap = useRef<HTMLButtonElement>(null), drawer = useRef<HTMLElement>(null)
   // Written on the boxes that move, ❌ a variable on the stack: it would restyle both conversations at every step.
@@ -113,11 +135,7 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
 
   useLayoutEffect(() => {
     const box = stack.current!
-    if (leaving) {
-      let left = false
-      void Promise.allSettled((drawer.current?.getAnimations() ?? []).map((move) => move.finished)).then(() => { if (!left) onGone() })
-      return () => { left = true }
-    }
+    if (leaving) return afterMove(drawer.current, onGone)
     settle()
     // The drawer rises from below the page; or it is simply there, with the page, and nothing moves.
     const from = open && rises ? 'data-below' : 'data-still'
@@ -125,6 +143,16 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
     box.getBoundingClientRect()
     box.removeAttribute(from)
   }, [open, rises, leaving, onGone, settle])
+
+  // @@@inert-at-rest - out of reach once the drawer is up: the browser styles the whole conversation again for it, a long
+  // frame while the drawer still moves. The shade takes the presses meanwhile.
+  useLayoutEffect(() => {
+    if (!open) return
+    const box = behind.current!, topic = drawer.current!
+    topic.setAttribute('data-rising', '')
+    const stop = afterMove(topic, () => { topic.removeAttribute('data-rising'); box.inert = true })
+    return () => { stop(); box.inert = false }
+  }, [open])
 
   // The status bar is the shell's, above this page: behind a topic it is the stage too.
   useLayoutEffect(() => {
@@ -134,8 +162,8 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
   }, [open, stageShown])
 
   return <div ref={stack} className="gg-phone-chat-stack" data-topic={open ? 'up' : leaving ? 'down' : undefined}>
-    <div ref={behind} className="gg-phone-topic-behind" inert={covers}>
-      <div ref={behindPage} className="gg-phone-topic-behind-page"><SurfaceShown shown={!covers}>{base}</SurfaceShown></div>
+    <div ref={behind} className="gg-phone-topic-behind" style={keyboard ? { marginBlockEnd: -keyboard } : undefined}>
+      <div ref={behindPage} className="gg-phone-topic-behind-page"><PhoneViewportContext.Provider value={viewport}><SurfaceShown shown={!covers}>{base}</SurfaceShown></PhoneViewportContext.Provider></div>
       <div ref={shade} className="gg-phone-topic-behind-shade" aria-hidden="true" />
     </div>
     {/* Always here: a box that comes after the conversation and goes again makes it the last child no longer, then once

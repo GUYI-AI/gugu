@@ -1,6 +1,7 @@
 import { createRef } from 'react'
-import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
-import { cdp, page } from 'vitest/browser'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { cdp, page, userEvent } from 'vitest/browser'
+import { Capacitor } from '@capacitor/core'
 import '@/i18n/registerMainCatalog'
 import { i18n, LocalizationProvider, setLocalePreference } from '@/i18n'
 import { focusComposer } from '@/lib/focusComposer'
@@ -33,10 +34,10 @@ vi.mock('@/lib/chat', async original => ({
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
 
-const STATUS_BAR = 38, PEEK = 10
+const STATUS_BAR = 38, GESTURE_BAR = 24, PEEK = 10
 let harness: ReturnType<typeof createReactHarness>
 let opened: ReturnType<typeof captureOpenedChats>
-const statusBar = (top: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom: 0, left: 0, right: 0 } })
+const statusBar = (top: number, bottom = 0) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: 0, right: 0 } })
 beforeEach(async () => { await statusBar(STATUS_BAR); harness = createReactHarness(); opened = captureOpenedChats() })
 afterEach(async () => {
   opened.stop()
@@ -125,9 +126,15 @@ it('rises over the group, which stays mounted where it was read, and goes down t
   expect(list('group').scrollHeight - list('group').clientHeight - place).toBeGreaterThan(200)
 
   const moved = moves()
+  // The whole group is styled again when it goes out of reach: not while the drawer moves.
+  const reach: [boolean, number][] = []
+  const watch = new MutationObserver(() => reach.push([behind().inert, drawer()!.getAnimations().length]))
+  watch.observe(behind(), { attributes: true, attributeFilter: ['inert'] })
   await draw('t1')
   await still()
+  watch.disconnect()
   expect(moved).toEqual(['translate'])
+  expect(reach).toEqual([[true, 0]])
   const box = drawer()!.getBoundingClientRect()
   expect([box.left, box.top, box.width, box.bottom]).toEqual([0, STATUS_BAR + PEEK, 347, 754])
   // At rest nothing on it makes it the frame of what it has fixed to the screen.
@@ -146,6 +153,31 @@ it('rises over the group, which stays mounted where it was read, and goes down t
   expect(behind().getBoundingClientRect().width).toBe(347)
   expect([list('group').scrollTop, at()]).toEqual([place, row])
   expect(find('[data-phone-shell]')!.hasAttribute('data-phone-topic-stage')).toBe(false)
+})
+
+it('comes up with its messages drawn', async () => {
+  const { draw } = await mountPhone('group')
+  const missing = new Set<string>()
+  let looks = 0
+  const look = () => {
+    if (drawer()?.getAnimations().length) {
+      looks += 1
+      for (const row of drawer()!.querySelectorAll<HTMLElement>('[data-msg-id]')) {
+        const box = row.getBoundingClientRect()
+        if (box.top < 754 && box.bottom > 0 && !row.querySelector('[data-message-bubble-row]')!.checkVisibility({ contentVisibilityAuto: true })) missing.add(row.dataset.msgId!)
+      }
+    }
+    watching = requestAnimationFrame(look)
+  }
+  let watching = requestAnimationFrame(look)
+  onTestFinished(() => cancelAnimationFrame(watching))
+  await draw('t1')
+  await still()
+  expect(looks).toBeGreaterThan(2)
+  expect([...missing]).toEqual([])
+  // At rest the ones out of sight are left out again.
+  const body = drawer()!.querySelector<HTMLElement>('.gg-msg-row[data-laid-out] > [data-row-body]')!
+  expect(getComputedStyle(body).contentVisibility).toBe('auto')
 })
 
 it('leaves the group as the browser has it: the box beside it stands through a topic', async () => {
@@ -232,6 +264,46 @@ it('opened from the list it is simply there, and its conversation is under it', 
   await until('both composers', () => document.querySelectorAll('[data-testid="chat-composer"]').length === 2)
   expect(focusComposer('quote-attached')).toBe(true)
   expect(drawer()!.contains(document.activeElement)).toBe(true)
+})
+
+// The keyboard is the topic's. A list made shorter and tall again lands on its end when it was read near it.
+describe.each([['in the middle', 1400], ['a little above its end', 150], ['almost at its end', 40], ['at its end', 0]])('a group read %s', (_, fromEnd) => {
+  it.each(['goes down, then the topic is closed', 'is still up when the topic is closed'])('shows the same message first after typing in a topic, when the keyboard %s', async how => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+    // Where the keyboard covers the gesture bar, a composer leaves no room for it.
+    await statusBar(STATUS_BAR, GESTURE_BAR)
+    const keyboard = async (inset: number) => {
+      window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: inset > 0, inset, duration: 285, easing: 'linear', phase: 'target' }))
+      await until('the page ends at the keyboard', () => Math.round(find('[data-phone-shell]')!.getBoundingClientRect().bottom) === 754 - inset)
+      await still()
+    }
+    const { draw } = await mountPhone('group')
+    await until('opened at its end', () => list('group').scrollTop > 400)
+    await frames(20)
+    list('group').scrollTop = list('group').scrollHeight - list('group').clientHeight - fromEnd
+    await frames(20)
+    const first = () => {
+      const top = list('group').getBoundingClientRect().top
+      const row = [...panel('group')!.querySelectorAll<HTMLElement>('[data-msg-id]')].find(one => one.getBoundingClientRect().bottom > top + 1)!
+      return { message: row.dataset.msgId, at: Math.round(row.getBoundingClientRect().top - top) }
+    }
+    const before = first(), tall = list('group').clientHeight
+    await draw('t1')
+    await still()
+    const editor = drawer()!.querySelector<HTMLElement>('[contenteditable]')!
+    editor.focus()
+    await keyboard(336)
+    expect(list('group').clientHeight, 'the group behind stays as it is').toBe(tall)
+    await userEvent.keyboard('hello there')
+    await until('typed', () => editor.textContent === 'hello there')
+    if (how.startsWith('goes down')) await keyboard(0)
+    await draw('group')
+    // Nothing is typed into any more: the phone takes its keyboard down as the drawer goes.
+    if (!how.startsWith('goes down')) await keyboard(0)
+    await until('the drawer is gone', () => !drawer())
+    await frames(20)
+    expect(first()).toEqual(before)
+  })
 })
 
 it('goes from one topic of a group to another without moving', async () => {
