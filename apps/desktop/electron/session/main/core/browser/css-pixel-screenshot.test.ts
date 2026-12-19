@@ -21,7 +21,7 @@ function chrome({ pixels, layout, scrollbar = 0 }: { pixels: number; layout: num
     if (method === 'Page.getLayoutMetrics') return {
       cssLayoutViewport: { pageX: 0, pageY: 500, clientWidth: 400 - scrollbar, clientHeight: 800 },
       layoutViewport: { pageX: 0, pageY: 500, clientWidth: 400 * layout, clientHeight: 800 * layout },
-      cssContentSize: { x: 0, y: 0, width: 400, height: 3000 },
+      cssContentSize: { x: 0, y: 0, width: 400 - scrollbar, height: 3000 },
     };
     if (method !== 'Page.captureScreenshot') throw new Error(`Unexpected ${method}`);
     const clip = params.clip as { width: number; scale: number } | undefined;
@@ -52,6 +52,9 @@ describe('an agent\'s picture of a page is in CSS pixels', () => {
     const command = chrome({ pixels: 2, layout: 1, scrollbar: 15 });
     await cssPixelScreenshot(command, { format: 'png' });
     expect(finalClip(command)).toEqual({ x: 0, y: 500, width: 400, height: 800, scale: 0.5 });
+    // The whole page is as wide as the viewport the user sees, though the content's width leaves the scrollbar out too.
+    await cssPixelScreenshot(command, { format: 'png', captureBeyondViewport: true });
+    expect(finalClip(command)).toEqual({ x: 0, y: 0, width: 400, height: 3000, scale: 0.5 });
   });
 
   it('pictures the whole page when the agent asks beyond the viewport', async () => {
