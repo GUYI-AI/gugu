@@ -69,6 +69,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     machine,
     onlineComputer: onlineComputers[0],
     cwd,
+    /** As the desktop's (agent-creation-block): the place decides; undefined while the mounts are not read yet. */
+    hasFolder: chosen ? Boolean(cwd) : reading.state === 'unknown' ? undefined : false,
     where: chosen && placeWords(chosen, machine, machineLabel, collisionParent),
     collisionParent,
     placeReady,

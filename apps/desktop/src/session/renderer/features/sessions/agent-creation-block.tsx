@@ -83,7 +83,13 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     (ownedIds.includes(mount.deviceId) && hostAcceptsWork(remoteHostsStore.device(mount.deviceId)));
   const defaultPlace = defaultFolder(initialDeviceId ? places.filter((place) => place.deviceId === initialDeviceId) : places, remembered,
     (mount) => available(mount) && !unavailable.some((failed) => sameFolder(failed, mount)));
-  const waitingForDevices = places.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
+  // Another computer's mount waits for the roster: outside a group it says which mounts are mine (places), in one whether they can be used.
+  const waitingForDevices = mounts.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
+  // Whether the agent gets a folder: the picked one, else whether there is a default. Known from the mounts (a read-model
+  // snapshot), this computer and, for another computer's mount, the roster; the memory only ranks them, and the opened
+  // workspace is needed only to send (pending below). undefined = not known yet.
+  const placesKnown = mountsReading.state !== 'unknown' && Boolean(localDeviceId) && !waitingForDevices;
+  const hasFolder = selection ? Boolean(selection.folder) : placesKnown ? Boolean(defaultPlace) : undefined;
   const waiting = !selection && (memory.state === 'unknown' || !localDeviceId || mountsReading.state === 'unknown' || waitingForDevices);
   const readFailed = !selection && Boolean(refreshFailure(memory) || refreshFailure(mountsReading));
   const missing = !chatId && !selection && !defaultPlace && Boolean(remembered && mounts.some(mount => sameFolder(mount, remembered)) && !ownedIds.includes(remembered.deviceId));
@@ -150,6 +156,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   });
   return {
     choice,
+    hasFolder,
     remote,
     host: context?.host ?? machineLibraryHost(null),
     readFailed,
@@ -292,7 +299,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   return (
     <AgentCreationBody testId={testId} title={title} hint={hint} draftKey={draftKey}
       groupName={chatId ? readComposerVerbChat(chatId)?.name : undefined}
-      folderChosen={Boolean(place.choice)} prompts={team.expert?.quickPrompts}
+      hasFolder={place.hasFolder} prompts={team.expert?.quickPrompts}
       notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
       controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
       <LibraryHostProvider value={place.host}>

@@ -13,12 +13,16 @@ const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'gro
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export const AgentCreationBody = observer(function AgentCreationBody({
-  title, hint, draftKey, folderChosen, prompts, onStarter, groupName, notice, controls, children, testId,
+  title, hint, draftKey, hasFolder, prompts, onStarter, groupName, notice, controls, children, testId,
 }: {
   title?: string;
   hint: string;
   draftKey: string;
-  folderChosen?: boolean;
+  /**
+   * Whether the new agent gets a folder, as soon as that is known (picked, or the default of the folders already read);
+   * undefined: not known yet — the starters wait for it in their own place, ❌ the general ones first (owner: open without a flash).
+   */
+  hasFolder?: boolean;
   prompts?: readonly string[];
   onStarter?: (prompt: string) => void;
   groupName?: string;
@@ -30,7 +34,8 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   const phone = title === undefined;
   const dock = useRef<HTMLDivElement>(null);
   const typed = composerDrafts.get(draftKey).trim().length > 0;
-  const starters = prompts ?? (folderChosen ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => t(key));
+  const starters = prompts ?? (hasFolder ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => t(key));
+  const hidden = typed || (!prompts && hasFolder === undefined);
   function fill(prompt: string) {
     composerDrafts.set(draftKey, prompt);
     if (onStarter) onStarter(prompt);
@@ -43,7 +48,7 @@ export const AgentCreationBody = observer(function AgentCreationBody({
           <Illustration name="new-task" className="w-[112px]" />
           {title && <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>}
           <p className="m-0 text-balance text-[length:var(--font-body)] text-[var(--text-secondary)]">{hint}</p>
-          <div data-slot="composer-empty-starters" className={cn('mt-3 flex flex-wrap justify-center gap-2', typed && 'invisible')} aria-hidden={typed || undefined}>
+          <div data-slot="composer-empty-starters" className={cn('mt-3 flex flex-wrap justify-center gap-2', hidden && 'invisible')} aria-hidden={hidden || undefined}>
             {starters.map((prompt) => (
               <Button key={prompt} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]"
                 data-testid={phone ? 'agent-watch-create-starter' : undefined} onClick={() => fill(prompt)}>{prompt}</Button>
