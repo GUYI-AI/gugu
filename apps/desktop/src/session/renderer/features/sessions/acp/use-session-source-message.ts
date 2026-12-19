@@ -17,8 +17,11 @@ type SourceStore = {
   historyEpoch?: number;
   /** The store draws the pages it reads itself (a timeline it follows): the list is not handed them. */
   historyManagedByHost?: boolean;
-  /** Told after the list drew a page it was handed: a store whose readers follow its transcript through a revision bumps it. */
-  olderTurnsShown?(): void;
+  /**
+   * Told after the list drew a page it was handed: a store whose readers follow its transcript through a revision bumps it.
+   * Every owner says what it does here (a no-op where nothing follows a revision), so a new one cannot leave its readers behind.
+   */
+  olderTurnsShown(): void;
 };
 
 /** The chat reveal controller, with the session's history loader and virtual list. */
@@ -56,7 +59,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       if (!shown() || !currentView || !turns.length) return;
       if (!current.historyManagedByHost) {
         currentView.loadOlder(turns);
-        current.olderTurnsShown?.();
+        current.olderTurnsShown();
       }
       // History is committed before the virtual list publishes its rows and height map.
       // Let that layout frame finish before resolving an anchor or starting its flash.
