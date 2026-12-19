@@ -139,3 +139,22 @@ it('on desktop the line is reached with Tab and opened with Enter', async () => 
   await act(async () => { await userEvent.keyboard('{Enter}') })
   expect(jumps).toEqual(['question'])
 })
+
+it.each([347, 900])('a cut sender name ends at its ellipsis, so the colon follows it (%ipx)', async (width) => {
+  await page.viewport(width + 20, 600)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.cssText = `position:fixed;left:0;top:0;width:${width}px;container:gg-chat-list / inline-size`
+  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'answer', content: '收到', is_mine: false, sender_user_id: 'agent', reply_to_message_id: 'question', reply_to_sender_user_id: 'owner', reply_to_content: '名字最多占这一行的四成，原话照样露出来' })}
+    memberProfiles={{ owner: { displayName: '产品设计组-月魁的超长显示名字用来测试省略' } } as unknown as Record<string, MemberProfileCardModel>}
+    isGroup compactMobile={width < 400} onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />)
+  const name = harness.container.querySelector<HTMLElement>('.gg-one-line-quote-name')!
+  expect(name.scrollWidth, 'the name is cut').toBeGreaterThan(name.clientWidth)
+  const text = name.firstChild as Text, box = name.getBoundingClientRect().width
+  const probe = document.createElement('span'); probe.textContent = '…'; name.after(probe)
+  const ellipsis = probe.getBoundingClientRect().width; probe.remove()
+  const range = document.createRange(); range.setStart(text, 0)
+  let fit = 0, end = 0
+  for (const char of text.data) { end += char.length; range.setEnd(text, end); const w = range.getBoundingClientRect().width; if (w + ellipsis > box + 0.5) break; fit = w }
+  expect(box - (fit + ellipsis), 'no blank between the ellipsis and the colon').toBeLessThan(1)
+})
