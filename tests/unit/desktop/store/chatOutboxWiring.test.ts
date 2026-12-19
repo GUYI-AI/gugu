@@ -49,7 +49,8 @@ vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({ ..
 // A native file's send reads its message back from the server (chat.messages_view) when it is let go: not there here.
 vi.mock('../../../../apps/desktop/src/lib/chat', async (original) => {
   const module = await original<typeof import('../../../../apps/desktop/src/lib/chat')>()
-  return { ...module, chatService: Object.assign(module.chatService, { getMessageById: async () => null }) }
+  // A new object over the real service: the module's own instance stays as it is for the files after this one.
+  return { ...module, chatService: Object.assign(Object.create(module.chatService) as typeof module.chatService, { getMessageById: async () => null }) }
 })
 
 function persistedMessage(id: string): MessageItem {

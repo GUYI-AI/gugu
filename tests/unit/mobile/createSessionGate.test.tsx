@@ -25,7 +25,7 @@ const settingsRead = vi.hoisted(() => ({ read: async (): Promise<Record<string, 
 // Picking a folder remembers it in the same row: the row as the server saves it, on what was read.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read(),
   updateUserSettingsKey: async (_client: unknown, _user: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
-    const config = await settingsRead.read().catch(() => ({}))
+    const config: Record<string, unknown> = await settingsRead.read().catch(() => ({}))
     return { scope, config: { ...config, [key]: edit(config[key]) }, updated_at: new Date(0).toISOString() }
   } }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
