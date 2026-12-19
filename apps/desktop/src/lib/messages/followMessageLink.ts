@@ -3,6 +3,10 @@ import type { OpenTarget } from '@gugu/core/shared/ui/guguLink'
 import { followLink, type LinkSource } from '../guguLinks'
 import { notify } from '../notices'
 import { platform } from '../../platform'
+import { rendererLogger } from '../log'
+import { messageForUser } from '../userFacingError'
+
+const log = rendererLogger('message-link')
 
 /**
  * A link clicked in a message — a chat bubble, a session transcript, a Markdown file shown as one: a `file:` link is this
@@ -40,8 +44,12 @@ export function showLocalPath(path: string): void {
     const { rpc } = await import('../../session/renderer/lib/ipc')
     const result = await rpc.app.openIn({ app: 'finder', path })
     if (result.success) return
-    notify(result.missing
-      ? { tier: 'error', title: i18n.t('links:fileNotOnThisComputer'), description: path }
-      : { tier: 'error', title: i18n.t('links:fileShowFailed'), description: result.error })
-  })().catch((error: unknown) => notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }))
+    if (result.missing) { notify({ tier: 'error', title: i18n.t('links:fileNotOnThisComputer'), description: path }); return }
+    // The system's own words go to the log; the person reads what they can act on.
+    log.error({ err: result.error, path }, 'showing a local path failed')
+    notify({ tier: 'error', title: i18n.t('links:fileShowFailed'), description: messageForUser(result.error) })
+  })().catch((error: unknown) => {
+    log.error({ err: error, path }, 'showing a local path failed')
+    notify({ tier: 'error', title: messageForUser(error) })
+  })
 }
