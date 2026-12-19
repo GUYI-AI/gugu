@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -23,23 +23,12 @@ export function ComposerNotificationControl({ preview, status, userId, mentionMe
   const [open, setOpen] = useState(false)
   const introSeen = useComposerNotificationIntroSeen(userId)
   const anchor = useRef<HTMLDivElement>(null)
-  // On a phone the line is a capsule in the composer's key row; the composer makes room for that row while it shows.
-  // @@@phone-notice-mark - the composer is marked from here, not matched with `:has(.composer-notification)`: the oldest
-  // WebViews the App declares (iOS 15.0; Android WebView 60, Capacitor's default with no minWebViewVersion set) have no
-  // :has (iOS 15.4, Chromium 105). The mark follows this node: a new node moves it, an unmounted one takes it away.
-  const marked = useRef<Element | null>(null)
-  const place = useCallback((node: HTMLDivElement | null) => {
-    anchor.current = node
-    marked.current?.removeAttribute('data-phone-notice')
-    marked.current = phone && node ? node.closest('[data-slot="composer"]') : null
-    marked.current?.setAttribute('data-phone-notice', '')
-  }, [phone])
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
   // The phone draws no line for the moment of the lookup: it would raise the card and drop it again.
   if (phone && status === 'pending') return null
   if (status) return prefs.composerListeningHint || prefs.composerMentionHint
-    ? <div className="composer-notification" ref={place} role="status" data-testid="composer-notification-status">
+    ? <div className="composer-notification" ref={anchor} role="status" data-testid="composer-notification-status">
       <span className="composer-notification-label composer-notification-status">{copy(status)}</span>
     </div> : null
   if (!preview || !(preview.kind === 'listening' ? prefs.composerListeningHint : prefs.composerMentionHint)) return null
@@ -64,7 +53,7 @@ export function ComposerNotificationControl({ preview, status, userId, mentionMe
       onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{member.name}</span>
       <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></ButtonPrimitive>
   </div>
-  return <div className="composer-notification" ref={place} data-testid="composer-notification" data-kind={kind}>
+  return <div className="composer-notification" ref={anchor} data-testid="composer-notification" data-kind={kind}>
     <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
       {recipients.length > 0 && kind !== 'everyone' && <div className="composer-notification-stack" aria-label={title}>
         {recipients.slice(0, 5).map((member, index) => <Tooltip.Root key={member.id}>
