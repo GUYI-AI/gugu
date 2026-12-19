@@ -7,6 +7,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
+import { botStepsOf } from '@/lib/groups/groupBots'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
@@ -219,21 +220,6 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // @@@row-by-id - a row is handed its id only and selects its own view from the list's store (@@@select-store). The list
 // derives every row's view in one pass and keeps the previous view object of a row whose fields did not change, so a
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
-const BOT_KEEP_MS = 24 * 60 * 60 * 1000
-
-/**
- * `<bot>:<step>` for each bot my message woke: waiting (等X来取), taken (X已取走: its read position passed the message,
- * which is how getUpdates confirms), expired (not fetched in the 24 hours the Bot API keeps it).
- */
-function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs: Readonly<Record<string, number>>, now: number): string | undefined {
-  if (!bots.size || msg.seq <= 0 || msg.retracted_at || !msg.wakes) return undefined
-  const steps = msg.wakes.filter((agentId) => bots.has(agentId)).map((botId) => {
-    const step = (readSeqs[botId] ?? 0) >= msg.seq ? 'taken' : now - Date.parse(msg.created_at) > BOT_KEEP_MS ? 'expired' : 'waiting'
-    return `${botId}:${step}`
-  })
-  return steps.length ? steps.join(',') : undefined
-}
-
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, bots: ReadonlySet<string>): Map<string, RowView> {

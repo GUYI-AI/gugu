@@ -1,14 +1,11 @@
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
-import { botApiRoot, createGroupBots, type GroupBot, type GroupBots } from '@gugu/core/cloud/groupBots'
+import { botApiRoot, type GroupBot } from '@gugu/core/cloud/groupBots'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { formatRelativeTime } from '@/i18n/format'
-import { chatDb, identityDb } from '../supabase'
 
 export { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, type GroupBot, type MyBot } from '@gugu/core/cloud/groupBots'
 
-// gugu-dev#2745 群机器人在 App 里:以已登录的人自己的身份调(gugu-supabase #739 的函数自己判权限)。
-export function currentGroupBots(): GroupBots {
-  return createGroupBots(chatDb, identityDb)
-}
+// gugu-dev#2745 群机器人在 App 里怎么说:接通状态、取消息那一行、接入说明、消息走到哪一步。读写在 components/chat/useGroupBots。
 
 /** 「一小时以上没来取」从这里起算(设计稿:@ 选人的提示、列表那一行)。 */
 const IDLE_MS = 60 * 60 * 1000
@@ -49,3 +46,18 @@ export function groupBotInstructions(t: MessagingT, name: string, token: string 
 
 /** Bots this viewer may manage: its creator only (rename, picture, key, origin, switch, delete). */
 export const isOwnBot = (bot: Pick<GroupBot, 'ownerUserId'>, viewer: string | null | undefined) => !!viewer && bot.ownerUserId === viewer
+
+const BOT_KEEP_MS = 24 * 60 * 60 * 1000
+
+/**
+ * `<bot>:<step>` for each bot my message woke: waiting (等X来取), taken (X已取走: its read position passed the message,
+ * which is how getUpdates confirms), expired (not fetched in the 24 hours the Bot API keeps it).
+ */
+export function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs: Readonly<Record<string, number>>, now: number): string | undefined {
+  if (!bots.size || msg.seq <= 0 || msg.retracted_at || !msg.wakes) return undefined
+  const steps = msg.wakes.filter((agentId) => bots.has(agentId)).map((botId) => {
+    const step = (readSeqs[botId] ?? 0) >= msg.seq ? 'taken' : now - Date.parse(msg.created_at) > BOT_KEEP_MS ? 'expired' : 'waiting'
+    return `${botId}:${step}`
+  })
+  return steps.length ? steps.join(',') : undefined
+}

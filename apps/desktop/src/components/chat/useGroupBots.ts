@@ -3,11 +3,15 @@ import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
-import { currentGroupBots, type GroupBot } from '../../lib/groups/groupBots'
-import { identityDb } from '../../lib/supabase'
+import { createGroupBots } from '@gugu/core/cloud/groupBots'
+import type { GroupBot } from '../../lib/groups/groupBots'
+import { chatDb, identityDb } from '../../lib/supabase'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
+
+/** gugu-dev#2745 As the signed-in person (gugu-supabase #739's functions decide who may do what). */
+const currentGroupBots = () => createGroupBots(chatDb, identityDb)
 
 /**
  * gugu-dev#2745 A group's bots, as every member of it reads them (chat.group_bots). The bot pages, the 「机器人」 badge

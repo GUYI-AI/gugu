@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { botStepsOf, groupBotLink, groupBotMentionHint } from '../../../../apps/desktop/src/lib/groups/groupBots'
+import { canEditAgentListenMode } from '../../../../apps/desktop/src/lib/groups/groupMemberPermissions'
+import { pickerModel } from '../../../../apps/desktop/src/components/member-picker/memberPickerModel'
+import { contactWithProfile, message } from '../../../support/testHarness'
+
+// gugu-dev#2745 群机器人:别处运行的智能体拿密钥接进它的群。
+const NOW = Date.parse('2026-12-19T12:00:00Z')
+const ago = (ms: number) => new Date(NOW - ms).toISOString()
+const MIN = 60_000, HOUR = 60 * MIN
+
+describe('what the last poll says', () => {
+  it('switched off beats everything; never polled waits; over an hour is idle', () => {
+    expect(groupBotLink({ disabled: true, lastPolledAt: ago(MIN) }, NOW)).toBe('disabled')
+    expect(groupBotLink({ disabled: false, lastPolledAt: null }, NOW)).toBe('waiting')
+    expect(groupBotLink({ disabled: false, lastPolledAt: ago(3 * MIN) }, NOW)).toBe('linked')
+    expect(groupBotLink({ disabled: false, lastPolledAt: ago(2 * HOUR) }, NOW)).toBe('idle')
+  })
+
+  it('the @ picker says nothing under a bot that came lately', () => {
+    const t = (key: string) => key
+    expect(groupBotMentionHint(t, { disabled: false, lastPolledAt: ago(3 * MIN) }, NOW)).toBeNull()
+    expect(groupBotMentionHint(t, { disabled: false, lastPolledAt: null }, NOW)).toBe('group.bots.notLinked')
+    expect(groupBotMentionHint(t, { disabled: true, lastPolledAt: null }, NOW)).toBe('group.bots.disabledLine')
+  })
+})
+
+describe('a message\'s steps for the bots it woke', () => {
+  const sent = (overrides = {}) => message({ seq: 10, is_mine: true, wakes: ['bot-1', 'agent-1'], created_at: ago(MIN), ...overrides })
+  it('waiting until the bot\'s read position passes the message, then taken; expired after the 24 hours it is kept', () => {
+    const bots = new Set(['bot-1'])
+    expect(botStepsOf(sent(), bots, { 'bot-1': 9 }, NOW)).toBe('bot-1:waiting')
+    expect(botStepsOf(sent(), bots, { 'bot-1': 10 }, NOW)).toBe('bot-1:taken')
+    expect(botStepsOf(sent({ created_at: ago(25 * HOUR) }), bots, {}, NOW)).toBe('bot-1:expired')
+  })
+  it('no steps for a message that woke no bot, an unsent one or a retracted one', () => {
+    const bots = new Set(['bot-1'])
+    expect(botStepsOf(sent({ wakes: ['agent-1'] }), bots, {}, NOW)).toBeUndefined()
+    expect(botStepsOf(sent({ seq: 0 }), bots, {}, NOW)).toBeUndefined()
+    expect(botStepsOf(sent({ retracted_at: ago(0) }), bots, {}, NOW)).toBeUndefined()
+    expect(botStepsOf(sent(), new Set(), {}, NOW)).toBeUndefined()
+  })
+})
+
+describe('what a bot receives is the group managers\' to change', () => {
+  const bot = { type: 'agent' as const, ownerUserId: 'creator' }
+  const member = { my_role: 'member', can_manage: false }, admin = { my_role: 'admin', can_manage: true }
+  it('its creator may not, a manager may; an ordinary agent stays its owner\'s', () => {
+    expect(canEditAgentListenMode(bot, 'creator', member, true)).toBe(false)
+    expect(canEditAgentListenMode(bot, 'admin-1', admin, true)).toBe(true)
+    expect(canEditAgentListenMode(bot, 'creator', member, false)).toBe(true)
+  })
+})
+
+describe('adding members lists only this group\'s removed bots, under 外部接入', () => {
+  const mine = (id: string) => contactWithProfile({ id, type: 'agent', display_name: id, owner_user_id: 'me' })
+  const model = (returning: string[]) => pickerModel({
+    contacts: [mine('agent-1'), mine('bot-here'), mine('bot-elsewhere')], currentUserId: 'me', devices: [], live: {},
+    recentChats: new Map(), now: NOW, bots: { mine: new Set(['bot-here', 'bot-elsewhere']), returning: new Set(returning) },
+  })
+  it('a removed bot of this group is its own source; a bot of another group is no candidate', () => {
+    const removed = model(['bot-here'])
+    expect(removed.agents.map((entry) => entry.contact.id)).toEqual(['agent-1', 'bot-here'])
+    expect(removed.sources.find((source) => source.kind === 'external')?.entries.map((entry) => entry.contact.id)).toEqual(['bot-here'])
+    expect(removed.sourcesOf('bot-here')).toEqual(['external'])
+    expect(removed.sources.flatMap((source) => source.kind === 'device' ? source.entries : []).map((entry) => entry.contact.id)).toEqual(['agent-1'])
+  })
+  it('no removed bot: no 外部接入 source', () => {
+    const none = model([])
+    expect(none.agents.map((entry) => entry.contact.id)).toEqual(['agent-1'])
+    expect(none.sources.some((source) => source.kind === 'external')).toBe(false)
+  })
+})
