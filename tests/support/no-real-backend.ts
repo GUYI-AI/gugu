@@ -14,10 +14,14 @@ import { afterEach, expect } from 'vitest'
 // refusal and say something else (supabase-js returns it as an `error`). A test that stubs fetch or the egress replaces
 // all of this.
 
-/** Tables stores read on their own, answered with no rows. */
+/**
+ * Tables stores read on their own, answered with no rows. Not people, conversations or messages (users, chats,
+ * messages_view): they are what a render test is about, so a test fakes them where they are read, and one that forgot
+ * is refused rather than drawn empty.
+ */
 const EMPTY_TABLES = new Set([
-  'agent_flood_adjustments', 'contact_groups', 'user_settings', 'widgets', 'users', 'agent_scheduled_tasks',
-  'active_friendships', 'chats', 'agent_model_selections', 'gugu_runtime_capability_policy', 'messages_view', 'contact_overrides',
+  'agent_flood_adjustments', 'contact_groups', 'user_settings', 'widgets', 'agent_scheduled_tasks',
+  'active_friendships', 'agent_model_selections', 'gugu_runtime_capability_policy', 'contact_overrides',
   'contact_group_members',
 ])
 /** Read-only functions that answer rows, answered with none. */
@@ -59,7 +63,8 @@ if (!current[guarded]) {
     const answer = noRows(request, url.pathname)
     if (answer) return answer
     const before = worker.files.slice(-11, -1)
-    const refused = new Error(`A unit test sent a real request to the Supabase backend: ${request.method} ${url.pathname}. `
+    const query = decodeURIComponent(url.search).slice(0, 600)
+    const refused = new Error(`A unit test sent a real request to the Supabase backend: ${request.method} ${url.pathname}${query}. `
       + 'Mock the client (or the module) that made it. '
       + `Test file: ${worker.files.at(-1)}. This worker ran before it: ${before.length ? before.join(', ') : 'nothing'}.`)
     worker.refused.push(refused)
