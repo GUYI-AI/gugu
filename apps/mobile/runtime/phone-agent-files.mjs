@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
 import { placeAttachment, sendAttachments, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { namesNoOneRefusal } from '../../../packages/core/src/cloud/recipientsRequired.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { confirmedStickerReceipt } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
@@ -133,6 +134,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
         ...(entry.caption.trim() ? { caption: entry.caption } : {}),
         ...(isSticker ? { is_sticker: true } : {}),
         ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
+        .catch((error) => { const namesNoOne = namesNoOneRefusal(error); throw namesNoOne ? new Error(namesNoOne) : error })
       due.forEach(({ messageId, entry }, index) => {
         if (messages[index]?.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
         const sticker = confirmedStickerReceipt(messages[index])
