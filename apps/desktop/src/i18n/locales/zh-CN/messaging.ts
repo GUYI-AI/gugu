@@ -75,62 +75,7 @@ export default {
     },
     "turnFailure": {
       "reply": {
-        "fiveHourQuota": {
-          "lead": "我的模型账号",
-          "cause": "五小时额度用完",
-          "tail": "了，"
-        },
-        "weeklyQuota": {
-          "lead": "我的模型账号",
-          "cause": "周限额度用完",
-          "tail": "了，"
-        },
-        "monthlyQuota": {
-          "lead": "我的模型账号",
-          "cause": "月限额度用完",
-          "tail": "了，"
-        },
-        "creditsQuota": {
-          "lead": "我的",
-          "cause": "咕咕积分用完",
-          "tail": "了，"
-        },
-        "quota": {
-          "lead": "我的模型账号",
-          "cause": "额度用完",
-          "tail": "了，"
-        },
-        "rateLimited": {
-          "lead": "我的模型账号被",
-          "cause": "限流",
-          "tail": "了，"
-        },
-        "modelUnavailable": {
-          "lead": "我用的",
-          "cause": "模型不可用",
-          "tail": "，"
-        },
-        "network": {
-          "lead": "我和模型服务的",
-          "cause": "连接断开",
-          "tail": "了，"
-        },
-        "timeout": {
-          "lead": "模型",
-          "cause": "响应超时",
-          "tail": "，"
-        },
-        "authentication": {
-          "lead": "我的模型账号",
-          "cause": "没有授权",
-          "tail": "，"
-        },
-        "one": "这条没回上，",
-        "quotaReset": "额度重置时间 {{time}}。",
-        "many": "刚才的消息没回上，",
-        "changeModel": "换个模型再发我一次。",
-        "afterRecovery": "恢复后再发我一次。",
-        "tryAgain": "再发我一次试试。",
+        "failed": "失败",
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },

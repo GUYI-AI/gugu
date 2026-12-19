@@ -75,62 +75,7 @@ export default {
     },
     "turnFailure": {
       "reply": {
-        "fiveHourQuota": {
-          "lead": "My model account has ",
-          "cause": "hit its 5-hour limit",
-          "tail": ". "
-        },
-        "weeklyQuota": {
-          "lead": "My model account has ",
-          "cause": "hit its weekly limit",
-          "tail": ". "
-        },
-        "monthlyQuota": {
-          "lead": "My model account has ",
-          "cause": "hit its monthly limit",
-          "tail": ". "
-        },
-        "creditsQuota": {
-          "lead": "I have ",
-          "cause": "run out of Gugu credits",
-          "tail": ". "
-        },
-        "quota": {
-          "lead": "My model account has ",
-          "cause": "run out of quota",
-          "tail": ". "
-        },
-        "rateLimited": {
-          "lead": "My model account is ",
-          "cause": "rate limited",
-          "tail": ". "
-        },
-        "modelUnavailable": {
-          "lead": "My ",
-          "cause": "model is unavailable",
-          "tail": ". "
-        },
-        "network": {
-          "lead": "My connection to the model service was ",
-          "cause": "interrupted",
-          "tail": ". "
-        },
-        "timeout": {
-          "lead": "The model ",
-          "cause": "timed out",
-          "tail": ". "
-        },
-        "authentication": {
-          "lead": "My model account is ",
-          "cause": "not authorized",
-          "tail": ". "
-        },
-        "one": "I couldn’t reply to this message. ",
-        "many": "I couldn’t reply to the recent messages. ",
-        "changeModel": "Switch models and send it to me again.",
-        "afterRecovery": "Send it to me again after it recovers.",
-        "tryAgain": "Try sending it to me again.",
-        "quotaReset": "Quota resets at {{time}}.",
+        "failed": "Failed",
         "openSession": "Open session",
         "sessionUnavailable": "This Agent’s session could not be found."
       },

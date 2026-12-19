@@ -38,8 +38,8 @@ import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
-import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { isReplyFailure, replyFailureResetLine, turnFailureError } from '../../shared/replyFailure'
+import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { turnFailureError } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
@@ -383,28 +383,18 @@ export function failureAnswersSender(reason: AgentFailureReason): boolean {
 }
 
 /**
- * The failure row's content: what agents and clients that cannot read the reason see. Fixed English, so an agent reads the
- * same words whatever the viewers' language; a client that reads the reason (`systemNotice.ts`) says it in its own language.
- * Retained admission gaps use a Chinese pending notice rather than a terminal failure.
+ * The failure row's content: the error as the failing side wrote it (owner 12-17: the error is what it is), through the one
+ * error gate. Gugu's own words only where Gugu is the one saying it: a batch it holds or could not hand over, or a failure
+ * that came with no text at all. Retained admission gaps use a Chinese pending notice rather than a terminal failure.
  */
-const FAILURE_CONTENT: Record<AgentFailureReason, string> = {
-  fiveHourQuota: '5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.',
-  creditsQuota: 'Out of Gugu credits for this model. Top up or switch models, then retry.',
-  weeklyQuota: 'Weekly usage limit reached for this model account. Switch models or wait for the limit to reset.',
-  monthlyQuota: 'Monthly usage limit reached for this model account. Switch models or wait for the limit to reset.',
-  quota: 'This model account has reached its usage limit. Switch models or top up, then retry.',
-  rateLimited: 'Too many requests to this model. Please try again shortly.',
-  modelUnavailable: 'The current model is not available or is at capacity. Resend later, or switch models and resend.',
-  authentication: 'The model service refused authorization for this reply.',
-  network: 'The connection to the model service was interrupted; this reply could not be completed.',
-  timeout: 'The model service did not respond in time; this reply could not be completed.',
-  generic: 'This reply could not be completed. Please try again later.',
+const GUGU_CONTENT: Partial<Record<AgentFailureReason, string>> = {
   notAdmitted: '消息已保留，助理就绪后回复。',
   deliveryRejected: 'This message did not reach the assistant and will not be resent automatically.',
   outcomeUnknown: 'Failed to send this message.',
   undelivered: 'Not delivered yet: no running Gugu instance on this device holds this agent. The message stays unread until that instance is open.',
   appUnavailable: 'Not delivered: this came from an App that cannot run where this agent lives.',
 }
+const NO_TEXT = 'This reply could not be completed. Please try again later.'
 
 /**
  * The notice row's message id. Message ids are UUIDs everywhere a message is addressed (typed `msg:` ids, conversation
@@ -418,9 +408,7 @@ function disclosureMessageId(key: string): string {
 }
 
 function disclosureText(reason: AgentFailureReason, error: string | undefined): string {
-  if (!isReplyFailure(reason)) return turnFailureError(error) ?? FAILURE_CONTENT[reason]
-  const reset = agentQuotaResetAt(reason, error ?? '')
-  return FAILURE_CONTENT[reason] + (reset !== undefined ? replyFailureResetLine(reset) : '')
+  return turnFailureError(error) ?? GUGU_CONTENT[reason] ?? NO_TEXT
 }
 
 /**
@@ -428,8 +416,7 @@ function disclosureText(reason: AgentFailureReason, error: string | undefined): 
  * id, text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
  * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
  * each failed batch answers its own askers, so a person who asks three times gets three answers.
- * A classified reason (`isReplyFailure`) says its fixed text, with the quota's reset time when the error names one. Any
- * other reason says the raw error, through the one error gate (`turnFailureError`), or its fixed text when there is none.
+ * It says the raw error, through the one error gate (`turnFailureError`); the reason in its marker only picks an action.
  */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)

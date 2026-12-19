@@ -13,7 +13,6 @@ import { getSessionLocaleSnapshot, subscribeSessionLocale, translateSessionMessa
 import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSummariesBridge';
 import { chatDisplayName } from './chat-name';
 import { chatActor } from './actor-identity';
-import { billingLinksAvailable } from '@/lib/appLinks';
 import { scaledTextPx } from '@/mobile/textScale';
 import { messageForUser } from '@/lib/userFacingError';
 
@@ -71,9 +70,7 @@ export function createSessionChatContext(phone = window.__guguFontScale !== unde
     locale: () => getSessionLocaleSnapshot().resolvedLocale,
     config: sessionChatConfig(phone),
     mentionProvider: chatMentionProvider,
-    translator: (key, values) => translateSessionMessage(
-      key === 'transcript.creditsExhausted' && !billingLinksAvailable()
-        ? 'transcript.creditsExhaustedReadonly' : key, values),
+    translator: (key, values) => translateSessionMessage(key, values),
     subscribeTranslator: subscribeSessionLocale,
     // A held message's failure is the host's own words (`InsertDelivery.failure`): said as every send failure is.
     deliveryFailure: (failure) => messageForUser(failure),

@@ -55,7 +55,7 @@
 import type { MeasureCtx } from '@session-chat/core/define';
 import { measureSoftWrap } from '@session-chat/core/measure/soft-wrap';
 import { readableLabel, rowTranslator, wrappedRowHeight } from '../readable-label';
-import { CreditExhaustionRow, creditExhaustionLayout, isCreditExhaustion } from './credit-exhaustion';
+import { isCreditExhaustion } from '@gugu/session-core/session-record/team-credits';
 import { ROW_H } from '@session-chat/components/engine/row-metrics';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { IconRestorePrompt } from '@session-chat/components/primitives/icons';
@@ -116,13 +116,9 @@ function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): 
   switch (outcome.kind) {
     case 'error':
       if (outcome.phoneInterruption) return null;
-      // #6264 因为这家的登录不能用了才失败的那一轮:原因直说「需要登录」(失效与从没登录过都是它,下面那一行再分),
-      // ❌ 笼统的「回合未能完成」。
-      // 「重新登录」那段字在消息列表末尾的条件行里(登上之后那一行自己消失),不挤进这条 32px 的 lane。
-      if (outcome.signInRequired) return translate('transcript.reasonSignInRequired');
-      // #7103 上游自己说了的(网关回给 codex 的那一句):直接说它,❌ 笼统的「回合未能完成」。原文照旧在详情里。
-      if (outcome.said) return outcome.said;
-      return outcome.reason ? translate(ERROR_REASON_KEY[outcome.reason]) : null;
+      // The failing side's own words, never reworded: what the provider said (#7103), else the error as it came. Only a
+      // failure that came with no words says which step failed. 「重新登录」 is the condition row at the end of the list.
+      return outcome.said || outcome.detail?.trim() || (outcome.reason ? translate(ERROR_REASON_KEY[outcome.reason]) : null);
     default:
       return null;
   }
@@ -186,6 +182,11 @@ function hasRestorablePrompt(data: TurnOutcomeItem, hasRefusalAction: boolean): 
     && !(data.outcome.kind === 'error' && data.outcome.reason === 'send_failed');
 }
 
+/** Gugu credits ran out: the gateway's refusal is the row's text; the way on is topping up. */
+function topUp(outcome: TranscriptTurnOutcome, commands: ChatCommands | undefined) {
+  return isCreditExhaustion(outcome) ? commands?.onRechargeCredits ?? null : null;
+}
+
 function phoneRetry(outcome: TranscriptTurnOutcome, commands: ChatCommands | undefined) {
   if (outcome.kind !== 'error' || !commands) return null;
   const target = outcome.phoneInterruption, go = commands.onRetryPhoneSession;
@@ -197,6 +198,7 @@ function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTr
   const actions: number[] = [];
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
+  if (topUp(outcome, commands)) actions.push(actionWidth(t('transcript.rechargeCredits')));
   if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
   else if (hasRestorablePrompt(data, refusalLabel !== undefined) && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
@@ -247,7 +249,6 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
   vars: { rowH: ROW_H },
 
   measure(data, ctx) {
-    if (isCreditExhaustion(data.outcome)) return creditExhaustionLayout(ctx, ctx.commands, data.outcome).height;
     if (data.outcome.kind === 'cancelled') return STOPPED_LINE_H;
     return outcomeLaneLayout(data, ctx).height;
   },
@@ -298,7 +299,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
         <div data-slot="turn-outcome-stopped" role="status" class={outcomeStoppedLine}>{translate('transcript.youStopped')}</div>
       </div>
     );
-    return <Show when={isCreditExhaustion(props.data.outcome)} fallback={props.data.outcome.kind === 'cancelled' ? stoppedLine() : (
+    return props.data.outcome.kind === 'cancelled' ? stoppedLine() : (
       <div
         data-slot="turn-outcome"
         data-outcome={props.data.outcome.kind}
@@ -372,6 +373,10 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
               </button>
             )}
           </Show>
+          <Show when={topUp(props.data.outcome, commands())}>
+            {(recharge) => <button type="button" data-slot="credit-recharge" class={outcomeActionPrimary}
+              onClick={() => recharge()()}>{translate('transcript.rechargeCredits')}</button>}
+          </Show>
           <Show when={retryablePhone()}>
             {(target) => <button type="button" data-slot="turn-outcome-phone-retry" class={outcomeActionPrimary}
               disabled={retryingJob() === target().jobId}
@@ -440,6 +445,6 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
           </Show>
         </div>
       </div>
-    )}><CreditExhaustionRow outcome={props.data.outcome} ctx={() => props.ctx.measureCtx!()} /></Show>;
+    );
   },
 });
