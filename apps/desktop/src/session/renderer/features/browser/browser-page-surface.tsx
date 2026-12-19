@@ -13,7 +13,8 @@ import { createStandaloneSurfaceState, mountStandaloneBrowserSurface } from './s
 export function BrowserPageSurface({ browserId, partition, initialUrl, visible, covered, onHandle, onAttention }: {
   browserId: string; partition: string; initialUrl: string; visible: boolean; covered?: boolean;
   onHandle(handle: BrowserPageHandle | null): void;
-  /** True while the surface shows something the person must see or answer (install, timeout, error); a cover steps aside. */
+  /** True while the surface shows something the person must see or answer (timeout, error, crash); a cover steps aside.
+   * Not for the Chrome install prompt: the start page needs no Chrome, so it stays until the person opens a web page. */
   onAttention?(needed: boolean): void;
 }) {
   const [generation, retry] = useReducer(value => value + 1, 0);
@@ -28,7 +29,7 @@ export function BrowserPageSurface({ browserId, partition, initialUrl, visible, 
   const changes = useMemo(() => createStandaloneSurfaceState(), [browserId, partition, generation]);
   const view = useSelect(changes, value => value);
   const { translate } = useSessionMessages();
-  const attention = view.timedOut || !!view.install || view.error != null || !!view.crashed;
+  const attention = view.timedOut || view.error != null || !!view.crashed;
   // Open the page again through the same mount as a new tab, at the address it was at.
   const reopen = () => { if (view.crashed) initial.current = view.crashed.url; retry(); };
   const onAttentionRef = useRef(onAttention);
