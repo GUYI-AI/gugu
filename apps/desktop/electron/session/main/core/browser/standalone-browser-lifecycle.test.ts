@@ -134,6 +134,27 @@ describe('Standalone page projection over the real pipe adapter', () => {
     }
   });
 
+  it('keeps only the newest picture while a viewer has not acknowledged the one it was sent', async () => {
+    const f = await projected();
+    try {
+      await turn();
+      f.paint('b2xk');
+      await turn();
+      for (const data of ['MQ==', 'Mg==', 'Mw==']) f.paint(data);
+      await turn();
+      // Chrome is acknowledged frame by frame and keeps painting; the late viewer is sent nothing more yet.
+      expect(f.sent('Page.screencastFrameAck')).toHaveLength(4);
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
+      const first = f.frames[0]!;
+      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'Mw==']);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
+    }
+  });
+
   it('paints the page again after a navigation, and the previous screencast\'s frames stay unpublished', async () => {
     let holdStop = false;
     let heldStop: Command | undefined;
