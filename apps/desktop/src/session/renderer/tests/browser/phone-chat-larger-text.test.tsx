@@ -9,7 +9,7 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { writeDevicePreferences } from '@/lib/devicePreferences'
 import { ThemeProvider } from '@/store/theme'
 import { createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -64,7 +64,15 @@ it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut 
   await userEvent.keyboard('@')
   await userEvent.click(page.getByRole('option').first())
   await until('who is notified', () => !!of('.composer-notification-label'))
-  expect(of('.composer-notification').getBoundingClientRect().width).toBe(of('[data-phone-capsule]').getBoundingClientRect().width)
+  // The capsule sits in the key row, between the editor key and the microphone; the composer grows no row above the text.
+  await untilStable('the card settles at its height', () => of('[data-slot="composer-bar"]').getBoundingClientRect().height)
+  const notice = of('.composer-notification').getBoundingClientRect(), bar = of('[data-slot="composer-bar"]').getBoundingClientRect()
+  const keys = of('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect(), text = of('[contenteditable]').getBoundingClientRect()
+  expect(notice.top).toBeGreaterThanOrEqual(text.bottom)
+  expect(notice.bottom).toBeLessThanOrEqual(bar.bottom)
+  expect(notice.left).toBeGreaterThanOrEqual(bar.left)
+  expect(notice.right).toBeLessThanOrEqual(keys.left)
+  if (scale <= 1.25) expect(notice.height).toBe(24)
   if (scale <= 1.25) expect(of('.composer-notification-label').scrollWidth).toBeLessThanOrEqual(of('.composer-notification-label').clientWidth)
 })
 

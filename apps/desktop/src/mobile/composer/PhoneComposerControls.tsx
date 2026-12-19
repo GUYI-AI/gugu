@@ -16,10 +16,15 @@ const DraftKeys = createContext<ReactNode>(null)
 /** A DM has no room or session controls, so it only needs the draft keys. */
 export function PhoneComposerActions({ controls, children }: { controls: ReactNode; children: ReactNode }) {
   return controls ? <DraftKeys.Provider value={children}>{controls}</DraftKeys.Provider>
-    : <PhoneComposerControlRow>{children}</PhoneComposerControlRow>
+    : <PhoneComposerControlRow hideWithKeyboard>{children}</PhoneComposerControlRow>
 }
 
-export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
+/**
+ * The phone composer's row of keys under the draft, 32px high. A chat (`hideWithKeyboard`) puts it away while the native
+ * keyboard is up, so the input area plus the keyboard stays within 5/9 of the screen; it comes back, with the draft as it
+ * was, once the keyboard goes. Agent and task composers keep it: their model, device and permission are read while typing.
+ */
+export function PhoneComposerControlRow({ children, conversationKey, hideWithKeyboard = false }: { children: ReactNode; conversationKey?: string; hideWithKeyboard?: boolean }) {
   const draftKeys = useContext(DraftKeys)
   const row = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(false)
@@ -37,9 +42,27 @@ export function PhoneComposerControlRow({ children, conversationKey }: { childre
     sync()
     return () => { observer.disconnect(); composer?.removeAttribute('data-phone-menu-row') }
   }, [conversationKey])
-  return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty}>
+  // Away only while the native keyboard is up for the draft: the keyboard's own report (Android IME visibility), so a
+  // hardware keyboard leaves the row; and the draft's focus, so a menu's search field keeps the row its menu grows from.
+  const keyboardUp = useContext(PhoneViewportContext)?.keyboardVisible === true
+  const drafting = useDraftFocus(hideWithKeyboard)
+  return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty || hideWithKeyboard && keyboardUp && drafting}>
     <div key={conversationKey} ref={row} className="gg-phone-composer-controls-items">{children}{draftKeys}</div>
   </div>
+}
+
+/** Whether a composer's draft has focus, followed only where it matters. */
+function useDraftFocus(follow: boolean) {
+  const [drafting, setDrafting] = useState(false)
+  useLayoutEffect(() => {
+    if (!follow) return
+    const sync = () => setDrafting(!!document.activeElement?.closest('[data-slot="composer-input"]'))
+    sync()
+    document.addEventListener('focusin', sync)
+    document.addEventListener('focusout', sync)
+    return () => { document.removeEventListener('focusin', sync); document.removeEventListener('focusout', sync) }
+  }, [follow])
+  return drafting
 }
 
 /**

@@ -8,23 +8,31 @@ import { useAttachmentObjectUrl } from '@/lib/attachmentBytes'
 import { IconButton } from '../ui/IconButton'
 import type { ChatMessageComposerProps } from './chatComposerModels'
 import { FileStorageNotice } from './FileStorageNotice'
+import { OneLineQuote } from './OneLineQuote'
 import { useChatStore } from '../../store/chatContext'
 import { shownMemberName } from '../../lib/memberFallbackName'
 
-export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper }: ChatMessageComposerProps) {
+export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & {
+  /** On a phone the reply is one 28px line (OneLineQuote `bar`), so the input area plus the keyboard stays within 5/9 of the screen. */
+  phone?: boolean
+}) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   // The band shows a removed sender marked (#4028); the draft keeps the bare name, which an excerpt quote sends as text.
   const quotedRemovedAt = quoteContent?.source?.sender_user_id ? identitiesById[quoteContent.source.sender_user_id]?.removed_at : null
+  const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(quoteContent.senderName, quotedRemovedAt) }
   return <>
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
     {/* 回复和悄悄话是同一种卡,浮在消息流上,底只给卡自己(owner 10-25)。 */}
-    {(whisperTarget || quoteContent) && <ComposerContextRow>
+    {(whisperTarget || quote && !phone) && <ComposerContextRow>
       {whisperTarget && <ComposerContextCard className="shrink-0" lead={<EyeOff size={16} className="shrink-0 text-[var(--text-secondary)]" />}
         title={t('composer.whisperTo', { name: whisperTarget.displayName })} titleClassName="text-[var(--fg)]"
         detail={t('composer.whisperOnlyYouTwo')} closeLabel={t('composer.exitWhisper')} onClose={onExitWhisper} />}
-      {quoteContent && <MessageQuotePreview quote={{ ...quoteContent, senderName: shownMemberName(quoteContent.senderName, quotedRemovedAt) }} onClear={onQuoteConsumed} />}
+      {quote && !phone && <MessageQuotePreview quote={quote} onClear={onQuoteConsumed} />}
     </ComposerContextRow>}
+    {quote && phone && <OneLineQuote variant="bar" className="mb-1" testId="phone-composer-quote" sender={quote.senderName}
+      text={displayAgentReferences(quote.content, (_id, label) => `@${label}`)}
+      end={onQuoteConsumed && <IconButton size="sm" aria-label={t('composer.cancelQuote')} title={t('composer.cancelQuote')} onClick={onQuoteConsumed}><X /></IconButton>} />}
   </>
 }
 

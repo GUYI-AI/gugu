@@ -58,9 +58,9 @@
 
 [data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
 
-/* Android U13: the group composer ends 8px above the screen, or on a larger gesture safe area, and on the
+/* Android U13: a group's or a topic's composer ends 8px above the screen, or on a larger gesture safe area, and on the
    keyboard (@@@phone-keyboard-inset) while it is up. The expanded editor and the picker floor read the same gutter. */
-:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock {
+:root[data-native-android] [data-phone-room-chat] .gg-phone-chat-dock {
   --gg-phone-dock-gutter: max(0px, calc(8px - env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px)));
 }
-:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock:not([data-phone-composer-flow]) > :last-child { padding-bottom: var(--gg-phone-dock-gutter); }
+:root[data-native-android] [data-phone-room-chat] .gg-phone-chat-dock:not([data-phone-composer-flow]) > :last-child { padding-bottom: var(--gg-phone-dock-gutter); }

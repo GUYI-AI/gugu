@@ -122,25 +122,36 @@ it('opening a long menu leaves its search field alone until it is tapped, and th
 const drawer = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')
 const edges = () => { const box = drawer()!.getBoundingClientRect(); return [box.left, box.top, box.right, box.bottom] }
 
-it.each(['topics', 'agents'] as const)('the %s drawer stands on the keyboard and keeps its box through a whole search', async which => {
+it.each(['topics', 'agents'] as const)('the %s drawer opens with the keyboard down, then stands on it and keeps its box through a whole search', async which => {
   await mount()
   const editor = harness!.container.querySelector<HTMLElement>('[contenteditable]')!
   editor.focus()
-  await act(() => setKeyboard(true))
+  // A chat's key row is away while the keyboard is up (hideWithKeyboard): the drawer opens from it with the keyboard down.
   await page.getByTestId(`phone-room-${which}`).click()
   await until('the drawer', () => !!drawer())
   await waitForEntranceSettled(drawer()!)
-  const open = edges()
-  // 12px from the sides, its bottom 8px over the keyboard's top, half the page high: under the keyboard nothing.
-  expect(open).toEqual([12, 844 - KEYBOARD - 8 - 422, 390 - 12, 844 - KEYBOARD - 8])
+  // 12px from the sides, its bottom 8px over the bottom of the page, half the page high.
+  expect(edges()).toEqual([12, 844 - 8 - 422, 390 - 12, 844 - 8])
   const field = drawer()!.querySelector<HTMLInputElement>('.gg-menu-search input')
   // Opening it does not raise the keyboard: the search field has the focus only once it is tapped.
   expect(document.activeElement).not.toBe(field)
-  if (which === 'topics') { expect(field).toBeNull(); return }
+  if (which === 'topics') {
+    // No search here; a keyboard that comes up all the same finds the drawer standing on it.
+    expect(field).toBeNull()
+    await act(() => setKeyboard(true))
+    await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+    expect(edges()).toEqual([12, 844 - KEYBOARD - 8 - 422, 390 - 12, 844 - KEYBOARD - 8])
+    return
+  }
   const steps: Record<string, number[]> = {}
   const step = async (name: string) => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); steps[name] = edges() }
+  // Tapping the search raises the keyboard: the drawer stands on it and keeps that box through the whole search, under
+  // the keyboard nothing. (The key row steps aside only for the draft's keyboard.)
   await userEvent.click(field!)
+  await act(() => setKeyboard(true))
   await step('search')
+  const open = steps.search!
+  expect(open).toEqual([12, 844 - KEYBOARD - 8 - 422, 390 - 12, 844 - KEYBOARD - 8])
   const word = '智能体 13'
   await userEvent.keyboard(word)
   await until('one agent is left', () => drawer()!.querySelectorAll('[data-testid="phone-room-agent"]').length === 1)

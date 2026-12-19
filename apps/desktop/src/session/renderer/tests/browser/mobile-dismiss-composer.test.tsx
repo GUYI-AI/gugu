@@ -367,7 +367,7 @@ it.each([
     await traySettled(root)
     expectEdgeToEdgePanel(root, sharedPanel(root)!)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
-    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([44, 40])
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([44, 32])
     const hit = trigger.getBoundingClientRect()
     for (const y of [hit.top + 1.5, hit.top + hit.height / 2, hit.bottom - 1.5]) {
       expect(trigger.contains(document.elementFromPoint(hit.left + hit.width / 2, y)), 'keyboard hit span').toBe(true)

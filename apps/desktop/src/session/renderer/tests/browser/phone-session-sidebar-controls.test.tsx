@@ -213,7 +213,7 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
   expect([style.paddingLeft,style.paddingRight]).toEqual(['0px','0px'])
   const gap = (items.getBoundingClientRect().width - buttons.length * 44) / (buttons.length + 1)
   expect(box.left - items.getBoundingClientRect().left).toBeCloseTo(gap * (index + 1) + index * 44, 1)
-  expect([box.width,box.height]).toEqual([44,40])
+  expect([box.width,box.height]).toEqual([44,32])
   const icon=icons[0]!.getBoundingClientRect()
   expect(icon.left + icon.width / 2).toBeCloseTo(box.left + box.width / 2, 1)
  }
@@ -273,7 +273,7 @@ it.each(['room-task', 'solo'])('%s: the shared row stays visible below the draft
  expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
  editor.focus()
  expect(row.hidden).toBe(false)
- expect(row.getBoundingClientRect().height).toBe(40)
+ expect(row.getBoundingClientRect().height).toBe(32)
  expect(input.getBoundingClientRect().top).toBe(top)
  editor.blur()
  await until('existing controls return',()=>!row.hasAttribute('hidden'))

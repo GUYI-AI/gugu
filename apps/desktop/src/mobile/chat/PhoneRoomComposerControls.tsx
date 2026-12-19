@@ -68,7 +68,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
     if (topic && id !== current?.chatId) onPick(topic)
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
-    <PhoneComposerControlRow>
+    <PhoneComposerControlRow hideWithKeyboard>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} icon={<PhoneTopicsGlyph />} menuExpanded={view === 'topics'} active={!!current} mark={roomTopicsMark(chatId, rows, chats)} testId="phone-room-topics" />}>
         {topicRead?.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('common.loadFailed', { ns: 'contacts' })}</span><Button variant="ghost" size="sm" onClick={topicRead.retry}>{t('retry')}</Button></MenuRow>
