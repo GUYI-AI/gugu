@@ -35,7 +35,9 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
   const target = msg.reply_to_message_id
   const loaded = useContext(MessageQuoteSourceContext).get(target ?? '')
   const source = loaded && loaded.chat_id === msg.chat_id ? loaded : undefined
-  // A retracted original reads as gone, as the preview of one not loaded does: the same line before and after loading it.
+  // A retracted original reads as gone once loaded. Before it loads the line comes from the server's reply preview,
+  // which carries no words for it only after migration 20261219143000_close_message_retraction (that turns retracted
+  // rows into deleted ones, which the preview skips); the same line before and after loading depends on it.
   const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content, gone: !!source?.retracted_at },
     noticeText ?? partialQuotedContent(msg)?.quoteText)
   return <OneLineQuote variant="inline" mine={msg.is_mine} testId="message-reply-quote"

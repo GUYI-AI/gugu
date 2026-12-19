@@ -128,7 +128,8 @@ it.each([
 
 it('a retracted original reads as gone, the same before it is loaded and after, and pressing the line still goes there', async () => {
   const gone = 'Message no longer available'
-  // Not loaded: the reply's preview of a retracted original has no words.
+  // Not loaded: the reply's preview of a retracted original has no words, which the server guarantees only after
+  // migration 20261219143000_close_message_retraction (retracted rows become deleted ones, and the preview skips them).
   let v = await mount(true, false, 'question', false, null)
   expect(v.quote!.querySelector('.gg-one-line-quote-words')!.textContent, 'before it is loaded').toBe(gone)
   harness.cleanup()
