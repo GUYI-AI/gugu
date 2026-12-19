@@ -195,6 +195,52 @@ describe('Realtime dictation', () => {
     expect(f.append).toHaveBeenCalledExactlyOnceWith(['未完，补上。', '后。'])
     expect(f.failure).not.toHaveBeenCalled()
   })
+  it.each(['stopped', 'spoken over'])('takes a last word too short for a preview of its own from its file if nobody heard it live (%s)', async how => {
+    const f = fixture(); const s = await ready(f)
+    sentence(f, s, 'one'); complete(s, 'one', '一二三四五六。'); f.files[0].answer('一二三四五六。'); await settle()
+    const word = speech(0x33, 4800)
+    if (how === 'spoken over') { f.client.audio(word); delta(s, 'two', '好') }
+    s.onclose?.({ code: 1006 })
+    if (how === 'stopped') f.client.audio(word)
+    const done = f.client.finish(); await settle()
+    expect(f.files).toHaveLength(2)
+    expect(f.files[1].audio.subarray(0, word.length).equals(Buffer.from(word))).toBe(true)
+    expect(f.append).not.toHaveBeenCalled()
+    f.files[1].answer('好的。'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(['一二三四五六。', '好的。'])
+  })
+  it('asks the user to retry, instead of dropping a last short word without a trace, when its file fails too', async () => {
+    const f = fixture(); const s = await ready(f)
+    sentence(f, s, 'one'); complete(s, 'one', '一二三四五六。'); f.files[0].answer('一二三四五六。'); await settle()
+    s.onclose?.({ code: 1006 }); f.client.audio(speech(0x33, 4800))
+    const done = f.client.finish(); await settle()
+    f.files[1]?.fail(); await settle(); f.files[2]?.fail(); await done
+    expect(f.failure).toHaveBeenCalledExactlyOnceWith('incomplete')
+    expect(f.append).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['barely begun', 4800, ['一二三四五六。', '七八九十甲乙丙', '丁']],
+    ['well under way', 14400, ['一二三四五六。', '七', '八九十甲乙丙', '丁']],
+  ])('previews what follows a reconnection in its own segment, after one that had %s', async (_, spoken, preview) => {
+    const f = fixture(); const s = await ready(f)
+    sentence(f, s, 'one'); complete(s, 'one', '一二三四五六。'); f.files[0].answer('一二三四五六。'); await settle()
+    f.client.audio(speech(0x33, spoken)); delta(s, 'two', '七')
+    s.onclose?.({ code: 1006 })
+    f.client.reconnectNow(); await drain()
+    const again = f.sockets[1]; again.onopen?.(); again.event('session.updated')
+    delta(s, 'two', '迟'); complete(s, 'two', '迟到')
+    // Only a connection that hears the cut word again writes it again.
+    if (appended(again).length) delta(again, 'three', '七')
+    sentence(f, again, 'three', '八九十甲乙丙')
+    f.client.audio(second()); delta(again, 'four', '丁')
+    expect(f.partial).toHaveBeenLastCalledWith(preview)
+    const done = f.client.finish()
+    expect(Buffer.concat(f.files.map(file => file.audio)).equals(Buffer.concat([appended(s).subarray(0, f.files[0].audio.length),
+      ...spoken === 4800 ? [] : [speech(0x33, spoken)], appended(again)]))).toBe(true)
+    for (const [index, file] of f.files.entries()) file.answer(preview[index] + '。')
+    await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith([preview[0], ...preview.slice(1).map(text => text + '。')])
+  })
   it('keeps the preview when an upload fails, and asks for it again on Stop only if the live text has a hole', async () => {
     const f = fixture(); const s = await ready(f)
     sentence(f, s, 'one'); complete(s, 'one', '一二三四五六。')

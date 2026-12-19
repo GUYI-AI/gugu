@@ -257,7 +257,8 @@ export class RealtimeTranscription {
     this.upload(segment)
   }
   private upload(segment: Segment) {
-    if (segment.uploading || segment.file !== undefined || segment.speech < MIN_SPEECH_BYTES) return
+    // A click needs no file. A sound just as short that the live model did not hear may have been a word.
+    if (segment.uploading || segment.file !== undefined || segment.speech < (segment.missed ? 1 : MIN_SPEECH_BYTES)) return
     segment.uploading = true
     segment.attempts++
     const { signal } = this.uploads
@@ -302,7 +303,7 @@ export class RealtimeTranscription {
     // A quiet tail after the last cut holds no words to wait for.
     if (!speech || file !== undefined && this.text(segment) === file) return true
     if (!finished) return false
-    return file !== undefined || speech < MIN_SPEECH_BYTES || !missed && !unexpectedScript(live, this.deps.language)
+    return file !== undefined || !missed && (speech < MIN_SPEECH_BYTES || !unexpectedScript(live, this.deps.language))
   }
   /** After Stop, each segment takes whichever complete text arrives first, so waiting for the file never adds time. */
   private settle() {
@@ -435,9 +436,14 @@ export class RealtimeTranscription {
     clearTimeout(this.responseTimer)
     this.ready = true
     this.checkOffline()
-    // Bursting an old recording into a fresh connection can return a successful
-    // but truncated transcript. Preview from a new segment, with fresh samples only.
-    if (this.spoken?.finished && this.spoken.speech >= MIN_SPEECH_BYTES) this.seal(this.spoken)
+    const cut = this.spoken
+    if (cut?.finished) {
+      // Bursting an old recording into a fresh connection can return a successful
+      // but truncated transcript. Preview from a new segment, with fresh samples only.
+      if (cut.speech >= MIN_SPEECH_BYTES) this.seal(cut)
+      // Hardly begun, so the new connection hears it whole. Otherwise the rest of it would have no preview.
+      else Object.assign(cut, { sent: 0, item: undefined, live: '', unheard: 0, missed: false, finished: false })
+    }
     this.publish(); this.pump()
   }
   /** Items start and are committed in order, so an unknown one belongs to the first segment without one. */
