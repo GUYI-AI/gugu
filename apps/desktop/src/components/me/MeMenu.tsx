@@ -236,7 +236,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
             the menu's line — who I am and my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}
         <Popover.Popup className={cn(menuSurfaceClassName, 'w-[280px] max-w-[calc(100vw-16px)]')} data-testid="me-menu">
           <div className="gg-me-who">
-            {face(36)}
+            {face(40)}
             <div className="min-w-0">
               <div className="gg-me-name">{name}</div>
               {billing && <div className="gg-me-credits">
@@ -248,19 +248,19 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
               {billing && team?.note && <div className="gg-me-credits">{team.note}</div>}
             </div>
           </div>
-          {billing && <MeRow icon={<Gauge size={20} />} label={t('shell.usageMenu')} keyHint={<ChevronRight size={14} />} testId="sidebar-usage"
+          {billing && <MeRow icon={<Gauge size={22} />} label={t('shell.usageMenu')} keyHint={<ChevronRight size={14} />} testId="sidebar-usage"
             onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
           <div className={menuSeparatorClassName} role="separator" />
-          {team && <MeRow icon={<Users size={20} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
-          <MeRow icon={<UserRound size={20} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
+          {team && <MeRow icon={<Users size={22} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
+          <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
             testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
           <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
             testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
           <MeApps showSessions={showSessions} close={close} />
           <div className={menuSeparatorClassName} role="separator" />
-          {feedback && <MeRow icon={<MessageSquare size={20} />} label={t('shell.feedback')}
+          {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedback')}
             onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
-          <MeRow icon={<Settings size={20} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
+          <MeRow icon={<Settings size={22} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
             testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>

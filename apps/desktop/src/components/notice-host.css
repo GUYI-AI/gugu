@@ -193,3 +193,7 @@
   font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 }
+/* The desktop bell keeps its size and shows more lines (shuxue 12-19): 28px leads, 13/18 text, 6px above and below. */
+[data-notification-popover] .gg-list-row { padding-block: 6px; }
+[data-notification-popover] :is(.gg-list-row-title, .gg-list-row-subtitle) { font-size: calc(13px * var(--text-scale, 1)); line-height: calc(18px * var(--text-scale, 1)); }
+[data-notification-popover] .gg-list-row-subtitle { min-height: calc(18px * var(--text-scale, 1)); }
