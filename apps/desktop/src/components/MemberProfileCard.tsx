@@ -466,7 +466,7 @@ function profileListenMode(
       <div className="flex h-8 items-center gap-3">
         <div className={profileListenLabelClass}>{bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}</div>
         {/* A bot's 收到什么 is said, not switched, on its card: whoever may change it does so on its settings page. */}
-        {bot ? <span data-profile-bot-receives={member.id}>{rosterUnknown ? <Unknown /> : t(listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive', { ns: 'messaging' })}</span> : (
+        {bot ? <span className="ml-auto text-sm text-[var(--muted-fg)]" data-profile-bot-receives={member.id}>{rosterUnknown ? <Unknown /> : t(listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive', { ns: 'messaging' })}</span> : (
         <div className={profileListenSegmentClass} role="group" aria-label={listenHeading}>
           {rosterUnknown ? <Unknown /> : LISTEN_MODES.map((mode) => (
             <Hint key={mode} label={t(`group.memberList.listen.${mode}Hint`, { ns: 'messaging' })} side="top">

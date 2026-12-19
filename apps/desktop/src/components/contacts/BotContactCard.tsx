@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Settings } from '@/lib/icons'
-import { metadataSeparator } from '@/i18n/format'
 import { openLinkTarget } from '@/lib/guguLinks'
 import { groupBotPollLine, type MyBot } from '@/lib/groups/groupBots'
 import { openInfoTab } from '@/session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -31,9 +30,9 @@ export function BotContactCard({ contact, bot }: { contact: ContactUser; bot: My
         <span className="min-w-0 truncate">{contact.display_name}</span>
         <Chip appearance="filled" className="shrink-0">{t('message.botTag')}</Chip>
       </div>
-      <div className={styles.statusBase}>{[t('group.bots.external'), bot.origin].filter(Boolean).join(metadataSeparator())}</div>
+      <div className={styles.statusBase}>{[t('group.bots.external'), bot.origin].filter(Boolean).join(' · ')}</div>
       <div className={styles.statusBase} data-testid="bot-contact-poll">{groupBotPollLine(t, bot, Date.now())}</div>
-      {groupName ? <div className={styles.statusBase}>{t('group.bots.inGroup')}{metadataSeparator()}{groupName}</div> : null}
+      {groupName ? <div className={styles.statusBase}><span>{t('group.bots.inGroup')}</span><span className="text-[var(--fg)]">{groupName}</span></div> : null}
       <div className={styles.actions}>
         <ProfileCardAction icon={Settings} label={t('group.bots.settings')} testId="bot-contact-settings" onClick={openSettings} />
       </div>

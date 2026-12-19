@@ -374,7 +374,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   const { tone, label } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = displayName(contact)
   const marked = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
-  const nameText = bot?.origin ? <>{marked}{metadataSeparator()}{bot.origin}</> : marked
+  const nameText = bot?.origin ? <>{marked}{' · '}{bot.origin}</> : marked
   const hint = () => note
     ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
     ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)

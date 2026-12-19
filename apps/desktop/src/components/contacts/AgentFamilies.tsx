@@ -6,7 +6,6 @@ import { useAgentDisplayStatus } from '@/hooks/useAgentDisplayStatus'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
 import { displayName } from '@/lib/contactsListSort'
 import { cn } from '@/lib/cn'
-import { metadataSeparator } from '@/i18n/format'
 import { useMyBot } from '../chat/useGroupBots'
 import { Avatar } from '../Avatar'
 import { useShownAgentContactStatus } from '../contactAgentTone'
@@ -84,7 +83,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
   const origin = useMyBot(contact.id)?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
-  const shown = origin ? `${name}${metadataSeparator()}${origin}` : name
+  const shown = origin ? `${name} · ${origin}` : name
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   return (
     <div className={cn('flex h-full w-full min-w-0 items-center', dim && 'opacity-40')}>

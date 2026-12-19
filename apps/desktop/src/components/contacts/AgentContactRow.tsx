@@ -12,7 +12,6 @@ import { ListRow } from '../ui/ListRow'
 import { SelectionCheckbox } from './ContactSearch'
 import { ContactRowContextMenu, ContactRowDeleteButton, type ContactRowMenuActions } from './ContactRowActions'
 import { ct, rowKeyActivate } from './contactsPanelStyles'
-import { metadataSeparator } from '@/i18n/format'
 import { useHeldBot, useMyBot } from '../chat/useGroupBots'
 import { groupBotPollLine } from '@/lib/groups/groupBots'
 import { useTranslation } from 'react-i18next'
@@ -29,7 +28,7 @@ function useRowLine(id: string, shownName: string, tone: AgentContactTone | null
   const bot = useHeldBot(id)
   const { t } = useTranslation('messaging')
   return bot
-    ? { title: origin ? `${shownName}${metadataSeparator()}${origin}` : shownName, tone: null, meta: groupBotPollLine(t, bot, Date.now()) }
+    ? { title: origin ? `${shownName} · ${origin}` : shownName, tone: null, meta: groupBotPollLine(t, bot, Date.now()) }
     : { title: shownName, tone, meta: statusLabel }
 }
 

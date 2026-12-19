@@ -52,7 +52,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
     setError(null)
     setNotice(null)
     try {
-      const results = await Promise.allSettled(ids.map((id) => chatService.inviteGroupMember(chatId, id)))
+      const results = await Promise.allSettled(ids.map((id) => removedBots.has(id) ? chatService.addBackGroupBot(chatId, id) : chatService.inviteGroupMember(chatId, id)))
       await onReload()
       const failed = ids.filter((_, i) => results[i].status === 'rejected')
       const pendingApproval = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'pending_approval').length
