@@ -4,15 +4,19 @@ import { getRendererSession } from '@/lib/sessionPublication'
 import { createVoiceAccess, DeviceFreeCreditsFullError, gatewayVoiceInvoke, VoiceAccessError, type VoiceAccess, type VoiceAccessInvoke } from './voice-access'
 
 /** One speech-to-text model the service offers; `name` and `tagline` are shown as given, never written by the client. */
-interface VoiceModel { id: string; name: string; tagline: string }
+interface VoiceModel {
+  id: string; name: string; tagline: string
+  /** The service lets this account connect before the press. Left out, it does not: the service can turn this off at any time. */
+  preconnect?: boolean
+}
 /** The service's list: the recommended model is first and is `default`. No voice offered here: empty, default null. */
 export interface VoiceModelList { models: VoiceModel[]; default: string | null }
 
 function parseVoiceModels(data: Record<string, unknown>): VoiceModelList {
   const models = Array.isArray(data.models) ? data.models.flatMap((row: unknown) => {
-    const { id, name, tagline } = (row ?? {}) as Record<string, unknown>
+    const { id, name, tagline, preconnect } = (row ?? {}) as Record<string, unknown>
     return typeof id === 'string' && id && typeof name === 'string' && name
-      ? [{ id, name, tagline: typeof tagline === 'string' ? tagline : '' }] : []
+      ? [{ id, name, tagline: typeof tagline === 'string' ? tagline : '', ...(preconnect === true && { preconnect }) }] : []
   }) : []
   if (typeof data.default !== 'string' || !models.some(model => model.id === data.default)) throw new VoiceAccessError('internal')
   return { models, default: data.default }

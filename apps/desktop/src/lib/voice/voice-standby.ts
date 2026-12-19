@@ -24,16 +24,28 @@ function selection() {
 
 const WEEK = 7 * 24 * 60 * 60 * 1000
 const lastUse = (id: string) => 'gugu.voice.last-use.' + id
+const lastPreconnect = (id: string) => 'gugu.voice.last-preconnect.' + id
 
 export function rememberVoiceUse(id?: string) {
   if (!id) return
-  try { localStorage.setItem(lastUse(id), String(Date.now())) } catch { /* Cold start still works. */ }
+  try {
+    localStorage.setItem(lastUse(id), String(Date.now()))
+    localStorage.removeItem(lastPreconnect(id))
+  } catch { /* Cold start still works. */ }
 }
 
-function recent(id: string) {
+/**
+ * An idle connection costs the voice service as much as a recording, and people change chats far more often than they
+ * dictate. So after one that went unused, wait as long again as the last dictation was ago when it opened. Someone who
+ * dictates every few minutes keeps getting them. Someone who does not gets fewer and fewer: nine in the first eight hours.
+ * Kept for the account in this profile, so another tab or a reload does not start over.
+ */
+function due(id: string) {
   try {
-    const elapsed = Date.now() - Number(localStorage.getItem(lastUse(id)))
-    return elapsed >= 0 && elapsed < WEEK
+    const now = Date.now()
+    const used = Number(localStorage.getItem(lastUse(id)))
+    const opened = Number(localStorage.getItem(lastPreconnect(id)) ?? used)
+    return now >= used && now - used < WEEK && now - opened >= opened - used
   } catch { return false }
 }
 
@@ -132,14 +144,17 @@ export function useVoiceStandby(visible: boolean, factory: Factory, busy = false
     let active = true
     const prepare = () => {
       const userId = getRendererSession()?.user.id
-      if (!userId || !recent(userId) || document.hidden || idle || !navigator.locks) return
+      if (!userId || !due(userId) || document.hidden || idle || !navigator.locks) return
       void navigator.locks.request('gugu.voice.standby.' + userId, { ifAvailable: true }, async lock => {
         if (!lock || !active || document.hidden || idle || getRendererSession()?.user.id !== userId) return
         const settings = selection()
-        if (chooseVoiceModel(await voiceModels.fetch(), settings.model) !== 'gpt-live-transcribe') return
+        const list = await voiceModels.fetch()
+        const model = chooseVoiceModel(list, settings.model)
+        if (!list.models.find(({ id }) => id === model)?.preconnect) return
         if (!active || idle || document.hidden || selection().key !== settings.key) return
+        localStorage.setItem(lastPreconnect(userId), String(Date.now()))
         return reserve(factory, settings)
-      }).catch(() => { /* Denied locks leave the next press on the cold path. */ })
+      }).catch(() => { /* A denied lock, an unreadable list or full storage leaves the next press on the cold path. */ })
     }
     // Idle expiry belongs to the session, not this composer. Switching chats
     // reuses the same ticket without extending its lifetime.
