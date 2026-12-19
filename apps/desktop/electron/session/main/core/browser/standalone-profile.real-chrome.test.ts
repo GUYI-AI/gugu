@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -112,6 +112,10 @@ it.skipIf(!executable || process.platform === 'win32')('reports Chrome going awa
 }, 60_000);
 
 it.skipIf(!executable)('reports one tab whose page crashed while Chrome lives on, and the tab opens again at its page', async () => {
+  // @@@crash-without-core - The page crashed here runs as root without a sandbox, so the kernel dumps its core. Where cores go
+  // to systemd-coredump (GitHub's runners), dumping its ~1.4 TB of reserved address space kept the renderer in do_exit for
+  // minutes, and Chrome reports a renderer only once it is gone. The Chrome started below inherits this filter: no memory dumped.
+  if (process.platform === 'linux') await writeFile('/proc/self/coredump_filter', '0');
   const directory = await mkdtemp(path.join(tmpdir(), 'gugu-page-crash-'));
   const server = createServer((_req, res) => { res.end('<title>here</title>'); });
   const crashed = vi.fn();
@@ -143,11 +147,9 @@ it.skipIf(!executable)('reports one tab whose page crashed while Chrome lives on
     // Only this tab's renderer dies.
     // It answers with an error once the renderer is gone; kept for a failure to show.
     let crashReply = 'no answer';
-    const crashSent = Date.now(); // DIAG
-    crashed.mockImplementation(() => console.log(`DIAG crash reported after ${Date.now() - crashSent} ms`)); // DIAG
     void first.hostCommand!('Page.crash', {}).then(value => { crashReply = `answered ${JSON.stringify(value)}`; }, error => { crashReply = String(error); });
     await vi.waitFor(() => expect(crashed, `Page.crash: ${crashReply}; target events: ${targetEvents.join(', ')}`)
-      .toHaveBeenCalledWith(['tab']), { timeout: 150_000 }); // DIAG
+      .toHaveBeenCalledWith(['tab']), { timeout: 10_000 });
     expect(crashed).toHaveBeenCalledOnce();
     expect(other.isDestroyed()).toBe(false);
 
@@ -162,7 +164,7 @@ it.skipIf(!executable)('reports one tab whose page crashed while Chrome lives on
     await pool.dispose();
     await rm(directory, { recursive: true, force: true });
   }
-}, 240_000); // DIAG
+}, 60_000);
 
 // Pins standalone-cookie-key.ts to the Chrome we ship: the histogram it reads exists in this Chrome, says it holds its key,
 // and a cookie written after that check is on disk once Chrome has closed. A Chrome upgrade that renames the histogram turns

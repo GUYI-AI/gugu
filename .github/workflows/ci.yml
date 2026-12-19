@@ -533,19 +533,11 @@ jobs:
           test -x "$RUNNER_TEMP/standalone-chrome"
           echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/standalone-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - name: DIAG host crash settings
-        run: |
-          uname -r; cat /proc/sys/kernel/core_pattern; ulimit -c; cat /proc/sys/kernel/yama/ptrace_scope
-          systemctl is-active apport || true; grep -v '^#' /etc/default/apport || true; nproc
       - name: Standalone Chrome regressions on the image's Chrome
-        run: |
-          cat /proc/sys/kernel/core_pattern; ulimit -c
-          files="apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts"
-          (set +e +o pipefail; while sleep 1; do date +%T; ps -eo pid,ppid,stat,wchan:28,etimes,vsz,rss,args | grep -E '[t]ype=renderer|[c]rashpad|[c]oredump|[Z]' | cut -c1-220; done) > "$RUNNER_TEMP/ps.log" 2>&1 &
-          sampler=$!
-          echo "== run A"; pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests $files || echo "RUN A FAILED"
-          kill $sampler || true
-          grep -nE 'type=renderer|crashpad|coredump' "$RUNNER_TEMP/ps.log" | grep -vE ' S +(-|ep_poll|do_sys_poll|futex_wait_queue|do_epoll_wait|unix_stream_read_generic|pipe_read|hrtimer_nanosleep|do_select) ' | head -200 || true
+        run: >-
+          pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests
+          apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts
+          apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}
