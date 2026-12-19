@@ -282,7 +282,11 @@ describe('#6016 system delivery follows event-time listening state; #6860 unaddr
     // #6860: unaddressed, it wakes nobody whatever the level (the 'all' agent included).
     const open = await system(room.group)
     expect(await recipients(open)).toEqual([])
-    expect(await recipients(await system(room.group, null, room.agents[0]!))).toEqual([])
+    // An agent's system line must say whom it wakes (gugu-supabase 20261220120000); said to no one, it wakes nobody.
+    await db.query('SAVEPOINT unaddressed')
+    await expect(system(room.group, null, room.agents[0]!)).rejects.toMatchObject({ code: '22023', hint: 'recipients_required' })
+    await db.query('ROLLBACK TO SAVEPOINT unaddressed')
+    expect(await recipients(await system(room.group, [], room.agents[0]!))).toEqual([])
     // Named: 'important' accepts a naming, 'none' does not; positive control: 'all' accepts it.
     const addressed = await system(room.group, room.agents.slice(1, 3))
     expect(await recipients(addressed)).toEqual([room.agents[2]])
@@ -297,7 +301,7 @@ describe('#6016 system delivery follows event-time listening state; #6860 unaddr
     const room = await seed()
     await join(room.group, room.agents[0]!)
     await join(room.group, room.agents[1]!)
-    const original = await system(room.group, null, room.agents[1]!)
+    const original = await system(room.group, [], room.agents[1]!)
     expect(await recipients(original)).toEqual([])
     await db.query('DELETE FROM identity.users WHERE id=$1', [room.agents[1]])
     expect((await pull(room, room.agents[0]!)).some((row) => row.id === original)).toBe(false)
