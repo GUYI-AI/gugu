@@ -219,6 +219,8 @@
   --font-phone-drawer-fine: 10.5px;   /* a row's @count, the chat a topic belongs to */
   --phone-drawer-radius: 24px;
   --phone-drawer-motion: cubic-bezier(.32, .72, 0, 1);
+  --phone-drawer-slide: 340ms var(--phone-drawer-motion);
+  --phone-drawer-fade: 280ms var(--phone-drawer-motion);
   --phone-drawer-grip: rgb(255 255 255 / 25%);
   --phone-drawer-field: rgb(255 255 255 / 6.5%);
   --phone-drawer-shade: rgb(0 0 0 / 44%);

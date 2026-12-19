@@ -6,13 +6,13 @@
   /* About seven rows. Only a page too short for it (the room over its anchor, less 40px) caps it. */
   height: min(416px, calc(var(--available-height) - 40px));
   padding: 0; overflow: hidden; border-radius: var(--phone-drawer-radius) var(--phone-drawer-radius) 0 0;
-  background: var(--card); box-shadow: var(--phone-drawer-shadow); transition: translate 340ms var(--phone-drawer-motion);
+  background: var(--card); box-shadow: var(--phone-drawer-shadow); transition: translate var(--phone-drawer-slide);
 }
 /* On the keyboard it may stand a little taller: the keyboard is already over the page it would leave visible. */
 .gg-menu.gg-phone-room-menu[data-keyboard] { height: min(446px, calc(var(--available-height) - 40px)); }
 .gg-menu.gg-phone-room-menu:is([data-starting-style], [data-ending-style]) { opacity: 1; scale: 1; translate: 0 104%; }
 .gg-menu.gg-phone-room-menu[data-dragging] { transition: none; }
-.gg-phone-room-shade { position: fixed; inset: 0; background: var(--phone-drawer-shade); transition: opacity 280ms var(--phone-drawer-motion); }
+.gg-phone-room-shade { position: fixed; inset: 0; background: var(--phone-drawer-shade); transition: opacity var(--phone-drawer-fade); }
 .gg-phone-room-shade:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 /* On its way out it takes no touch: what a row opened (an agent's card) is already under the finger. */
 .gg-menu.gg-phone-room-menu[data-closed], .gg-phone-room-shade[data-closed] { pointer-events: none; }
