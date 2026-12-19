@@ -652,13 +652,17 @@ export class SessionLife {
     this.ports.logger.info('session-life: start retry scheduled', { sessionId, failures, delayMs });
   }
 
+  /** A session that came up or went away has no failed start left to retry. */
+  private dropStartRetry(sessionId: string): void {
+    const retry = this.startRetries.get(sessionId);
+    if (retry) { clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
+  }
+
   /** After each committed transition: the restart gate's slots and a failed start's retry follow the session's life. */
   private followRestart(sessionId: string, previous: Life, life: Life): void {
-    if (life.kind === 'ready') {
-      const retry = this.startRetries.get(sessionId);
-      if (retry) { clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
-    }
-    if (life.kind === 'failed' && previous.kind !== 'failed' && this.mayRestart(sessionId)) this.scheduleStartRetry(sessionId);
+    if (life.kind === previous.kind) return;
+    if (life.kind === 'ready') this.dropStartRetry(sessionId);
+    if (life.kind === 'failed' && this.mayRestart(sessionId)) this.scheduleStartRetry(sessionId);
     if (life.kind !== 'starting' && this.restartStarting.delete(sessionId)) this.pumpRestarts();
   }
 
@@ -975,7 +979,7 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    if (life.kind !== previous.kind) this.followRestart(sessionId, previous, life);
+    this.followRestart(sessionId, previous, life);
     const busy = life.kind === 'ready' && life.agent === 'busy';
     if (!busy) entry.busyTurn = undefined;
     const retiredRetries = !busy && retireInsertCancellations(entry);
@@ -993,8 +997,7 @@ export class SessionLife {
     if (removed) {
       this.settleStartWaiters(sessionId, hydrateLife({ archived: true, hold: null }));
       oldRun?.unlisten?.();
-      const retry = this.startRetries.get(sessionId);
-      if (retry) { clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
+      this.dropStartRetry(sessionId);
       this.ports.store(sessionId).remove(sessionId);
       this.entries.delete(sessionId);
       this.ports.removed(sessionId);
@@ -1264,7 +1267,11 @@ function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage
 
 function assertNever(value: never): never { throw new Error(`Unhandled lifecycle effect: ${String(value)}`); }
 
-/** How many failed starts may be starting again at once on one host (@@@restart-gate). MEASURED: see PR. */
+/**
+ * How many failed starts may be starting again at once on one host (@@@restart-gate). A slot frees when the start ends, not
+ * on a clock: 12-19 on a Linux desktop, 8 restarts after a backend outage came up over 5.5 s with 2, where without the gate
+ * all of them started within 25 ms.
+ */
 const RESTART_CONCURRENCY = 2;
 
 const ABORTED = Symbol('aborted');
