@@ -15,14 +15,16 @@ function loadCreditsWiring() {
   const capabilityOffered = vi.fn(async (name: string) => name === 'billing')
   const claimDeviceFreeCredits = vi.fn(async (_deps: DeviceClaimDeps, _auth: typeof auth) => 'granted')
   const rpc = vi.fn(async () => ({ data: 'granted', error: null }))
-  const schema = vi.fn(() => ({ rpc }))
+  const identityClient = { fixture: 'identity client' }
+  const billingSchema = vi.fn(async (_client: unknown) => ({ rpc }))
   const globals = {
     app: { getPath: () => '/fixture/userdata' },
     join,
     capabilityOffered,
+    billingSchema,
     claimDeviceFreeCredits,
     resolveMachineHardwareId: vi.fn(),
-    makeIdentityClient: vi.fn(() => ({ schema })),
+    makeIdentityClient: vi.fn(() => identityClient),
     readDeviceClaimStatus: vi.fn(async () => 'previous'),
     fileDeviceClaimStore: vi.fn((path: string) => ({ path })),
     createLogger: () => ({ warn: vi.fn(), info: vi.fn() }),
@@ -40,7 +42,7 @@ function loadCreditsWiring() {
     authProvider: typeof provider, owner: string,
   ) => Promise<void>
   const [channel, status] = globals.ipcMain.handle.mock.calls[0]!
-  return { claim, channel, status, getAuth, provider, rpc, schema, ...globals }
+  return { claim, channel, status, getAuth, provider, rpc, identityClient, ...globals }
 }
 
 describe('device free credits host wiring', () => {
@@ -60,7 +62,7 @@ describe('device free credits host wiring', () => {
     expect(deps).toMatchObject({ store, machineId: f.resolveMachineHardwareId })
     await expect(deps.claim('token', 'device-hash')).resolves.toBe('granted')
     expect(f.makeIdentityClient).toHaveBeenCalledExactlyOnceWith('token')
-    expect(f.schema).toHaveBeenCalledExactlyOnceWith('billing')
+    expect(f.billingSchema).toHaveBeenCalledExactlyOnceWith(f.identityClient)
     expect(f.rpc).toHaveBeenCalledExactlyOnceWith('claim_device_free_credits', { p_device_hash: 'device-hash' })
   })
 

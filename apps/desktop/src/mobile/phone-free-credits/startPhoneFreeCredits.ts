@@ -1,6 +1,7 @@
 // 手机这一端(安卓、iOS)的免费额度认领:账号在这台手机上登录(或启动时已登录、换号)时认领一次,与桌面主进程同一份规矩
 // (shared/device-free-credits.ts)。只用手机的新号原来从没认领过,注册礼包和免费档每期额度都是 0。
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { claimDeviceFreeCredits } from '../../../shared/device-free-credits'
 import { authBoundedFetch } from '@/lib/authBoundedFetch'
@@ -37,11 +38,10 @@ export function startPhoneFreeCredits(): () => void {
       machineId: async () => (await deviceId()).id,
       claim: async (accessToken, deviceHash) => {
         const client = createGuguSupabaseClient({
-          schema: 'billing',
           accessToken: async () => accessToken,
           wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
         })
-        const { data, error } = await client.rpc('claim_device_free_credits', { p_device_hash: deviceHash })
+        const { data, error } = await (await billingSchema(client)).rpc('claim_device_free_credits', { p_device_hash: deviceHash })
         if (error) throw new Error(error.message)
         return data
       },

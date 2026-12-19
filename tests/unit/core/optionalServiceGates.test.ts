@@ -116,17 +116,33 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
     gate: { ...LIVE_GATE, why: 'the phone relay platform: connects only through file-sync-core' } },
 ]
 
-// @@@official-data-gates - Official-only RPCs and tables: team organization (`team_*`), mobile push (`mobile_push_*`)
-// and feedback (`identity.feedback`, `feedback-screenshots`). A community backend has none of them, so every client site
-// that reaches one sits behind its capability, like the Edge Functions above.
+// @@@official-data-gates - Official-only RPCs and tables: team organization (`team_*`), mobile push (`mobile_push_*`),
+// feedback (`identity.feedback`, `feedback-screenshots`) and the whole billing schema. A community backend has none of
+// them, so every client site that reaches one sits behind its capability, like the Edge Functions above. Billing is
+// reached by selecting its PostgREST profile, so the rules find every way to select it: `.schema('billing')`, a
+// `schema: 'billing'` client option, an Accept-Profile/Content-Profile header naming it (a header object, setHeader,
+// Swift setValue) and the profile argument of the agent tools' REST helpers. The one listed site is billingSchema,
+// which refuses before selecting; every billing request goes through it (@@@billing-transport-gate).
+// Beyond these rules: a profile name assembled at run time ('bil' + 'ling') or held in a variable first, and a selection
+// split across lines (`.schema(` on one line, `'billing'` on the next): sites are matched line by line. Review catches those.
 // The RPC callback's own check, joined to the call it guards: the transport's check above it must not satisfy it.
 const TEAM_RPC_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n  const { data, error } = await dataClient.schema(TEAM_RPC_SCHEMA).rpc(name, args)"
+const BILLING = `['"\`]billing['"\`]`
 const DATA_RULES = [/\brpc\(\s*['"`]team_/, /rest\/v1\/rpc\/team_/, /mobile_push_(register|revoke|close_installation)/,
-  /\.from\(\s*['"`]feedback['"`]\s*\)/, /feedback-screenshots/]
+  /\.from\(\s*['"`]feedback['"`]\s*\)/, /feedback-screenshots/,
+  new RegExp(`\\bschema\\s*\\(\\s*${BILLING}`), // .schema('billing'), template literal included
+  new RegExp(`\\bschema['"\`]?\\s*:\\s*${BILLING}`), // schema: 'billing', quoted key included
+  new RegExp(`(accept|content)-profile['"\`]?\\]?\\s*[:,=]\\s*${BILLING}`, 'i'), // { 'Content-Profile': 'billing' }, setHeader('Accept-Profile', 'billing'), h['Accept-Profile'] = 'billing'
+  new RegExp(`${BILLING}\\s*,\\s*forHTTPHeaderField:\\s*"(Accept|Content)-Profile"`, 'i'), // Swift setValue("billing", forHTTPHeaderField: "Content-Profile")
+  new RegExp(`\\brest(Get|Rpc|Insert|Patch|Headers)\\b[^\\n]*${BILLING}`), // restRpc(name, body, 'billing') in the agent tools
+  new RegExp(`\\bprofile\\s*[:=]\\s*${BILLING}`), // profile = 'billing'
+]
 const IOS_PUSH = { capability: 'mobile_push', check: 'contains("mobile_push")', in: 'apps/mobile/ios/OwnerSession/GuguIOSPushTransport.swift',
   why: 'iOS push starts only when App sees mobile_push, and cold-launch retirement asks mobilePushOffered() first' }
 const FEEDBACK = { capability: 'feedback', check: "if (!await capabilityOffered('feedback'))", in: 'apps/desktop/src/lib/diagnostics/feedback.ts' }
 const DATA_SITES: Entry[] = [
+  { file: 'packages/core/src/cloud/billingSchema.ts', text: "return client.schema('billing')",
+    gate: { capability: 'billing', check: "if (!await capabilityOffered('billing')) throw new BillingNotOfferedError()", within: 1 } },
   { file: 'apps/desktop/src/session/shared/team/organization.ts', text: "await rpc('team_", count: 9,
     gate: { capability: 'team_org', check: TEAM_RPC_CHECK, in: 'apps/desktop/src/features/team/runtime.ts', why: 'the organization API calls the app RPC, which checks first' } },
   { file: 'apps/desktop/electron/mcp/gugu-team-tools.ts', text: '/rest/v1/rpc/team_', count: 3,
@@ -301,8 +317,22 @@ describe('official-only RPCs and tables', () => {
     expect(gateFindings(callSites(clientFiles(), DATA_RULES), read, DATA_SITES)).toEqual([])
   })
 
-  it('finds a new team RPC, push RPC and feedback write, and a removed team RPC check', () => {
+  it('finds a new team RPC, push RPC and feedback write, a billing profile selected any way, and a removed check', () => {
+    const gate = 'packages/core/src/cloud/billingSchema.ts'
     const probes = [
+      { file: 'apps/desktop/src/probe.ts', text: "await dataClient.schema('billing').rpc('referral_me')" },
+      { file: 'apps/desktop/src/probe.ts', text: 'await dataClient.schema(`billing`).from(\'user_credits\').select()' },
+      { file: 'apps/desktop/src/probe.ts', text: "const client = createGuguSupabaseClient({ schema: 'billing', accessToken })" },
+      { file: 'apps/desktop/src/probe.ts', text: "const client = createGuguSupabaseClient({ 'schema': 'billing', accessToken })" },
+      { file: 'apps/desktop/src/probe.ts', text: "await fetch(`${url}/rest/v1/rpc/referral_me`, { headers: { 'Content-Profile': 'billing' } })" },
+      { file: 'apps/desktop/src/probe.ts', text: "await dataClient.rpc('referral_me').setHeader('Accept-Profile', 'billing')" },
+      { file: 'apps/desktop/src/probe.ts', text: "headers['Accept-Profile'] = 'billing'" },
+      { file: 'apps/desktop/electron/mcp/probe.mjs', text: "await deps.restRpc('referral_me', {}, 'billing')" },
+      { file: 'apps/desktop/electron/mcp/probe.mjs', text: "const profile = 'billing'" },
+      { file: 'apps/mobile/ios/Host/Probe.swift', text: 'request.setValue("billing", forHTTPHeaderField: "Content-Profile")' },
+      { file: 'apps/mobile/android/Probe.kt', text: 'request.header("Accept-Profile", "billing")' },
+      { file: gate, text: `${read(gate)}\nexport const second = (client: Pick<SupabaseClient, 'schema'>) => client.schema('billing')\n` },
+      { file: gate, text: read(gate).replace("if (!await capabilityOffered('billing')) throw new BillingNotOfferedError()", 'void 0') },
       { file: 'apps/desktop/src/probe.ts', text: "await rpc('team_org_tree', {})" },
       { file: 'apps/desktop/src/probe.ts', text: "await client.schema('identity').rpc('mobile_push_register', {})" },
       { file: 'apps/desktop/src/probe.ts', text: "await identityDb.from('feedback').insert({})" },
