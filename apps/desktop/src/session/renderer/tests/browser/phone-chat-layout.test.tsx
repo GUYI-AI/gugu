@@ -41,6 +41,9 @@ import '@/i18n/registerMessagingCatalog'
 import '../../../../../../../tests/support/forget-workspace'
 
 const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
+// The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
+// failed read, which the page says and chooses nothing for.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/lib/messageIngest', async original => {
   const existing = await original<typeof import('@/lib/messageIngest')>()
   return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
@@ -447,7 +450,8 @@ it.each([
   expect(sheet.element().getAttribute('data-sheet-fullscreen')).toBe('true')
   await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent(title)
   await expect.element(sheet.getByTestId('agent-watch-create-folder')).toBeEnabled()
-  expect(sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')).toContain('gugu')
+  // The place is read (the memory, the mounts) before the folder key names it.
+  await until('the folder key names the group folder', () => sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')?.includes('gugu') === true)
   await until('the online group computer is read through the real create page', () => f18.options.mock.calls.length > 0)
   expect(f18.options).toHaveBeenCalledWith(f18.hostId)
   await until('the selected online harness lists its models', () => f18.models.mock.calls.length > 0)

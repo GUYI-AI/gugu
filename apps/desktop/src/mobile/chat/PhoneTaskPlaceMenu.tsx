@@ -4,6 +4,10 @@ import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker'
 import { Button } from '@/components/ui/Button'
 import { messageForUser } from '@/lib/userFacingError'
+import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
+import { canBrowseFolders, hostConnectionState } from '@renderer/features/remote-hosts/connection-status'
+import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
+import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { Check, ChevronRight, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { CreateMachine } from '../../components/session-watch/create-target'
@@ -12,8 +16,12 @@ import { NameEnds } from '../composer/NameEnds'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
-/** Its folders can be read now: a listing does not wake a computer that sleeps. */
-const canBrowse = (row: CreateMachine) => row.device.is_online && row.available
+/** Its folders can be listed now, the desktop picker's rule (`canBrowseFolders`): online, or a cloud computer asleep that
+ *  the browse step wakes first (`WakeToBrowse`). */
+const connectionOf = (row: CreateMachine) => hostConnectionState({
+  online: row.device.is_online, loading: false, unreachable: false, cloudComputer: row.device.cloud_computer ?? null,
+})
+const canBrowse = (row: CreateMachine) => canBrowseFolders(connectionOf(row))
 /**
  * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
  * the folders of the computer used last; the computer is one line over them, and the computers are behind that line.
@@ -64,7 +72,9 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const deviceId = computer.device.device_id
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
       {computers.length > 1 && <PlaceRow id={deviceId} testId="phone-task-computer" icon={<Monitor />} name={machineLabel(computer.device)} drill off={false} onClick={() => go('computers')} />}
-      <RemoteFolderPicker key={deviceId} compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
+      <WakeToBrowse key={deviceId} computer={computer} name={machineLabel(computer.device)}>
+        <RemoteFolderPicker compact deviceId={deviceId} initialPath={!offered.length && computer === usedLast ? last?.path : undefined} onSelect={path => { void select(deviceId, path) }} />
+      </WakeToBrowse>
       {error && <p role="alert" className="gg-aw-action-error">{error}</p>}
     </PhoneComposerSheet>
   }
@@ -77,6 +87,21 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     rows: [...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
       testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} why={why(row.device)} selected={row === computer}
       onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })) })} />
+}
+
+/**
+ * A cloud computer asleep is woken when its folders are asked for (the desktop picker does the same), and its folders
+ * are listed once it is online; meanwhile its state is said, with a retry when the wake did not go through.
+ */
+function WakeToBrowse({ computer, name, children }: { computer: CreateMachine; name: string; children: ReactNode }) {
+  const { t: tc } = useTranslation('common')
+  const { issue, dropped, retry } = useCloudComputerWake(computer.device)
+  if (connectionOf(computer) === 'connected') return children
+  return <div className="gg-phone-composer-sheet-status" role="status" data-testid="phone-task-folder-waking">
+    <ConnectionStatus state="connecting" subject={name} word={issue ? tc('connection.unreachable') : undefined}
+      detail={issue ? tc(`cloudComputer.reason.${issue.kind}`) : null} />
+    <CloudWakeAction credit={null} retry={issue || dropped ? retry : undefined} />
+  </div>
 }
 
 /** What the sheet shows for a list of places: its rows, and under them the search a long list gets and one more row. */

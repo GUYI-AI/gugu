@@ -503,16 +503,3 @@
   .gg-aw .gg-aw-create-host [data-slot='composer-empty-starters'] { display: none; }
 }
 
-
-.gg-aw-create-unavailable {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
-}
-.gg-aw-create-unavailable .gg-aw-create-blocker {
-  margin: 0;
-  border-radius: var(--radius-surface);
-  background: var(--muted);
-}
