@@ -10,6 +10,8 @@ import type { DeviceCapabilities } from '@gugu/core/shared/types/chat'
 import type { DeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { canRestartServerUpdate } from '../../../shared/server-update'
 import { serverDownloadBase } from '../server-download'
+import { backendIdentity } from '../server-package-environment.mts'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { downloadServerOnDesktop } from './desktop-download'
 import { SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
 import { InstallRun, runSshInstall, type SpawnSsh } from './runner'
@@ -203,7 +205,7 @@ export function sshServerUpgradeRunner(options: {
         controlPath,
         ...(controlPath ? { controlPersist: SHARED_CONTROL_PERSIST } : {}),
         downloadBase: serverDownloadBase(),
-        customDownloadBase: Boolean(process.env.GUGU_SERVER_DOWNLOAD_BASE?.trim()),
+        backend: backendIdentity(getSupabaseUrl()),
         channel: options.channel,
         signal: new AbortController().signal,
         ...(runOptions?.now ? { now: true } : {}),

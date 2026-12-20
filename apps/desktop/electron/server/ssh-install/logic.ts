@@ -669,6 +669,17 @@ export function installScriptUrl(base: string, channel: string): string {
 }
 
 /**
+ * 两条安装路(那台机器自己下、本机下好传过去)给 install.sh 的同一组环境变量:
+ *  - GUGU_SERVER_BACKEND:桌面登着的后端,install.sh 拿它核包(连别的后端的包不装)。用环境变量不用选项:
+ *    下载站上更早的 install.sh 不认识的选项会整个拒绝,环境变量它只是不看;
+ *  - GUGU_SERVER_DOWNLOAD_BASE:下载站不是正式站时带上,install.sh 记进 download-base,那台机器上的 server
+ *    以后自动升级也去那里取。正式站不带,install.sh 自己知道。
+ */
+function installEnv(backend: string, downloadBase: string | null | undefined): string {
+  return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}`
+}
+
+/**
  * 第三步(那台机器能上网时):在那台机器上下载并装好。跑的就是一行命令装用的**同一份** install.sh,
  * 只是关掉它自带的注册与登录 —— 那两步由桌面分开跑,好给出各自的进度与失败原因。
  *
@@ -682,9 +693,11 @@ export function installScript(options: {
   installUrl: string
   manifestUrl: string
   channel: string
+  /** 桌面登着的后端(backendIdentity 形式):install.sh 拿它核包,连别的后端的包不装。 */
+  backend: string
   downloadBase?: string | null
 }): string {
-  const env = options.downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(options.downloadBase)} ` : ''
+  const env = installEnv(options.backend, options.downloadBase)
   return [
     `U=${quoteShellArg(options.installUrl)}`,
     `M=${quoteShellArg(options.manifestUrl)}`,
@@ -737,6 +750,8 @@ export function installFromUploadScript(options: {
   channel: string
   version: string
   sha256: string
+  backend: string
+  downloadBase?: string | null
 }): string {
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(options.version)) throw new Error('版本号格式不对')
   if (!/^[0-9a-f]{64}$/.test(options.sha256)) throw new Error('校验值格式不对')
@@ -750,7 +765,7 @@ export function installFromUploadScript(options: {
     `cat > "$T" <<'${delimiter}'`,
     options.installSh.replace(/\s*$/, ''),
     delimiter,
-    `sh "$T" --channel ${quoteShellArg(options.channel)} --package "$PKG" --version ${quoteShellArg(options.version)} --sha256 ${quoteShellArg(options.sha256)} --no-service --no-login </dev/null`,
+    `${installEnv(options.backend, options.downloadBase)}sh "$T" --channel ${quoteShellArg(options.channel)} --package "$PKG" --version ${quoteShellArg(options.version)} --sha256 ${quoteShellArg(options.sha256)} --no-service --no-login </dev/null`,
     '',
   ].join('\n')
 }
@@ -869,9 +884,11 @@ export function installFailureDetail(stderr: string, stdout: string): string {
   return own ?? lastLines(`${stdout}\n${stderr}`)
 }
 
-/** 装的那一步失败了,是哪一种:盘满、没权限、这台机器跑不起来,其余照旧算「安装没完成」。 */
-export function classifyInstallFailure(text: string): 'diskFull' | 'noPermission' | 'noExec' | 'installFailed' {
+/** 装的那一步失败了,是哪一种:盘满、没权限、这台机器跑不起来、包连的是别的后端,其余照旧算「安装没完成」。 */
+export function classifyInstallFailure(text: string): 'diskFull' | 'noPermission' | 'noExec' | 'otherBackend' | 'installFailed' {
   if (/No space left on device|Disk quota exceeded/i.test(text)) return 'diskFull'
+  // install.sh check_backend:下载站给的包连的是别的后端(自建后端没有指到自己的 server 包)。
+  if (/这个包连的是另一个后端|这个包没有后端标识/.test(text)) return 'otherBackend'
   if (/在本机跑不起来/.test(text)) return 'noExec'
   if (/Permission denied|Read-only file system|Operation not permitted/i.test(text)) return 'noPermission'
   return 'installFailed'

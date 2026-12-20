@@ -792,6 +792,7 @@ export default {
         "diskFull": "家目录空间不足，至少需要 700 MB。",
         "noPermission": "没有家目录的写权限。请换用其他用户或联系管理员授权。",
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
+        "otherBackend": "下载站提供的咕咕 server 连的是另一个后端，登不进你的后端。自建后端需要自己的 server 安装包，见自建指南。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",
