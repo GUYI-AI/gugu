@@ -29,8 +29,6 @@ export function sessionActionDefault(
   return platform === 'mac' ? `Control+${letter}` : `Alt+${letter}`;
 }
 
-export type TabNavigationDirection = 'next' | 'previous';
-
 export function resolveDefaultHotkey(
   def: Pick<CommandDef, 'defaultHotkey'>,
   platform: ShortcutPlatform = detectShortcutPlatform()

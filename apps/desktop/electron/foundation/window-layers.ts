@@ -107,7 +107,7 @@ function wireHost(host: BrowserWindow): void {
 }
 
 /** 往窗口上挂了网页之后:把层重新叠回最上面(再挂一次就到最上层,按 rank 从下往上)。 */
-export function raiseWindowLayers(host: BrowserWindow): void {
+function raiseWindowLayers(host: BrowserWindow): void {
   if (host.isDestroyed()) return
   for (const { view } of layersByHost.get(host) ?? []) host.contentView.addChildView(view)
 }
