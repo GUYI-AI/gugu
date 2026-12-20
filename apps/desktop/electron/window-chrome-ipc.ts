@@ -46,8 +46,13 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
 
   // IPC: 渲染层报「未读聊天消息数」,它就是角标的全部(#6433)。
   // ❌ 别在这里直接 setBadgeCount —— 托盘图、任务栏 overlay 与角标开关都在 applyUnreadBadge 里一起算。
+  let badge: number | null = null
   ipcMain.on('set-badge', (_event, count: number) => {
-    setUnreadChatMessages(Number.isFinite(count) && count > 0 ? Math.floor(count) : 0)
+    const next = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
+    // Said on each change: the shown account's process counts the same badge (account-unread.ts), and the two must agree.
+    if (next !== badge) createLogger('tray').info({ count: next }, 'unread badge from the page')
+    badge = next
+    setUnreadChatMessages(next)
     applyUnreadBadge()
   })
 

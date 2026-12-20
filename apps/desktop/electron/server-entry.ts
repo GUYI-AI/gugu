@@ -28,8 +28,8 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountServing, onAccountDevice } from './account-ready'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { accountServing, onAccountDevice, onAccountUnread } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
@@ -315,6 +315,7 @@ async function runDesktopAccount(): Promise<void> {
   void followDesktopControl(lines, stopAccountProcess)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
+  onAccountUnread((count) => reportUnreadToWindow(count, report))
   if (grant) {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
     await redeemDesktopGrant(grant, input.account, input.directory)

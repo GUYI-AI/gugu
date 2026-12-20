@@ -33,3 +33,18 @@ export function onAccountDevice(sink: (deviceId: string) => void): void {
   deviceSink = sink
   if (knownDevice) sink(knownDevice)
 }
+
+let unreadSink: ((count: number) => void) | null = null
+let knownUnread: number | null = null
+
+/** This account's unread badge, counted in its own process (server/account-unread.ts). */
+export function reportAccountUnread(count: number): void {
+  knownUnread = count
+  unreadSink?.(count)
+}
+
+/** Where the badge goes (the desktop account process: to the window, server-entry.ts); one counted before is given at once. */
+export function onAccountUnread(sink: (count: number) => void): void {
+  unreadSink = sink
+  if (knownUnread !== null) sink(knownUnread)
+}

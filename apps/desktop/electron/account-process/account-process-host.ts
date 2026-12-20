@@ -177,6 +177,8 @@ export function createDesktopAccountProcessHost(options: {
   window: () => BaseWindow | null
   copy: () => HostCatalog['accountProcess']
   homeChanged: (home: AccountProcessHome | null) => void
+  /** An account's unread badge from its process (null once that process ended). */
+  unreadReported: (accountId: string, count: number | null) => void
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
@@ -198,6 +200,7 @@ export function createDesktopAccountProcessHost(options: {
       host.deviceReported()
       options.deviceReported()
     },
+    unreadReported: options.unreadReported,
   }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }), options.homeChanged)
   return host
 }

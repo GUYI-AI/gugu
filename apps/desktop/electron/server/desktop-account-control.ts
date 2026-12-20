@@ -79,12 +79,18 @@ export function signOutAlone(dataDir: string, generation: string, lock: AccountL
 /**
  * What the account process tells the window, one JSON line each on its report channel (file descriptor 3; stdout and
  * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket),
- * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known.
+ * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known; `unread` (reportUnreadToWindow) with
+ * its unread badge, first and on each change.
  */
 export function reportServingToWindow(serving: Promise<AccountReadiness>, write: (line: string) => void): Promise<void> {
   return serving.then((readiness) => write(`${JSON.stringify(readiness.ready
     ? { event: 'ready', socket: readiness.socket }
     : { event: 'failed', error: readiness.error })}\n`))
+}
+
+/** The account's unread badge, on the report channel: first, then on each change (server/account-unread.ts). */
+export function reportUnreadToWindow(count: number, write: (line: string) => void): void {
+  write(`${JSON.stringify({ event: 'unread', count })}\n`)
 }
 
 /** The account's device row, on the report channel, once known (account-ready.ts reportAccountDevice). */

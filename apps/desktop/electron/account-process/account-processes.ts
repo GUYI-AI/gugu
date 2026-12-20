@@ -57,6 +57,9 @@ export type AccountProcessesDeps = {
   stopTimeoutMs?: number
   /** A process reported its device row (`device(accountId)` has it from now on). */
   deviceReported?: (accountId: string) => void
+  /** A process reported its account's unread badge (server/account-unread.ts): first, then on each change; null once
+   * that process ended (no number while none counts, design §3). */
+  unreadReported?: (accountId: string, count: number | null) => void
 }
 
 /** No system keychain to seal the account's key: the account process is never started without it (no plain fallback). */
@@ -230,7 +233,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     reports.on('line', (line: string) => {
-      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown }
+      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown; count?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
@@ -240,6 +243,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         if (entry.stopping) return
         entry.device = report.deviceId
         return deps.deviceReported?.(accountId)
+      }
+      if (report.event === 'unread' && typeof report.count === 'number') {
+        if (entry.stopping) return
+        return deps.unreadReported?.(accountId, report.count)
       }
       if (report.event === 'needs-grant') return void grant().catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))))
       if (report.event === 'ready' && typeof report.socket === 'string') {
@@ -266,6 +273,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     void ended.then((outcome) => {
       reports.close()
+      deps.unreadReported?.(accountId, null)
       if (entries.get(accountId) === entry) entries.delete(accountId)
       entry.device = null
       const byItself = !entry.stopping

@@ -222,6 +222,8 @@ export {
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
 export { bootWindowHost } from '@main/window-host-boot'
+// @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
+export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
 // @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts)。
 export { answerWindowCall } from '@main/core/apps/app-bridge-relay'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
