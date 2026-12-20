@@ -162,11 +162,12 @@ export function sessionName(row: NamedRow): string {
  * (another GUGU_HOME, or a record removed by another process). It is in no list, a read of it by id is refused with
  * this, and nothing starts or delivers to it here: starting it would provision a second identity for an agent that
  * exists. Stop still stops it (its result carries no name).
+ * Its message leads with the code: an agent's tool error carries only the message (register-gugu-tool.mjs).
  */
 export class SessionOutsideHomeError extends Error {
   readonly code = 'session_outside_home';
   constructor(readonly sessionId: string) {
-    super(`Session ${sessionId} has no name in this Gugu home (${resolveGuguHome()}): its agent identity is in another Gugu home, so it is not read, started or delivered to here`);
+    super(`session_outside_home: Session ${sessionId} has no name in this Gugu home (${resolveGuguHome()}): its agent identity is in another Gugu home, so it is not read, started or delivered to here`);
     this.name = 'SessionOutsideHomeError';
   }
 }

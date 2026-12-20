@@ -2932,7 +2932,7 @@ describe('session orchestration', () => {
     it('get is refused with session_outside_home', async () => {
       insertOrphan();
       await expect(runSessionAction(context, { action: 'get', session_id: 'orphan' }))
-        .rejects.toMatchObject({ code: 'session_outside_home', message: expect.stringContaining('its agent identity is in another Gugu home') });
+        .rejects.toMatchObject({ code: 'session_outside_home', message: expect.stringMatching(/^session_outside_home: .*its agent identity is in another Gugu home/) });
     });
 
     it('stop stops it, and its result carries its state and no name', async () => {
