@@ -103,7 +103,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : [])
   const [submitting, setSubmitting] = useState(false)
   const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [submitted, setSubmitted] = useState<'standard' | 'support' | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const validationMessage = (code: FeedbackValidationCode): string => ({
     'content-required': t('feedback.validation.contentRequired'),
@@ -210,9 +210,9 @@ export function FeedbackModal({ context, attachments, onClose }: {
       })
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
-      toast(t(support ? 'feedback.supportSubmitted' : 'feedback.submitted'), 'success')
+      if (!support) toast(t('feedback.submitted'), 'success')
       // 提交成功后停在致谢态：感谢发生在用户已经付出之后，不应立刻关窗。
-      setSubmitted(true)
+      setSubmitted(support ? 'support' : 'standard')
     } catch (err) {
       // 落库/上传失败:清掉本次刚传上去的孤儿(它们已无引用),草稿仍在本地可重试(不清)。fail loud。
       toast(messageForUser(err, { fallback: t('feedback.submitFailed'), scope: 'feedback/submit' }), 'error')
@@ -315,11 +315,13 @@ export function FeedbackModal({ context, attachments, onClose }: {
           // pop-in —— 时长曲线读 token,与 sheetMotion.ts 里桌面卡片那条同源(#4323);reduced-motion 下退化为静止。
           <div
             data-testid="feedback-thanks"
+            role="status"
             className="animate-[gg-sheet-pop-in_var(--dur-med)_var(--ease-spring)] motion-reduce:animate-none"
             style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 6px 4px', gap: 0 }}
           >
             <Illustration name="feedback-thanks" className="w-[112px]" />
             <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
+            {submitted === 'support' && <p className="mt-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('feedback.thanks.reply')}</p>}
           </div>
         ) : (
         <>

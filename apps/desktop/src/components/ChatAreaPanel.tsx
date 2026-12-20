@@ -313,8 +313,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })
   const drawerMemberProfiles = useMemo(() => Object.values(messageMemberProfiles).filter((profile) => profile.membership !== 'former'), [messageMemberProfiles])
 
-  // #2098 owner 定:已读回执逐条显示 → 去掉原「只挂末条」的 lastOwnMessageId/threadLastOwnMessageId 计算。
-  // 每条本人消息独立按 is_mine 显环;sending/failed/retracted/read=0 由气泡内既有门(MessageBubble)逐条滤除。
   const rowProps = useMemo<MessageListRowProps>(() => ({
     rows: chatListRows,
     messages: listedMessages,
@@ -324,18 +322,15 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     isRoomChat: isRoomChatSurface,
     memberProfiles: messageMemberProfiles,
     onReaction: handleReaction,
+    showReadReceipts: controls?.readReceipts,
     readReceiptHandle,
     onQuote: handleQuote, onShowMessage: showMessage,
     onForward: handleForward,
     onDelete: handleDelete,
     onVisible: handleMessageVisible,
     memberProfileOpener: Object.keys(messageMemberProfiles).length > 0 ? messageProfile.mainOpener : undefined,
-    // @@@5856 消息 ⋯ 菜单「开话题」→ 从这条消息开一条真的话题并换成主会话。
-    // 悄悄话的守卫内联在 MessageBubble(`onOpenTopic && !msg.is_whisper`,按每条消息判、那边冻结
-    // 没有注释位):话题名截自来源消息且对全线可见 ⇒ 拿悄悄话开就是公开它。判据见 chatAreaRoomSurface5856。
-    // 话题里不再提供这一项(单层不嵌套),私聊同样可以开话题 —— 话题的来源是「一条已有消息」,
-    // 不是「一个群」(product spec:必须有来源)。
-    onOpenTopic: activeChat?.kind === 'topic' ? undefined : topicSurface.openTopicFromMessage,
+    // Existing topics can still be opened when the conversation disallows creating new ones.
+    onOpenTopic: activeChat?.kind === 'topic' || controls?.createTopic === false ? undefined : topicSurface.openTopicFromMessage,
     topicAnchors: topicSurface.anchorsByMessageId,
     onOpenTopicAnchor: openTopicChat,
     agentFloodNoticeMessageId: agentFlood.noticeMessageId,
@@ -360,7 +355,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     handleDelete,
     handleMessageVisible,
     messageProfile.mainOpener,
-    activeChat?.kind, topicSurface.openTopicFromMessage, topicSurface.anchorsByMessageId,
+    activeChat?.kind, controls, topicSurface.openTopicFromMessage, topicSurface.anchorsByMessageId,
     agentFlood.noticeMessageId, agentFlood.reload,
     openFilePreview,
     selectMode,

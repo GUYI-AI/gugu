@@ -5,7 +5,7 @@ import { useSupport, useSupportDm } from '@/features/support/supportContext'
 import type { Identity } from '../displayIdentity'
 
 type Conversation = Pick<ChatItem, 'kind' | 'id' | 'peer_user_id'>
-const serviceControls = { showAgent: false, openProfile: false, apps: false }
+const serviceControls = { showAgent: false, openProfile: false, apps: false, readReceipts: false, createTopic: false }
 export type PeerControls = typeof serviceControls
 
 // Preserve the directory's identity and type. Only the verified DM presents this agent as a service.

@@ -106,6 +106,7 @@ export interface MessageListRowProps {
   /** #1708 命中「来源消息跳转」时高亮闪烁的消息 id。 */
   flashMessageId: string | null | undefined
   memberReadSeqs: Record<string, number>
+  showReadReceipts?: boolean
   /** My messages an agent has not taken yet (useMessageDelivery): their bubbles say so until it reads them. */
   deliveryWaits: ReadonlyMap<string, HeldMessage>
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
@@ -239,7 +240,8 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const album = albums.get(msg.id)
     const counted = album ? { ...msg, seq: newestDelivered(album).seq } : msg // read as far as its last file
     // A message that woke bots only shows their steps, not the read ring (gugu-dev#2745, 月魁 12-19).
-    const readReceipt = wakesOnlyBots(msg, bots) ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
+    const readReceipt = props.showReadReceipts === false || wakesOnlyBots(msg, bots)
+      ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts)
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
@@ -364,7 +366,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       botSteps={view.botSteps}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
-      // #2098 owner 定:已读回执逐条显示(每条本人消息都挂环),非只末条。气泡内已按 is_mine + read>0 门控。
+      // #2098 Each outgoing row with receipt counts shows its own ring.
       showReadReceipt={msg.is_mine}
       groupedWithPrev={view.groupedWithPrev}
       groupedWithNext={view.groupedWithNext}
