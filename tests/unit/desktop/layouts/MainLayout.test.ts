@@ -7,7 +7,7 @@ import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { act, useEffect, type ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createDraftWriter } from '../../../../apps/desktop/src/store/chatDraftWrites'
 import { MainLayout } from '../../../../apps/desktop/src/layouts/MainLayout'
 import type { DraftAttachment } from '../../../../apps/desktop/src/store/chatContext'
@@ -776,6 +776,39 @@ describe('MainLayout', () => {
       expect(pageActive('contacts')).toBe(true)
       expect(tabBarShown()).toBe(true)
     })
+  })
+  // owner 12-20: back over an open topic goes to its group first, then to where the page was opened from.
+  it.each([['the chat list', null], ['another conversation', 'dm']] as const)('closes a topic opened over %s onto its group on back, and goes on with the next one', async (_, under) => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    const chats = [{ id: 'dm', kind: 'dm' }, { id: 'group', kind: 'group' }, { id: 'topic', kind: 'topic', source_chat_id: 'group' }]
+    chatStoreMock.chats = chats
+    publishChatSummaries(chats as never)
+    // jsdom moves nothing: what waits for the drawer's move goes on at once.
+    Element.prototype.getAnimations = () => []
+    onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations') })
+    const draw = () => harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
+    const screen = async () => {
+      // Read before it is drawn: the drawer closes of its own accord, and a chat set during the draw is not on the screen yet.
+      const chat = chatStoreMock.activeChatId
+      await draw()
+      const shown = chatSurfaceOf(harness.container)?.style.contentVisibility !== 'hidden'
+      return shown ? chat : 'the list'
+    }
+    const open = (chatId: string) => act(async () => { notificationClicks.listener?.({ chatId }); await Promise.resolve() })
+    const back = async (until: string) => {
+      await nativeBack()
+      expect((window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled).toBe(true)
+      await vi.waitFor(async () => expect(await screen()).toBe(until))
+    }
+    await draw()
+    if (under) { await open(under); expect(await screen()).toBe(under) }
+    await open('topic')
+    expect(await screen()).toBe('topic')
+    await back('group')
+    await back(under ?? 'the list')
+    if (under) await back('the list')
   })
   it('leaves the mobile chat pane alone on Android back while a layer is open over it', async () => {
     platformMock.kind = 'capacitor'

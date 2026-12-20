@@ -5,6 +5,8 @@ import { Capacitor } from '@capacitor/core'
 import '@/i18n/registerMainCatalog'
 import { i18n, LocalizationProvider, setLocalePreference } from '@/i18n'
 import { focusComposer, registerComposerFocusTarget } from '@/lib/focusComposer'
+import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
+import { pressBack } from '@/components/ui/sheetStack'
 import { PhoneChatLayers } from '@/mobile/chat/PhoneChatLayers'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { openInfoTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
@@ -60,10 +62,14 @@ const moves = () => {
   onTestFinished(() => document.removeEventListener('transitionrun', note))
   return seen
 }
-const still = async () => { await frames(2); await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => undefined))); await frames(2) }
+/** Nothing is on its way any more. What is held in the conversation under the drawer (holdAnimations: a rate of 0) does not end. */
+const still = async () => {
+  do await frames(2); while (document.getAnimations().some(move => move instanceof CSSTransition && move.playState === 'running' && move.playbackRate !== 0))
+  await frames(2)
+}
 
 /** The phone's chat page with a group, a private chat, and a topic of each; `draw` is what the shell does when another chat opens. */
-async function mountPhone(active: string, { listed = true, rows = 60, words = (id: string, n: number) => `${id} 第 ${n + 1} 条` } = {}) {
+async function mountPhone(active: string, { listed = true, enabled = true, rows = 60, words = (id: string, n: number) => `${id} 第 ${n + 1} 条` } = {}) {
   await page.viewport(347, 754)
   setLocalePreference('zh-CN')
   await i18n.changeLanguage('zh-CN')
@@ -82,14 +88,15 @@ async function mountPhone(active: string, { listed = true, rows = 60, words = (i
     if (!settled.has(id)) settled.set(id, { ...state.conversations.read(id, viewer), loading: false, openSettled: true })
     return settled.get(id)
   } }
-  const onBack = vi.fn()
+  const onBack = vi.fn(), leave = vi.fn(), chatPage = createRef<PhoneChatPageHandle>()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg)'
   const draw = async (id: string, onScreen = true) => {
     await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
       <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
         style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--ta-panel-bg)', paddingTop: 'env(safe-area-inset-top)' }}>
         <div style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative', overflow: 'hidden' }}>
-          <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false} place={id} onBack={() => {}}>
+          <div data-mobile-tab-pager="" />
+          <PhoneChatPage ref={chatPage} mobile shown enabled={enabled} desktopShown={false} place={id} onBack={leave}>
             <div className="flex min-h-0 min-w-0 flex-[1_1_auto]"><PhoneChatLayers imPage chatId={id} onScreen={onScreen} onBack={onBack} /></div>
           </PhoneChatPage>
         </div>
@@ -102,7 +109,7 @@ async function mountPhone(active: string, { listed = true, rows = 60, words = (i
     await until(`${id} laid out`, () => !!panel(id)?.querySelector('[data-msg-id]'))
   }
   await draw(active)
-  return { draw, onBack }
+  return { draw, onBack, leave, back: () => chatPage.current!.back() }
 }
 
 async function pull(by: number[], { pauseMs = 0 } = {}) {
@@ -110,7 +117,7 @@ async function pull(by: number[], { pauseMs = 0 } = {}) {
   const say = (type: string, dy: number) => head.dispatchEvent(new PointerEvent(type, { pointerId: 5, clientX: box.left + 60, clientY: box.top + 8 + dy, bubbles: true }))
   say('pointerdown', 0)
   for (const dy of by) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); say('pointermove', dy) }
-  return () => say('pointerup', by.at(-1)!)
+  return Object.assign(() => say('pointerup', by.at(-1)!), { on: (dy: number) => say('pointermove', dy) })
 }
 
 it('rises over the group, which stays mounted where it was read, and goes down to it again', async () => {
@@ -286,6 +293,9 @@ it.each([['before', 'group'], ['after', 't1']])('the group\'s details page, open
   await draw('group')
   await until('the drawer is gone', () => !drawer())
   expect(top()).toBe(STATUS_BAR)
+  // A chat keeps its details page open for the next test too.
+  pressBack()
+  await until('closed', () => !details())
 })
 
 it('names the topic over the conversation it came from, and its ⋯ and ✕ are 44px keys', async () => {
@@ -333,6 +343,184 @@ it('follows the finger, the conversation behind with it, and settles back from a
   up()
   await still()
   expect(drawer()!.getBoundingClientRect().top).toBe(top)
+})
+
+/** The system's back gesture, as Android tells of it. */
+const gesture = (phase: string, progress = 0) => window.dispatchEvent(new CustomEvent('gugu:native-back-progress', { detail: { phase, progress } }))
+const chatPageBox = () => find('[data-shell-chat-detail]')!
+const atRest = () => ({ top: drawer()!.getBoundingClientRect().top, behind: behind().getBoundingClientRect().width })
+
+// owner 12-20: back goes to the group first, then to the list.
+describe('back over an open topic', () => {
+  // `enabled` is false with another conversation under this one on the way back (a notification tapped in a chat): the topic still closes first.
+  it.each([['over the list', true], ['over another conversation', false]])('%s, takes the drawer alone with it and closes it', async (_, enabled) => {
+    const { back, leave, onBack } = await mountPhone('t1', { enabled })
+    await still()
+    const rest = atRest()
+    gesture('started')
+    expect(getComputedStyle(drawer()!).willChange, 'a layer of its own before it moves').toBe('transform')
+    expect(atRest()).toEqual(rest)
+    gesture('progressed', 0.3)
+    expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 0.3 * 347, 1)
+    expect(behind().getBoundingClientRect().width).toBeGreaterThan(rest.behind)
+    expect([chatPageBox().style.transform, chatPageBox().hasAttribute('data-sliding')]).toEqual(['', false])
+    expect(back()).toBe(true)
+    await until('the group is asked for', () => opened.chatIds.length > 0)
+    await still()
+    expect(opened.chatIds).toEqual(['group'])
+    expect([leave.mock.calls.length, onBack.mock.calls.length, chatPageBox().style.transform]).toEqual([0, 0, ''])
+  })
+
+  it('without a gesture closes it too, and the next one leaves the page', async () => {
+    const { draw, back, leave } = await mountPhone('t1')
+    await still()
+    expect(back()).toBe(true)
+    await until('the group is asked for', () => opened.chatIds.length > 0)
+    expect(opened.chatIds).toEqual(['group'])
+    await draw('group')
+    await until('the drawer is gone', () => !drawer())
+    expect(leave).not.toHaveBeenCalled()
+    expect(back()).toBe(true)
+    await until('the page is left', () => leave.mock.calls.length > 0)
+    expect(opened.chatIds).toEqual(['group'])
+  })
+
+  it('given up, it settles back', async () => {
+    const { leave } = await mountPhone('t1')
+    await still()
+    const rest = atRest()
+    gesture('started'); gesture('progressed', 0.6); gesture('cancelled')
+    await still()
+    expect(atRest()).toEqual(rest)
+    expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).willChange]).toEqual(['none', 'auto'])
+    expect([opened.chatIds, leave.mock.calls.length]).toEqual([[], 0])
+  })
+
+  it('a finger on its head moves nothing while back has it', async () => {
+    await mountPhone('t1')
+    await still()
+    const rest = atRest()
+    gesture('started'); gesture('progressed', 0.2)
+    const lift = await pull([40, 200])
+    expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 0.2 * 347, 1)
+    lift()
+    expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 0.2 * 347, 1)
+    gesture('cancelled')
+    await still()
+    expect([atRest(), opened.chatIds]).toEqual([rest, []])
+  })
+
+  it('takes it from a finger on its head, which moves nothing more', async () => {
+    const { draw, back } = await mountPhone('t1')
+    await still()
+    const finger = await pull([40, 60])
+    expect(drawer()!.style.translate, 'positive control: the finger has it').toBe('0px 60px')
+    expect(back()).toBe(true)
+    finger.on(80)
+    expect(drawer()!.style.translate).toBe('0px 104%')
+    await until('the group is asked for', () => opened.chatIds.length > 0)
+    await draw('group')
+    await until('the drawer is gone', () => !drawer())
+    finger.on(120)
+    expect([behind().style.scale, find('.gg-phone-topic-behind-shade')!.style.opacity]).toEqual(['', ''])
+    finger()
+    expect(opened.chatIds).toEqual(['group'])
+  })
+
+  it('gone in the middle of it, the next one is a finger\'s again', async () => {
+    const { draw } = await mountPhone('t1')
+    await still()
+    const rest = atRest()
+    gesture('started'); gesture('progressed', 0.2)
+    await draw('dm')
+    await until('the drawer is gone', () => !drawer())
+    gesture('cancelled')
+    await draw('t1')
+    await still()
+    const lift = await pull([40, 60], { pauseMs: 60 })
+    expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 60, 1)
+    lift()
+    await still()
+    expect([atRest(), opened.chatIds]).toEqual([rest, []])
+  })
+
+  it.each([['dm', 'dm', true], ['t2', 't2', true], ['a page over it', 't1', false]] as const)('let go to close just as %s comes, that one stays', async (_, next, onScreen) => {
+    const { draw, back } = await mountPhone('t1')
+    await still()
+    const rest = atRest()
+    expect(back()).toBe(true)
+    await draw(next, onScreen)
+    await frames(4)
+    await still()
+    expect(opened.chatIds).toEqual([])
+    if (next === 'dm') expect(drawer()).toBeNull()
+    else expect(atRest()).toEqual(rest)
+  })
+
+  it('a page opened in the topic goes first', async () => {
+    const { back } = await mountPhone('t1')
+    await still()
+    const rest = atRest(), details = () => drawer()!.querySelector('[data-phone-side-page]')
+    openInfoTab('t1')
+    await until('its details page', () => !!details())
+    gesture('started'); gesture('progressed', 0.5)
+    expect(atRest()).toEqual(rest)
+    expect(back(), 'the page has nothing to do with it').toBe(false)
+    pressBack()
+    await until('its details page closed', () => !details())
+    expect([atRest(), opened.chatIds]).toEqual([rest, []])
+    expect(back()).toBe(true)
+    await until('the group is asked for', () => opened.chatIds.length > 0)
+  })
+
+  it('with no conversation in reach behind it, the page goes, the topic on it', async () => {
+    const { back, leave } = await mountPhone('t1', { listed: false })
+    await still()
+    gesture('started'); gesture('progressed', 0.5)
+    expect(new DOMMatrix(getComputedStyle(chatPageBox()).transform).e).toBeCloseTo(0.5 * 347, 1)
+    expect(drawer()!.style.translate).toBe('')
+    expect(back()).toBe(true)
+    await until('the page is left', () => leave.mock.calls.length > 0)
+    expect(opened.chatIds).toEqual([])
+  })
+
+  it('with a private chat with an agent of mine behind it, which is a page of its own, the page goes too', async () => {
+    onTestFinished(installOwnedAgentEntry({ open: () => true, owns: id => id === 'lin' }))
+    const { back, leave } = await mountPhone('t3')
+    await still()
+    gesture('started'); gesture('progressed', 0.5)
+    expect(new DOMMatrix(getComputedStyle(chatPageBox()).transform).e).toBeCloseTo(0.5 * 347, 1)
+    expect(back()).toBe(true)
+    await until('the page is left', () => leave.mock.calls.length > 0)
+    expect(opened.chatIds).toEqual([])
+  })
+
+  it('from the left edge on an iPhone does the same, whatever the finger does on its way', async () => {
+    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+    const { leave } = await mountPhone('t1')
+    await still()
+    const rest = atRest(), head = find('[data-phone-topic-header]')!
+    let at = 0
+    const touch = (type: 'touchstart' | 'touchmove' | 'touchend', x: number, y: number) => {
+      const point = new Touch({ identifier: 1, target: head, clientX: x, clientY: y })
+      const pointer = { touchstart: 'pointerdown', touchmove: 'pointermove', touchend: 'pointerup' }[type]
+      head.dispatchEvent(new PointerEvent(pointer, { pointerId: 7, clientX: x, clientY: y, bubbles: true }))
+      const event = new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [point], changedTouches: [point] })
+      Object.defineProperty(event, 'timeStamp', { value: at += 200 })
+      head.dispatchEvent(event)
+    }
+    touch('touchstart', 12, 70); touch('touchmove', 52, 74); touch('touchmove', 72, 110)
+    expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 60, 1)
+    const finger = (identifier: number, x: number) => new Touch({ identifier, target: head, clientX: x, clientY: 110 })
+    head.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [finger(1, 72)], changedTouches: [finger(2, 200)] }))
+    expect(drawer()!.getBoundingClientRect().top, 'another finger lifted').toBeCloseTo(rest.top + 60, 1)
+    touch('touchend', 72, 110)
+    await still()
+    expect([atRest(), opened.chatIds], 'a short one').toEqual([rest, []])
+    touch('touchstart', 12, 70); touch('touchmove', 152, 80); touch('touchmove', 262, 90); touch('touchend', 262, 90)
+    await until('the group is asked for', () => opened.chatIds.length > 0)
+    expect([opened.chatIds, leave.mock.calls.length, chatPageBox().style.transform]).toEqual([['group'], 0, ''])
+  })
 })
 
 it('opened from the list it is simply there, and its conversation is under it', async () => {

@@ -225,13 +225,19 @@ it('a short swipe on the drawer head lets it settle back open', async () => {
   expect(drawer()!.style.translate).toBe('')
 })
 
-/** Pulls the drawer's head by each `dy` in turn and gives where the drawer stands after the last, before the finger lifts. */
+/** Pulls the drawer's head by each `dy` in turn, `pauseMs` apart as the events tell it (a slow machine's pauses are longer), and
+ * gives where the drawer stands after the last, before the finger lifts. */
 const pull = async (steps: readonly number[], pauseMs = 0) => {
   const head = page.getByTestId('phone-room-controls-sheet-head').element()
   const box = head.getBoundingClientRect(), x = box.left + 40, y = box.top + box.height / 2
-  const say = (type: string, dy: number) => head.dispatchEvent(new PointerEvent(type, { pointerId: 9, clientX: x, clientY: y + dy, bubbles: true }))
+  let at = performance.now()
+  const say = (type: string, dy: number) => {
+    const event = new PointerEvent(type, { pointerId: 9, clientX: x, clientY: y + dy, bubbles: true })
+    Object.defineProperty(event, 'timeStamp', { value: at })
+    head.dispatchEvent(event)
+  }
   say('pointerdown', 0)
-  for (const dy of steps) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); say('pointermove', dy) }
+  for (const dy of steps) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); at += pauseMs; say('pointermove', dy) }
   const stands = getComputedStyle(drawer()!).translate
   return { stands, lift: () => say('pointerup', steps.at(-1)!) }
 }

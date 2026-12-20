@@ -6,9 +6,11 @@ import { ActiveChatArea } from '@/components/ActiveChatArea'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { topicsOfChat } from '@/hooks/useTopics'
 import { useMobxReading } from '@/lib/mobxReadable'
+import { agentConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { SurfaceShown } from '@/lib/retainedSurface'
 import { useActiveChatIdentity, useChatStoreSelect } from '@/store/chatContext'
 import { focusedChatTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { PhoneBackLayerContext, type PhoneBackLayer } from '../phoneBackLayer'
 import { usePhoneDrawerDrag } from '../usePhoneDrawerDrag'
 import { PhoneViewportContext } from '../usePhoneViewport'
 import { PhoneTopicHeadDragContext, type PhoneTopicHeadDrag } from './phoneTopicHeadDrag'
@@ -33,7 +35,7 @@ type PanelProps = Omit<ComponentProps<typeof ActiveChatArea>, 'chatId' | 'mobile
  * under it is mounted right after. `onScreen`: this page is what the phone shows, nothing over it.
  */
 export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelProps & { chatId: string | null; onScreen: boolean }) {
-  const { base, topic } = usePhoneChatLayers(chatId)
+  const { base, topic } = usePhoneChatLayers(chatId), backCloses = useOpensHere(base)
   const open = topic !== null
   // @@@covered-after - the one that goes under learns it once the drawer has begun to move: told in the same frame, a whole
   // conversation is drawn again before anything on the screen answers the tap.
@@ -54,10 +56,19 @@ export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelPro
   const behind = topic === null || later === base ? base : null
   const drawn = topic ?? now.leaving
   const pageOver = useMobxReading(() => topic !== null && ['panel', 'info'].includes(focusedChatTab(topic)?.kind ?? ''), [topic])
-  return <TopicStack open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} stageShown={onScreen && !pageOver}
+  return <TopicStack chatId={chatId} open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} backCloses={backCloses} stageShown={onScreen && !pageOver}
     base={open && behind === null ? null : <ChatPanel {...panel} mobile chatId={behind} covered={covers} navigationTarget={!covers} onBack={onBack} />}>
     {drawn && <ChatPanel {...panel} mobile chatId={drawn} covered={covered} navigationTarget={!covered} onBack={close} />}
   </TopicStack>
+}
+
+/** This listed conversation is opened here. One is not: a private chat with an agent of mine, which is that agent's own page. */
+function useOpensHere(chatId: string | null): boolean {
+  useOwnedAgentEntries()
+  return useChatStoreSelect((store) => {
+    const chat = store.chats.find((row) => row.id === chatId)
+    return chat !== undefined && agentConversationOf(chat.kind, chat.peer_user_id) === null
+  })
 }
 
 /** The conversation at the bottom of the page, and the topic in the drawer over it. */
@@ -126,16 +137,26 @@ function coverConversation(box: HTMLElement, conversation: HTMLElement) {
   }
 }
 
+/** Runs `done` once the frame being made is out: what it starts moving is then on its way, whatever `done` keeps the page busy
+ * with. */
+function afterFrame(done: () => void) {
+  let out: ReturnType<typeof setTimeout> | undefined
+  const frame = requestAnimationFrame(() => { out = setTimeout(done) })
+  return () => { cancelAnimationFrame(frame); clearTimeout(out) }
+}
+
 /** What `follow` writes on the boxes it moves. */
 const PULLED = ['scale', 'translate', 'opacity']
 
-function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, stageShown, base, children }: {
-  open: boolean
+function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, backCloses, stageShown, base, children }: {
+  chatId: string | null; open: boolean
   /** The conversation behind is out of reach; so is the topic, on its way down (@@@covered-after). */
   covers: boolean; covered: boolean
   rises: boolean; leaving: boolean; onGone: () => void; onClose: () => void
   /** The conversation behind is there to close onto; without it, closing leaves the page. */
   closesInPlace: boolean
+  /** And closing shows it, so back does that first. */
+  backCloses: boolean
   stageShown: boolean; base: ReactNode; children: ReactNode
 }) {
   const { t } = useTranslation('mobileRoomControls')
@@ -157,14 +178,38 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
     for (const box of [shade, gap]) box.current!.style.opacity = String(1 - whole)
   }, [])
   const settle = useCallback(() => { drawer.current?.style.removeProperty('translate'); follow(null, 0) }, [follow])
-  const leave = useCallback(() => { if (!closesInPlace) settle(); onClose() }, [closesInPlace, settle, onClose])
+  // Let go to close, it goes down from there; the page is another conversation's after its first step (a whole one is drawn
+  // again: in the same frame, the drawer would stand still under the finger that let it go).
+  const stopClose = useRef<() => void>(undefined)
+  const leave = useCallback(() => {
+    if (!closesInPlace) { settle(); onClose(); return }
+    stopClose.current?.()
+    stopClose.current = afterFrame(onClose)
+  }, [closesInPlace, settle, onClose])
+  // Another chat (a notification), or a page over this one, came before that step: the close was not of it. A topic has the
+  // drawer back up.
+  useLayoutEffect(() => {
+    if (open) settle()
+    return () => stopClose.current?.()
+  }, [chatId, open, stageShown, settle])
   const drag = usePhoneDrawerDrag({ drawer, follow, onClose: leave, closeAt: PULL_CLOSE, stretch: 0.14 })
   const dragHandlers = useRef(drag)
   dragHandlers.current = drag
   const headDrag = useMemo<PhoneTopicHeadDrag>(() => ({
-    onPointerDown: (event) => dragHandlers.current.onPointerDown(event),
-    onClickCapture: (event) => dragHandlers.current.onClickCapture(event),
+    onPointerDown: (event) => dragHandlers.current.head.onPointerDown(event),
+    onClickCapture: (event) => dragHandlers.current.head.onClickCapture(event),
   }), [])
+  const back = useMemo<PhoneBackLayer>(() => ({
+    follow: (dx) => dragHandlers.current.back.follow(dx),
+    close: () => dragHandlers.current.back.close(),
+  }), [])
+  // Back goes down to the conversation behind, as ✕ does; with none to show there it leaves the page (@@@phone-back-layer).
+  const backOver = useContext(PhoneBackLayerContext)
+  useLayoutEffect(() => {
+    if (!backOver || !open || !backCloses) return
+    backOver.current = back
+    return () => { backOver.current = null }
+  }, [backOver, open, backCloses, back])
 
   // The drawer rises from below the page; or it is simply there, with the page, and nothing moves. What the attribute says
   // is nothing to the styles: it is another one for another page, so React writes it again after it was taken off here.
