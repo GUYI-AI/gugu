@@ -93,92 +93,127 @@ describe('Browser launch mode', () => {
 });
 
 describe('Standalone page projection over the real pipe adapter', () => {
-  it.each([
-    { recovery: 'navigation', stalledMethod: 'Page.captureScreenshot', late: true },
-    { recovery: 'a missing screenshot reply', stalledMethod: 'Page.captureScreenshot', late: false },
-    { recovery: 'a late screenshot reply', stalledMethod: 'Page.captureScreenshot', late: true },
-    { recovery: 'a missing layout reply', stalledMethod: 'Page.getLayoutMetrics', late: false },
-  ])('publishes a fresh frame after $recovery', async ({ recovery, stalledMethod, late }) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    let loaderId = 'first', image = 'b2xk';
-    let blocked: Command | undefined;
-    let blockedAt = 0;
-    let blockNextCommand = false;
-    const chrome = fakeChrome(command => {
-      if (command.sessionId === 'watch-other') return command.method === 'Page.captureScreenshot';
-      if (!blockNextCommand || command.method !== stalledMethod) return false;
-      blockNextCommand = false;
-      blocked = command;
-      blockedAt = Date.now();
-      return true;
-    }, command => {
-      switch (command.method) {
-        case 'Page.getFrameTree': return { frameTree: { frame: { id: 'main', loaderId, url: 'https://fixture.test/' } } };
-        case 'Page.getLayoutMetrics': return { cssVisualViewport: { clientWidth: 360, clientHeight: 795, pageX: 0, pageY: 0, scale: 1 } };
-        case 'Page.captureScreenshot': return { data: image };
-        default: return undefined;
-      }
+  const metadata = { deviceWidth: 360, deviceHeight: 795, pageScaleFactor: 1 };
+  async function projected(hold: (command: Command) => boolean = () => false) {
+    const chrome = fakeChrome(hold);
+    const page = new PageTarget(chrome.connection, 'projected', true);
+    const timeout = vi.fn();
+    page.on('capture-timeout', timeout);
+    await page.watch();
+    const frames: Extract<ProjectionHostPacket, { type: 'frame' }>[] = [];
+    const viewer = await connectSessionAppPageScreen('standalone-projection', async () => page, packet => {
+      if (packet.type === 'frame') frames.push(packet);
     });
-    let viewer: Awaited<ReturnType<typeof connectSessionAppPageScreen>> | undefined;
-    try {
-      const page = new PageTarget(chrome.connection, 'projected', true);
-      const otherPage = new PageTarget(chrome.connection, 'other', true);
-      const timeout = vi.fn();
-      page.on('capture-timeout', timeout);
-      await Promise.all([page.watch(), otherPage.watch()]);
-      const frames: Extract<ProjectionHostPacket, { type: 'frame' }>[] = [];
-      viewer = await connectSessionAppPageScreen('standalone-projection-recovery', async () => page, packet => {
-        if (packet.type === 'frame') frames.push(packet);
-      });
-      await turn();
-      expect(frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
-      const first = frames[0]!;
-      await viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
+    let session = 0;
+    const paint = (data: string) => chrome.deliver({ method: 'Page.screencastFrame', sessionId: 'watch-projected',
+      params: { data, sessionId: ++session, metadata } });
+    const sent = (method: string) => chrome.commands.filter(command => command.method === method && command.sessionId === 'watch-projected');
+    return { chrome, page, timeout, frames, viewer, paint, sent };
+  }
 
-      blockNextCommand = true;
-      await vi.advanceTimersByTimeAsync(250);
-      expect(blocked).toBeDefined();
-      image = 'bmV3';
-      if (recovery === 'navigation') {
-        const other = observe(otherPage.hostCommand('Page.captureScreenshot', {}));
-        await turn();
-        chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
-          frame: { id: 'subframe', parentId: 'main', loaderId: 'iframe', url: 'https://fixture.test/embed' },
-        } });
-        await turn();
-        expect(frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
-        loaderId = 'second';
-        chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
-          frame: { id: 'main', loaderId, url: 'https://fixture.test/next' },
-        } });
-        await turn();
-        expect(other.settled()).toBe(false);
-        const otherRequest = chrome.commands.find(command => command.method === 'Page.captureScreenshot' && command.sessionId === 'watch-other')!;
-        chrome.reply(otherRequest, { data: 'c2libGluZw==' });
-        await other.done;
-        expect(other.value()).toEqual({ data: 'c2libGluZw==' });
-        expect(timeout).not.toHaveBeenCalled();
-      } else {
-        // The projection can request a refresh while ACKing. Measure from the actual pipe command.
-        await vi.advanceTimersByTimeAsync(4_999 - (Date.now() - blockedAt));
-        expect(frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
-        expect(timeout).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(2);
-        expect(timeout).toHaveBeenCalledExactlyOnceWith({ tabTargetId: 'projected', documentId: 'first',
-          method: stalledMethod, requestId: blocked!.id, timeoutMs: 5_000 });
-      }
-      expect(frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
-      const fresh = frames[1]!;
-      await viewer.receive({ type: 'ack', generation: fresh.generation, frame: fresh.frame.sequence });
-      if (late) {
-        chrome.reply(blocked!, { data: 'bGF0ZQ==' });
-        await turn();
-        // ACK may request the latest frame again; the expired payload must never reappear.
-        expect(frames.slice(2).every(packet => packet.frame.data === 'bmV3')).toBe(true);
-      }
+  it('publishes each frame Chrome paints and acknowledges it, and an acknowledged picture asks for nothing more', async () => {
+    const f = await projected();
+    try {
+      await turn();
+      expect(f.sent('Page.startScreencast')).toHaveLength(1);
+      f.paint('b2xk');
+      await turn();
+      expect(f.frames.map(packet => packet.frame)).toEqual([expect.objectContaining({ data: 'b2xk', width: 360, height: 795 })]);
+      expect(f.sent('Page.screencastFrameAck').map(command => command.params)).toEqual([{ sessionId: 1 }]);
+      const first = f.frames[0]!;
+      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
+      await turn();
+      expect(f.sent('Page.startScreencast')).toHaveLength(1);
+      expect(f.sent('Page.stopScreencast')).toHaveLength(0);
+      f.paint('bmV3');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
     } finally {
-      chrome.exit();
-      await viewer?.close();
+      f.chrome.exit();
+      await f.viewer.close();
+    }
+  });
+
+  it('keeps only the newest picture while a viewer has not acknowledged the one it was sent', async () => {
+    const f = await projected();
+    try {
+      await turn();
+      f.paint('b2xk');
+      await turn();
+      for (const data of ['MQ==', 'Mg==', 'Mw==']) f.paint(data);
+      await turn();
+      // Chrome is acknowledged frame by frame and keeps painting; the late viewer is sent nothing more yet.
+      expect(f.sent('Page.screencastFrameAck')).toHaveLength(4);
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
+      const first = f.frames[0]!;
+      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'Mw==']);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
+    }
+  });
+
+  it('paints the page again after a navigation, and the previous screencast\'s frames stay unpublished', async () => {
+    let holdStop = false;
+    let heldStop: Command | undefined;
+    const f = await projected(command => {
+      if (!holdStop || command.method !== 'Page.stopScreencast') return false;
+      heldStop = command;
+      return true;
+    });
+    try {
+      await turn();
+      f.paint('b2xk');
+      await turn();
+      const first = f.frames[0]!;
+      await f.viewer.receive({ type: 'ack', generation: first.generation, frame: first.frame.sequence });
+      holdStop = true;
+      f.chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
+        frame: { id: 'main', loaderId: 'second', url: 'https://fixture.test/next' },
+      } });
+      await turn();
+      expect(heldStop).toBeDefined();
+      f.paint('b2xk');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk']);
+      f.chrome.reply(heldStop!);
+      await turn();
+      expect(f.sent('Page.startScreencast')).toHaveLength(2);
+      f.paint('bmV3');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
+    }
+  });
+
+  it('asks again when Chrome does not answer the screencast start', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let held: Command | undefined;
+    const f = await projected(command => {
+      if (held || command.method !== 'Page.startScreencast') return false;
+      held = command;
+      return true;
+    });
+    try {
+      await turn();
+      expect(held).toBeDefined();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(f.timeout).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(f.timeout).toHaveBeenCalledExactlyOnceWith({ tabTargetId: 'projected', documentId: 'uncommitted',
+        method: 'Page.startScreencast', requestId: held!.id, timeoutMs: 5_000 });
+      await turn();
+      expect(f.sent('Page.startScreencast')).toHaveLength(2);
+      f.paint('bmV3');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['bmV3']);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
       vi.useRealTimers();
     }
   });

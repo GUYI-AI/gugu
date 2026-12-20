@@ -243,8 +243,6 @@ describe('a standalone page: it has the size of its pane', () => {
     const captured = new Promise<void>(resolve => { finishCapture = resolve; });
     let width = 756;
     const f = await fixture({
-      'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main', loaderId: 'document' } } }),
-      'Page.getLayoutMetrics': () => ({ cssVisualViewport: { clientWidth: width, clientHeight: 413, pageX: 0, pageY: 0, scale: 1 } }),
       'Page.captureScreenshot': async () => {
         const oldWidth = width;
         captureStarted();
@@ -254,7 +252,8 @@ describe('a standalone page: it has the size of its pane', () => {
       },
       'Emulation.setDeviceMetricsOverride': params => { width = Number(params.width); },
     });
-    const screening = f.target.startScreen(() => {});
+    // A screenshot asked for through the page's own commands (an agent's, the toolbar's).
+    const screening = f.target.hostCommand('Page.captureScreenshot', {});
     await started;
     const resize = f.target.control({ action: 'resize', width: 361, height: 795, scale: 1 });
     try {
@@ -263,7 +262,6 @@ describe('a standalone page: it has the size of its pane', () => {
     } finally {
       finishCapture();
       await Promise.all([screening, resize]);
-      await f.target.stopScreen();
     }
     expect(width).toBe(361);
   });
