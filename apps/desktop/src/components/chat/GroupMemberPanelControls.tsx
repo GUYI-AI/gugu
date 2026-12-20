@@ -20,6 +20,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { closeInfoTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { settingsErrorStyle } from './groupSettingsStyles'
 import { agentHomeGroup } from '../../session/renderer/features/sidebar/inner-sidebar-scope'
+import { isGroupBot } from './useGroupBots'
 import { readChatSummaries } from '@/lib/chatSummariesBridge'
 
 // @@@6418 群成员面板里「和人有关的操作」:邀请、点开资料卡(角色 / 收听模式 / 移出 / 发消息 / 悄悄话)、
@@ -90,7 +91,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
     !!currentUserId && profile.type === 'agent' && profile.ownerUserId === currentUserId
   ), [currentUserId])
   const canEditListenMode = useCallback((profile: MemberProfileCardModel) => (
-    canEditAgentListenMode(profile, currentUserId, settings)
+    canEditAgentListenMode(profile, currentUserId, settings, isGroupBot(profile.id))
   ), [currentUserId, settings])
   const isSelfLeaving = useCallback((profile: MemberProfileCardModel) => (
     chatKind === 'topic' && profile.id === currentUserId

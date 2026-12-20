@@ -16,6 +16,8 @@ const removalCallers: Record<string, Record<string, string>> = {
   },
   permanentlyRemove: {
     'packages/core/src/cloud/devices.ts': 'removeDevice',
+    // gugu-dev#2745: a group bot's creator deletes it on its settings page (confirmed there); a bot has no session to archive.
+    'apps/desktop/src/components/chat/useGroupBots.ts': 'deleteGroupBot',
   },
   removeAgents: {
     'apps/desktop/electron/account-closure/roster.ts': 'eraseClosedAccountRoster',

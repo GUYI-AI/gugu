@@ -4556,7 +4556,7 @@ describe('group tools keep the authenticated agent at the RPC boundary', () => {
   test.each([
     {
       tool: 'group_add_agent', args: { chat_id: chatId }, rpc: 'add_group_agent',
-      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false },
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false, p_listen_mode: 'active' },
       receipt: { chat_id: chatId, status: 'pending_approval' },
     },
     {

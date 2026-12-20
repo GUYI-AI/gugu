@@ -241,6 +241,8 @@
   gap: 8px;
 }
 .gg-room-profile-sheet .gg-pop-lml { color: var(--muted-fg); font-size: .75rem; line-height: 1rem; }
+/* A bot's 收到什么 (gugu-dev#2745) is right on the desktop row, under its heading here. */
+.gg-room-profile-sheet [data-profile-bot-receives] { margin-inline-start: 0; }
 .gg-room-profile-sheet .gg-pop-lmseg {
   display: flex;
   width: auto;

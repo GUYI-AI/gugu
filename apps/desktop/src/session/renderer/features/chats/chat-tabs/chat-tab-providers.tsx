@@ -41,7 +41,7 @@ const CHAT_MIN_WIDTH_PX = 360;
 
 type ChatTabState = { chatId: string };
 // #3934 `webhook:<id>`: a webhook's message card opens its settings page (useSettingsPages OpenablePage).
-export type ChatInfoState = { group: boolean; page?: 'main' | 'members' | 'announcement' | `webhook:${string}`; at?: number };
+export type ChatInfoState = { group: boolean; page?: 'main' | 'members' | 'announcement' | `webhook:${string}` | `bot:${string}`; at?: number };
 
 /** The chat a strip belongs to (its place, `chat-layouts`). */
 const chatIdOfView = (ctx: TabViewContext): string => (ctx.place?.kind === 'chat' ? ctx.place.chatId : '');

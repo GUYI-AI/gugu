@@ -25,7 +25,8 @@ const EMPTY_TABLES = new Set([
   'contact_group_members',
 ])
 /** Read-only functions that answer rows, answered with none. */
-const EMPTY_RPCS = new Set(['message_search_as', 'my_app_agent', 'list_my_mounts', 'get_agent_presence_batch', 'list_topics_of_chat'])
+const EMPTY_RPCS = new Set(['message_search_as', 'my_app_agent', 'list_my_mounts', 'get_agent_presence_batch', 'list_topics_of_chat',
+  'group_bots', 'my_bots'])
 
 type WorkerFiles = { files: string[]; refused: Error[] }
 const worker = (globalThis as { __guguWorkerFiles?: WorkerFiles }).__guguWorkerFiles ??= { files: [], refused: [] }

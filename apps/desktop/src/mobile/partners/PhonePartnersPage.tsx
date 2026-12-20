@@ -1,4 +1,5 @@
 import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
+import { ReadGroupBots } from '@/components/chat/useGroupBots'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
@@ -245,6 +246,8 @@ export function PhonePartnersPage({
               {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
               {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
               {groupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: groupAgents.length })}</SectionLabel> : null}
+              {/* gugu-dev#2745 A bot met in a group says when it last came: its group's bot list is read while this shows. */}
+              {groupAgents.length ? groupChats.map((group) => <ReadGroupBots key={group.id} chatId={group.id} />) : null}
               {groupAgents.map(agent => (
                 <AgentContactRow key={agent.id} contact={agent} mobile avatarSize={32} selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
               ))}

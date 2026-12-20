@@ -72,7 +72,7 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
         label: member.name, name: member.name, kind: 'custom', role: member.type === 'all' ? undefined : member.type,
         // A human gets a localized role; the agent row already names its owner.
         ...(member.type === 'human' ? { description: t('composer.mentionRoleHuman') } : {}),
-        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses)}><AgentMentionOptionLabel member={member} status={agentStatuses[member.id]} /></span>,
+        optionLabel: <span {...mentionOptionStatusProps(member, agentStatuses)}><AgentMentionOptionLabel chatId={chatId} member={member} status={agentStatuses[member.id]} /></span>,
       }))
     },
     resolve(target: string, label: string): MentionItem | null {

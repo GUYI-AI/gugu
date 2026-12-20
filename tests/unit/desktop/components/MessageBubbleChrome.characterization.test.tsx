@@ -45,14 +45,14 @@ describe('message bubble sender ownership', () => {
   })
 
   it('tracks the label while the current owner has a discoverable agent', () => {
-    act(() => root.render(<BubbleSender member={{ ...agent, ownerUserId: 'me', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...agent, ownerUserId: 'me', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
     const sender = host.querySelector('[data-message-who]')
     const name = sender?.querySelector('.msg-sender-name')
     expect(name?.textContent).toBe('Task agent')
     expect(sender?.querySelector('[data-message-agent-owner]')?.textContent).toBe('message.myAgentTag')
     expect(observation.observe).toHaveBeenCalledWith(sender)
     expect(observation.observe).toHaveBeenCalledWith(name)
-    act(() => root.render(<BubbleSender member={{ ...agent, removedAt: '2026-08-01T00:00:00Z' }} senderId={agent.id} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...agent, removedAt: '2026-08-01T00:00:00Z' }} senderId={agent.id} />))
     expect(host.querySelector('[data-message-agent-owner]')).toBeNull()
     expect(observation.unobserve).toHaveBeenCalledWith(sender)
     expect(observation.unobserve).toHaveBeenCalledWith(name)
@@ -84,9 +84,9 @@ describe('message bubble sender ownership', () => {
   })
 
   it('shows a webhook label instead of the underlying member ownership', () => {
-    act(() => root.render(<BubbleSender member={{ ...agent, ownerUserId: 'other', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...agent, ownerUserId: 'other', ownerDisplayName: 'Alice' }} senderId={agent.id} />))
     expect(host.querySelector('[data-message-agent-owner]')?.textContent).toBe('message.agentOwnerTag:Alice')
-    act(() => root.render(<BubbleSender member={agent} senderId={agent.id} displayName="Build status" webhook={{ chatId: 'chat', id: 'hook' }} />))
+    act(() => root.render(<BubbleSender chatId="group-1" member={agent} senderId={agent.id} displayName="Build status" webhook={{ chatId: 'chat', id: 'hook' }} />))
     expect(host.textContent).toContain('Build status')
     expect(host.querySelector('[data-message-webhook-tag]')?.textContent).toBe('message.webhookTag')
     expect(host.querySelector('[data-message-agent-owner]')).toBeNull()
