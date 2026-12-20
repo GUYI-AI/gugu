@@ -62,7 +62,11 @@ const moves = () => {
   onTestFinished(() => document.removeEventListener('transitionrun', note))
   return seen
 }
-const still = async () => { await frames(2); await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => undefined))); await frames(2) }
+/** Nothing is on its way any more. What is held in the conversation under the drawer (holdAnimations: a rate of 0) does not end. */
+const still = async () => {
+  do await frames(2); while (document.getAnimations().some(move => move instanceof CSSTransition && move.playState === 'running' && move.playbackRate !== 0))
+  await frames(2)
+}
 
 /** The phone's chat page with a group, a private chat, and a topic of each; `draw` is what the shell does when another chat opens. */
 async function mountPhone(active: string, { listed = true, enabled = true, rows = 60, words = (id: string, n: number) => `${id} 第 ${n + 1} 条` } = {}) {
@@ -423,17 +427,17 @@ describe('back over an open topic', () => {
     expect([atRest(), opened.chatIds]).toEqual([rest, []])
   })
 
-  it.each(['dm', 't2'])('let go to close just as %s comes, that one stays', async next => {
+  it.each([['dm', 'dm', true], ['t2', 't2', true], ['a page over it', 't1', false]] as const)('let go to close just as %s comes, that one stays', async (_, next, onScreen) => {
     const { draw, back } = await mountPhone('t1')
     await still()
     const rest = atRest()
     expect(back()).toBe(true)
-    await draw(next)
+    await draw(next, onScreen)
     await frames(4)
     await still()
     expect(opened.chatIds).toEqual([])
-    if (next === 't2') expect(atRest()).toEqual(rest)
-    else expect(drawer()).toBeNull()
+    if (next === 'dm') expect(drawer()).toBeNull()
+    else expect(atRest()).toEqual(rest)
   })
 
   it('a page opened in the topic goes first', async () => {

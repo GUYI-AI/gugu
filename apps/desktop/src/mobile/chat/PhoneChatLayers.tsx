@@ -186,11 +186,12 @@ function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onC
     stopClose.current?.()
     stopClose.current = afterFrame(onClose)
   }, [closesInPlace, settle, onClose])
-  // Another chat came before that step (a notification): the close was not of it. A topic has the drawer back up.
+  // Another chat (a notification), or a page over this one, came before that step: the close was not of it. A topic has the
+  // drawer back up.
   useLayoutEffect(() => {
     if (open) settle()
     return () => stopClose.current?.()
-  }, [chatId, open, settle])
+  }, [chatId, open, stageShown, settle])
   const drag = usePhoneDrawerDrag({ drawer, follow, onClose: leave, closeAt: PULL_CLOSE, stretch: 0.14 })
   const dragHandlers = useRef(drag)
   dragHandlers.current = drag
