@@ -50,8 +50,8 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     const mirror = session as Parameters<typeof writeHumanAuthSession>[0]
     const written = await deps.humanAuthSessionIpc.write(mirror)
     // Kept for a switch back to this account (page-sign-ins.ts), each renewal too: after the write, so only a sign-in
-    // the window took is kept.
-    deps.pageSignIns?.keep({ accountId: mirror.user_id, email: mirror.email ?? null, accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
+    // the window took is kept. Without the system keychain nothing is kept (and the switcher lists nothing).
+    if (deps.pageSignIns?.keeps()) deps.pageSignIns.keep({ accountId: mirror.user_id, email: mirror.email ?? null, accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
     await deps.identityMigrationPause.reconnected(deps.accountId(), document)
     return written
   })

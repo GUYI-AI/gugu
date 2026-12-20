@@ -24,10 +24,10 @@ let userData = ''
 beforeEach(() => { handlers.clear(); userData = fs.mkdtempSync(path.join(os.tmpdir(), 'page-sign-ins-')) })
 afterEach(() => fs.rmSync(userData, { recursive: true, force: true }))
 
-async function register(signedIn: () => string | null) {
+async function register(signedIn: () => string | null, keychain: typeof seal = seal) {
   const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
-  const pageSignIns = createPageSignIns(userData, seal)
+  const pageSignIns = createPageSignIns(userData, keychain)
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
     identityMigrationPause: { reconnected: async () => {} } as never, accountId: signedIn,
@@ -55,8 +55,9 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(await call('page-sign-ins:renew', A)).toEqual({ access_token: `fresh-access-${A}`, refresh_token: `fresh-refresh-${A}` })
     for (const name of fs.readdirSync(path.join(userData, 'page-sign-ins'))) {
       const bytes = fs.readFileSync(path.join(userData, 'page-sign-ins', name), 'utf8')
-      expect(bytes).toMatch(/^sealed:/)
+      if (name.endsWith('.enc')) expect(bytes).toMatch(/^sealed:/)
       expect(bytes).not.toContain('refresh-')
+      expect(bytes).not.toContain('access-')
     }
   })
 
@@ -104,6 +105,41 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(() => createPageSignIns(userData, { ...seal, available: () => false }).keep({ accountId: A, email: null, accessToken: 'a', refreshToken: 'r' }))
       .toThrow('keychain')
     expect(await call('page-sign-ins:list')).toEqual([])
+  })
+
+  // Cold review of #6082: the session push went on writing and then rejected on every sign-in and renewal there.
+  it('takes every sign-in the page pushes without a keychain, and keeps none of them', async () => {
+    const { call } = await register(() => A, { ...seal, available: () => false })
+    await expect(call('human-auth-session:write', mirror(A, 1))).resolves.toBeUndefined()
+    await expect(call('human-auth-session:write', mirror(A, 2))).resolves.toBeUndefined()
+    expect(fs.existsSync(path.join(userData, 'page-sign-ins'))).toBe(false)
+    expect(await call('page-sign-ins:list')).toEqual([])
+  })
+
+  it('lists without unsealing, and a kept file that does not read fails that one account alone', async () => {
+    let unsealed = 0
+    let shown: string | null = A
+    const { call } = await register(() => shown, { ...seal, decrypt: (sealed: Buffer) => { unsealed++; return seal.decrypt(sealed) } })
+    await call('human-auth-session:write', mirror(A, 1))
+    await call('page-sign-ins:describe', A, { kind: 'personal', name: null })
+    shown = B
+    await call('human-auth-session:write', mirror(B, 1))
+    await call('page-sign-ins:describe', B, { kind: 'team', name: '明川研究院' })
+    expect(await call('page-sign-ins:list')).toHaveLength(2)
+    expect(unsealed).toBe(0)
+    // A keychain reset (A's sealed file no longer opens) and a torn write (B's row): the menu still lists both.
+    const directory = path.join(userData, 'page-sign-ins')
+    fs.writeFileSync(path.join(directory, `${A}.enc`), 'not sealed by this keychain')
+    fs.writeFileSync(path.join(directory, `${B}.space.json`), '{"kind":')
+    expect(await call('page-sign-ins:list')).toEqual(expect.arrayContaining([
+      { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null } },
+      { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null },
+    ]))
+    // A's switch finds no kept sign-in (the page then asks A's process for a fresh one); A's row stays.
+    expect(await call('page-sign-ins:open', A)).toBeNull()
+    expect(fs.existsSync(path.join(directory, `${A}.enc`))).toBe(false)
+    expect((await call('page-sign-ins:list') as { accountId: string }[]).map(entry => entry.accountId).sort()).toEqual([A, B].sort())
+    expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-1`, refresh_token: `refresh-${B}-1` })
   })
 
   // Linux with no keyring: Electron's safeStorage falls back to a backend that is no encryption (basic_text). The window

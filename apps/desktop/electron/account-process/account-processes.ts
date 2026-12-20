@@ -235,19 +235,21 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       granted = true
     }
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
+    // A report is never logged as it came: a page sign-in carries tokens.
     reports.on('line', (line: string) => {
       let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown; count?: unknown; id?: unknown; accessToken?: unknown; refreshToken?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
-        return fail(new Error(`unreadable report ${line.slice(0, 80)}`))
+        return fail(new Error(`unreadable report of ${line.length} characters`))
       }
       if (report.event === 'device' && typeof report.deviceId === 'string') {
         if (entry.stopping) return
         entry.device = report.deviceId
         return deps.deviceReported?.(accountId)
       }
-      if (report.event === 'page-sign-in' && typeof report.id === 'string') {
+      if (report.event === 'page-sign-in') {
+        if (typeof report.id !== 'string') return fail(new Error('it reported a page sign-in for no request'))
         const asked = entry.pageSignIns.get(report.id)
         if (typeof report.accessToken === 'string' && typeof report.refreshToken === 'string') asked?.resolve({ accessToken: report.accessToken, refreshToken: report.refreshToken })
         else asked?.reject(new Error(`The account process gave the page no sign-in: ${String(report.error)}`))
@@ -266,7 +268,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
         return ready.resolve(running)
       }
-      fail(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line.slice(0, 80)}`))
+      fail(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${JSON.stringify(report.event)?.slice(0, 40)}`))
     })
     const entry: Entry = {
       child,
