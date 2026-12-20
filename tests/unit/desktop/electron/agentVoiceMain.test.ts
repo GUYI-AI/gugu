@@ -190,3 +190,29 @@ it('keeps a split interruption from hanging up or submitting work, while allowin
   expect(emit.mock.calls.map(([e]) => e).filter(e => e.type === 'tool').map(e => e.name)).toEqual(['report_task', 'end_call'])
   live.close()
 })
+
+it.each([
+  ['不用了，谢谢，再见', true],
+  ['不要了，拜拜', true],
+  ["I don't need anything else, bye", true],
+  ['不要挂断', false],
+  ['先别挂电话', false],
+  ['我不想结束这次通话', false],
+  ['不用挂断', false],
+  ['不要说再见', false],
+  ["Don't hang up", false],
+  ["I don't want to hang up", false],
+  ['Do not end this call', false],
+  ['Don’t say goodbye', false],
+] as const)('checks what the speaker negates before ending a call: %s', async (text, allowed) => {
+  const { ws } = setup()
+  const emit = vi.fn()
+  const live = openRealtimeVoice({}, 'test', 0, emit)
+  ws.connect()
+  await live.ready
+  ws.message({ type: 'conversation.item.input_audio_transcription.started' })
+  ws.message({ type: 'conversation.item.input_audio_transcription.completed', text })
+  ws.message({ type: 'response.function_call_arguments.done', items: [{ call_id: 'end', name: 'end_call', arguments: {} }] })
+  expect(emit.mock.calls.some(([e]) => e.type === 'tool' && e.name === 'end_call')).toBe(allowed)
+  live.close()
+})

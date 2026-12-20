@@ -20,7 +20,10 @@ const toolCall = z.object({ call_id: z.string().optional(), callId: z.string().o
 const maxFrame = 512_000
 
 function explicitFarewell(text: string): boolean {
-  if (/不[要用想]|别挂|先别|不要挂|don't|do not/i.test(text)) return false
+  // Declining further help can be followed by a genuine goodbye.
+  const negatedHangup = /(?:不要|不用|不想|别|不许)\s*(?:再|现在|直接|马上)?\s*(?:挂|结束(?:本次|这次)?(?:通话|电话)|说?(?:再见|拜拜))/
+  const negatedFarewell = /\b(?:don['’]t|do\s+not|never)\s+(?:(?:want to|need to|please)\s+)?(?:hang\s+up|end\s+(?:(?:the|this)\s+)?call|(?:say\s+)?(?:goodbye|bye))\b/i
+  if (negatedHangup.test(text) || negatedFarewell.test(text)) return false
   return /挂断|挂电话|挂了|挂吧|结束(?:本次|这次)?(?:通话|电话)|再见|拜拜|\b(?:hang up|end (?:the |this )?call|goodbye|bye)\b/i.test(text)
 }
 
