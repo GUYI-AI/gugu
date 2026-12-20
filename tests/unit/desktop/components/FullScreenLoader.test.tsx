@@ -54,6 +54,7 @@ const readiness = vi.hoisted(() => {
 import { FullScreenLoader } from '../../../../apps/desktop/src/components/FullScreenLoader'
 import { awaitPending } from '../../../support/awaitFact'
 import { createReactHarness } from '../../../support/testHarness'
+import { cancelPendingFromEarlierFiles } from '../../../support/cancelPendingFromEarlierFiles'
 describe('FullScreenLoader', () => {
   it('非首启的整屏等待继续使用全产品统一的加载态', async () => {
     const harness = createReactHarness()
@@ -118,9 +119,7 @@ describe('FullScreenLoader', () => {
   // jsdom must still run an animation frame after that (❌ the real player's frame callback left waiting on a timer
   // that was cancelled as this file's, and no frame ever again in the worker).
   it('the next file in this worker still gets animation frames', async () => {
-    const worker = (globalThis as { __guguWorkerStart?: { pending: Set<() => void> } }).__guguWorkerStart!
-    for (const undo of worker.pending) undo()
-    worker.pending.clear()
+    cancelPendingFromEarlierFiles()
     const frame = new Promise<string>((resolve) => requestAnimationFrame(() => resolve('a frame')))
     const none = new Promise<string>((resolve) => setTimeout(() => resolve('no frame within 2 s'), 2_000))
     expect(await Promise.race([frame, none])).toBe('a frame')

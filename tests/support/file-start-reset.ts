@@ -1,5 +1,6 @@
 import { afterAll, vi } from 'vitest'
 import { populateGlobal } from 'vitest/environments'
+import { cancelPendingFromEarlierFiles } from './cancelPendingFromEarlierFiles'
 
 // @@@file-start-reset — test files share a worker (@@@shared-worker in vitest.config.ts) and start here from the state a
 // new worker gave them. Packages under node_modules stay loaded; re-importing them for every file was most of a run's time.
@@ -23,8 +24,7 @@ const tracked = Symbol.for('gugu.file-start-reset.tracked')
 
 // Timers the files before left pending would fire in this file (a dying worker took them along), and the listeners their
 // modules put on window or document would hear this file's events (both recorded at the end of this file).
-for (const undo of start.pending) undo()
-start.pending.clear()
+cancelPendingFromEarlierFiles()
 
 // Undo what vitest recorded first: its unstubs write back the values they saw, which the restores below then correct.
 vi.unstubAllGlobals()
