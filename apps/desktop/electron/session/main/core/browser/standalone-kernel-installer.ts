@@ -18,7 +18,7 @@ import { appsService } from '../apps/apps-root';
  * standalone-profile.real-chrome.test.ts and standalone-ime.real-chrome.test.ts): CI runs them only on the build its
  * Playwright image pins. The first pins the cookie key histogram (standalone-cookie-key.ts) that a new build may rename.
  */
-export const ENGINE_APP_ID = 'computer-use';
+const ENGINE_APP_ID = 'computer-use';
 const INSTALLER = ['program', 'lib', 'install-browser.mjs'];
 /** The installer's first download host: the proxy route is chosen for it, as for Gugu's other installers. */
 const DOWNLOAD_ORIGIN = 'https://cdn.npmmirror.com';
