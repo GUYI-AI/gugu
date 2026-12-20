@@ -102,20 +102,6 @@ const subscribeKnownBots = (listener: () => void) => {
  */
 export const isGroupBot = (userId: string) => readKnownBots().has(userId)
 
-const heldBot = (userId: string): GroupBot | MyBot | null => heldBots().find((bot) => bot.id === userId) ?? null
-
-/** The bot behind this agent as any held list has it (a group's, or the viewer's own), or null: when it last came. */
-export function useHeldBot(userId: string): GroupBot | MyBot | null {
-  const read = useCallback(() => heldBot(userId), [userId])
-  return useSyncExternalStore(subscribeKnownBots, read, read)
-}
-
-/** Reads one group's bots while mounted (the phone's partner page: when the bots met in groups last came). */
-export function ReadGroupBots({ chatId }: { chatId: string }) {
-  useReplica(groupBotList, [chatId])
-  return null
-}
-
 /** The same, for drawing: a bot runs elsewhere, so it has no presence to show (no dot, no 「离线」). */
 export function useKnownBots(): ReadonlySet<string> {
   return useSyncExternalStore(subscribeKnownBots, readKnownBots, readKnownBots)
