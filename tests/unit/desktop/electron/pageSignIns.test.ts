@@ -148,11 +148,13 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     vi.resetModules()
     vi.doMock('electron', () => ({ ipcMain: { handle: () => {}, on: () => {} }, app: {}, dialog: {},
       safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'basic_text', encryptString: (plain: string) => Buffer.from(plain), decryptString: (b: Buffer) => b.toString() } }))
+    // Imported before the platform is faked: their import chains pick native prebuilds by platform, and the seal reads
+    // the platform when it is asked.
+    const { keychainSeal } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: 'linux' })
     try {
-      const { keychainSeal } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
-      const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
       expect(keychainSeal.available()).toBe(false)
       expect(() => createPageSignIns(userData, keychainSeal).keep({ accountId: A, email: null, accessToken: 'a', refreshToken: 'r' })).toThrow('keychain')
       expect(fs.existsSync(path.join(userData, 'page-sign-ins', `${A}.enc`))).toBe(false)
