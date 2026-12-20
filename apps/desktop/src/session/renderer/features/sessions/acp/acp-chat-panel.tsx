@@ -873,7 +873,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       {/* The existing composer layer follows the bottom edge. Keep the indicator out of scroll measurements. */}
       {syncing && composerSlot && createPortal(
         <div data-testid="session-history-sync" role="status" className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-1">
-          <span className="flex items-center gap-1.5 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
+          <span className="flex items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
             <LoadingIndicator size="inline" />
             {translate('session.syncingHistory')}
           </span>
