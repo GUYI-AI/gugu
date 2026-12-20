@@ -26,7 +26,7 @@ export type PendingTurn =
 export interface PendingRow {
   readonly seq: import('@gugu/core/local/session-life/types').Seq;
   readonly sessionId: string;
-  /** When it was queued: the send, the clock origin of the turn it opens. */
+  /** Original send time for ordering and date separators. */
   readonly sentAt: number;
   readonly kind: 'ordinary' | 'session-direct' | 'inbox-batch';
   readonly state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown';

@@ -60,8 +60,7 @@ describe('一轮开始了、还没有可折的过程:头占位', () => {
       const h = header()!;
       expect(h.dataset.live).toBe('true');
       expect(h.dataset.turnId).toBe(ONLY_PROMPT.id);
-      expect(h.textContent).toContain('Thinking…');
-      expect(h.textContent).not.toMatch(/\d/);
+      expect(h.textContent).toMatch(/Working for \d+s/);
       // 占位下面没有可展开的东西:❌ 一个点了没反应的箭头
       expect(h.querySelector('[data-collapse-id]')).toBeNull();
       const label = h.querySelector('[data-slot="collapse-header"] > span') as HTMLElement;
