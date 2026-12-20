@@ -35,7 +35,7 @@ type PanelProps = Omit<ComponentProps<typeof ActiveChatArea>, 'chatId' | 'mobile
  * under it is mounted right after. `onScreen`: this page is what the phone shows, nothing over it.
  */
 export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelProps & { chatId: string | null; onScreen: boolean }) {
-  const { base, topic, baseElsewhere } = usePhoneChatLayers(chatId)
+  const { base, topic } = usePhoneChatLayers(chatId), backCloses = useOpensHere(base)
   const open = topic !== null
   // @@@covered-after - the one that goes under learns it once the drawer has begun to move: told in the same frame, a whole
   // conversation is drawn again before anything on the screen answers the tap.
@@ -56,15 +56,23 @@ export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelPro
   const behind = topic === null || later === base ? base : null
   const drawn = topic ?? now.leaving
   const pageOver = useMobxReading(() => topic !== null && ['panel', 'info'].includes(focusedChatTab(topic)?.kind ?? ''), [topic])
-  return <TopicStack chatId={chatId} open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} backCloses={base !== null && !baseElsewhere} stageShown={onScreen && !pageOver}
+  return <TopicStack chatId={chatId} open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} backCloses={backCloses} stageShown={onScreen && !pageOver}
     base={open && behind === null ? null : <ChatPanel {...panel} mobile chatId={behind} covered={covers} navigationTarget={!covers} onBack={onBack} />}>
     {drawn && <ChatPanel {...panel} mobile chatId={drawn} covered={covered} navigationTarget={!covered} onBack={close} />}
   </TopicStack>
 }
 
-/** The conversation at the bottom of the page, and the topic in the drawer over it. `baseElsewhere`: a private chat with an
- * agent of mine is opened as that agent's own page, not here. */
-function usePhoneChatLayers(chatId: string | null): { base: string | null; topic: string | null; baseElsewhere: boolean } {
+/** This listed conversation is opened here. One is not: a private chat with an agent of mine, which is that agent's own page. */
+function useOpensHere(chatId: string | null): boolean {
+  useOwnedAgentEntries()
+  return useChatStoreSelect((store) => {
+    const chat = store.chats.find((row) => row.id === chatId)
+    return chat !== undefined && agentConversationOf(chat.kind, chat.peer_user_id) === null
+  })
+}
+
+/** The conversation at the bottom of the page, and the topic in the drawer over it. */
+function usePhoneChatLayers(chatId: string | null): { base: string | null; topic: string | null } {
   const chat = useActiveChatIdentity()
   const under = useRef<string | null>(null)
   let source: string | null | undefined
@@ -75,9 +83,7 @@ function usePhoneChatLayers(chatId: string | null): { base: string | null; topic
   const listed = useChatStoreSelect((store) => !!source && store.chats.some((row) => row.id === source))
   const base = source === undefined ? chatId : listed ? source : null
   useLayoutEffect(() => { under.current = base })
-  useOwnedAgentEntries()
-  const agent = useChatStoreSelect((store) => { const row = source ? store.chats.find((one) => one.id === source) : undefined; return agentConversationOf(row?.kind, row?.peer_user_id) })
-  return { base, topic: source === undefined ? null : chatId, baseElsewhere: agent !== null }
+  return { base, topic: source === undefined ? null : chatId }
 }
 
 /**

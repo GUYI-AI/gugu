@@ -111,3 +111,21 @@ it('puts back what it holds when a sheet that came meanwhile takes the completed
   await Promise.resolve()
   expect([over.follow.mock.calls, over.close.mock.calls.length]).toEqual([[[0], [200], [null]], 0])
 })
+
+it('goes on with the page it has when what is over it can be closed onto it only meanwhile', () => {
+  const page = document.createElement('div'), dim = document.createElement('div')
+  Object.defineProperty(page, 'offsetWidth', { value: 400 })
+  document.body.append(page, dim)
+  const onBack = vi.fn(), layer = { follow: vi.fn(), close: vi.fn() }
+  let over: typeof layer | null = null
+  const controller = installPhoneChatMotion(page, () => [], dim, () => ({ shown: true, covered: false, enabled: true, place: 'topic', onBack, over }), false)
+  onTestFinished(controller.destroy)
+  for (const detail of [{ phase: 'started', progress: 0 }, { phase: 'progressed', progress: 0.5 }]) window.dispatchEvent(new CustomEvent('gugu:native-back-progress', { detail }))
+  over = layer
+  expect(controller.back()).toBe(true)
+  spring.onUpdate(250)
+  expect(controller.back(), 'a second press while it leaves').toBe(true)
+  expect([page.style.transform, layer.close.mock.calls.length]).toEqual(['translateX(250px)', 0])
+  spring.onUpdate(399.2)
+  expect([onBack.mock.calls.length, layer.follow.mock.calls.length]).toEqual([1, 0])
+})

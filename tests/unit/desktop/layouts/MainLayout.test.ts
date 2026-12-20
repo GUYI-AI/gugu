@@ -786,16 +786,15 @@ describe('MainLayout', () => {
     publishChatSummaries(chats as never)
     // jsdom moves nothing: what waits for the drawer's move goes on at once.
     Element.prototype.getAnimations = () => []
-    // Nor does the page: how long its slide takes is the machine's, not what is asked here.
-    const media = window.matchMedia
-    window.matchMedia = query => ({ ...media?.(query), media: query, matches: query.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {} }) as MediaQueryList
-    onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations'); window.matchMedia = media })
+    onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations') })
     const draw = () => harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
     const screen = async () => {
+      // Read before it is drawn: the drawer closes of its own accord, and a chat set during the draw is not on the screen yet.
+      const chat = chatStoreMock.activeChatId
       await draw()
       const shown = chatSurfaceOf(harness.container)?.style.contentVisibility !== 'hidden'
-      return shown ? chatStoreMock.activeChatId : 'the list'
+      return shown ? chat : 'the list'
     }
     const open = (chatId: string) => act(async () => { notificationClicks.listener?.({ chatId }); await Promise.resolve() })
     const back = async (until: string) => {

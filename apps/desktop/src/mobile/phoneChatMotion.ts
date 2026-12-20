@@ -100,8 +100,10 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     spring(distance, 0, paintSlide, rest, velocity)
   }
   const closeOver = (layer: PhoneBackLayer) => { held = null; drop(); arrive(); layer.close() }
+  /** The page is what goes, on its way out or under the finger: a conversation that comes behind its topic meanwhile changes nothing. */
+  const pageGoes = () => canBack() && (finishing || (nativeGesture && !held))
   const back = () => {
-    const layer = over()
+    const layer = pageGoes() ? null : over()
     if (layer) { skipMobileTransition(); closeOver(layer); return true }
     if (!canBack()) return false
     if (finishing) return true
