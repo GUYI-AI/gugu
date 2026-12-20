@@ -22,7 +22,7 @@
  * 去回答一个本来就是「按树分」的问题**。宿主传语义 z-index(`popupZIndex`)治不了它:
  * 那个 z-index 被关在 overlay 自己的层叠上下文里,而 `visibility:hidden` 照样继承下来。
  */
-import { createContext, createElement, useContext, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 
 const UiPortalContainerContext = createContext<{
   container: HTMLElement | null;
@@ -39,9 +39,11 @@ export function UiPortalContainerProvider({ value, zIndex, children }: {
   children: ReactNode;
 }) {
   const parent = useContext(UiPortalContainerContext);
-  return createElement(UiPortalContainerContext.Provider, {
-    value: { container: value === undefined ? parent.container : value, zIndex: zIndex ?? parent.zIndex },
-  }, children);
+  const container = value === undefined ? parent.container : value;
+  const layer = zIndex ?? parent.zIndex;
+  // One object per layer: a new one at each render of the host would draw every popup's owner under it again.
+  const declared = useMemo(() => ({ container, zIndex: layer }), [container, layer]);
+  return createElement(UiPortalContainerContext.Provider, { value: declared }, children);
 }
 
 /**

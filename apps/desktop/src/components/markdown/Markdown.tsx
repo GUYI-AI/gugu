@@ -1,5 +1,5 @@
 import { loadOnce } from '@/lib/loadOnce'
-import { lazy, Suspense, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { rendererLogger } from '@/lib/log'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -196,7 +196,6 @@ export const Markdown = memo(function Markdown({
 }: MarkdownProps) {
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
-  const shown = useContext(SurfaceShownContext)
   const root = useRef<HTMLDivElement>(null)
   const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
@@ -209,10 +208,17 @@ export const Markdown = memo(function Markdown({
       [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS),
         ...(decorateEmoji ? [rehypeFluentEmojiText] : []), ...(wholeNames ? [rehypeWholeNames] : [])]) }),
     [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames])
+  // Only what `finish` draws waits for the screen. Words alone do not ask: a page that is covered or comes back would have
+  // every message in it drawn again.
+  const shown = html.__html.includes('language-') ? use(SurfaceShownContext) : true
   const pictures = !!renderImage
   // Before the first paint: the hosts are in place and their components drawn in the same frame as the words. Once per HTML:
   // a drawn pill is itself a link that takeSlots takes, and React still holds it.
-  useLayoutEffect(() => { if (root.current) setSlots(takeSlots(root.current, { chat: trust === 'chat', pictures })) }, [html, trust, pictures])
+  useLayoutEffect(() => {
+    if (!root.current) return
+    const taken = takeSlots(root.current, { chat: trust === 'chat', pictures })
+    setSlots((last) => taken.length || last.length ? taken : last) // none, as before: not drawn again for it
+  }, [html, trust, pictures])
   useLayoutEffect(() => { if (decorateEmoji && root.current) revealDrawnStills(root.current) }, [html, decorateEmoji])
   useLayoutEffect(() => {
     const painted = root.current

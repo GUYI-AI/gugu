@@ -1,8 +1,9 @@
-import { createRef } from 'react'
+import { act, createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ReadReceiptRing } from '@/components/chat/MessageBubbleChrome'
+import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
@@ -38,6 +39,7 @@ type SenderCase = { locale: 'en-US' | 'zh-CN'; names: readonly string[] }
 const words = '试样已经放到工作台上，明天上午一起检查颜色和尺寸。标签纸装在蓝色信封里，核对完请留言。'
 let harness: ReturnType<typeof createReactHarness> | undefined
 let unbindRoster: (() => void) | undefined
+let writeRows: ReturnType<typeof chatWindowStub>['write']
 
 afterEach(() => {
   harness?.cleanup()
@@ -56,6 +58,7 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
   const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调' })
   const members = ['user-1', 'qa-reader']
   const state = chatWindowStub()
+  writeRows = state.write
   const snapshots = new WeakMap<ConversationSnapshot, ConversationSnapshot>()
   const conversations: typeof state.conversations = {
     ...state.conversations,
@@ -148,7 +151,7 @@ it.each([
   longBubbleNode.append(referenceColor)
   expect.soft(getComputedStyle(time).color).toBe(getComputedStyle(referenceColor).color)
   referenceColor.remove()
-  expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('--gg-phone-fitted-width'))).toBeLessThanOrEqual(width - 102)
+  expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('inline-size'))).toBeLessThanOrEqual(width - 102)
   expect.soft(shortBubble.right).toBe(longBubble.right)
   expect.soft(shortInk.right).toBeLessThan(shortBubble.left)
   expect.soft(longBubble.width).toBeGreaterThan(shortBubble.width)
@@ -191,12 +194,31 @@ it.each([347, 390])('%s px: fitting keeps the original longest line instead of r
   const host = await mount('light', width, '请帮我确认一下设备当前登录的是哪个账号')
   const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
   const body = bubble.querySelector('.gg-md')!
-  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const fitted = bubble.style.getPropertyValue('inline-size')
   const fittedLines = renderedTextLines(body)
-  bubble.style.removeProperty('--gg-phone-fitted-width')
+  bubble.style.removeProperty('inline-size')
   const originalLines = renderedTextLines(body)
-  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  bubble.style.setProperty('inline-size', fitted)
   expect(fittedLines).toEqual(originalLines)
+})
+
+it('a fitted bubble drawn again in another style keeps its fitted width', async () => {
+  // The number does not fit beside the words: both lines end well before the bubble's full width.
+  const host = await mount('light', 347, '请核对这个编号 QWERTYUIOPASDFGHJ')
+  const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const width = () => bubble.getBoundingClientRect().width
+  const fitted = width(), corners = bubble.style.borderRadius
+  // The message before it goes: it begins its group now, with another corner.
+  await act(async () => writeRows('receipt-layout', rows => rows.filter(row => row.id !== 'short-outgoing')))
+  await until('the bubble is drawn again', () => bubble.style.borderRadius !== corners)
+  expect(width()).toBe(fitted)
+  bubble.style.removeProperty('inline-size')
+  expect(width(), 'it would have been wider').toBeGreaterThan(fitted + 8)
+})
+
+it('every bubble style has one and the same width, as a fitted one depends on it', () => {
+  const flags = Array.from({ length: 32 }, (_, bits) => [1, 2, 4, 8, 16].map(bit => !!(bits & bit)) as Parameters<typeof buildBubbleStyle>)
+  expect(new Set(flags.map(of => buildBubbleStyle(...of).width)).size).toBe(1)
 })
 
 async function settledReceiptAt(host: HTMLElement, width: number) {
@@ -205,11 +227,11 @@ async function settledReceiptAt(host: HTMLElement, width: number) {
   const body = bubble.querySelector('.gg-md')!
   await until('the phone frame responds to the actual viewport resize', () => host.querySelector('[data-phone-shell]')!.getBoundingClientRect().width === width)
   for (let frame = 0; frame < 5; frame++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const fitted = bubble.style.getPropertyValue('inline-size')
   const lines = renderedTextLines(body)
-  bubble.style.removeProperty('--gg-phone-fitted-width')
+  bubble.style.removeProperty('inline-size')
   const originalLines = renderedTextLines(body)
-  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  bubble.style.setProperty('inline-size', fitted)
   const padding = getComputedStyle(bubble)
   const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
   const mark = host.querySelector('[data-msg-id="long-outgoing"] [data-testid="message-read-receipt"]')!.getBoundingClientRect()

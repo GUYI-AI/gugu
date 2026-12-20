@@ -74,7 +74,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
           : !topicsReady && rows.length === 0 ? <PhoneMenuState kind="loading" title={t('loadingTopics')} /> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic} list={PhoneMenuList}
           empty={<PhoneMenuState kind="empty" title={tm('history.empty.topics')} hint={tm('topic.menu.emptyHint')} />}
           lead={current && <>
-            <MenuItem data-testid="phone-room-main" className="gg-phone-menu-back" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm(topicBackKey(source?.kind))}</MenuItem>
+            <MenuItem data-testid="phone-room-main" className="gg-phone-room-menu-back" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm(topicBackKey(source?.kind))}</MenuItem>
             <MenuSeparator />
           </>} />}
       </PhoneRoomMenu>}

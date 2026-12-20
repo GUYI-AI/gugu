@@ -33,6 +33,8 @@ interface ChatHeaderActionsProps {
   moreButtonRef: RefObject<HTMLButtonElement | null>
   onSearch: () => void
   onCreateAgent?: () => void
+  /** Creating an Agent is an item of the ⋯ menu, not a button of its own (a topic's drawer, whose head has ✕). */
+  createInMenu?: boolean
   onOpenFolder: () => void
   onOpenInfo: (page?: 'main' | 'members') => void
   onCloseInfo: () => void
@@ -42,7 +44,7 @@ interface ChatHeaderActionsProps {
 
 export const ChatHeaderActions = observer(function ChatHeaderActions({
   chatId, isGroupChat, isRoomChat, infoShown, showHeaderMenu, mobile, membersInMenu, room, moreButtonRef,
-  onSearch, onCreateAgent, onOpenFolder, onOpenInfo, onCloseInfo, onToggleHeaderMenu, onCloseHeaderMenu,
+  onSearch, onCreateAgent, createInMenu, onOpenFolder, onOpenInfo, onCloseInfo, onToggleHeaderMenu, onCloseHeaderMenu,
 }: ChatHeaderActionsProps) {
   const { t } = useTranslation('messaging')
   const { activeChatId: currentChatId } = useChatStore('activeChatId')
@@ -65,7 +67,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   const hasFoldedItems = folded && (membersInMore || appsInMore)
   const actionSize = density ? 'sm' : 'md'
   return <Popover.Root open={popup.kind === 'apps' && !mobile} modal={false} onOpenChange={(open) => open ? openPopup('apps') : closePopup()}>
-    {onCreateAgent ? (
+    {onCreateAgent && !createInMenu ? (
       <IconButton className={mobile ? 'gg-room-create' : undefined} aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onCreateAgent}>
         {mobile ? <PhoneChatSquarePen /> : <SquarePen />}
       </IconButton>
@@ -85,6 +87,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       chatId={activeChatId} isGroupChat={isGroupChat} isRoomChat={isRoomChat} mobile={mobile} compactButton={density !== undefined} buttonRef={moreButtonRef}
       open={showHeaderMenu} onOpenChange={(open) => open ? onToggleHeaderMenu() : onCloseHeaderMenu()}
       onSearch={onSearch} onOpenFolder={onOpenFolder} onOpenInfo={() => isGroupChat ? onOpenInfo('main') : onOpenInfo()}
+      onCreateAgent={createInMenu ? onCreateAgent : undefined}
       onOpenApps={activeChatId && density === undefined && narrow ? () => openPopup('apps') : undefined}
     >
       {membersInMore ? <MenuItem data-pane-opener="" icon={<Users size={16} />} onClick={toggleMembers}>
@@ -102,7 +105,7 @@ function useHeaderNarrow(ref: RefObject<HTMLElement | null>, mobile: boolean) {
   const stripNarrow = useStripNarrow(ref)
   const [pageNarrow, setPageNarrow] = useState(false)
   useEffect(() => {
-    if (ref.current?.closest('.session-tab-bar')) return
+    if (mobile || ref.current?.closest('.session-tab-bar')) return // a phone's is narrow: nothing to measure
     const header = ref.current?.closest<HTMLElement>('[data-chat-area-header]')
     if (!header) return
     const measure = () => setPageNarrow(header.getBoundingClientRect().width <= 560)
@@ -110,6 +113,6 @@ function useHeaderNarrow(ref: RefObject<HTMLElement | null>, mobile: boolean) {
     const observer = new ResizeObserver(measure)
     observer.observe(header)
     return () => observer.disconnect()
-  }, [ref])
+  }, [ref, mobile])
   return mobile || stripNarrow || pageNarrow
 }
