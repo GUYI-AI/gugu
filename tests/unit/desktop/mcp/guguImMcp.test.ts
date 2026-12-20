@@ -3547,6 +3547,31 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(receipt.message_id).toBe(`msg:${String(last!.message_id)}`)
     await client.close()
   })
+  test('message_send files → the new files go up side by side, at most four at once, each once; still one send', async () => {
+    const h = harness(['agent-1'])
+    const endpoint = await h.deps.attachmentsEndpoint()
+    let inFlight = 0, maxInFlight = 0
+    const counting = (async (url: string, init?: RequestInit) => {
+      if (url !== 'https://oss.test/') return endpoint.fetch(url, init)
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      inFlight -= 1
+      return endpoint.fetch(url, init)
+    }) as typeof fetch
+    const client = await connect({ ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: counting }) })
+    const names = ['1.png', '2.png', '3.png', '4.png', '5.png', '6.png']
+    const files = names.map((name, index) => ({ file_path: fixtureFile(name, Buffer.from([index])) }))
+    const receipt = JSON.parse(text(await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', files } })))
+    expect(receipt).toMatchObject({ status: 'sent' })
+    expect(h.attachmentRequests.filter((url) => url.endsWith('/attachments/share'))).toHaveLength(1)
+    expect(h.shareBodies.map((body) => body.send_group_size)).toEqual([6, 6, 6, 6, 6, 6])
+    expect(h.calls.uploads).toHaveLength(6)
+    expect(h.placeBodies.map((body) => body.file_name)).toEqual(expect.arrayContaining(names))
+    expect(h.placeBodies).toHaveLength(6)
+    expect(maxInFlight).toBe(4)
+    await client.close()
+  })
   test.each([
     ['只给一个', { files: [{ file: `gugu-file://${W_FILE}` }] }, /2 to 10 files/],
     ['和 file 一起', { file: `gugu-file://${W_FILE}`, files: [{ file: `gugu-file://${W_FILE}` }, { file: `gugu-file://${W_DOC}` }] }, /give files, or file \/ file_path/],

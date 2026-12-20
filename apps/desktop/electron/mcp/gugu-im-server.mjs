@@ -6,6 +6,7 @@ import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
 import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
@@ -3332,19 +3333,19 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
   // Every file is in the folder first; then the send's messages are written together (one transaction), so the chat
-  // receives the whole send at once.
-  const files = []
-  for (const [index, entry] of args.files.entries()) {
+  // receives the whole send at once. The files go up side by side (the server places them one at a time, under its
+  // file-transfer lock); each keeps its place in the send by its index.
+  const files = await mapWithConcurrency(args.files, async (entry, index) => {
     const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
     const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
-    files.push({ item, share: {
+    return { item, share: {
       item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
       chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
       send_group_id: group, send_group_size: args.files.length,
       ...(!item && args.read_only === true ? { read_only: true } : {}),
-    } })
-  }
+    } }
+  })
   const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
   const sent = messages.map((message, index) => {
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
