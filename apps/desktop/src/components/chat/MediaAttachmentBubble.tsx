@@ -11,7 +11,7 @@ import { holderText, useHolderBack } from '../../lib/fileHost'
 import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
 import { attachmentState } from '../../lib/attachmentState'
 import { useReplica } from '../../lib/replica'
-import { sentFileCopy } from '../../lib/sentFileCopies'
+import { sentFileCopy, sentFilePreview } from '../../lib/sentFileCopies'
 import { useAuth } from '../../store/auth'
 import { AppBundleCard } from '../appBundle/AppBundleCard'; import { isAppBundle } from '../appBundle/summarizeAppBundle'
 import { openImageFromThumb } from '../../lib/imageViewer'
@@ -85,8 +85,9 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   if (meta.source.kind === 'gone') {
     return <div className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} />{caption}</div>
   }
-  // One image stays one InlineImage from sending to committed (its folder name may still change); another attachment is another one.
-  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} sticker={sticker} />{caption}</div>
+  // One image stays one InlineImage from sending to committed (its folder name may still change, and a photo may go as its
+  // smaller copy); another attachment is another one.
+  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${sentFilePreview(meta.source, messageId, revisionSha(meta.fileMetadata)) ? 'sent' : meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} sticker={sticker} />{caption}</div>
   const readOnly = metadata.data?.status === 'ready' && metadata.data.revision.read_only === true
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }

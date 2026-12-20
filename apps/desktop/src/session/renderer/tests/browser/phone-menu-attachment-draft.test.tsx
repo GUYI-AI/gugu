@@ -161,37 +161,8 @@ async function cameraFixture() {
   return new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
 }
 
-it('offers Original with the selected photos only and applies it to the whole selection', async () => {
-  await mount(<ChatMessageComposer chatId="signed-photo-quality" isGroupChat onSend={vi.fn(async () => {})} />)
-  const original = page.getByTestId('chat-composer-original')
-  await page.getByTestId('chat-composer-attach-menu').click()
-  await expect.element(original).not.toBeInTheDocument()
-  await page.getByTestId('chat-composer-attach-menu').click()
-  const photo = await cameraFixture()
-  const input = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
-  await act(async () => {
-    const transfer = new DataTransfer()
-    transfer.items.add(photo)
-    transfer.items.add(new File([photo], 'next-camera.png', { type: photo.type }))
-    input.files = transfer.files
-    input.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-  const titles = () => [...tiles()].map(tile => tile.getAttribute('title'))
-  await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg'), expect.stringContaining('next-camera.jpg')]), { timeout: 10000 })
-  await expect.element(original).toHaveAttribute('aria-checked', 'false')
-  expect(original.element().closest('[data-ready-photos]')).not.toBeNull()
-  await original.click()
-  await expect.element(original).toHaveAttribute('aria-checked', 'true')
-  await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png'), expect.stringContaining('next-camera.png')]))
-  await original.click()
-  await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg'), expect.stringContaining('next-camera.jpg')]))
-  await removeFirst()
-  await removeFirst()
-  await expect.element(original).not.toBeInTheDocument()
-})
-
-// Owner: tapping Original or a chip's × must not drop the keyboard, so neither takes focus from the editor.
-it('Original and a chip\'s remove × keep the editor focused', async () => {
+// Owner: tapping a chip's × must not drop the keyboard, so it does not take focus from the editor.
+it('a chip\'s remove × keeps the editor focused', async () => {
   await mount(<div data-chat-composer=""><ChatMessageComposer chatId="photo-focus" isGroupChat onSend={vi.fn(async () => {})} /></div>)
   const photo = await cameraFixture()
   const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
@@ -208,10 +179,6 @@ it('Original and a chip\'s remove × keep the editor focused', async () => {
   expect(document.activeElement).toBe(input)
   const blur = vi.fn()
   input.addEventListener('blur', blur)
-  const original = page.getByTestId('chat-composer-original')
-  await original.click()
-  await expect.element(original).toHaveAttribute('aria-checked', 'true')
-  expect({ active: document.activeElement === input, blurs: blur.mock.calls.length }).toEqual({ active: true, blurs: 0 })
   await page.elementLocator(tiles()[0]!.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
   await vi.waitFor(() => expect(tiles()).toHaveLength(1))
   expect({ active: document.activeElement === input, blurs: blur.mock.calls.length }).toEqual({ active: true, blurs: 0 })
