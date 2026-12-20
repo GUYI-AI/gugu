@@ -210,8 +210,8 @@ function SpaceMark({ space }: { space: Space }) {
 
 /**
  * @@@me-spaces - the accounts signed in on this computer, in my menu (accounts in their own processes; shuxue msg:7735419f,
- * the plain switcher): only once one of them is a team, as the menu's last group, next to my avatar (msg:1dd21c22); one
- * row each, personal first. The shown one is ticked; one whose own process counts unread messages
+ * the plain switcher): only once one of them is a team (or more than one is signed in), as the menu's last group, next to
+ * my avatar (msg:1dd21c22); one row each, personal first. The shown one is ticked; one whose own process counts unread messages
  * has the dot; one this computer can no longer sign in is faded and says so — a click signs it in again. Then 「创建或加入团队」.
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
@@ -306,8 +306,9 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const spaceRows = useSpaces(switcher && user ? user.id : null)
   const others = spaceRows.some(space => space.unread && !space.signedOut && space.accountId !== user?.id)
   // shuxue msg:1dd21c22: with no team the menu is today's, plus 「创建或加入团队」 as one more place to go; with a team, the
-  // accounts are a group at the menu's foot, next to my avatar.
-  const teams = spaceRows.some(space => space.kind === 'team')
+  // accounts are a group at the menu's foot, next to my avatar. Two personal accounts signed in here count as well: with
+  // no group there would be no way back to the other one.
+  const teams = spaceRows.length > 1 || spaceRows.some(space => space.kind === 'team')
   const createOrJoin = () => setLevel('create-or-join')
   // The shown account says what it is, for its row while another is shown.
   const described = !switcher || !user ? null : teamSession.status === 'personal' ? 'personal' : teamSession.context ? `team:${teamSession.context.team_name}` : null
