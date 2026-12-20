@@ -29,6 +29,8 @@ export type LinkNavigation = {
   intent?: TabOpenIntent
   /** The chat the asker named the file in: it must be there. */
   chatId?: string
+  /** The topic a phone closes onto this chat, the one it came from. */
+  closes?: string
   /** API 57 (`openingViewOf`): the files an App page showed with it, and the clicked picture's box on the window. */
   among?: string[]
   origin?: ViewBox
@@ -70,7 +72,7 @@ export class OpenSuperseded extends Error { constructor() { super('The file open
 /** Which App opens the file could not be asked: this computer is offline. Only the latest request is told so. */
 export class OpenOffline extends Error { constructor(cause: unknown) { super('The file opener could not be asked offline', { cause }) } }
 
-export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
+export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'closes' | 'among' | 'origin'>
 export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
   return new Promise((resolve, reject) => {
     const detail: LinkNavigation = { target, ...source, resolve, reject }

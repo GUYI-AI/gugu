@@ -3,7 +3,7 @@ import { memo, useCallback, useContext, useDeferredValue, useLayoutEffect, useMe
 import { useTranslation } from 'react-i18next'
 import { holdAnimations } from '@gugu/session-shared/animation-visibility'
 import { ActiveChatArea } from '@/components/ActiveChatArea'
-import { openTopicChat } from '@/hooks/useTopicSurface'
+import { closeTopicOnto } from '@/hooks/useTopicSurface'
 import { topicsOfChat } from '@/hooks/useTopics'
 import { useMobxReading } from '@/lib/mobxReadable'
 import { agentConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
@@ -50,7 +50,10 @@ export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelPro
     setSeen(now)
   }
   const gone = useCallback(() => setSeen((last) => last.leaving ? { ...last, leaving: null } : last), [])
-  const close = useCallback(() => { if (base) openTopicChat(base); else onBack?.() }, [base, onBack])
+  const close = useCallback(() => {
+    if (!base) onBack?.()
+    else if (topic) closeTopicOnto(base, topic)
+  }, [base, topic, onBack])
   // A topic opened from elsewhere is drawn first, the conversation under it after.
   const later = useDeferredValue(base)
   const behind = topic === null || later === base ? base : null
