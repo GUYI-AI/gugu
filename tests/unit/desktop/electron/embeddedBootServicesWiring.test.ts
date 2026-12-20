@@ -57,7 +57,7 @@ function setup(browserFeatures: boolean) {
     setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
-    setSessionCancel: action('session-cancel'), cancelEmdashTurn: vi.fn(),
+    setSessionCancel: action('session-cancel'), cancelSessionTurn: vi.fn(),
     setGuguToolsOffReader: action('mcp-tools'), mcpLibraryService: {},
     encryptedAppSecretsStore: { deleteSecret: wait('retired-secret') },
   }
@@ -80,7 +80,7 @@ function setup(browserFeatures: boolean) {
     exports.connectSessionHostServices({
       ...globals,
       ensureEmdashSession: vi.fn(),
-      cancelEmdashTurn: vi.fn(),
+      cancelSessionTurn: vi.fn(),
     })
   }
   return { globals, run, order, presence, stopActivity }

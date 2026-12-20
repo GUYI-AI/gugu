@@ -186,6 +186,15 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
       return { text, attachments, guguDelivery, receivedMessages };
     };
   }
+  // A settled group cannot translate during projection. Resolve the label when the row is read.
+  if (item.role === 'user' && item._meta?.guguVoiceDelegation === true) {
+    const content = normalized.readDeliveryContent;
+    const presentation = ctx.rowPresentation ?? ctx;
+    normalized.readDeliveryContent = () => {
+      const current = content?.();
+      return { ...current, text: `${presentation.translate('transcript.voiceDelegation')}\n${current?.text ?? normalized.text}` };
+    };
+  }
   return {
     ...normalized,
     // A warm handover keeps the row ID; a reopened record knows the provider's message ID.

@@ -57,6 +57,16 @@ export class AcpChatResourceManager {
     return this._entries.get(sessionId)?.store;
   }
 
+  retain(store: AcpChatStore): (() => void) | undefined {
+    const id = store.runtimeSessionId;
+    const entry = this._entries.get(id);
+    if (entry?.store !== store) return;
+    entry.refCount++;
+    if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
+    entry.graceTimer = null;
+    return () => this.release(id);
+  }
+
   sessionIds(): string[] {
     return Array.from(this._entries.keys());
   }
@@ -172,6 +182,14 @@ export function findAcpChatStore(
   sessionId: string
 ): AcpChatStore | undefined {
   return findStore(sessionId);
+}
+
+export function retainAcpChatStore(store: AcpChatStore): () => void {
+  for (const manager of _registry.values()) {
+    const release = manager.retain(store);
+    if (release) return release;
+  }
+  throw new Error('The call session is no longer available');
 }
 
 function requireStore(sessionId: string): AcpChatStore {
