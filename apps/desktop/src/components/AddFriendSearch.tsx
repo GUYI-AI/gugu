@@ -1,3 +1,4 @@
+import { useSupport } from '@/features/support/supportContext'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
@@ -233,7 +234,8 @@ export function AddFriendSearch({
   const sentIds = new Set(sentRequests.map((r) => r.receiver_id))
   const mine = friends.state === 'value' ? new Set(friends.value) : null
   const statusOf = (u: ContactUser): Status => mine?.has(u.id) || u.owner_user_id === me?.id ? 'friend' : sentIds.has(u.id) ? 'sent' : null
-  const results = answer ?? previous ?? []
+  const serviceId = useSupport()?.customer.serviceId
+  const results = (answer ?? previous ?? []).filter(person => person.id !== serviceId)
   const people = results.filter((u) => u.type !== 'agent')
   const agents = results.filter((u) => u.type === 'agent')
   const ordered = [...people, ...agents]
@@ -367,7 +369,7 @@ export function AddFriendSearch({
     )
   } else if (!answer && !previous) {
     body = slow ? <AwaitingNetwork><SkeletonRows /></AwaitingNetwork> : null
-  } else if (answer && answer.length === 0) {
+  } else if (answer && results.length === 0) {
     body = (
       <div className="mt-10" data-testid="friend-search-empty">
         <PaneEmptyState

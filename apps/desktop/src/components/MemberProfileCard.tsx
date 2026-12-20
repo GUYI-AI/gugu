@@ -83,6 +83,7 @@ function listenModeButtonClass(active: boolean): string {
 // ── Public types ──────────────────────────────────────────────────────────────
 
 export interface MemberProfileCardModel {
+  isSupport?: boolean
   id: string
   guguNumber?: number | null
   displayName: string; removedAt?: string | null

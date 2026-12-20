@@ -1,3 +1,4 @@
+import { useSupportDm } from '@/features/support/supportContext'
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -38,6 +39,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
   const { activeChat, onClose, currentUserId, onSetNotificationLevel, onTogglePinned } = body
   useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
+  const support = useSupportDm(activeChat)
   const actions = { activeChat, onSetNotificationLevel, onTogglePinned }
   // A private chat with one's own agent takes webhooks as a group does; its list opens in place of these details.
   const [webhooksFor, setWebhooksFor] = useState<string | null>(null)
@@ -57,11 +59,11 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
       onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} membersPage={members} />
     return mobile ? <SettingsPanelFrame>{details}</SettingsPanelFrame> : details
   }
-  const panel = <ChatRightPanelBody {...body} mobile={mobile} />
+  const panel = !support && <ChatRightPanelBody {...body} mobile={mobile} />
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
-      <ChatDetailsQuickActions chatId={activeChat.id} kind={activeChat.kind} />
+      <ChatDetailsQuickActions hideApps={!!support} chatId={activeChat.id} kind={activeChat.kind} />
       {panel}
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions {...actions} appearance="details" />

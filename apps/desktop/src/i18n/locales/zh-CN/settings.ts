@@ -1080,6 +1080,7 @@ export default {
     "screenshotsOptional": "（可选，支持粘贴）",
     "submit": "提交",
     "submitFailed": "提交失败，请重试。",
+    "supportSubmitted": "已提交，智能客服会在消息里回你",
     "submitted": "反馈已提交，感谢你的问题报告",
     "submitting": "提交中…",
     "thanks": {

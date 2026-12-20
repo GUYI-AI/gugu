@@ -1,3 +1,4 @@
+import { useSupport } from '@/features/support/supportContext'
 import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -93,6 +94,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   const fields = feedbackFieldPresentation(mobile)
   const { t } = useTranslation('settings')
   const { user } = useAuth()
+  const support = useSupport()
   const { toast } = useToast()
 
   const [content, setContent] = useState('')
@@ -208,7 +210,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       })
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
-      toast(t('feedback.submitted'), 'success')
+      toast(t(support ? 'feedback.supportSubmitted' : 'feedback.submitted'), 'success')
       // 提交成功后停在致谢态：感谢发生在用户已经付出之后，不应立刻关窗。
       setSubmitted(true)
     } catch (err) {

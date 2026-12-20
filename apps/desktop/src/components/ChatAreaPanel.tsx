@@ -1,3 +1,4 @@
+import { useSupportDm, supportAvatar } from '@/features/support/supportContext'
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
 import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
@@ -117,7 +118,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, present && !!activeChatId, surfaceElement)
   const filePreviewCloseRef = useRef<() => void>(() => {})
-  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '')
+  const support = useSupportDm(activeChat)
+  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => support && id === support.customer.serviceId ? support.name : identitiesById[id ?? '']?.display_name ?? '')
   // @@@message-forward (#899) / @@@multi-select (#988) - messages pending forward; single-forward
   // sets [msg], batch sets the selected list. Opens ForwardMessageDialog when non-empty.
   const [forwardMessages, setForwardMessages] = useState<MessageItem[]>([])
@@ -133,9 +135,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 三颗按钮问的是这个,不是「是不是群」。判据的唯一真源在 @gugu/core/shared/ui/chatModels。
   const isRoomChatSurface = activeChat ? isRoomChat(activeChat.kind) : false
   // 场所型(群/话题)读自己的 name/avatar;私聊读对端。名字与对话列表、⌘K 面板、「来自 X」同一个函数(chatDisplayName)。
-  const activeChatName = activeChat ? chatDisplayName(activeChat, peerIdentity?.display_name) : ''
-  const shownActiveChatName = useShownAgentName({ name: activeChatName, createdAt: !isRoomChatSurface && peerIdentity?.type === 'agent' ? peerIdentity.created_at ?? undefined : undefined })
-  const activeChatAvatar = isRoomChatSurface ? (activeChat?.avatar ?? null) : (peerIdentity?.avatar ?? null)
+  const isAgentDm = !support && !isRoomChatSurface && peerIdentity?.type === 'agent'
+  const shownActiveChatName = useShownAgentName({ name: support?.name ?? (activeChat ? chatDisplayName(activeChat, peerIdentity?.display_name) : ''), createdAt: isAgentDm ? peerIdentity.created_at ?? undefined : undefined })
+  const activeChatAvatar = support ? supportAvatar : isRoomChatSurface ? (activeChat?.avatar ?? null) : (peerIdentity?.avatar ?? null)
   // The file preview is the one surface beside the chat; info, folder and Apps are tabs of the line (chat-tabs, owner 10-26).
   const closeRightSurfaces = useCallback(() => {
     filePreviewCloseRef.current()
@@ -249,7 +251,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [deleteMessage])
 
   const pendingAgentCards = usePendingAgentCards(activeChatId)
-  const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
+  const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id, support?.customer)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/history' }), 'error'), [toast, t])
   const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
@@ -386,6 +388,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const headerActions = (
     <>
       <ChatHeaderActions
+        hideApps={!!support}
         isGroupChat={isGroupChat}
         isRoomChat={isRoomChatSurface}
         infoShown={tabs.infoShown}
@@ -458,9 +461,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       }}
     >
       {/* 会话头:独立的一页用 ChatPageHeader(手机上的话题是抽屉头);在块里由 ChatBlockHead 把同一份标题和动作放进块头。 */}
-      {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'} />}
+      {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={isAgentDm} />}
       {blockTabs}
-      {!blockHost && <ChatPageHeader chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'}
+      {!blockHost && <ChatPageHeader chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={isAgentDm}
         source={sourceChat} sourceName={sourceName} mobile={mobile} onBack={onBack} onOpenInfo={handleOpenSettingsDrawer} actions={headerActions} />}
 
       <div

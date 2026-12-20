@@ -1,3 +1,4 @@
+import { useSupportDm, supportAvatar } from '@/features/support/supportContext'
 import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, type KeyboardEventHandler } from 'react'
@@ -80,13 +81,14 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const menu = useRowContextMenu()
   const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
   const peerIdentity = identitiesById[chat.peer_user_id ?? '']
-  const isAgentChat = chatIsAgent(chat, peerIdentity)
+  const support = useSupportDm(chat)
+  const isAgentChat = !support && chatIsAgent(chat, peerIdentity)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
   // 写 kind === 'group' 的后果:话题落进私聊分支 → peer_user_id 为 null → resolveOrLoud 在正式包
   // 返回空串 ⇒ 会话列表里话题是**一行没有名字的空行**,还每渲染一次刷一条 console.error。
   const isRoom = isRoomChat(chat.kind)
-  const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
-  const displayName = chatDisplayName(chat, peerName)
+  const peerName = isRoom || support ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
+  const displayName = support?.name ?? chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
@@ -119,11 +121,11 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           // top-right dot was consolidated into it (#793 follow-up).
           <AvatarUnread calls={unreadCount} news={newsDot} latest={latestCall}><Avatar
             name={shownName}
-            avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
+            avatarUrl={support ? supportAvatar : isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
             size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
             isAgent={isAgentChat}
-            agentStatus={agentStatus}
+            agentStatus={isAgentChat ? agentStatus : undefined}
             variant={isRoom ? 'group' : 'default'}
           /></AvatarUnread>
         }

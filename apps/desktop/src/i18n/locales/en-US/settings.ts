@@ -1080,6 +1080,7 @@ export default {
     "screenshotsOptional": "(optional, paste supported)",
     "submit": "Submit",
     "submitFailed": "Could not submit the report. Try again.",
+    "supportSubmitted": "Submitted. Smart Support will reply in Messages.",
     "submitted": "Report submitted. Thank you for your report.",
     "submitting": "Submitting...",
     "thanks": {

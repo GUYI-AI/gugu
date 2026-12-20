@@ -1,3 +1,4 @@
+import { useSupport } from '@/features/support/supportContext'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import type { GroupInvitation } from '../lib/groupInvitations'
 import { rendererLogger } from '../lib/log'
@@ -44,6 +45,7 @@ function failureOf(reading: Reading<unknown>): string | null {
 
 export function ContactsProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth()
+  const serviceId = useSupport()?.customer.serviceId
   const userId = active ? authenticatedUser?.id ?? null : null
   const { t: requestCopy } = useTranslation('contacts')
   const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed')
@@ -317,7 +319,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const requireIdentity = (id: string) => { const identity = identitiesById[id]; if (!identity) throw new Error(`Missing committed identity ${id}`); return identity }
     const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
     // My own agent may be among the friends of a legacy row: once.
-    const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
+    const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].filter(id => id !== serviceId).map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
     const [sentRequests, receivedRequests] = [pendingRequests.filter((request) => request.sender_id === userId), pendingRequests.filter((request) => request.sender_id !== userId)]
     const answered = (mine: boolean) => answeredRequests.filter((request) => (request.sender_id === userId) === mine)
     return {
@@ -355,7 +357,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    userId, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests, answeredRequests,
+    userId, serviceId, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests, answeredRequests,
     groupInvitations, managedJoinRequests, groupJoinRequestsError, requestsStatus, requestsError, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
