@@ -63,7 +63,7 @@ To host your own packages:
 
    `<os>-<arch>` is `linux-x64`, `linux-arm64` or `darwin-arm64`. To release a new version, upload its files and then replace the channel line; installed servers pick it up from there.
 
-Without your own packages, a desktop built for your backend cannot add servers over SSH. The machine you add also needs to reach your backend URL.
+Without your own packages, a desktop built for your backend cannot add servers over SSH. The machine you add also needs to reach your backend URL. A server package without a backend identity (versions before 0.3.1) cannot be checked, so the desktop does not install one; publish packages built from current sources.
 
 ## Files and optional services
 

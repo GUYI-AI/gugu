@@ -58,6 +58,8 @@ import type { ServerSshInstallState } from '../../../../apps/desktop/shared/serv
 import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../../packages/core/src/cloud/serverMachineHealth'
 
 import { formatStatusJson } from '../../../../apps/desktop/electron/server/server-status'
+import { SERVER_PACKAGE_IDENTITY } from '../../../../apps/desktop/electron/server/server-package-environment.mts'
+import { serverPackageIdentityFile } from '../../../../scripts/build/server-package-identity.mts'
 
 const statusLines = (fields: string[]): string[] => {
   const version = fields.find(line => line.startsWith('installed='))?.slice('installed='.length)
@@ -398,7 +400,9 @@ function fakeReleaseSite(backend: string | null = BACKEND): { root: string; base
   // The backend the package was built for, as the build writes it (scripts/build/server-package-identity.mts).
   if (backend) {
     fs.mkdirSync(path.join(stage, 'app', 'dist-electron'), { recursive: true })
-    fs.writeFileSync(path.join(stage, 'app', 'dist-electron', 'server-build.json'), `${JSON.stringify({ schema: 1, backendUrl: backend, channel: 'stable' })}\n`)
+    // Written by the same function and in the same form as the build's identity plugin, so install.sh's parser is
+    // tested against what packages really contain.
+    fs.writeFileSync(path.join(stage, 'app', 'dist-electron', SERVER_PACKAGE_IDENTITY), serverPackageIdentityFile(backend, 'stable'))
   }
   fs.mkdirSync(path.join(root, version))
   const tarball = path.join(root, version, `gugu-server-${version}-${osName}-${arch}.tar.gz`)
