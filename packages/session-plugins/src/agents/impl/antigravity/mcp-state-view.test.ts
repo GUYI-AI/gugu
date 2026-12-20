@@ -47,6 +47,21 @@ describe('openAntigravityStateView', () => {
     fs.rmSync(home, { recursive: true, force: true });
   });
 
+  it('keeps a terminal token reference live when the terminal replaces its file', () => {
+    const token = 'antigravity-oauth-token';
+    const personal = join(home, 'personal');
+    writeFileSync(personal, 'one');
+    symlinkSync(personal, join(cli(), token), 'file');
+    const view = openAntigravityStateView(root);
+    replace(personal, 'two', new Date());
+    expect(readFileSync(join(view.dir, 'antigravity-cli', token), 'utf8')).toBe('two');
+    replace(join(view.dir, 'antigravity-cli', token), 'view-only', new Date(Date.now() + 5000));
+    view.release();
+    expect(readFileSync(personal, 'utf8')).toBe('two');
+    replace(personal, 'three', new Date());
+    expect(readFileSync(join(cli(), token), 'utf8')).toBe('three');
+  });
+
   it('gives the process its own MCP state and shares everything else', () => {
     const view = openAntigravityStateView(root);
     expect(readdirSync(join(view.dir, 'antigravity-cli', 'mcp'))).toEqual([]);

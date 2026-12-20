@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -61,6 +61,7 @@ const {
   removeHarnessConnection,
   sessionHarnessConnectionId,
   setSubscriptionMigrationPreparation,
+  setNativeSignInSource,
 } = await import('./harness-connections');
 const { readNativeCodexOAuth } = await import('./codex-native-auth-source');
 const { migrateCustomModelConnections } = await import('./custom-models');
@@ -275,16 +276,9 @@ it.each(['missing row', 'migrated alias'] as const)('cold-resolves a persisted C
 
   migrateCodexModelIds();
   // Reload the persisted state with a fresh registry, before any session process or draft exists.
-  const original = state.fixture!;
-  const file = join(state.home, 'reopened.db');
-  await original.sqlite.backup(file);
-  original.close();
-  state.fixture = null;
-  const sqlite = openPhysicalDatabase(file);
-  const db = drizzle(sqlite, { schema });
-  state.fixture = { ...original, sqlite, db, registry: new ProviderAccountRegistry(db, original.secretStore), close: () => sqlite.close() };
+  await reopenSourceFixture('reopened');
   await expect(sessionAuth()).resolves.toMatchObject({ connectionId: current.id, token: 'access-current-subscription-r1' });
-  expect(state.fixture.sqlite.prepare("SELECT json_extract(config, '$.model') AS model FROM sessions WHERE id = 'old'").get())
+  expect(state.fixture!.sqlite.prepare("SELECT json_extract(config, '$.model') AS model FROM sessions WHERE id = 'old'").get())
     .toEqual({ model: 'gpt-6.2-sol' });
   await expect(stat(join(vault(duplicate.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(chatgptAuth('old-duplicate'));
@@ -788,4 +782,130 @@ it('a default Claude API connection from an earlier release becomes a custom mod
   await expect(resolveHarnessConnection('claude', { sessionId: 'old' })).resolves.toMatchObject({ connectionId: 'native' });
   await expect(resolveHarnessConnection('claude', {})).resolves.toMatchObject({ connectionId: 'native' });
   await expect(resolveHarnessConnection('claude', { connectionId: 'api' })).resolves.toMatchObject({ connectionId: 'native' });
+});
+
+async function reopenSourceFixture(name: string) {
+  const original = state.fixture!;
+  const file = join(state.home, name + '.db');
+  await original.sqlite.backup(file);
+  original.close();
+  state.fixture = null;
+  const sqlite = openPhysicalDatabase(file);
+  const db = drizzle(sqlite, { schema });
+  state.fixture = { ...original, sqlite, db, registry: new ProviderAccountRegistry(db, original.secretStore), close: () => sqlite.close() };
+}
+
+const terminalCases = [
+  { provider: 'claude', key: 'CLAUDE_CONFIG_DIR', directory: '.claude', file: '.credentials.json' },
+  { provider: 'antigravity', key: 'GEMINI_HOME', directory: '.gemini', file: 'antigravity-cli/antigravity-oauth-token' },
+] as const;
+
+it.each(terminalCases)('keeps $provider settings private and follows a replaced terminal file', async ({ provider, key, directory, file }) => {
+  const terminal = join(state.home, 'terminal', directory);
+  vi.stubEnv(key, terminal);
+  const personal = join(terminal, file);
+  const managed = join(state.home, 'gugu', 'agent-homes', provider, directory, file);
+  const token = (name: string) => JSON.stringify(provider === 'claude'
+    ? { claudeAiOauth: { accessToken: name } } : { token: { refresh_token: name } });
+  for (const path of [personal, managed]) await mkdir(dirname(path), { recursive: true });
+  await writeFile(managed, token('private'));
+  await writeFile(join(terminal, 'personal-only'), 'leave here');
+  await expect(setNativeSignInSource(provider, 'terminal')).rejects.toThrow(/terminal/i);
+  expect((await resolveHarnessConnection(provider)).configRootEnv).toBeUndefined();
+  await writeFile(personal, token('one'));
+  if (process.platform === 'darwin') {
+    await expect(setNativeSignInSource(provider, 'terminal')).rejects.toThrow(/keychain/i);
+    return;
+  }
+  await setNativeSignInSource(provider, 'terminal');
+  // Open the persisted database with a new registry rather than trusting the in-memory selection.
+  await reopenSourceFixture('personal');
+  expect(await listHarnessConnections(provider)).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'terminal' }));
+  const view = (await resolveHarnessConnection(provider, { sessionId: 'session' })).configRootEnv![key];
+  expect(view).not.toBe(terminal);
+  await expect(stat(join(view, 'personal-only'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await lstat(join(view, file))).isSymbolicLink()).toBe(true);
+  await writeFile(personal + '.next', token('two'));
+  await rename(personal + '.next', personal);
+  expect(await readFile(join(view, file), 'utf8')).toBe(token('two'));
+  await expect(resolveHarnessConnection(provider, { connectionId: 'native', forLogin: true })).rejects.toThrow(/terminal/i);
+  const other = await createHarnessConnection({ providerId: provider, kind: 'account' });
+  const vault = await resolveHarnessConnection(provider, { connectionId: other.id, forLogin: true });
+  expect(vault.configRootEnv?.[key]).not.toBe(view);
+  await rename(personal, personal + '.saved');
+  await expect(resolveHarnessConnection(provider)).rejects.toThrow(/terminal/i);
+  await setNativeSignInSource(provider, 'gugu');
+  await reopenSourceFixture('private');
+  expect(await listHarnessConnections(provider)).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'gugu' }));
+  expect((await resolveHarnessConnection(provider)).configRootEnv).toBeUndefined();
+  expect(await readFile(managed, 'utf8')).toBe(token('private'));
+  expect(await readFile(personal + '.saved', 'utf8')).toBe(token('two'));
+  await expect(lstat(join(view, file))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('separates a first-run Antigravity link from a new Gugu sign-in', async () => {
+  const file = 'antigravity-cli/antigravity-oauth-token';
+  const personal = join(state.home, 'terminal', '.gemini', file);
+  const managed = join(state.home, 'gugu', 'agent-homes', 'antigravity', '.gemini', file);
+  vi.stubEnv('GEMINI_HOME', dirname(dirname(personal)));
+  for (const path of [personal, managed]) await mkdir(dirname(path), { recursive: true });
+  await writeFile(personal, 'original');
+  await symlink(personal, managed, 'file');
+  await setNativeSignInSource('antigravity', 'gugu');
+  const login = await resolveHarnessConnection('antigravity', { forLogin: true });
+  await writeFile(join(login.configRootEnv!.GEMINI_HOME, file), 'managed');
+  expect(await readFile(personal, 'utf8')).toBe('original');
+});
+
+it('keeps separate Codex credentials intact and protects terminal sign-out', async () => {
+  const terminal = process.env.CODEX_HOME!;
+  await writeAuthAt(terminal, chatgptAuth('personal'));
+  await writeAuthAt(vault('native'), chatgptAuth('own'));
+  await setNativeSignInSource('codex', 'terminal');
+  expect((await resolveHarnessConnection('codex')).credentialEnv?.[CODEX_NATIVE_AUTH_ROOT]).toBe(terminal);
+  await expect(resolveHarnessConnection('codex', { forLogin: true })).rejects.toThrow(/terminal/i);
+  await rename(join(terminal, 'auth.json'), join(terminal, 'saved.json'));
+  expect(await listSignedInCodexAccounts()).toEqual([]);
+  await expect(resolveHarnessConnection('codex')).rejects.toThrow(/terminal/i);
+  await rename(join(terminal, 'saved.json'), join(terminal, 'auth.json'));
+  await setNativeSignInSource('codex', 'gugu');
+  expect((await resolveHarnessConnection('codex')).credentialEnv?.[CODEX_NATIVE_AUTH_ROOT]).toBe(vault('native'));
+  expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(chatgptAuth('personal'));
+});
+
+it('refuses a source change while a subscription session is running', async () => {
+  await listHarnessConnections('codex');
+  state.working = true;
+  await expect(setNativeSignInSource('codex', 'gugu')).rejects.toThrow(/close running sessions/i);
+  expect((await listHarnessConnections('codex'))[0].signInSource).toBeUndefined();
+});
+
+it.skipIf(process.platform === 'darwin')('keeps a selected Claude account and allows returning to a terminal-only native connection', async () => {
+  const terminal = process.env.CLAUDE_CONFIG_DIR!;
+  await writeClaudeSignIn(terminal, 'terminal', claudeCredential('personal', 100));
+  const other = await createHarnessConnection({ providerId: 'claude', kind: 'account' });
+  await writeClaudeSignIn(claudeVault(other.id), 'work', claudeCredential('job', 200));
+  await selectHarnessConnection('claude', other.id);
+  await setNativeSignInSource('claude', 'terminal');
+  expect((await resolveHarnessConnection('claude')).connectionId).toBe(other.id);
+  await assertHarnessConnectionSelectable('claude', 'native');
+  await selectHarnessConnection('claude', 'native');
+  const view = (await resolveHarnessConnection('claude')).configRootEnv!.CLAUDE_CONFIG_DIR;
+  expect(await accessAt(view)).toBe('personal');
+  await setNativeSignInSource('claude', 'gugu');
+  expect(await accessAt(claudeVault(other.id))).toBe('job');
+  expect(await accessAt(terminal)).toBe('personal');
+  await selectHarnessConnection('claude', other.id);
+  expect(await accessAt(state.claudeRoot)).toBe('job');
+});
+
+it.skipIf(process.platform === 'darwin')('refuses a redirected reference directory without changing the source', async () => {
+  const terminal = process.env.CLAUDE_CONFIG_DIR!;
+  await writeClaudeSignIn(terminal, 'terminal', claudeCredential('personal', 100));
+  const view = claudeVault('terminal-reference');
+  await mkdir(dirname(view), { recursive: true });
+  await symlink(terminal, view, process.platform === 'win32' ? 'junction' : 'dir');
+  await expect(setNativeSignInSource('claude', 'terminal')).rejects.toThrow(/must not be a link/i);
+  expect(await accessAt(terminal)).toBe('personal');
+  expect((await resolveHarnessConnection('claude')).configRootEnv).toBeUndefined();
 });

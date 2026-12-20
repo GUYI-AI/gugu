@@ -47,6 +47,8 @@ export type ClaudeAuthSlotPaths = {
   store: ClaudeCredentialStore;
   /** 锁被 CLI 拿着时重试几次(缺省约等十几秒);测试传 0。 */
   lockRetries?: number;
+  /** The terminal reference lives outside the managed slot, which may never have signed in. */
+  allowEmptyNative?: boolean;
 };
 
 const NATIVE = 'native';
@@ -336,7 +338,7 @@ async function swapUnderLock(
   const incomingText = await paths.store.read(vault(paths, targetId));
   const incomingOauth = oauthOf(incomingText);
   const incomingAccount = await readAccount(vaultConfig(paths, targetId));
-  const emptyNative = Boolean(migration && !incomingAccount && (!incomingText || (parseCredential(incomingText) && !incomingOauth)));
+  const emptyNative = Boolean((migration || (targetId === NATIVE && paths.allowEmptyNative)) && !incomingAccount && (!incomingText || (parseCredential(incomingText) && !incomingOauth)));
   if ((!incomingOauth || !incomingAccount) && !emptyNative) {
     throw new Error('The selected Claude account has no saved sign-in; sign in to it again');
   }

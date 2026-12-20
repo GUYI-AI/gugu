@@ -92,6 +92,8 @@ function mergeBack(from: string, to: string, own: string): void {
     const info = lstatSync(mine);
     if (info.isSymbolicLink()) continue;
     const shared = join(to, name);
+    // A refreshed token renamed in the view must not displace a live reference to the terminal sign-in.
+    if (name === 'antigravity-oauth-token' && lstatSync(shared, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
     let theirs: Stats | null = null;
     try { theirs = statSync(shared); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     if (theirs && theirs.ino === info.ino && theirs.dev === info.dev) continue;

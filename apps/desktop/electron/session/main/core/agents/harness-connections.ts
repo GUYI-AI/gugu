@@ -25,7 +25,7 @@ import {
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
-import { readAgentHomeMarker, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { nativeHomeRoot, readAgentHomeMarker, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import {
   copyCodexUpgradeSignIn,
   assertCodexFileCredentialStore,
@@ -49,6 +49,7 @@ import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
+import { detachTerminalProfile, hasLinkedSignIn, terminalProfile } from './terminal-sign-in';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 
 /** Subscription selection and credential routing for installed harnesses. */
@@ -96,6 +97,8 @@ function connectionView(row: { accountId: string; isDefault: boolean; meta?: { d
     kind: row.meta?.credentialSource === 'vendor-key' || row.meta?.harnessConnection?.kind === 'account' ? 'account' : 'native',
     name: row.meta?.displayName ?? '',
     current: row.isDefault,
+    ...(row.accountId === 'native' && row.meta?.harnessConnection?.signInSource
+      ? { signInSource: row.meta.harnessConnection.signInSource } : {}),
   };
 }
 
@@ -330,8 +333,9 @@ export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[
   // The saved identity is read only from each connection's own sign-in. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
-      const auth = (row.accountId === 'native' && terminal ? await readNativeCodexOAuth(terminal) : null)
-        ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
+      const personal = row.accountId === 'native' && terminal ? await readNativeCodexOAuth(terminal) : null;
+      if (!personal && row.meta?.harnessConnection?.signInSource === 'terminal') return null;
+      const auth = personal ?? await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
       const identity = usableCodexIdentity(auth);
       if (!identity) return null;
       const plan = planFromAuthJson(auth);
@@ -380,7 +384,9 @@ async function applyHarnessSelection(
   const target = await registry.getAccount(namespace(providerId), connectionId);
   if (!target || target.meta?.harnessConnection?.removed && !(providerId === 'antigravity' && connectionId === 'native')) throw new Error('Connection no longer exists');
   if (providerId === 'claude' && target.meta?.harnessConnection?.kind !== 'api-key') {
-    await activateClaudeAccount(claudeSlotPaths(nativeEnv), await accountConnectionIds(providerId), connectionId, await defaultConnectionId(providerId));
+    const paths = claudeSlotPaths(nativeEnv);
+    paths.allowEmptyNative = target.meta?.harnessConnection?.signInSource === 'terminal';
+    await activateClaudeAccount(paths, await accountConnectionIds(providerId), connectionId, await defaultConnectionId(providerId));
   }
   if (!(await registry.setDefaultAccount(namespace(providerId), connectionId))) {
     throw new Error('Connection no longer exists');
@@ -400,6 +406,7 @@ export async function assertHarnessConnectionSelectable(
   await ensureNative(providerId);
   const target = await registry.getAccount(namespace(providerId), connectionId);
   if (!target || target.meta?.harnessConnection?.removed && !(providerId === 'antigravity' && connectionId === 'native')) throw new Error('Connection no longer exists');
+  if (connectionId === 'native' && target.meta?.harnessConnection?.signInSource === 'terminal') return;
   if (providerId === 'antigravity') {
     if (connectionId === 'native' || await antigravitySignInSaved(antigravityVaultRoot(connectionId))) return;
     throw new Error('The selected Antigravity account has no saved sign-in; sign in to it again');
@@ -434,6 +441,7 @@ export async function removeHarnessConnection(
   options: { nativeEnv?: Record<string, string | undefined> } = {}
 ): Promise<void> {
   supported(providerId);
+  if (connectionId === 'native') await assertNativeSignOutAllowed(providerId);
   if (connectionId === 'native' && providerId !== 'antigravity') throw new Error('The existing CLI configuration cannot be removed');
   if (providerId === 'codex') {
     return codexAccountOperation(async () => {
@@ -501,8 +509,71 @@ export function managedConfigRoot(providerId: Provider): string {
   return managedHome(providerId).configRoot;
 }
 
+type SourceProvider = Provider | 'antigravity';
+
+async function explicitSource(provider: string) {
+  return (await registry.getAccount(namespace(provider), 'native'))?.meta?.harnessConnection?.signInSource;
+}
+
+const terminalRoot = (provider: Exclude<SourceProvider, 'codex'>) =>
+  provider === 'claude' ? vaultRoot('claude', 'terminal-reference') : antigravityVaultRoot('terminal-reference');
+
+async function resolveTerminalProfile(provider: 'claude' | 'antigravity', input: HarnessConnectionInput): Promise<Partial<AgentRunContext>> {
+  if (input.forLogin) throw new Error('Manage this sign-in in your terminal. Switch to Gugu storage to sign in here.');
+  if (process.platform !== 'win32' && process.platform !== 'linux') {
+    throw new Error('Terminal sign-in needs a file-backed CLI on Windows or Linux. macOS Keychain is unsupported.');
+  }
+  // Use the same terminal profile for validation and every subsequent launch, independent of per-CLI settings.
+  const env = { ...process.env, ...loginShellEnv() };
+  const root = terminalRoot(provider);
+  const descriptor = provider === 'claude' ? requireNativeHome(provider) : pluginRegistry.get(provider)!.capabilities.sessionBundle!.configRoot!;
+  const managed = provider === 'claude' ? managedConfigRoot(provider) : antigravityManagedRoot();
+  await terminalProfile(provider, root, managed, nativeHomeRoot(descriptor, env, homedir()));
+  return {
+    connectionId: 'native', credentialHome: join(root, '..'), configRootEnv: { [descriptor.envVar]: root },
+    ...(provider === 'claude' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] }
+      : { credentialEnv: { ...ANTIGRAVITY_ACCOUNT_ENV }, unsetEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] }),
+  };
+}
+
+export async function assertNativeSignOutAllowed(provider: string) {
+  if (await explicitSource(provider) === 'terminal') {
+    throw new Error('Manage this sign-in in your terminal. Switch to Gugu storage to disconnect it here.');
+  }
+}
+
+const changingSource = new Set<string>();
+
+/** Changing a sign-in never selects another account or runs a login, logout or import. */
+export async function setNativeSignInSource(provider: SourceProvider, source: 'terminal' | 'gugu') {
+  if (changingSource.has(provider)) throw new Error('A sign-in source change is in progress.');
+  changingSource.add(provider);
+  try {
+    const { liveSessions } = await import('@main/core/sessions/subscription-migration');
+    if (liveSessions(provider).length) throw new Error('Close running sessions for this CLI before changing sign-in source.');
+    await ensureNative(provider);
+    if (source === 'terminal') {
+      if (provider === 'codex') {
+        const env = { ...process.env, ...loginShellEnv() };
+        await assertCodexFileCredentialStore(nativeConfigRoot('codex', env));
+        if (!await codexTerminalSignedIn(env)) throw new Error('Sign in to Codex in the terminal first.');
+      } else {
+        await resolveTerminalProfile(provider, {});
+      }
+    }
+    if (source === 'gugu' && provider !== 'codex' && await explicitSource(provider) === 'terminal') {
+      await detachTerminalProfile(provider, terminalRoot(provider));
+    }
+    registry.setNativeSignInSource(namespace(provider), source);
+  } finally {
+    changingSource.delete(provider);
+  }
+}
+
 /** Whether Codex's native connection is the terminal's own sign-in: it is, unless first run was answered with a separate one. */
 async function codexUsesTerminal(): Promise<boolean> {
+  const source = await explicitSource('codex');
+  if (source) return source === 'terminal';
   // An unreadable record gives no answer: the import page reports it, and a session starts as it did before first run asked.
   const marker = await readAgentHomeMarker(managedHome('codex')).catch(() => null);
   return marker?.signInSource !== 'gugu';
@@ -551,7 +622,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
   const sourceRoot = nativeConfigRoot('codex', env);
   const work = (async () => {
     // A separate sign-in in Gugu is never merged into the terminal's.
-    if (!await codexUsesTerminal()) return false;
+    if (await explicitSource('codex') || !await codexUsesTerminal()) return false;
     // An unsupported native store is not a file candidate. Explicit native status/login still reports its diagnostic;
     // it must not prevent using an unrelated Gugu account or merge a stale auth.json from that store.
     try { await assertCodexFileCredentialStore(sourceRoot); } catch { return false; }
@@ -605,6 +676,7 @@ export async function resolveHarnessConnection(
   providerId: string,
   input: HarnessConnectionInput = {},
 ): Promise<Partial<AgentRunContext>> {
+  if (changingSource.has(providerId)) throw new Error('A sign-in source change is in progress.');
   if (providerId === 'antigravity') return resolveAntigravityConnection(input);
   if (!isAccountProvider(providerId)) {
     const vendor = vendorKeyOf(providerId);
@@ -628,8 +700,18 @@ async function resolveAntigravityConnection(input: HarnessConnectionInput): Prom
   const id = (!input.sessionId ? input.connectionId : undefined) ?? await registry.getDefaultAccountId(scope) ?? 'native';
   const row = await registry.getAccount(scope, id);
   if (!row || row.meta?.harnessConnection?.removed && (id !== 'native' || input.forLogin)) throw new Error('The Antigravity account is unavailable');
-  if (id === 'native' && !row.meta?.harnessConnection?.removed) return { connectionId: id };
-  const root = antigravityVaultRoot(id === 'native' ? 'signed-out' : id);
+  const native = id === 'native' && !row.meta?.harnessConnection?.removed;
+  if (native) {
+    const source = row.meta?.harnessConnection?.signInSource;
+    if (source === 'terminal') return resolveTerminalProfile('antigravity', input);
+    // An earlier first-run import may already point at a terminal token. Never use that link for a private login.
+    if (source !== 'gugu') return { connectionId: id };
+    if (!await hasLinkedSignIn('antigravity', antigravityManagedRoot())
+        && !await antigravitySignInSaved(antigravityVaultRoot('managed-native'))) {
+      return { connectionId: id, credentialEnv: { ...ANTIGRAVITY_ACCOUNT_ENV }, unsetEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] };
+    }
+  }
+  const root = antigravityVaultRoot(native ? 'managed-native' : id === 'native' ? 'signed-out' : id);
   await ensureAntigravityVault(root, antigravityManagedRoot());
   return { connectionId: id, credentialHome: join(root, '..'), configRootEnv: { GEMINI_HOME: root },
     credentialEnv: { ...ANTIGRAVITY_ACCOUNT_ENV }, unsetEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] };
@@ -662,7 +744,8 @@ async function resolveAccountHarnessConnection(
 async function resolveClaudeConnection(
   id: string, details: StoredConnection, input: HarnessConnectionInput,
 ): Promise<Partial<AgentRunContext>> {
-  const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
+  if (id === 'native' && details?.signInSource === 'terminal') return resolveTerminalProfile('claude', input);
+  const unset = details?.kind === 'account' || details?.signInSource === 'gugu' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
   if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
     return { connectionId: id, ...unset };
   }
@@ -676,17 +759,20 @@ async function resolveClaudeConnection(
 async function resolveCodexConnection(
   id: string, details: StoredConnection, input: HarnessConnectionInput
 ): Promise<Partial<AgentRunContext>> {
-  const env = Object.fromEntries(Object.entries(input.nativeEnv ?? { ...process.env, ...loginShellEnv() })
+  const terminalEnv = details?.signInSource === 'terminal' ? undefined : input.nativeEnv;
+  const env = Object.fromEntries(Object.entries(terminalEnv ?? { ...process.env, ...loginShellEnv() })
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   const unsetEnv = [...CODEX_CONNECTION_UNSET_ENV];
   const ownNative = id === 'native' && !await codexUsesTerminal();
   const terminal = id === 'native' && !ownNative ? nativeConfigRoot('codex', env) : undefined;
+  if (input.forLogin && terminal && details?.signInSource === 'terminal') throw new Error('Manage this Codex sign-in in your terminal.');
   if (input.forLogin && terminal) {
     return { connectionId: id, unsetEnv, configRootEnv: { CODEX_HOME: terminal } };
   }
   if (terminal) {
     const credentialEnv = await nativeCodexAuthEnvironment(terminal, env);
     if (credentialEnv) return { connectionId: id, credentialEnv, unsetEnv };
+    if (details?.signInSource === 'terminal') throw new Error('Sign in to Codex in the terminal first.');
     if (details?.nativeOAuth) {
       return { connectionId: id, credentialEnv: { [CODEX_NATIVE_AUTH_ROOT]: terminal }, unsetEnv };
     }

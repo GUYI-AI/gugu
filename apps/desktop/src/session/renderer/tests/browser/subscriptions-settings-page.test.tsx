@@ -204,6 +204,11 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     scanAgentHomes: async ({ providerIds }: { providerIds?: string[] }) => ({
       success: true, data: control.agentHomes.filter((home) => !providerIds || providerIds.includes(home.providerId)),
     }),
+    setSignInSource: async ({ providerId, source }: { providerId: string; source: 'terminal' | 'gugu' }) => {
+      const row = connectionsOf(providerId).find(item => item.id === 'native')!;
+      row.signInSource = source;
+      return { success: true, data: undefined };
+    },
     listCustomModels: async () => ({ success: true, data: [] }),
     listConnections: async ({ providerId }: { providerId?: string } = {}) => control.connectionsError
       ? { success: false, error: { message: 'Connections offline' } }
@@ -502,6 +507,24 @@ async function signInWith(account: 'codex' | 'claude' | 'antigravity') {
   await userEvent.click(page.getByTestId(`subscription-plan-${account}`));
   await expect.element(page.getByTestId(`subscription-plan-${account}`)).not.toBeInTheDocument();
 }
+
+it('sets the sign-in source independently of CLI installation and other accounts', async () => {
+  enableAuthorizationFixture();
+  for (const id of ['claude', 'antigravity', 'codex']) {
+    connectionsOf(id).push({ id: 'native', kind: 'native', name: '', current: id !== 'codex' });
+  }
+  root.render(<ModelsFixture />);
+  for (const id of ['claude', 'antigravity', 'codex']) {
+    const choice = page.getByTestId('sign-in-source-' + id);
+    await expect.element(choice).toBeEnabled();
+    await choice.selectOptions('terminal');
+    await expect.element(choice).toHaveValue('terminal');
+    await choice.selectOptions('gugu');
+    await expect.element(choice).toHaveValue('gugu');
+  }
+  expect(connectionsOf('codex').find(row => row.current)?.id).toBe('existing-codex');
+  expect(control.starts).toEqual([]);
+});
 
 it('asks for no authorization until a row is picked, and Back returns to the rows', async () => {
   enableAuthorizationFixture();

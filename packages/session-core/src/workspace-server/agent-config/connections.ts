@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { agentSignInSourceSchema } from './homes';
 
 /** Device-owned connection metadata. Credential material is deliberately absent. */
 export const harnessConnectionSchema = z.object({
@@ -8,6 +9,8 @@ export const harnessConnectionSchema = z.object({
   current: z.boolean(),
   /** The native row only: it is the sign-in the CLI uses in the terminal, so signing it out here signs the terminal out. */
   terminal: z.boolean().optional(),
+  /** Explicit machine preference for the native connection. Absent until the user opts in. */
+  signInSource: agentSignInSourceSchema.optional(),
 });
 
 const connectionProviderId = z.string().trim().min(1).max(64);

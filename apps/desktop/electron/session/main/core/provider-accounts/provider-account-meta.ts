@@ -49,6 +49,7 @@ const v1Schema = z.object({
   /** Harness credentials belong to this device. A removed connection keeps its row for bound sessions. */
   harnessConnection: z.object({
     kind: z.enum(['native', 'account', 'api-key']),
+    signInSource: z.enum(['terminal', 'gugu']).optional(),
     /** 缺席 = 这家的官方地址(用户没改预填的那一个,#2507)。 */
     endpoint: z.string().optional(),
     /** API Key 连接点名的模型(#2507,只有声明了 `model: 'required'` 的家才有),一个或几个。 */

@@ -8,7 +8,7 @@ import { installNodeEgress } from '../../../../../foundation/egress/install-node
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -68,6 +68,8 @@ vi.mock('@main/core/sessions/subscription-switch', () => ({
     }
   ),
 }));
+
+vi.mock('@main/core/sessions/subscription-migration', () => ({ liveSessions: () => [] }));
 
 const { withHostResolvedCli } = await import('./host');
 const { resolveLocalAgentRunContext } = await import('@main/core/agents/agent-run-context');
@@ -281,3 +283,24 @@ it('custom providers are saved and tested in the host without exposing the key',
 });
 
 installNodeEgress()
+
+it.skipIf(process.platform === 'darwin')('routes a native CLI through the selected source and refuses to log the terminal out', async () => {
+  const providerId = 'claude';
+  const personal = join(state.userHome, '.claude');
+  const file = join(personal, '.credentials.json');
+  vi.stubEnv('CLAUDE_CONFIG_DIR', personal);
+  await mkdir(personal, { recursive: true });
+  const credentials = JSON.stringify({ claudeAiOauth: { accessToken: 'fixture' } });
+  await writeFile(file, credentials);
+  expect(await host.setSignInSource({ providerId, source: 'terminal' })).toMatchObject({ success: true });
+  const ctx = await resolveLocalAgentRunContext(providerId, { role: 'primary' });
+  const profile = composeAgentSpawnEnv(ctx).CLAUDE_CONFIG_DIR;
+  expect(profile).not.toBe(personal);
+  expect(readFileSync(join(profile, '.credentials.json'), 'utf8')).toBe(credentials);
+  const result = await host.removeConnection({ providerId, connectionId: 'native' });
+  expect(result.success).toBe(false);
+  expect(JSON.stringify(result)).toMatch(/terminal/i);
+  expect(state.switches).toEqual([]);
+  expect(await host.setSignInSource({ providerId, source: 'gugu' })).toMatchObject({ success: true });
+  expect(readFileSync(file, 'utf8')).toBe(credentials);
+});
