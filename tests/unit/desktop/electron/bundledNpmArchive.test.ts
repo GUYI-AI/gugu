@@ -89,6 +89,7 @@ describe('offline npm archive', () => {
   test.each([
     ['modified', (cli: string) => fs.writeFileSync(cli, 'console.log("tampered")')],
     ['quarantined (a file gone)', (cli: string) => fs.rmSync(cli)],
+    ['with a file in place of its bin directory', (cli: string) => { fs.rmSync(path.dirname(cli), { recursive: true }); fs.writeFileSync(path.dirname(cli), '') }],
     ['without its package.json', (cli: string) => fs.rmSync(path.join(cli, '..', '..', 'package.json'))],
     ['without its completion marker', (cli: string) => fs.rmSync(path.join(cli, '..', '..', '.gugu-npm-complete.json'))],
   ])('extracts a %s cache again instead of failing or launching it', async (_damage, damage) => {

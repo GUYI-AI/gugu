@@ -17,13 +17,15 @@ const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).
 
 /** The cache's content no longer matches the archive. A filesystem that refuses to be read is a different error. */
 class CacheDamage extends Error {}
+// Gone, or a directory on its path replaced by a file.
+const isGone = (error: unknown): boolean => isMissing(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR'
 
 /** The file's bytes, or damage when it is gone (quarantined, cleaned away); any other read failure stays itself. */
 async function readCached(location: string, missing: string): Promise<Buffer> {
   try {
     return await readFile(location)
   } catch (error) {
-    if (isMissing(error)) throw new CacheDamage(missing)
+    if (isGone(error)) throw new CacheDamage(missing)
     throw error
   }
 }
@@ -75,7 +77,7 @@ async function verifyFiles(root: string, manifest: NpmBundleManifest): Promise<v
     try {
       info = await lstat(location)
     } catch (error) {
-      if (isMissing(error)) throw new CacheDamage(failed)
+      if (isGone(error)) throw new CacheDamage(failed)
       throw error
     }
     if (
