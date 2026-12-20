@@ -74,7 +74,7 @@ describe('AutomationScheduler bootstrap serialization', () => {
       })
       .mockResolvedValue([]);
 
-    const scheduler = new AutomationScheduler(noopCallbacks);
+    const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
     const firstReload = scheduler.reload();
     const secondReload = scheduler.reload();
 
@@ -92,7 +92,7 @@ describe('AutomationScheduler bootstrap serialization', () => {
   ] as const)('swallows %s failures and does not reject callers', async (_label, query, run, message) => {
     vi.mocked(query).mockRejectedValueOnce(new Error('db failed'));
 
-    await expect(run(new AutomationScheduler(noopCallbacks))).resolves.toBeUndefined();
+    await expect(run(new AutomationScheduler(noopCallbacks, runQueuedAutomation))).resolves.toBeUndefined();
     expect(log.error).toHaveBeenCalledWith(message, {
       error: 'Error: db failed',
     });
@@ -144,7 +144,7 @@ describe('AutomationScheduler drain serialization', () => {
       .mockResolvedValue([]);
     vi.mocked(updateRun).mockResolvedValue({ ...queuedRun, status: 'skipped' });
 
-    const scheduler = new AutomationScheduler(noopCallbacks);
+    const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
     const drain = scheduler.drainQueue();
     await listing.promise;
     const fenced = scheduler.beginAutomationDeletion(automationId);
@@ -228,7 +228,7 @@ describe('AutomationScheduler drain serialization', () => {
         })
     );
 
-    const scheduler = new AutomationScheduler(noopCallbacks);
+    const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
     const firstDrain = scheduler.drainQueue();
     const secondDrain = scheduler.drainQueue();
 
@@ -266,7 +266,7 @@ describe('AutomationScheduler tick alignment (#7221)', () => {
       return [];
     });
 
-    const scheduler = new AutomationScheduler(noopCallbacks);
+    const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
     scheduler.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(scans).toEqual([at(23, 6, 48)]); // 起来就扫一遍(已到点的不等)
@@ -299,7 +299,7 @@ describe('AutomationScheduler tick alignment (#7221)', () => {
     it('a run due at :25 is scanned at :25, not at :01 of the next minute', async () => {
       vi.setSystemTime(at(7, 58, 10));
       const scans = oneScheduleAt(at(7, 58, 25));
-      const scheduler = new AutomationScheduler(noopCallbacks);
+      const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
       scheduler.start();
       await vi.advanceTimersByTimeAsync(0);
       expect(scans).toEqual([at(7, 58, 10)]);
@@ -317,7 +317,7 @@ describe('AutomationScheduler tick alignment (#7221)', () => {
     it('❌ negative: a run due on the whole minute is left to the minute scan as before (no extra wake)', async () => {
       vi.setSystemTime(at(23, 6, 48));
       const scans = oneScheduleAt(at(23, 7, 0));
-      const scheduler = new AutomationScheduler(noopCallbacks);
+      const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
       scheduler.start();
       await vi.advanceTimersByTimeAsync(0);
 
@@ -329,7 +329,7 @@ describe('AutomationScheduler tick alignment (#7221)', () => {
     it('stop() also cancels a pending due wake', async () => {
       vi.setSystemTime(at(7, 58, 10));
       const scans = oneScheduleAt(at(7, 58, 25));
-      const scheduler = new AutomationScheduler(noopCallbacks);
+      const scheduler = new AutomationScheduler(noopCallbacks, runQueuedAutomation);
       scheduler.start();
       await vi.advanceTimersByTimeAsync(0);
       scheduler.stop();
