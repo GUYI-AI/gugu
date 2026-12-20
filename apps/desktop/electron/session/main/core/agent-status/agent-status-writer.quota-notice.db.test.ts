@@ -62,6 +62,19 @@ describe('acknowledged persistent quota errors', () => {
     await fail(); expect(row()).toEqual({ status: 'error', seen: 1 });
     await fail(weekly, 'c2'); expect(row('c2')).toEqual({ status: 'error', seen: 0 });
   });
+  it('the same failure again on an automatic retry is not told again; a different one is', async () => {
+    const told: string[] = [];
+    const off = agentStatusWriter.on('agent:status', change => { if (change.activityAt !== undefined) told.push(change.reading.status); });
+    try {
+      await fail('Auth token revoked');
+      // The host retries the start (no work in between): the same error is the same reading, so nothing is published.
+      await event('error', 'Auth token revoked'); await event('error', 'Auth token revoked');
+      expect(told).toEqual(['working', 'error']);
+      await event('error', 'spawn claude ENOENT');
+      expect(told).toEqual(['working', 'error', 'error']);
+      expect(row()).toEqual({ status: 'error', seen: 0 });
+    } finally { off(); }
+  });
   it('does not deduplicate a failure nobody has opened', async () => {
     await fail(); await fail(); expect(row()).toEqual({ status: 'error', seen: 0 });
   });

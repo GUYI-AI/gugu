@@ -1,4 +1,4 @@
-import type { SessionSummary, StopReason } from '@gugu/session-core/acp';
+import { acpFailureReason, type SessionSummary, type StopReason } from '@gugu/session-core/acp';
 import type { AgentEvent } from '@shared/core/agents/agentEvents';
 
 const normalStopReasons = new Set<StopReason>([
@@ -40,8 +40,15 @@ function eventBase(summary: SessionSummary): Omit<AgentEvent, 'type' | 'payload'
   };
 }
 
+/**
+ * The error the event carries: what failed, as the failing side said it. A failed start's message also says where the
+ * start stopped and how long it waited, which differs on every automatic retry (`step.ts` retryBackoffMs); the cause is
+ * the engine's error itself, so the same failure retried is the same error and is not told again (`agent-status-writer`).
+ */
 function errorPayload(summary: SessionSummary): AgentEvent['payload'] {
-  return { message: summary.lastTurnError ?? summary.failure?.message, modelId: summary.modelId ?? undefined };
+  const failure = summary.failure;
+  const cause = failure?.kind === 'start-failed' ? acpFailureReason(failure.error) : failure?.message;
+  return { message: summary.lastTurnError ?? cause, modelId: summary.modelId ?? undefined };
 }
 
 type StopKind = 'stop' | 'error' | 'reset';
