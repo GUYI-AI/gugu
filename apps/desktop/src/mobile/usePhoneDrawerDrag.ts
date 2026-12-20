@@ -93,12 +93,13 @@ export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, st
   const back: PhoneBackLayer = {
     follow(dx) {
       const box = drawer.current
-      if (!box) return
       if (dx === null) {
-        if (byBack.current) letGo(box, false)
+        // The drawer may be gone by now (another conversation came): the next one is a finger's again.
+        if (box && byBack.current) letGo(box, false)
         byBack.current = false
         return
       }
+      if (!box) return
       if (!byBack.current) height.current = box.offsetHeight
       byBack.current = true
       pull(box, dx)

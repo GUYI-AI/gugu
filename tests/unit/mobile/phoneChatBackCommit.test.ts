@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 
 // The spring is driven by hand: each onUpdate is one painted frame of the chat page sliding out to the right.
 const spring = vi.hoisted(() => ({ onUpdate: (_value: number) => {}, onComplete: () => {}, stop: vi.fn() }))
@@ -66,4 +66,38 @@ it('gives a back to what is open over the page, from its first step to its end',
   back('started'); back('progressed', 0.5)
   expect(page.style.transform).toBe('translateX(200px)')
   controller.destroy()
+})
+
+const overPage = () => {
+  const page = document.createElement('div'), dim = document.createElement('div')
+  Object.defineProperty(page, 'offsetWidth', { value: 400 })
+  document.body.append(page, dim)
+  const over = { follow: vi.fn(), close: vi.fn() }
+  const controller = installPhoneChatMotion(page, () => [], dim, () => ({ shown: true, covered: false, enabled: true, place: 'topic', onBack: vi.fn(), over }), false)
+  onTestFinished(controller.destroy)
+  return { page, over, controller, back: (phase: string, progress = 0) => window.dispatchEvent(new CustomEvent('gugu:native-back-progress', { detail: { phase, progress } })) }
+}
+
+it('leaves a page on its way in to arrive when what is open over it is closed or pulled', () => {
+  const { page, over, controller, back } = overPage()
+  controller.open()
+  spring.onUpdate(250)
+  back('started'); back('progressed', 0.25)
+  expect([page.style.transform, over.follow.mock.calls]).toEqual(['translateX(250px)', [[0], [100]]])
+  expect(controller.back()).toBe(true)
+  controller.placed()
+  expect([page.style.transform, over.close.mock.calls.length]).toEqual(['translateX(250px)', 1])
+  back('started')
+  spring.onUpdate(40); spring.onComplete()
+  expect([page.style.transform, page.hasAttribute('data-sliding')]).toEqual(['', false])
+  back('progressed', 0.5)
+  expect(over.follow, 'still held once the page is there').toHaveBeenLastCalledWith(200)
+})
+
+it('holds what is open over the page with reduced motion too, without moving it', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query }))
+  onTestFinished(() => { vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query })) })
+  const { over, back } = overPage()
+  back('started'); back('progressed', 0.5); back('cancelled')
+  expect(over.follow.mock.calls).toEqual([[0], [0], [null]])
 })

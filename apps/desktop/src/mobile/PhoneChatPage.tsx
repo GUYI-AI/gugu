@@ -37,7 +37,7 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
   }, [mobile])
   useLayoutEffect(() => {
     if (shown && !wasShown.current) motion.current?.open()
-    else motion.current?.reset()
+    else motion.current?.placed()
     wasShown.current = shown
   }, [shown, enabled, place])
   return <>

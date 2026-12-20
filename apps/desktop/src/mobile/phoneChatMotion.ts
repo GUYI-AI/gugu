@@ -19,6 +19,8 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
   let generation = 0
   let nativeGesture = false
   let distance = 0, finishing = false
+  /** The page is on its way in. A topic closed on it meanwhile does not put it in its place at once: it arrives as it was going to. */
+  let entering = false
   let wide = 0, pageTop = ''
   /** What this gesture moves instead of the page. */
   let held: PhoneBackLayer | null = null
@@ -29,10 +31,12 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
   const over = () => { const { shown, covered, over: layer } = state(); return shown && !covered && clear() ? layer : null }
   const width = () => page.offsetWidth || page.parentElement?.clientWidth || window.innerWidth
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const stop = () => { generation++; controls?.stop(); controls = undefined }
-  const reset = () => {
-    stop(); nativeGesture = false; finishing = false; touch = null; distance = 0
-    held?.follow(null); held = null
+  const stop = () => { generation++; controls?.stop(); controls = undefined; entering = false }
+  /** The gesture has nothing any more: what it held goes back up. */
+  const drop = () => { nativeGesture = false; touch = null; held?.follow(null); held = null }
+  /** The page in its place. */
+  const rest = () => {
+    stop(); finishing = false; distance = 0
     for (const element of [page, dim, ...underlay()]) element.removeAttribute('data-sliding')
     for (const property of ['border-radius', 'opacity']) page.style.removeProperty(property)
     if (state().shown) page.style.removeProperty('transform')
@@ -40,6 +44,8 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     for (const element of underlay()) element.style.removeProperty('transform')
     dim.style.removeProperty('opacity'); dim.style.removeProperty('display')
   }
+  const reset = () => { drop(); rest() }
+  const arrive = () => { if (!entering || !state().shown) rest() }
   /** Everything a slide reads and sets once. After this a step only moves boxes that are layers of their own (`data-sliding`). */
   const begin = () => {
     // @@@fixed-origin - A transform makes the page its fixed descendants' containing block: a page from the chat's right
@@ -82,25 +88,25 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     spring(distance, end, (x) => { if (x < end - 1) paintSlide(x); else commit(place) }, () => commit(place), velocity)
   }
   /** A gesture begins: what it moves, and how long its way is. */
-  const take = () => { skipMobileTransition(); held = over(); wide = width() }
-  /** One step of it, `x` px on its way. */
+  const take = () => { skipMobileTransition(); held = over(); wide = width(); if (held) arrive(); else stop() }
+  /** One step of it, `x` px on its way. With reduced motion nothing moves; a drawer is held all the same, so no finger has it. */
   const pull = (x: number) => {
-    distance = x
-    if (reduced()) return
-    if (held) held.follow(x)
-    else paintSlide(x)
+    if (held) held.follow(reduced() ? 0 : x)
+    else if (!reduced()) paintSlide(x)
   }
   const letGo = (velocity = 0) => {
-    if (held) reset()
-    else spring(distance, 0, paintSlide, reset, velocity)
+    if (held) { drop(); return }
+    nativeGesture = false
+    spring(distance, 0, paintSlide, rest, velocity)
   }
-  const closeOver = (layer: PhoneBackLayer) => { held = null; reset(); layer.close() }
+  const closeOver = (layer: PhoneBackLayer) => { held = null; drop(); arrive(); layer.close() }
   const back = () => {
     const layer = over()
     if (layer) { skipMobileTransition(); closeOver(layer); return true }
     if (!canBack()) return false
     if (finishing) return true
     skipMobileTransition()
+    if (held) drop()
     slideBack()
     return true
   }
@@ -112,7 +118,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
       return
     }
     if (finishing || !(over() || canBack()) || typeof data.progress !== 'number' || !Number.isFinite(data.progress)) return
-    if (data.phase === 'started') { reset(); take(); nativeGesture = true }
+    if (data.phase === 'started') { drop(); take(); if (!held) rest(); nativeGesture = true }
     if (!nativeGesture || (data.phase !== 'started' && data.phase !== 'progressed')) return
     // Either system edge pulls the page the way it came in: back always leaves to the right, as the button does.
     pull(wide * Math.max(0, Math.min(1, data.progress)))
@@ -135,7 +141,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     if (!touch.moved && (dx <= 8 || dx <= Math.abs(dy))) return
     if (!event.cancelable) { reset(); return }
     event.preventDefault()
-    if (!touch.moved) { stop(); take(); touch.moved = true; nativeGesture = false }
+    if (!touch.moved) { take(); touch.moved = true; nativeGesture = false }
     touch.velocity.add(point.clientX, point.clientY, event.timeStamp)
     pull(Math.max(0, Math.min(wide, dx)))
   }
@@ -149,8 +155,8 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     drag.velocity.add(point.clientX, point.clientY, event.timeStamp)
     const velocity = drag.velocity.read().x
     const completes = completesPhoneBack(Math.max(0, point.clientX - drag.x), wide, velocity)
-    if (completes && held) closeOver(held)
-    else if (completes && canBack()) slideBack(velocity)
+    if (completes && held && over()) closeOver(held)
+    else if (completes && !held && canBack()) slideBack(velocity)
     else letGo(velocity)
   }
   const cancelTouch = () => { if (touch?.moved) letGo(); touch = null }
@@ -165,13 +171,16 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     page.addEventListener('touchcancel', cancelTouch)
   }
   return {
-    back, reset,
+    back,
+    /** The page is another conversation's, or it is shown or left without a move of its own. */
+    placed() { drop(); arrive() },
     open() {
       if (!canBack()) return
       reset(); skipMobileTransition()
       wide = width()
       if (!reduced()) paintSlide(wide)
-      spring(wide, 0, paintSlide, reset)
+      spring(wide, 0, paintSlide, rest)
+      entering = controls !== undefined
     },
     destroy() {
       reset()

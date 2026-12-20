@@ -405,6 +405,23 @@ describe('back over an open topic', () => {
     expect([atRest(), opened.chatIds]).toEqual([rest, []])
   })
 
+  it('gone in the middle of it, the next one is a finger\'s again', async () => {
+    const { draw } = await mountPhone('t1')
+    await still()
+    const rest = atRest()
+    gesture('started'); gesture('progressed', 0.2)
+    await draw('dm')
+    await until('the drawer is gone', () => !drawer())
+    gesture('cancelled')
+    await draw('t1')
+    await still()
+    const lift = await pull([40, 60], { pauseMs: 60 })
+    expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 60, 1)
+    lift()
+    await still()
+    expect([atRest(), opened.chatIds]).toEqual([rest, []])
+  })
+
   it('a page opened in the topic goes first', async () => {
     const { back } = await mountPhone('t1')
     await still()
