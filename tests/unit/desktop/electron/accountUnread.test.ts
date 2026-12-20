@@ -201,21 +201,23 @@ describe('account unread (the account process badge)', () => {
     const f = follow(server, { hides: () => hides })
     f.unread.joined(); await settle()
     const ids = ['d1', 'd2', 'd3', 'g1', 'g2', 't1', 't2', 't3']
-    for (let step = 0; step < 300; step++) {
-      const id = pick(ids), roll = random()
+    // One random step: a message, a read, a setting, a join or leave, or a local hide or unhide.
+    const act = (id: string, roll: number): Sent[] => {
       const c = server.chats.get(id)!
-      let sent: Sent[] = []
-      if (roll < 0.4) sent = server.message(id, pick(['peer', 'other', ME]), random() < 0.5, random() < 0.1)
-      else if (roll < 0.55 && c.seat) sent = server.read(id, c.messages.length - Math.floor(random() * 3))
-      else if (roll < 0.65 && c.seat) sent = server.settings(id, { level: pick(['all', 'none']) })
-      else if (roll < 0.72 && c.kind !== 'topic') sent = c.seat ? server.leave(id, 'left') : server.join(id)
-      else if (roll < 0.78 && c.kind === 'topic') sent = c.seat ? server.leave(id, 'left') : server.join(id)
-      else if (roll < 0.86) {
+      if (roll < 0.4) return server.message(id, pick(['peer', 'other', ME]), random() < 0.5, random() < 0.1)
+      if (roll < 0.55 && c.seat) return server.read(id, c.messages.length - Math.floor(random() * 3))
+      if (roll < 0.65 && c.seat) return server.settings(id, { level: pick(['all', 'none']) })
+      if (roll < 0.72 && c.kind !== 'topic') return c.seat ? server.leave(id, 'left') : server.join(id)
+      if (roll < 0.78 && c.kind === 'topic') return c.seat ? server.leave(id, 'left') : server.join(id)
+      if (roll < 0.86) {
         const row = (server.myList([id]).rows as { preview?: { created_at?: string } }[])[0]
         hides = row ? { ...hides, [id]: row.preview?.created_at ?? '' } : hides
         f.unread.hidesChanged()
       } else if (roll < 0.9) { const { [id]: _, ...rest } = hides; hides = rest; f.unread.hidesChanged() }
-      f.hear(sent)
+      return []
+    }
+    for (let step = 0; step < 300; step++) {
+      f.hear(act(pick(ids), random()))
       if (random() < 0.3) {
         await settle()
         expect(f.reports.at(-1), `step ${step}`).toBe(pageCount(server, hides))

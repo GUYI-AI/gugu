@@ -276,6 +276,39 @@ function useSpaceCommands(open: () => void, switchTo: (space: Space) => void) {
   })
 }
 
+/** The shown account says what it is, for its row while another is shown. */
+function useDescribeShownSpace(shownId: string | null) {
+  const teamSession = useTeamSession()
+  const described = !shownId ? null : teamSession.status === 'personal' ? 'personal' : teamSession.context ? `team:${teamSession.context.team_name}` : null
+  useEffect(() => {
+    if (!shownId || !described) return
+    spaces.describe(shownId, described === 'personal' ? { kind: 'personal', name: null } : { kind: 'team', name: described.slice('team:'.length) })
+  }, [shownId, described])
+}
+
+/** Who I am at the top of my menu, and the credits of the space shown (the team's when it is a team). */
+function MeWho({ face, name, billing, signedIn, balance, team }: {
+  face: ReactNode; name: string; billing: boolean; signedIn: boolean; balance: string | null | undefined
+  team: ReturnType<typeof useTeamMenuCredits>
+}) {
+  const { t } = useTranslation('main')
+  return (
+    <div className="gg-me-who">
+      {face}
+      <div className="min-w-0">
+        <div className="gg-me-name">{name}</div>
+        {billing && <div className="gg-me-credits">
+          {!signedIn ? t('usagePopover.signedOut')
+            : balance === undefined ? <Unknown className="h-4 w-24" />
+              : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span>
+                : `${team?.label ?? t('usagePopover.credits')} ${balance}`}
+        </div>}
+        {billing && team?.note && <div className="gg-me-credits">{team.note}</div>}
+      </div>
+    </div>
+  )
+}
+
 /**
  * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — who I am, my
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
@@ -302,7 +335,6 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const [level, setLevel] = useState<'menu' | 'create-or-join'>('menu')
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const { toast } = useToast()
-  const teamSession = useTeamSession()
   const spaceRows = useSpaces(switcher && user ? user.id : null)
   const others = spaceRows.some(space => space.unread && !space.signedOut && space.accountId !== user?.id)
   // shuxue msg:1dd21c22: with no team the menu is today's, plus 「创建或加入团队」 as one more place to go; with a team, the
@@ -310,13 +342,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   // no group there would be no way back to the other one.
   const teams = spaceRows.length > 1 || spaceRows.some(space => space.kind === 'team')
   const createOrJoin = () => setLevel('create-or-join')
-  // The shown account says what it is, for its row while another is shown.
-  const described = !switcher || !user ? null : teamSession.status === 'personal' ? 'personal' : teamSession.context ? `team:${teamSession.context.team_name}` : null
-  const shownId = user?.id ?? null
-  useEffect(() => {
-    if (!shownId || !described) return
-    spaces.describe(shownId, described === 'personal' ? { kind: 'personal', name: null } : { kind: 'team', name: described.slice('team:'.length) })
-  }, [shownId, described])
+  useDescribeShownSpace(switcher ? user?.id ?? null : null)
   const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
   const switchTo = (space: Space) => {
     setMenuOpen(false)
@@ -346,19 +372,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
         <Popover.Popup className={cn(menuSurfaceClassName, 'w-[280px] max-w-[calc(100vw-16px)]')} data-testid="me-menu">
           {level === 'create-or-join' ? <MeCreateOrJoin onBack={() => setLevel('menu')}
             onCreate={() => { close(); setDialog({ kind: 'create' }) }} onJoin={() => { close(); setDialog({ kind: 'join' }) }} /> : <>
-          <div className="gg-me-who">
-            {face(40)}
-            <div className="min-w-0">
-              <div className="gg-me-name">{name}</div>
-              {billing && <div className="gg-me-credits">
-                {!user ? t('usagePopover.signedOut')
-                  : balance === undefined ? <Unknown className="h-4 w-24" />
-                    : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span>
-                      : `${team?.label ?? t('usagePopover.credits')} ${balance}`}
-              </div>}
-              {billing && team?.note && <div className="gg-me-credits">{team.note}</div>}
-            </div>
-          </div>
+          <MeWho face={face(40)} name={name} billing={billing} signedIn={!!user} balance={balance} team={team} />
           {billing && <MeRow icon={<Gauge size={22} />} label={t('shell.usageMenu')} keyHint={<ChevronRight size={14} />} testId="sidebar-usage"
             onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
           <div className={menuSeparatorClassName} role="separator" />
