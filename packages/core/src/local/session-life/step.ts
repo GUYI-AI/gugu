@@ -108,13 +108,19 @@ function recheckOnInput(hold: Hold | null): boolean {
 
 /**
  * The wait before the n-th retry of something that failed for a passing reason (a start, a wake): 30 s, doubling, at most
- * 30 min. One schedule for every retry of a session's start, so a cause that persists costs a few starts an hour, not a storm.
+ * 30 min.
  */
 export const RETRY_FIRST_MS = 30_000
 export const RETRY_MAX_MS = 30 * 60_000
 export function retryBackoffMs(failures: number): number {
   return Math.min(RETRY_FIRST_MS * 2 ** (Math.max(1, failures) - 1), RETRY_MAX_MS)
 }
+
+/**
+ * How many times a failed start is retried on its own: its waits run 30 s to 16 min, about half an hour in all. A cause
+ * that outlasts them is not passing; the session waits for new input, the backend coming back, or its person.
+ */
+export const START_RETRIES = 6
 
 /** Retry an outage-held batch when the backend returns, unless a person must resolve the failure. */
 export function shouldStartAfterOutage(state: Life, q: PendingView): boolean {
@@ -270,7 +276,13 @@ function interruptIdle(state: Extract<Life, { kind: 'dormant' | 'failed' }>, eve
   const teardown = () => state.kind === 'failed' ? residueTeardown(state) : []
   switch (event.reason) {
     case 'user-stop': {
-      if (state.kind === 'failed') return unchanged(state)
+      // The person's stop on a failed start: nothing starts it again but the person (awaitsPerson), not even new input.
+      if (state.kind === 'failed') {
+        if (state.hold.reason !== 'start-failed' || (state.hold.awaitsPerson && !state.hold.recheckOnInput)) return unchanged(state)
+        const { recheckOnInput: _recheck, ...failed } = state.hold
+        const hold = { ...failed, awaitsPerson: true as const }
+        return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
+      }
       if (state.hold?.reason === 'sign-out') return protocol(state, event)
       if (state.hold) return unchanged(state)
       const hold = userStop(q)
