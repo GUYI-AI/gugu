@@ -92,7 +92,8 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
 }
 
 interface DesktopAccountChangeEffects {
-  notifyPublication: () => void
+  /** `sameAccount`: a new token for the account already signed in, which is not a change of identity. */
+  notifyPublication: (sameAccount: boolean) => void
   state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null }>
   markRendererAccountKnown: () => void
   resumeClosure: () => void
@@ -113,8 +114,14 @@ interface DesktopAccountChangeEffects {
 
 /** #5906 Rebind the device owner and command wake on auth changes; waiting for reconciliation can take 30 seconds. */
 export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeEffects): () => void {
+  // @@@same-account-refresh - Every token refresh (hourly) comes through here as well as a sign-in, a sign-out and a
+  // switch. The account is compared so native publication tells them apart; everything below still runs each time,
+  // since it needs the fresh token.
+  let account: string | null | undefined
   return () => {
-    effects.notifyPublication()
+    const now = effects.accountId()
+    effects.notifyPublication(now === account)
+    account = now
     if (effects.state.pushedHumanAuth !== undefined) effects.markRendererAccountKnown()
     effects.resumeClosure()
     void effects.wakeQuestions()

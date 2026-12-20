@@ -58,26 +58,31 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
     // the cards that are actually present, using this same height observation.
     const input = el.lastElementChild as HTMLElement
     const preview = hasAbove ? el.querySelector<HTMLElement>('[data-running-bar-content]') : null
-    column.setAttribute('data-chat-dock-column', columnId)
-    const { sheet, rule } = dockRule(el.ownerDocument, columnId)
-    // @@@dock-rule-writes - a write to the rule re-matches it against the whole document (a stylesheet change), even with the
-    // same value. The dock's width changes in every frame of a sidebar fold and its observer fires each time: write only a
-    // changed height, so a fold costs no document-wide pass per frame.
-    let written = ''
-    const report = () => {
+    const read = () => {
       let top = input.offsetTop
       for (const pill of el.querySelectorAll<HTMLElement>('[data-chat-dock-obstacle]')) {
         let offset = 0
         for (let node: HTMLElement | null = pill; node && node !== el; node = node.offsetParent as HTMLElement | null) offset += node.offsetTop
         top = Math.min(top, offset)
       }
-      const height = el.offsetHeight
+      return { top, height: el.offsetHeight }
+    }
+    // Read before the column and its rule are written: the other way round the browser styles the page once more for it.
+    const first = read()
+    column.setAttribute('data-chat-dock-column', columnId)
+    const { sheet, rule } = dockRule(el.ownerDocument, columnId)
+    // @@@dock-rule-writes - a write to the rule re-matches it against the whole document (a stylesheet change), even with the
+    // same value. The dock's width changes in every frame of a sidebar fold and its observer fires each time: write only a
+    // changed height, so a fold costs no document-wide pass per frame.
+    let written = ''
+    const write = ({ top, height }: ReturnType<typeof read>) => {
       if (written === `${height} ${top}`) return
       written = `${height} ${top}`
       rule.style.setProperty(CHAT_DOCK_HEIGHT_VAR, `${height}px`)
       rule.style.setProperty(CHAT_DOCK_AVATAR_HEIGHT_VAR, `${height - top}px`)
     }
-    report()
+    const report = () => write(read())
+    write(first)
     const observer = new ResizeObserver(report)
     observer.observe(el)
     if (preview) observer.observe(preview)

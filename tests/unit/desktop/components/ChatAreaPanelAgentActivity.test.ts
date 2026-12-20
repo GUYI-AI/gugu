@@ -62,6 +62,8 @@ const topicServiceMock = vi.hoisted(() => ({
   undoAgentFloodAdjustment: vi.fn(async () => 0),
 }))
 vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: topicServiceMock }))
+// The composer previews who a draft would notify (preview_message_notifications); this test is about agent placement.
+vi.mock('../../../../apps/desktop/src/components/chat/useComposerNotification', () => ({ useComposerNotification: () => ({ preview: null, status: null }) }))
 
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))

@@ -221,6 +221,7 @@
   --phone-drawer-motion: cubic-bezier(.32, .72, 0, 1);
   --phone-drawer-slide: 340ms var(--phone-drawer-motion);
   --phone-drawer-fade: 280ms var(--phone-drawer-motion);
+  --phone-topic-slide: 380ms var(--phone-drawer-motion);
   --phone-drawer-grip: rgb(255 255 255 / 25%);
   --phone-drawer-field: rgb(255 255 255 / 6.5%);
   --phone-drawer-shade: rgb(0 0 0 / 44%);
@@ -228,6 +229,12 @@
   --phone-drawer-status: var(--live-light);
   --phone-drawer-key: rgb(42 42 45 / 84%);
   --phone-drawer-key-shadow: 0 0 0 .5px rgb(255 255 255 / 16%), 0 6px 20px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  /* Behind a topic's drawer: the stage, and the conversation it came from, drawn back on it. */
+  --phone-topic-stage: #000;
+  --phone-topic-stage-fall: transparent;
+  --phone-topic-behind-rim: rgb(255 255 255 / 22%);
+  --phone-topic-behind-shade: rgb(0 0 0 / 36%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 5%);
 }
 :root[data-theme='light'] {
   --phone-drawer-grip: rgb(10 10 10 / 18%);
@@ -237,6 +244,11 @@
   --phone-drawer-status: #2563eb; /* 5.2:1 on white: --live-light is 3.7:1, too faint for words this small */
   --phone-drawer-key: rgb(255 255 255 / 92%);
   --phone-drawer-key-shadow: 0 0 0 .5px rgb(0 0 0 / 11%), 0 3px 10px rgb(0 0 0 / 6%), inset 0 1px 0 rgb(255 255 255 / 72%);
+  --phone-topic-stage: #dcdfe5;
+  --phone-topic-stage-fall: rgb(15 23 42 / 7%);
+  --phone-topic-behind-rim: rgb(0 0 0 / 11%);
+  --phone-topic-behind-shade: rgb(15 23 42 / 8%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 35%);
 }
 
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this

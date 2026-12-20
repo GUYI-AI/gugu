@@ -259,7 +259,7 @@ export type MarketInstallRecord = MarketCodeSource & { release?: MarketReleasePr
 const GUGU_APPS_REPO = 'GUYI-AI/gugu-apps';
 /**
  * The same repository under its name before the move (GitHub redirects it). The index's CI still records this name for
- * every App it builds from `sources/` — the first-run Apps among them — and a published version never changes, so these
+ * every App it builds from `sources/`, and a published version never changes, so these
  * stay valid. Compiled releases (`release.keyId`) are recorded under the current name.
  */
 const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
@@ -267,8 +267,7 @@ const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
 /**
  * Whether a market version's code is in gugu's own market repository, under either of its names: gugu's own App, reviewed
  * and published by gugu. The index's CI rebuilt the published bytes from that repository's commit, so this is a fact about
- * the code, not something the index entry merely says. The one check for "the official market source" — the first-run set
- * and the assistant's product rules (#1931) both ask it.
+ * the code, not something the index entry merely says. Forking asks it: such an App is cloned from that repository's `sources/`.
  */
 export function isOfficialMarketSource(source: Pick<MarketCodeSource, 'repo'>): boolean {
   return source.repo === GUGU_APPS_REPO || source.repo === GUGU_APPS_REPO_FORMER_NAME;

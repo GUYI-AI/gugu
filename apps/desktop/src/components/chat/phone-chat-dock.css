@@ -28,7 +28,6 @@
 [data-phone-picker-open] [data-unread-stream-surface],
 [data-phone-picker-open] [data-unread-stream-surface] [data-chat-dock-reads] {
   --chat-dock-avatar-h: 0px;
-  --gg-chat-dock-h: 0px;
 }
 
 .gg-phone-chat-dock .rtb-bar { line-height: calc(16px * var(--text-scale, 1)); -webkit-font-smoothing: auto; }

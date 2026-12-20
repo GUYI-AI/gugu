@@ -1,5 +1,6 @@
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
-import { followLink, openLinkTarget, OpenSuperseded } from '../guguLinks'
+import { openLinkTarget, OpenSuperseded } from '../guguLinks'
+import { followMessageLink } from './followMessageLink'
 import { chatService } from '../chat'
 import { getCurrentAuthUserId } from '../supabase'
 import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -20,7 +21,7 @@ export function followConversationLink(href: string, page?: SessionClickPlace | 
   const target = parseSentAttachmentLink(href)
   if (!target) {
     const file = page ? parseGuguLink(href) : null
-    if (file?.kind !== 'file') return followLink(href)
+    if (file?.kind !== 'file') return followMessageLink(href)
     void openLinkTarget(file, { from: page! }).catch(error => { if (!(error instanceof OpenSuperseded)) notify({ tier: 'error', title: messageForUser(error) }) })
     return true
   }

@@ -34,7 +34,8 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     // read is judged by the owner's token, so a group the agent is in without its owner named no chat by number.
     if (!/^\d+$/.test(address)) return uuid(address, 'chat_id')
     const row = await facts(address)
-    if (typeof row?.id !== 'string') throw new Error(`chat_id ${address}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use an id from message_conversations`)
+    // A number no chat has, or one this agent cannot read, is refused by the database with its reason (GCR01).
+    if (typeof row?.id !== 'string') throw new Error(`chat_facts answered public_id ${address} without a chat`)
     return uuid(row.id, 'chat_id')
   }
   const userId = async (address) => {

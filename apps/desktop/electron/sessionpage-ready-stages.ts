@@ -63,6 +63,7 @@ interface SessionReadyState {
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
   notifyNativePublicationIdentityChanged: (() => void) | null
+  notifyNativePublicationAuthRefreshed: (() => void) | null
   adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
@@ -340,6 +341,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.sessionpageArchival = sessionpageArchival
     const nativeInbox = startNativeInbox(emdash, sessionpageIdentityHost)
     state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    state.notifyNativePublicationAuthRefreshed = nativeInbox.authRefreshed
     sessionDatabaseReaders = { stop: () => { sessionpageArchival.stop(); nativeInbox.dispose() } }
   }
 

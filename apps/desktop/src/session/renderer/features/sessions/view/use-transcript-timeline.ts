@@ -8,7 +8,7 @@ import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { pendingPromptTurn } from '@gugu/session-chat-ui/headless';
 import type { ChatSessionState, SelfIdentity, TranscriptApi, TranscriptTurn } from '@gugu/session-chat-ui';
-import { timelineTurnsFromOutline, timelineTurnsFromTranscript, type TimelineOutlineTurn, type TimelineTurn } from './session-timeline-turns';
+import { sameTimelineTurns, timelineTurnsFromOutline, timelineTurnsFromTranscript, type TimelineOutlineTurn, type TimelineTurn } from './session-timeline-turns';
 
 /** How long name updates are gathered before the rail is reprojected once for all of them. */
 const IDENTITY_REFRESH_MS = 50;
@@ -88,12 +88,14 @@ export function useTranscriptTimeline<T>(
           return turns;
         });
       });
+      // A streamed chunk makes a new snapshot of the active turn; the projection only changes when what the rail shows does
+      // (a new item, the reply's opening): an unchanged one keeps its objects, so the chunk reaches no React reader.
       const active = createMemo(() => {
         identityRevision();
         const pending = session?.state.pendingPrompt;
         const turn = transcript.state.activeTurnSnapshot ?? (pending ? pendingPromptTurn(pending) : null);
         return timelineTurnsFromTranscript(turn ? [turn] : [], selfIdentity(), options, activityContext);
-      });
+      }, undefined, { equals: sameTimelineTurns });
       // What is loaded is drawn from the turns themselves; the outline only speaks for what is older than them.
       const [older, setOlder] = createSignal<readonly TimelineOutlineTurn[]>(latestOutline.current ?? []);
       setOutline.current = setOlder;
