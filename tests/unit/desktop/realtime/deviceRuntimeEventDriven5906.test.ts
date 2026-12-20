@@ -104,7 +104,7 @@ function startedHost(
     resolveDeviceId: resolverFor(env, client),
     runtimeBridge: {
       create: async () => {},
-      injectAgentInbox: async () => 'accepted' as const,
+      injectAgentInbox: async () => 'enqueued' as const,
       stop: async () => {},
     },
     subscribeCommandWake: ({ onCommand, onSubscribed, onSubscriptionLost }) => {
@@ -381,7 +381,7 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     const env = await isolatedGuguEnv('gugu-silent-delivery-')
     await createTestLocalAgent(env, {}, { cache: { acp_engine_id: 'codex' }, status: 'active' })
     const client = newClient()
-    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'accepted' })
+    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'enqueued' })
     const plan = vi.fn(async () => ({ nextDueAtMs: null }))
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const { host } = startedHost(env, client, {

@@ -22,7 +22,6 @@ import {
   unregisterLocalSessionDelivery as unregisterThroughBridge,
 } from './local-session-delivery'
 import { SessionpageLocalDeliveryRouter } from '../../../../sessionpage/session-injection'
-import { emdashAgentRegistry } from '../../../../sessionpage/emdash-agent-registry'
 import {
   clearSessionpageSessionIntegrationOverridesForTest,
   setSessionpageSessionIntegrationOverrideForTest,
@@ -223,28 +222,24 @@ describe('local-session taskpage delivery owner', () => {
     expect(sendMessage).toHaveBeenCalledOnce()
   })
 
-  it('takes a native-input terminal\'s inbox into the session queue and still injects a typed terminal\'s', async () => {
-    const enqueue = vi.spyOn(emdashAgentRegistry, 'enqueueInbox').mockResolvedValue(undefined)
+  it('takes every terminal\'s inbox into the session queue, native input or typed', () => {
+    const enqueueInbox = vi.fn(async () => undefined)
     const opencodeSend = vi.fn()
-    const piSend = vi.fn().mockResolvedValue({ status: 'accepted', messageId: 'pi-1' })
+    const piSend = vi.fn()
     registerLocalSessionDelivery('agent-opencode', { sessionId: 'conv-opencode', providerId: 'opencode', sendMessage: opencodeSend })
     registerLocalSessionDelivery('agent-pi', { sessionId: 'conv-pi', providerId: 'pi', sendMessage: piSend })
-    const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget])
+    const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget], { enqueueInbox })
     const sources = [{ row: { id: 'chat-msg-1', content: 'hello' } }] as never
 
-    // OpenCode declares nativeInput: one durable row per unit, read when the harness takes it (not here).
-    expect(router.queuesInbox('agent-opencode')).toBe(true)
-    await expect(router.injectForAgentWithCompletion('agent-opencode', { id: 'pull-1', text: 'hello', sources }))
-      .resolves.toMatchObject({ verdict: 'enqueued' })
-    expect(enqueue).toHaveBeenCalledWith('conv-opencode', { text: 'hello', agentUserId: 'agent-opencode', sources })
+    // One durable row per unit for both: a re-pull finds that row, and it is read when the harness takes it (not here).
+    expect(router.enqueueInboxForAgent('agent-opencode', { text: 'hello', sources })).toMatchObject({ verdict: 'enqueued' })
+    expect(router.enqueueInboxForAgent('agent-pi', { text: 'hi', sources })).toMatchObject({ verdict: 'enqueued' })
+    expect(enqueueInbox.mock.calls).toEqual([
+      ['conv-opencode', { text: 'hello', agentUserId: 'agent-opencode', sources }],
+      ['conv-pi', { text: 'hi', agentUserId: 'agent-pi', sources }],
+    ])
     expect(opencodeSend).not.toHaveBeenCalled()
-
-    // pi is typed into: the reader injects it directly, as before.
-    expect(router.queuesInbox('agent-pi')).toBe(false)
-    await expect(router.injectForAgentWithCompletion('agent-pi', { id: 'pull-2', text: 'hi' })).resolves.toBe('accepted')
-    expect(piSend).toHaveBeenCalledOnce()
-    expect(enqueue).toHaveBeenCalledOnce()
-    enqueue.mockRestore()
+    expect(piSend).not.toHaveBeenCalled()
   })
 
   it('uses the conversation-keyed owner as the only injection authority', async () => {
@@ -269,9 +264,8 @@ describe('local-session taskpage delivery owner', () => {
     }
     const router = new SessionpageLocalDeliveryRouter([agentIndexedTarget, sessionIndexedTarget])
 
-    // S2b pull flip: the reader's injectForAgent resolves the agent index only to find the
-    // conversation, then the conversation-keyed owner is the ONLY adapter allowed to accept bytes.
-    await expect(router.injectForAgent(recipientUserId, message)).resolves.toBe('accepted')
+    // The queue's write is keyed by conversation: the conversation-keyed owner is the ONLY adapter allowed to accept bytes.
+    await expect(router.tryInjectSessionMessage('conv-route', message)).resolves.toBe(true)
     expect(agentIndexedTarget.tryInjectSessionMessage).not.toHaveBeenCalled()
     expect(sessionIndexedTarget.tryInjectSessionMessage).toHaveBeenCalledWith('conv-route', message)
   })
@@ -313,8 +307,7 @@ describe('local-session taskpage delivery owner', () => {
     const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget])
 
     expect(router.deliveryTargetFor('agent-nobody')).toBeNull()
-    await expect(router.injectForAgentWithCompletion('agent-nobody', { id: 'pull-unowned', text: 'hello' })).resolves.toBe('not-live')
-    await expect(router.injectForAgent('agent-nobody', { id: 'pull-unowned-2', text: 'hello' })).resolves.toBe('not-live')
+    expect(router.enqueueInboxForAgent('agent-nobody', { text: 'hello' })).toBe('not-live')
   })
 
   it('atomically replaces live and offline owners across both agent and conversation indexes', () => {

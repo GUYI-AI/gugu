@@ -10,7 +10,7 @@ import { processPendingDeviceCommandsOnce, reportRuntimeInstanceHeartbeat, recov
 import { createAgentRuntimeStateReporter } from '../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
 import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
-import { deliveryDisclosureMessage, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
+import { deliveryDisclosureMessage, markInboxRowsRead, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
 import { agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
 import { buildSessionDirectEnvelope, readDeliveryEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { setCoreLoggerFactory } from '../../../packages/core/src/log.ts'
@@ -579,7 +579,7 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
   const scanGap = host.inboxGap
   await host.verifyAgent(agentUserId)
   const rowsById = new Map()
-  return pullAgentInbox(agentUserId, {
+  const deps = {
     accessToken: await host.cloud.token(), ownerUserId: ownerId, env,
     recipientIsRegistered: (id) => host.agents().some((row) => row.agentUserId === id),
     onScanComplete: () => {
@@ -587,7 +587,6 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       const previous = inboxScans.get(agentUserId)
       inboxScans.set(agentUserId, { nextAt: performance.now() + 300_000, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
     },
-    deliveryTiming: () => 'idle-only',
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
     inject: async (input) => {
@@ -595,9 +594,14 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       if (!row) throw new Error('inbox admission has no authoritative source row')
       const confirmation = host.actions?.confirmationForMessage(agent, row)
       await host.admit({ id: phoneInboxJobId(store, agentUserId, input.sourceMessageId), agentUserId, prompt: input.text, ...(confirmation ? { kind: 'confirmation', ...confirmation } : {}), route: { kind: 'chat', chatId: row.chatId, sourceMessageId: row.id, senderUserId: row.senderUserId, whisper: row.isWhisper } })
-      return 'accepted'
+      // The job store is this phone's queue: the job (one per source message) is admitted once, however often a pull
+      // hands it over, and its rows are read once it is. A failed read receipt leaves them unread for the next pull,
+      // which finds the same job and only retries the receipt; the delivery itself did not fail.
+      await markInboxRowsRead(agentUserId, input.sources ?? [], deps).catch((error) => host.warn(`inbox read receipt failed: ${error.message}`))
+      return 'enqueued'
     },
-  })
+  }
+  return pullAgentInbox(agentUserId, deps)
 }
 
 async function fetchPhoneUnreadRows(host, agentUserId, rowsById, input) {
