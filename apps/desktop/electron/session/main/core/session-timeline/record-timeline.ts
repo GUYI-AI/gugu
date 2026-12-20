@@ -7,7 +7,7 @@ import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
-import { retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
+import { dropTimelineArchive, retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
 import type { Conversion, ConversionVerdict } from './journal-convert';
@@ -97,6 +97,16 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, place, 
 
 let foldClient: FoldClient | null = null;
 const client = () => foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), (message, detail) => log.info(message, detail));
+
+/**
+ * The session's archive removed by the fold process, between the session's folds (`fold-worker.ts`): a fold running or
+ * asked before writes nothing into it after. Then here as well, with the flat one an older build wrote.
+ */
+export async function dropFoldedArchive(sessionId: string): Promise<void> {
+  const checkpoint = timelineArchiveFile(sessionId);
+  if (checkpoint && foldClient) await foldClient.drop(checkpoint);
+  await dropTimelineArchive(sessionId);
+}
 
 /** What the fold process folds a session from; null when there is no place for its checkpoint. */
 function foldRequest(input: { locator: SessionRecordLocator | null; place?: RecordPlace; journal: SessionRecordLocator | null; sessionId: string;

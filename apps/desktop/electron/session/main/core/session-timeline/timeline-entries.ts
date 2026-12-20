@@ -69,7 +69,8 @@ export function onRecordSourceFailed(handler: (conversationId: string, error: un
 
 // ─── timeline 缓存 ──────────────────────────────────────────────────────────
 
-function disposeEntry(entry: TimelineEntry): Promise<void> {
+/** Settles once its fold wrote all it will; a failed close is the caller's (`closeEntry`). */
+function closeTimeline(entry: TimelineEntry): Promise<void> {
   entry.disposed = true;
   try {
     entry.pendingWatch?.dispose();
@@ -83,6 +84,13 @@ function disposeEntry(entry: TimelineEntry): Promise<void> {
   entry.stopIndex?.();
   entry.stopLive?.();
   return entry.timeline.dispose();
+}
+
+/** Closed without waiting: a close that fails is said here, for every caller that lets go of it. */
+function disposeEntry(entry: TimelineEntry): void {
+  closeTimeline(entry).catch((error: unknown) => {
+    log.warn('sessionTimeline: closing a timeline failed', { conversationId: entry.conversationId, error: String(error) });
+  });
 }
 
 function scheduleIdleDispose(entry: TimelineEntry): void {
@@ -334,14 +342,17 @@ function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry
   return row ? { ok: true, value: standInEntry(row) } : fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
 }
 
-/** Settles once it is disposed, when nothing holds it; held, its last release disposes it. */
-export function evict(entry: TimelineEntry): Promise<void> {
+export function evict(entry: TimelineEntry): void {
+  forget(entry);
+  if (entry.refs <= 0) disposeEntry(entry);
+}
+
+function forget(entry: TimelineEntry): void {
   // Only this entry: one opened after it (after a reset) holds the id now and stays.
   if (entries.get(entry.conversationId) === entry) entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
-  return entry.refs <= 0 ? disposeEntry(entry) : Promise.resolve();
 }
 
 /**
@@ -351,8 +362,8 @@ export function evict(entry: TimelineEntry): Promise<void> {
 export async function closeEntry(conversationId: string): Promise<void> {
   const entry = entries.get(conversationId);
   if (!entry) return;
-  entry.refs = 0;
-  await evict(entry);
+  forget(entry);
+  if (!entry.disposed) await closeTimeline(entry);
 }
 
 export function release(entry: TimelineEntry): void {
@@ -366,7 +377,7 @@ export function release(entry: TimelineEntry): void {
   if (entry.standIn) {
     if (entry.refs <= 0 && !entry.disposed) {
       entry.disposed = true;
-      entry.timeline.dispose();
+      void entry.timeline.dispose();
     }
     return;
   }

@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
@@ -82,7 +84,8 @@ port.onMessage((received) => {
     const known = sessions.get(message.open.checkpoint);
     if (known) void Promise.resolve(known).then((live) => { followRecord(live, message.open); attach(message.id, live); }, (error: unknown) => fail(message.id, error));
     else enqueue(message.open.checkpoint, 'open', () => openLive(message.id, message.open));
-  } else if ('close' in message) void close(message.feed).then(() => send({ id: message.id, result: null }), (error: unknown) => fail(message.id, error));
+  } else if ('drop' in message) enqueue(message.drop, 'open', () => dropArchive(message.id, message.drop));
+  else if ('close' in message) void close(message.feed).then(() => send({ id: message.id, result: null }), (error: unknown) => fail(message.id, error));
   else if ('hostEnds' in message) {
     const live = feeds.get(message.feed);
     if (live) { live.hostEnds = message.hostEnds; live.opened.fold.hostEndsChanged(); }
@@ -186,11 +189,37 @@ async function close(feed: number): Promise<void> {
   feeds.delete(feed);
   live.feeds.delete(feed);
   if (live.feeds.size > 0) return;
+  await closeLive(live);
+}
+
+/** The live fold closed, with every feed still reading it; settles once all it was writing (`write` chains on) is written. */
+async function closeLive(live: Live): Promise<void> {
   sessions.delete(live.key);
+  for (const feed of live.feeds.keys()) feeds.delete(feed);
   if (live.timer) clearTimeout(live.timer);
   live.stop();
   await live.opened.write().catch(() => {});
   await live.opened.fold.dispose();
+}
+
+/**
+ * The session's archive removed (a restart), as one of the session's jobs: no fold of it runs meanwhile, and none run
+ * before writes after. A live fold is closed first; a reader still on it is failed, and opens the next one.
+ */
+async function dropArchive(id: number, checkpoint: string): Promise<void> {
+  try {
+    const known = sessions.get(checkpoint);
+    if (known) {
+      const live = await known;
+      const readers = [...live.feeds.keys()];
+      await closeLive(live);
+      for (const feed of readers) send({ feed, failed: { name: 'Error', message: 'the session\'s archive was removed' } });
+    }
+    await rm(dirname(checkpoint), { recursive: true, force: true });
+    send({ id, result: null });
+  } catch (error) {
+    fail(id, error);
+  }
 }
 
 /** A change is pushed once this turn of the event loop is done: a batch of record lines is one push. */

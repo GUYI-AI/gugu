@@ -25,7 +25,7 @@ vi.mock('../session-timeline/service', async () => {
   const { indexedTurnCount } = await import('../session-index/session-index');
   return { sessionHasRecordedTurn: async (id: string) => indexedTurnCount(id) > 0 };
 });
-vi.mock('../session-timeline/archive-store', () => ({ dropTimelineArchive: vi.fn(async (id: string) => { mocks.calls.push(`drop-archive:${id}`); }) }));
+vi.mock('../session-timeline/record-timeline', () => ({ dropFoldedArchive: vi.fn(async (id: string) => { mocks.calls.push(`drop-archive:${id}`); }) }));
 vi.mock('../session-timeline/timeline-entries', () => ({
   acquireForReader: async () => ({ ok: true, value: { standIn: mocks.history === 'no-record', timeline: {
     catchUp: async () => {}, pages: async function* () { if (Array.isArray(mocks.history)) yield mocks.history; },

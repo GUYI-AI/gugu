@@ -135,4 +135,36 @@ describe('the fold process', () => {
     await settle();
     expect(port.sent.filter((reply) => reply.id === closing)).toEqual([{ id: closing, result: null }]);
   });
+
+  it('drops a session\'s archive only once its live fold, still read by another feed, wrote all it will', async () => {
+    const request = { sessionId: 'dropped', checkpoint: '/archive/dropped/checkpoint.json', turns: '/archive/dropped/turns',
+      journal: null, locator: { harness: 'claude', providerSessionId: 'dropped', roots: [] } };
+    port.emit('message', { id: ++id, open: request });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    // A second reader of the same fold (another entry, a once read): closing the first leaves the fold open.
+    port.emit('message', { id: ++id, open: request });
+    await settle();
+    const [first, second] = port.sent.filter((reply) => (reply as { opened?: { feed: number } }).opened)
+      .slice(-2).map((reply) => (reply as { opened: { feed: number } }).opened.feed);
+    const closing = ++id;
+    port.emit('message', { id: closing, feed: first, close: true });
+    await settle();
+    expect(port.sent.filter((reply) => reply.id === closing)).toEqual([{ id: closing, result: null }]);
+
+    live.writing = false;
+    const dropping = ++id;
+    port.emit('message', { id: dropping, drop: request.checkpoint });
+    await settle();
+    expect(live.writing).toBe(true);
+    expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([]);
+    live.written();
+    await settle();
+    expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([{ id: dropping, result: null }]);
+    expect(port.sent).toContainEqual({ feed: second, failed: { name: 'Error', message: 'the session\'s archive was removed' } });
+  });
 });

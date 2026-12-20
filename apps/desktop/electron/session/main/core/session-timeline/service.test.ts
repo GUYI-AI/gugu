@@ -1386,6 +1386,33 @@ describe('session timeline service', () => {
     service.unsubscribe('sub-1');
   });
 
+  it('keeps a held reader of a restarted session receiving: its timeline closed under it, it follows the next one', async () => {
+    const opened: Array<ReturnType<typeof makeTimeline>> = [];
+    service.setSessionTimelineFactory(async () => {
+      const fake = makeTimeline();
+      opened.push(fake);
+      return fake.timeline;
+    });
+    state.rows = [row({ runtime: 'acp' })];
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, (event) => events.push(event as never));
+    const { closeEntry } = await import('./timeline-entries');
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+
+    // `restartSession`: the open timeline closed while the reader holds it, then the row changed (here it names the next
+    // run already; a row naming none opens on its journal, which this file's journal never has).
+    await closeEntry('conv-1');
+    expect(opened[0]!.timeline.disposed).toBe(1);
+    state.rows = [row({ runtime: 'acp', providerSessionId: 'sess-2' })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionState: null, providerSessionId: 'sess-2' } });
+    await awaitFact('reader on the next timeline', () => opened[1]?.timeline.listenerCount() === 1 || undefined);
+
+    opened[1]!.emit({ ok: true, batch: { from: 0, cursor: { epoch: 'e2', seq: 1 }, turns: [], removedTurnIds: [], settlements: [] } });
+    expect(events.at(-1)?.result).toMatchObject({ ok: true });
+    service.unsubscribe('sub-1');
+    expect(opened[1]!.timeline.listenerCount()).toBe(0);
+  });
+
   it('follows a pty session onto the record a model switch forked it to', async () => {
     const opened = new Map<string, ReturnType<typeof makeTimeline>>();
     service.setSessionTimelineFactory(async ({ locator }) => {
