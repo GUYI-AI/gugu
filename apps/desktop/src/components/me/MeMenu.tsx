@@ -191,7 +191,7 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
   )
 })
 
-function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNode; label: string; keyHint?: ReactNode; badge?: number | null; onClick: () => void; testId?: AutomationTestId | 'sidebar-usage' }) {
+function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNode; label: string; keyHint?: ReactNode; badge?: number | null; onClick: () => void; testId?: AutomationTestId | 'sidebar-usage' | 'me-space-create-or-join' }) {
   return (
     <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} onClick={onClick} data-testid={testId}>
       <span className={menuRowIconClassName}>{icon}</span>
@@ -210,7 +210,8 @@ function SpaceMark({ space }: { space: Space }) {
 
 /**
  * @@@me-spaces - the accounts signed in on this computer, in my menu (accounts in their own processes; shuxue msg:7735419f,
- * the plain switcher): one row each, personal first. The shown one is ticked; one whose own process counts unread messages
+ * the plain switcher): only once one of them is a team, as the menu's last group, next to my avatar (msg:1dd21c22); one
+ * row each, personal first. The shown one is ticked; one whose own process counts unread messages
  * has the dot; one this computer can no longer sign in is faded and says so — a click signs it in again. Then 「创建或加入团队」.
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
@@ -263,7 +264,7 @@ export function MeCreateOrJoin({ onBack, onCreate, onJoin }: { onBack: () => voi
 /** ⌘⇧O opens my menu; ⌘⌥1…9 show the account in that place of its list (personal first). Bound once, by the first menu. */
 function useSpaceCommands(open: () => void, switchTo: (space: Space) => void) {
   useCommandProvider({
-    scopeId: 'me-menu',
+    scopeId: 'app',
     surface: 'shell',
     getCommands: () => [
       { id: 'account.openMenu', execute: open },
@@ -302,7 +303,12 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const { toast } = useToast()
   const teamSession = useTeamSession()
-  const others = useSpaces(switcher && user ? user.id : null).some(space => space.unread && !space.signedOut && space.accountId !== user?.id)
+  const spaceRows = useSpaces(switcher && user ? user.id : null)
+  const others = spaceRows.some(space => space.unread && !space.signedOut && space.accountId !== user?.id)
+  // shuxue msg:1dd21c22: with no team the menu is today's, plus 「创建或加入团队」 as one more place to go; with a team, the
+  // accounts are a group at the menu's foot, next to my avatar.
+  const teams = spaceRows.some(space => space.kind === 'team')
+  const createOrJoin = () => setLevel('create-or-join')
   // The shown account says what it is, for its row while another is shown.
   const described = !switcher || !user ? null : teamSession.status === 'personal' ? 'personal' : teamSession.context ? `team:${teamSession.context.team_name}` : null
   const shownId = user?.id ?? null
@@ -355,22 +361,23 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
           {billing && <MeRow icon={<Gauge size={22} />} label={t('shell.usageMenu')} keyHint={<ChevronRight size={14} />} testId="sidebar-usage"
             onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
           <div className={menuSeparatorClassName} role="separator" />
-          {switcher && <>
-            <MeSpaces shownId={user?.id ?? null} onSwitch={switchTo} onSignInAgain={space => { close(); setDialog({ kind: 'sign-in', space }) }}
-              onCreateOrJoin={() => setLevel('create-or-join')} />
-            <div className={menuSeparatorClassName} role="separator" />
-          </>}
           {team && <MeRow icon={<Users size={22} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
           <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
             testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
           <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
             testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
           <MeApps showSessions={showSessions} close={close} />
+          {switcher && !teams && <MeRow icon={<Plus size={22} />} label={t('shell.spaceCreateOrJoin')} keyHint={<ChevronRight size={14} />} testId="me-space-create-or-join" onClick={createOrJoin} />}
           <div className={menuSeparatorClassName} role="separator" />
           {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedback')}
             onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
           <MeRow icon={<Settings size={22} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
             testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
+          {switcher && teams && <>
+            <div className={menuSeparatorClassName} role="separator" />
+            <MeSpaces shownId={user?.id ?? null} onSwitch={switchTo} onSignInAgain={space => { close(); setDialog({ kind: 'sign-in', space }) }}
+              onCreateOrJoin={createOrJoin} />
+          </>}
           </>}
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
