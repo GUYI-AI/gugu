@@ -133,6 +133,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     : undefined,
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
+  onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, accessToken: string) => listener(accessToken)
+    ipcRenderer.on('human-auth-session:renew', handler)
+    return () => { ipcRenderer.removeListener('human-auth-session:renew', handler) }
+  },
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。
   // 渲染层建 / 改 / 删了定时任务之后说一声(见 main.ts 的同名通道)。
   notifyScheduledTasksChanged: (): void => ipcRenderer.send('device-runtime:scheduled-tasks-changed'),
