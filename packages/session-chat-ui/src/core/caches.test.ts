@@ -16,7 +16,7 @@ const row = (i: number) => `c1:source:t${i}:message:m${i}`;
 const third = (i: number) => `Reply ${i}. ${'word '.repeat(Math.ceil(PARSE_CACHE_CHARS / 15))}`;
 const sameAsKept = (caches: ReturnType<typeof createParseCaches>, id: string, text: string, kept: unknown) => caches.parseBlocks(id, text) === kept;
 /** A conversation's caches on a budget of the test's own (the app's is shared by every conversation). */
-const conversation = (budget: ParseBudget = { kept: new Set(), chars: 0 }) => createParseCaches(undefined, undefined, undefined, budget);
+const conversation = (budget: ParseBudget = { kept: new Set(), chars: 0, reads: new Set() }) => createParseCaches(undefined, undefined, undefined, budget);
 
 it('keeps the rows scrolled back and forth: they come back without parsing again', () => {
   const caches = conversation();
@@ -61,7 +61,7 @@ it('keeps every row on screen even when they hold more than the cap together', (
 });
 
 it('keeps one queue for every conversation: the cap holds for all of them together', () => {
-  const budget: ParseBudget = { kept: new Set(), chars: 0 };
+  const budget: ParseBudget = { kept: new Set(), chars: 0, reads: new Set() };
   const left = conversation(budget), shown = conversation(budget);
   const old = left.parseBlocks(row(0), third(0));
   left.seeRows(new Set());
@@ -81,20 +81,48 @@ it('counts a part on a part as its row', () => {
   expect(sameAsKept(caches, `${row(0)}:batch-1:plan`, third(0), nested)).toBe(true);
 });
 
+/** One find over the given rows of a conversation: their reader text, read the way find reads it. */
+const find = (caches: ReturnType<typeof createParseCaches>, rows: readonly (readonly [number, string])[]) => {
+  const reader = caches.readerTexts();
+  const texts = rows.map(([i, markdown]) => reader.text(row(i), markdown));
+  reader.done();
+  return texts;
+};
+
 it('keeps the reader text find reads in the budget: read again without parsing, until it is the oldest past the cap', () => {
   const caches = conversation();
-  const read = (i: number, markdown = 'A **far** reply.') => caches.readerText(row(i), markdown);
+  const far = [0, 'A **far** reply.'] as const;
   const from = parses.n;
-  expect(read(0)).toBe('A far reply.');
-  read(0);
+  expect(find(caches, [far])).toEqual(['A far reply.']);
+  find(caches, [far]);
   expect(parses.n - from).toBe(1);
   // Past the cap the oldest reader text goes, like a row off screen.
-  [1, 2, 3].forEach(i => read(i, third(i)));
-  read(0);
+  find(caches, [1, 2, 3].map(i => [i, third(i)] as const));
+  find(caches, [far]);
   expect(parses.n - from).toBe(5);
   caches.clearAll();
-  read(0);
+  find(caches, [far]);
   expect(parses.n - from).toBe(6);
+});
+
+it('does not let one find push out what it read: past the cap, the next query parses only what did not fit', () => {
+  const budget: ParseBudget = { kept: new Set(), chars: 0, reads: new Set() };
+  const caches = conversation(budget);
+  // Five replies of a third of the cap: the conversation holds more than the budget.
+  const rows = [0, 1, 2, 3, 4].map(i => [i, third(i)] as const);
+  const reader = caches.readerTexts();
+  const from = parses.n;
+  rows.forEach(([i, markdown]) => reader.text(row(i), markdown));
+  // Nothing it read went while it read: the budget holds more than the cap until the find ends.
+  expect(budget.chars).toBeGreaterThan(PARSE_CACHE_CHARS);
+  reader.done();
+  expect(budget.chars).toBeLessThanOrEqual(PARSE_CACHE_CHARS);
+  expect(parses.n - from).toBe(5);
+  // The next query parses the three that did not fit, not all five; so does every query after it.
+  find(caches, rows);
+  expect(parses.n - from).toBe(8);
+  find(caches, rows);
+  expect(parses.n - from).toBe(11);
 });
 
 it('reads a row without keeping it', () => {

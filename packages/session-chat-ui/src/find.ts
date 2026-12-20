@@ -177,20 +177,25 @@ export function createChatFind(deps: {
     const { units, caches: shown } = allUnits();
     // A query reads every row, most of them off screen: it keeps their reader text in the parse budget, never their blocks.
     const parse = deps.state().parseCaches;
-    const caches: Caches = { ...shown, parseBlocks: parse.readBlocks, plainText: parse.readerText };
+    const reader = parse.readerTexts();
+    const caches: Caches = { ...shown, parseBlocks: parse.readBlocks, plainText: reader.text };
     const needle = query.toLowerCase();
     const found: Match[] = [];
-    units.forEach((unit, order) => {
-      const msg = unit.data as ChatMessage;
-      const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
-      const entry = { unit, order, parts: unitParts(unit, caches), userCard };
-      entry.parts.forEach((p, part) => {
-        const hay = p.text.toLowerCase();
-        for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
-          found.push({ entry, part, start: at });
-        }
+    try {
+      units.forEach((unit, order) => {
+        const msg = unit.data as ChatMessage;
+        const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
+        const entry = { unit, order, parts: unitParts(unit, caches), userCard };
+        entry.parts.forEach((p, part) => {
+          const hay = p.text.toLowerCase();
+          for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
+            found.push({ entry, part, start: at });
+          }
+        });
       });
-    });
+    } finally {
+      reader.done();
+    }
     return { units, found };
   };
 

@@ -228,10 +228,12 @@ export type ParseCaches = {
   /** The kept blocks when they are current, else a parse that is not kept: for reading every row (find). */
   readBlocks(id: string, markdown: string): Block[];
   /**
-   * A row's reader text, for find: read every row without keeping its blocks, and keep only its text, in the same
-   * budget as the blocks (never on screen, so it goes with the rows off screen the longest).
+   * Rows' reader text for one find: read every row without keeping its blocks, and keep only its text, in the same
+   * budget as the blocks (never on screen, so it goes with the rows off screen the longest). What one find reads does
+   * not push out what it read before: the budget is trimmed once, at `done`. A conversation larger than the budget then
+   * parses again on the next query only the part that did not fit, instead of every row.
    */
-  readerText(id: string, markdown: string): string;
+  readerTexts(): { text(id: string, markdown: string): string; done(): void };
   /** The rows on screen now (their item ids; none when the view leaves): the most recently seen, never dropped while they are on screen. */
   seeRows(onScreen: ReadonlySet<string>): void;
   /**
@@ -407,9 +409,12 @@ const ROW_PART = /(?::(?:batch-\d+|plan|body|e\d+))+$/;
 type Kept = { blocks: Map<string, KeptParse>; texts: Map<string, KeptText>; onScreen: ReadonlySet<string> };
 type KeptParse = { kind: 'blocks'; text: string; files: string; blocks: Block[]; key: string; cache: Kept };
 type KeptText = { kind: 'text'; markdown: string; text: string; key: string; cache: Kept };
-/** Every conversation's kept parses in one queue, in the order they were last on screen or read, the oldest first. */
-export type ParseBudget = { kept: Set<KeptParse | KeptText>; chars: number };
-const sharedBudget: ParseBudget = { kept: new Set(), chars: 0 };
+/**
+ * Every conversation's kept parses in one queue, in the order they were last on screen or read, the oldest first.
+ * `reads`: the reader text of each find under way, which no trim drops until that find ends.
+ */
+export type ParseBudget = { kept: Set<KeptParse | KeptText>; chars: number; reads: Set<Set<KeptText>> };
+const sharedBudget: ParseBudget = { kept: new Set(), chars: 0, reads: new Set() };
 
 /** What a kept parse costs the budget: the markdown it was read from, in characters. */
 const charsOf = (kept: KeptParse | KeptText) => kept.kind === 'blocks' ? kept.text.length : kept.markdown.length;
@@ -426,11 +431,14 @@ function keepIn(budget: ParseBudget, kept: KeptParse | KeptText): void {
   budget.chars += charsOf(kept);
 }
 
-/** Past the cap the oldest go, of whichever conversation, except the blocks of rows on screen now, which may hold more by themselves. */
+/**
+ * Past the cap the oldest go, of whichever conversation, except the blocks of rows on screen now and the text a find
+ * under way has read, which may hold more by themselves.
+ */
 function trimBudget(budget: ParseBudget): void {
   for (const kept of budget.kept) {
     if (budget.chars <= PARSE_CACHE_CHARS) return;
-    if (kept.kind === 'blocks' && kept.cache.onScreen.has(kept.key.replace(ROW_PART, ''))) continue;
+    if (kept.kind === 'blocks' ? kept.cache.onScreen.has(kept.key.replace(ROW_PART, '')) : budget.reads.size > 0 && [...budget.reads].some((read) => read.has(kept))) continue;
     forgetKept(budget, kept);
   }
 }
@@ -498,18 +506,29 @@ export function createParseCaches(
 
     readBlocks,
 
-    readerText(id, markdown) {
-      const kept = cache.texts.get(id);
-      if (kept?.markdown === markdown) {
-        seen(kept);
-        return kept.text;
-      }
-      if (kept) forgetKept(budget, kept);
-      const read: KeptText = { kind: 'text', markdown, text: blocksPlainText(readBlocks(id, markdown)), key: id, cache };
-      cache.texts.set(id, read);
-      keepIn(budget, read);
-      trimBudget(budget);
-      return read.text;
+    readerTexts() {
+      const read = new Set<KeptText>();
+      budget.reads.add(read);
+      return {
+        text(id, markdown) {
+          const kept = cache.texts.get(id);
+          if (kept?.markdown === markdown) {
+            seen(kept);
+            read.add(kept);
+            return kept.text;
+          }
+          if (kept) forgetKept(budget, kept);
+          const text: KeptText = { kind: 'text', markdown, text: blocksPlainText(readBlocks(id, markdown)), key: id, cache };
+          cache.texts.set(id, text);
+          keepIn(budget, text);
+          read.add(text);
+          return text.text;
+        },
+        done() {
+          budget.reads.delete(read);
+          trimBudget(budget);
+        },
+      };
     },
 
     seeRows(rows) {
