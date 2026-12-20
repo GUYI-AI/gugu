@@ -195,7 +195,11 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const list = (head: ReactNode) => <>
     <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2" data-phone-notification-controls={mobile ? '' : undefined}>
       {head}
-      {notificationCount > 0 && <Button size="sm" variant="ghost" data-phone-notification-pill={mobile ? '' : undefined} data-testid="notification-mark-all-read" disabled={marking > 0} onClick={markAll}>{t('chatList.markAllRead', { ns: 'messaging' })}</Button>}
+      {/* Keep the action's space when the last unread entry clears so the list stays put. */}
+      <Button size="sm" variant="ghost" data-phone-notification-pill={mobile ? '' : undefined} data-testid="notification-mark-all-read"
+        className={notificationCount === 0 ? 'invisible' : undefined} disabled={notificationCount === 0 || marking > 0} onClick={markAll}>
+        {t('chatList.markAllRead', { ns: 'messaging' })}
+      </Button>
     </div>
     {showEmpty ? <div className="grid min-h-0 flex-1 place-items-center px-4 pb-4" data-testid="notification-list">
       <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? 'w-[104px]' : 'w-[88px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
