@@ -326,6 +326,7 @@ const CLOUD_COMPUTER_SERVICE_REASONS = [
   'wake_incomplete',
   'sleep_incomplete',
   'close_incomplete',
+  'computer_lost',
 ] as const
 type CloudComputerServiceReason = (typeof CLOUD_COMPUTER_SERVICE_REASONS)[number]
 

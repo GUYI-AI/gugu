@@ -7,18 +7,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
+import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import { requestResult } from '../../../../apps/desktop/src/lib/indexedDbHandle'
 import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { createReactHarness, message } from '../../../support/testHarness'
 
-const rpc = vi.hoisted(() => ({ asked: [] as Array<{ table: string; ids: string[] }> }))
+const rpc = vi.hoisted(() => ({ asked: [] as Array<{ table: string; ids: string[] }>, inFlight: new Map<string, number>(), most: new Map<string, number>() }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: { from: (table: string) => {
   let ids: string[] = []
   const query = {
     select: () => query, order: () => query,
     in: (_column: string, list: string[]) => { ids = list; rpc.asked.push({ table, ids }); return query },
-    then: (resolve: (value: unknown) => unknown) => resolve({ data: [], error: null }),
+    // Each read answers a moment later, so reads asked together are seen in flight together.
+    then: (resolve: (value: unknown) => unknown) => {
+      rpc.inFlight.set(table, (rpc.inFlight.get(table) ?? 0) + 1)
+      rpc.most.set(table, Math.max(rpc.most.get(table) ?? 0, rpc.inFlight.get(table)!))
+      setTimeout(() => { rpc.inFlight.set(table, rpc.inFlight.get(table)! - 1); resolve({ data: [], error: null }) }, 5)
+    },
     range: async () => {
       const data = ids.filter(id => id === 'woke').map(id => ({ message_id: id, agent_user_id: 'agent-1' }))
       return { data, error: null, count: data.length }
@@ -31,7 +37,7 @@ const { loadMessageOverlays } = await import('../../../../apps/desktop/src/lib/c
 const { useMessageDelivery } = await import('../../../../apps/desktop/src/hooks/useMessageDelivery')
 
 const stores: Array<{ close: () => void }> = []
-afterEach(() => { for (const store of stores.splice(0)) store.close(); vi.unstubAllGlobals(); rpc.asked.length = 0 })
+afterEach(() => { for (const store of stores.splice(0)) store.close(); vi.unstubAllGlobals(); rpc.asked.length = 0; rpc.most.clear() })
 const owner = 'aaaaaaaa-0000-4000-8000-000000000001'
 const row = (id: string, seq: number, extra: Record<string, unknown> = {}) => messageItemFromRow({ id, chat_id: 'room', seq, sender_user_id: owner,
   content_type: 'text', content: id, created_at: '2026-12-13T00:00:00Z', ...extra }, owner)!
@@ -67,6 +73,19 @@ describe('a message row with its wakes', () => {
     rpc.asked.length = 0
     await loadMessageOverlays([row('known', 4, { wakes: [] }), message({ id: 'theirs', chat_id: 'room', seq: 6, sender_user_id: 'peer', is_mine: false })], owner)
     expect(rpc.asked.filter(read => read.table === 'message_agent_wakes')).toEqual([])
+  })
+
+  it('more ids than one read takes: each table reads its chunks side by side, one request a chunk', async () => {
+    // The unread locator's 120 messages: two chunks for each overlay table.
+    const page = Array.from({ length: 120 }, (_, index) => message({ id: `m-${index}`, chat_id: 'room', seq: index + 1, sender_user_id: 'peer', is_mine: false }))
+    await loadMessageOverlays(page, owner)
+    const tables = ['message_reactions', 'message_deliveries', 'message_agent_delivery_blocks']
+    for (const table of tables) {
+      const reads = rpc.asked.filter(read => read.table === table)
+      expect(rpc.most.get(table)).toBe(2)
+      expect(reads.map(read => read.ids.length)).toEqual([IN_FILTER_CHUNK, 120 - IN_FILTER_CHUNK])
+      expect(reads.flatMap(read => read.ids)).toEqual(page.map(item => item.id))
+    }
   })
 })
 

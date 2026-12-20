@@ -72,7 +72,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const chosen = chosenPlace(offered, picked, usable, defaultPlace, waiting || readFailed)
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
-  // `available` is `deviceAcceptsWork` (create-target.ts): a cloud computer asleep wakes on use, so it counts.
+  // `available` is `deviceAcceptsWork` (create-target.ts). These rows never hold the cloud computer: the caller lists
+  // `visibleMachines`, which leaves it out.
   const anyComputer = rows.some(row => row.available && !isPhoneDevice(row.device))
   const pick = (key: string) => {
     pending.current = picker?.submit ? key : null
