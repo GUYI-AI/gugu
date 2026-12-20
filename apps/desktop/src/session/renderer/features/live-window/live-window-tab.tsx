@@ -4,7 +4,7 @@ import { createTabProvider } from '../tabs/core/tab-provider-registry';
 import { registeredTabView } from '../tabs/core/tab-views';
 import { GenericTabItem, GenericTabDragPreview } from '../tabs/tab-bar/generic-tab-item';
 import { findLiveWindowConversation } from './use-live-window-conversation';
-import type { LiveWindowConversation } from '@gugu/core/shared/chat-list/conversation';
+import type { LiveWindowConversation } from './conversation';
 import { useLiveWindowLabels } from './desktop-labels';
 
 /**

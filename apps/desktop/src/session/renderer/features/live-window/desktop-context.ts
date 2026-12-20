@@ -1,4 +1,4 @@
-import type { LiveWindowConversation } from '@gugu/core/shared/chat-list/conversation';
+import type { LiveWindowConversation } from './conversation';
 import { reaction } from 'mobx';
 import { sessionRegistry } from '../sessions/stores/session-registry';
 
