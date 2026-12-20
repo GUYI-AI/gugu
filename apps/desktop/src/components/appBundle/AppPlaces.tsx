@@ -172,6 +172,8 @@ function AppPlacesPicker({ places, chosen, onDone, onClose }: {
       title={t('chatArea.appEnable.pickerTitle')}
       onClose={onClose}
       testId="app-places-picker"
+      // Opened from an App's page in 「App」, a page modal (--z-settings): on the default --z-modal it opened under it (as #3857).
+      zIndex="var(--z-settings-modal)"
       sections={pickSections([{ id: 'places', items: rows }], query)}
       selected={picked}
       onToggle={(id) =>
