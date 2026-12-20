@@ -84,12 +84,21 @@ describe('offline npm archive', () => {
     await expect(prepareBundledNpm(f.app, f.env)).rejects.toThrow('checksum mismatch')
   })
 
-  test('rejects modified cached code rather than launching it', async () => {
+  // R-safety-11: a damaged cache is extracted again from the archive; ❌ every later engine install failing until the
+  // user deletes the directory by hand. Damaged code is never launched: what runs is the archive's.
+  test.each([
+    ['modified', (cli: string) => fs.writeFileSync(cli, 'console.log("tampered")')],
+    ['quarantined (a file gone)', (cli: string) => fs.rmSync(cli)],
+    ['without its package.json', (cli: string) => fs.rmSync(path.join(cli, '..', '..', 'package.json'))],
+    ['without its completion marker', (cli: string) => fs.rmSync(path.join(cli, '..', '..', '.gugu-npm-complete.json'))],
+  ])('extracts a %s cache again instead of failing or launching it', async (_damage, damage) => {
     const f = fixture()
     await archivePackedNpm({ appDir: f.app })
     const cli = (await prepareBundledNpm(f.app, f.env))!
-    fs.writeFileSync(cli, 'console.log("tampered")')
-    await expect(prepareBundledNpm(f.app, f.env)).rejects.toThrow('failed verification')
+    damage(cli)
+    expect(await prepareBundledNpm(f.app, f.env)).toBe(cli)
+    expect(execFileSync(process.execPath, [cli], { encoding: 'utf8' })).toBe('offline fixture\n')
+    expect(fs.readdirSync(path.join(f.home, 'cache', 'bundled-npm'))).toEqual([path.basename(path.join(cli, '..', '..'))])
   })
 
   test('ignores an interrupted private staging tree and publishes a complete cache', async () => {
@@ -308,12 +317,13 @@ describe('offline npm archive', () => {
     }
   })
 
-  test('still rejects a final cache directory without its complete marker', async () => {
+  test('extracts over an empty final cache directory left without its complete marker', async () => {
     const f = fixture()
     await archivePackedNpm({ appDir: f.app })
     const manifest = JSON.parse(fs.readFileSync(path.join(f.bundle, 'npm.json'), 'utf8'))
     fs.mkdirSync(path.join(f.home, 'cache', 'bundled-npm', `${manifest.version}-${manifest.sha256}`), { recursive: true })
-    await expect(prepareBundledNpm(f.app, f.env)).rejects.toThrow('Incomplete npm cache')
+    const cli = (await prepareBundledNpm(f.app, f.env))!
+    expect(execFileSync(process.execPath, [cli], { encoding: 'utf8' })).toBe('offline fixture\n')
   })
 
   test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('propagates a cache marker permission failure', async () => {
