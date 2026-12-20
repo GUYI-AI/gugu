@@ -310,6 +310,36 @@ function MeWho({ face, name, billing, signedIn, balance, team }: {
 }
 
 /**
+ * My spaces, and what my menu shows of them. shuxue msg:1dd21c22: with no team the menu is today's, plus 「创建或加入团队」
+ * as one more place to go; with a team, the accounts are a group at the menu's foot, next to my avatar. Two personal
+ * accounts signed in here count as well: with no group there would be no way back to the other one.
+ */
+function useSpaceRows(shownId: string | null) {
+  const rows = useSpaces(shownId)
+  return {
+    others: rows.some(space => space.unread && !space.signedOut && space.accountId !== shownId),
+    teams: rows.length > 1 || rows.some(space => space.kind === 'team'),
+  }
+}
+
+/** My avatar at the foot of the sidebar (my name beside it unless on the rail), with a dot when something waits. */
+function MeTrigger({ rail, open, face, name, dot }: { rail: boolean; open: boolean; face: ReactNode; name: string; dot: boolean }) {
+  const { t } = useTranslation('main')
+  return (
+    <Hint label={t('shell.accountMenu')} side={rail ? 'right' : 'top'}>
+      <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
+        <span className="relative flex">
+          {face}
+          {dot && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
+          <NotConnectedDot alone={rail} />
+        </span>
+        {!rail && <NameOrNotConnected name={name} />}
+      </Popover.Trigger>
+    </Hint>
+  )
+}
+
+/**
  * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — who I am, my
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
  * the far-left rail had; a dot on my avatar says a contact request waits.
@@ -335,14 +365,10 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const [level, setLevel] = useState<'menu' | 'create-or-join'>('menu')
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const { toast } = useToast()
-  const spaceRows = useSpaces(switcher && user ? user.id : null)
-  const others = spaceRows.some(space => space.unread && !space.signedOut && space.accountId !== user?.id)
-  // shuxue msg:1dd21c22: with no team the menu is today's, plus 「创建或加入团队」 as one more place to go; with a team, the
-  // accounts are a group at the menu's foot, next to my avatar. Two personal accounts signed in here count as well: with
-  // no group there would be no way back to the other one.
-  const teams = spaceRows.length > 1 || spaceRows.some(space => space.kind === 'team')
+  const shownId = switcher ? user?.id ?? null : null
+  const { others, teams } = useSpaceRows(shownId)
   const createOrJoin = () => setLevel('create-or-join')
-  useDescribeShownSpace(switcher ? user?.id ?? null : null)
+  useDescribeShownSpace(shownId)
   const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
   const switchTo = (space: Space) => {
     setMenuOpen(false)
@@ -356,16 +382,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   return (<>
     {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
     <Popover.Root open={open} onOpenChange={setMenuOpen}>
-      <Hint label={t('shell.accountMenu')} side={rail ? 'right' : 'top'}>
-        <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
-          <span className="relative flex">
-            {face(36)}
-            {(pendingContactsCount > 0 || others) && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
-            <NotConnectedDot alone={rail} />
-          </span>
-          {!rail && <NameOrNotConnected name={name} />}
-        </Popover.Trigger>
-      </Hint>
+      <MeTrigger rail={rail} open={open} face={face(36)} name={name} dot={pendingContactsCount > 0 || others} />
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
         {/* @@@me-menu-flat - my menu is a menu (shuxue 12-18, plan A): the menu surface and rows, three groups split by
             the menu's line — who I am and my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}
