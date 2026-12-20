@@ -9,9 +9,9 @@ function token(exp: number): string {
   return 'fixture.' + Buffer.from(JSON.stringify({ sub: OWNER, exp })).toString('base64url') + '.signature'
 }
 
-function provider(exp: number) {
+function provider(exp: number, windowOpen = true) {
   let pushed: PushedRuntimeAuth = { accessToken: token(exp), refreshToken: 'refresh-fixture', userId: OWNER }
-  const requestRenewal = vi.fn()
+  const requestRenewal = vi.fn(() => windowOpen)
   const auth = createPushedRuntimeAuthProvider(() => pushed, { requestRenewal, nowSeconds: () => NOW })
   return { auth, requestRenewal, push: (next: PushedRuntimeAuth) => { pushed = next } }
 }
@@ -44,10 +44,16 @@ describe('the window-pushed auth in main', () => {
     expect(requestRenewal).toHaveBeenCalledOnce()
   })
 
-  test('a server refusing the token asks the window to renew it, once per token', async () => {
+  test('a read that forces a refresh (a wake) renews nothing while the token has time left', async () => {
     const { auth, requestRenewal } = provider(NOW + 600)
     await expect(auth.getAuth({ forceRefresh: true })).resolves.toMatchObject({ userId: OWNER })
-    await expect(auth.getAuth({ forceRefresh: true })).resolves.toMatchObject({ userId: OWNER })
-    expect(requestRenewal).toHaveBeenCalledOnce()
+    expect(requestRenewal).not.toHaveBeenCalled()
+  })
+
+  test('with no window to ask, the next read asks again', async () => {
+    const { auth, requestRenewal } = provider(NOW - 5, false)
+    await expect(auth.getAuth()).rejects.toBeInstanceOf(RuntimeAuthUnavailableError)
+    await expect(auth.getAuth()).rejects.toBeInstanceOf(RuntimeAuthUnavailableError)
+    expect(requestRenewal).toHaveBeenCalledTimes(2)
   })
 })

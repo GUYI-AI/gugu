@@ -18,22 +18,23 @@ const PUSHED_TOKEN_MARGIN_SECONDS = 30
 /**
  * @@@pushed-token-expiry - main never sends a token it can tell is spent. A token at or near its `exp` (a sleeping laptop's
  * window renews late, its timers stopped with the machine) is not handed out: the read fails as the login service not
- * answering yet, and the window is asked to renew it through its own refresh — still the one refresher. `forceRefresh`
- * (the backend refused the token) asks the same. Asked once per token; the window's refresh owns retries and backoff.
+ * answering yet, and the window is asked to renew it through its own refresh — still the one refresher. Asked once per
+ * token the window received; the window's refresh owns retries and backoff. `forceRefresh` asks nothing: a live token is
+ * not renewed early (a wake would cost a /token each), and one the backend refused comes through `onElectronAccessTokenExpired`.
  */
 export function createPushedRuntimeAuthProvider(
   pushedAuth: () => PushedRuntimeAuth,
-  renewal: { requestRenewal: (accessToken: string) => void; nowSeconds?: () => number },
+  /** `requestRenewal`: whether a window was there to be asked. */
+  renewal: { requestRenewal: (accessToken: string) => boolean; nowSeconds?: () => number },
 ): RuntimeAuthProvider {
   const now = renewal.nowSeconds ?? (() => serverNow() / 1_000)
   let asked: string | null = null
   const ask = (accessToken: string): void => {
     if (asked === accessToken) return
-    asked = accessToken
-    renewal.requestRenewal(accessToken)
+    if (renewal.requestRenewal(accessToken)) asked = accessToken
   }
   return {
-    async getAuth(options) {
+    async getAuth() {
       const pushed = pushedAuth()
       // 永久丢失 → 带类型的错，宿主据此发一次性的独立信号。
       if (pushed === 'lost') throw new RuntimeAuthExpiredError('Session permanently lost')
@@ -43,7 +44,6 @@ export function createPushedRuntimeAuthProvider(
         ask(pushed.accessToken)
         throw new RuntimeAuthUnavailableError(`The window has not renewed the sign-in: its access token expires at ${new Date(exp * 1_000).toISOString()}`)
       }
-      if (options?.forceRefresh) ask(pushed.accessToken)
       return pushed
     },
   }

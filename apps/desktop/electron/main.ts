@@ -499,10 +499,9 @@ const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
-// The backend refused a main request's token as expired: its owner renews it (the window, or a server's own refresher).
-onElectronAccessTokenExpired(() => {
-  readAuth({ forceRefresh: true }).catch(error => createLogger('device-runtime/auth').warn({ error: String(error) }, 'Renewal after an expired token failed'))
-})
+// The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
+// refresher renews before exp).
+onElectronAccessTokenExpired(requestRendererAuthRenewal)
 // The installation's optional services (official models, hosting, billing): read once, retried until answered.
 const capabilitiesLogger = createLogger('installation-capabilities')
 void app.whenReady().then(() => startInstallationCapabilities(error =>

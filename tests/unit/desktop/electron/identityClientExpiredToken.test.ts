@@ -33,7 +33,7 @@ it('says which desktop build sends the device writes', async () => {
   expect(agents).toEqual(['gugu/0.3.30'])
 })
 
-it('reports a token the backend refused as expired, and nothing else', async () => {
+it('reports the token the backend refused as expired, and nothing else', async () => {
   const expired = vi.fn()
   const stop = onElectronAccessTokenExpired(expired)
   answers.push(
@@ -44,5 +44,5 @@ it('reports a token the backend refused as expired, and nothing else', async () 
   expect((await presence(client)).error?.code).toBe('PGRST303')
   expect((await presence(client)).error?.code).toBe('42501')
   stop()
-  expect(expired).toHaveBeenCalledOnce()
+  expect(expired).toHaveBeenCalledExactlyOnceWith('fixture-token')
 })

@@ -8,7 +8,8 @@ import { withTeamPublish } from '../shared/team-realtime'
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await next(input, init)
   for (const listener of cloudResponseListeners) listener(response.status)
-  if (response.status === 401 && await refusedAsExpired(response)) for (const listener of expiredTokenListeners) listener()
+  const refused = response.status === 401 && await refusedAsExpired(response) ? bearerOf(init) : null
+  if (refused) for (const listener of expiredTokenListeners) listener(refused)
   return response
 }) as typeof globalThis.fetch
 
@@ -18,11 +19,15 @@ async function refusedAsExpired(response: Response): Promise<boolean> {
   return body?.code === 'PGRST303'
 }
 
-const cloudResponseListeners = new Set<(status: number) => void>()
-const expiredTokenListeners = new Set<() => void>()
+function bearerOf(init: RequestInit | undefined): string | null {
+  return new Headers(init?.headers).get('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? null
+}
 
-/** The backend refused a main-process cloud request because its token had expired. */
-export function onElectronAccessTokenExpired(listener: () => void): () => void {
+const cloudResponseListeners = new Set<(status: number) => void>()
+const expiredTokenListeners = new Set<(accessToken: string) => void>()
+
+/** The backend refused a main-process cloud request because its token (`accessToken`) had expired. */
+export function onElectronAccessTokenExpired(listener: (accessToken: string) => void): () => void {
   expiredTokenListeners.add(listener)
   return () => { expiredTokenListeners.delete(listener) }
 }
