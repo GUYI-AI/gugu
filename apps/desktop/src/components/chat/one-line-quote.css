@@ -59,14 +59,14 @@ button.gg-one-line-quote-open { cursor: pointer; }
 /* @@@bubble-quote-width - In a chat bubble the line is as wide as its words, up to the bubble, and the bubble is as wide
    as the reply, not the quote: the line's box counts for nothing when the bubble fits its content (inline-size
    containment), so a long quote is cut where the reply ends and a short one does not stretch into an empty tint. A
-   hidden copy of the line beside that box, up to 15rem, still counts, so a one-word reply under a long quote keeps a
+   hidden copy of the line beside that box, up to 15rem or half the list, still counts, so a one-word reply under a long quote keeps a
    readable line. */
 .gg-bubble-quote { margin-block-end: 2px; }
 .gg-bubble-quote-fit { contain: inline-size; }
 .gg-bubble-quote::before {
   content: attr(data-quote-line);
   display: block;
-  max-width: 15rem;
+  max-width: min(15rem, 50cqw);
   height: 0;
   overflow: hidden;
   visibility: hidden;
@@ -75,7 +75,7 @@ button.gg-one-line-quote-open { cursor: pointer; }
   font-weight: 600;
   white-space: pre;
 }
-.gg-bubble-quote > .gg-one-line-quote[data-variant='inline'] { width: fit-content; max-width: 100%; margin-block-end: 0; }
+.gg-bubble-quote-fit > .gg-one-line-quote[data-variant='inline'] { width: fit-content; max-width: 100%; margin-block-end: 0; }
 /* The quote's words take the bubble's time colour: quieter ink on the reader's own bubble, the phone's one grey on every bubble. */
 .gg-one-line-quote[data-variant='inline'][data-mine] { background: color-mix(in oklab, var(--fg) 7%, transparent); color: var(--text-on-bubble-muted); }
 [data-phone-chat-bubble] .gg-one-line-quote[data-variant='inline'] { color: var(--muted-fg); }
