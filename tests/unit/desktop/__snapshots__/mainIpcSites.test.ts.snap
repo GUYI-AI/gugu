@@ -4,6 +4,7 @@ exports[`main.ts IPC registration sites > pins every channel main.ts registers, 
 [
   "helper registerFileViewerMenus @ <module>",
   "handle ACCOUNT_PROCESS_HOME_CHANNEL @ <module>",
+  "handle ACCOUNT_UNREAD_CHANNEL @ <module>",
   "on menuCloseHandlerChannel.name @ <module>",
   "handle 'device:free-credits-status' @ <module>",
   "handle 'web-image:fetch' @ <module>",
