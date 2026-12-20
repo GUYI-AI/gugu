@@ -2294,16 +2294,13 @@ function handleConv(args, deps) {
   return Promise.reject(new Error(`gugu_conv: unknown action ${args.action}`))
 }
 
-// ── topic_ ── 话题:从一条已有消息长出来的独立工作线(product spec)。
+// ── topic_ ── 话题:从一条消息长出来的独立工作线(product spec);不讲某一条消息就不带来源:来源为空,来源线里只有它那行开话题提示。
 // 话题的开、列、删走独立命令；收发消息、看历史、查成员都走
 // 既有的 message_* / topic_members,❌ 不为话题另造一套收发工具(造了就是第二条会漂移的路)。
 // 删除由数据库同时核验当前 agent 的来源群管理权和逐字确认名。
 async function openTopicFromTool(args, deps) {
   const sourceChatId = await requireChat(args, deps)
-  const sourceMessageId = String(args.source_message_id ?? '').trim()
-  if (!sourceMessageId) {
-    throw new Error('topic_open: source_message_id is required — a topic grows from an existing message, never from nothing')
-  }
+  const sourceMessageId = String(args.source_message_id ?? '').trim() || null
   const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
   const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
   // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
@@ -3737,11 +3734,11 @@ export const TOOL_DEFS = [
   {
     name: 'topic_open',
     writer: true,
-    description: 'Open a topic from a message. Only participants are notified. Messages use its chat_id; files and Apps use the source chat. Deletion: catalog topic_delete.',
+    description: 'Open a topic from the real message it is about (source_message_id), never just the latest line; unsure which: ask whoever asked for the topic; about no one message: omit it. Only participants are notified. Messages use its chat_id; files and Apps use the source chat. Deletion: catalog topic_delete.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
-      source_message_id: z.string().trim().min(1).describe('A message of chat_id (msg:<id> or #<seq>).'),
-      name: z.string().optional().describe('Default: the source message\'s start.'),
+      source_message_id: z.string().trim().min(1).optional().describe('A message of chat_id (msg:<id> or #<seq>).'),
+      name: z.string().optional().describe('Default: the source message\'s start, or 话题.'),
       to_user_ids: chatRecipientsSchema.describe('Who to bring in: members of the source chat only.'),
     }),
     handler: (args, deps) => handleTopic({ ...args, action: 'open' }, deps),
