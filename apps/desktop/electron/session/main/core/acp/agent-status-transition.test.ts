@@ -59,6 +59,12 @@ it('a start failing again on an automatic retry carries the same error: the engi
   const retry = deriveAcpAgentStatusActions(replaying, lostAfter('0.1s in this step, 0.4s since the start began'));
   expect(first).toMatchObject([{ kind: 'event', event: { type: 'error', payload: { message: 'Auth token revoked' } } }]);
   expect(retry).toMatchObject([{ kind: 'event', event: { type: 'error', payload: { message: 'Auth token revoked' } } }]);
+  // An earlier turn's error does not stand in for the start's: a different start cause is told.
+  const afterTurnError = summary({ ...lostAfter('0.1s in this step, 0.2s since the start began'), lastTurnOutcome: 'errored',
+    lastStopReason: null, lastTurnError: 'Prompt is too long' });
+  expect(deriveAcpAgentStatusActions(replaying, afterTurnError)).toMatchObject([
+    { kind: 'event', event: { type: 'error', payload: { message: 'Auth token revoked' } } },
+  ]);
 });
 
 it('preserves the terminal diagnostic when an errored summary disappears', () => {

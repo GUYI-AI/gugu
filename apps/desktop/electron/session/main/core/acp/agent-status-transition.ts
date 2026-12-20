@@ -47,8 +47,9 @@ function eventBase(summary: SessionSummary): Omit<AgentEvent, 'type' | 'payload'
  */
 function errorPayload(summary: SessionSummary): AgentEvent['payload'] {
   const failure = summary.failure;
-  const cause = failure?.kind === 'start-failed' ? acpFailureReason(failure.error) : failure?.message;
-  return { message: summary.lastTurnError ?? cause, modelId: summary.modelId ?? undefined };
+  // A start that failed is this error, whatever an earlier turn ended with.
+  const message = failure?.kind === 'start-failed' ? acpFailureReason(failure.error) : summary.lastTurnError ?? failure?.message;
+  return { message, modelId: summary.modelId ?? undefined };
 }
 
 type StopKind = 'stop' | 'error' | 'reset';
