@@ -1,7 +1,9 @@
 import { isNull } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { mapSessionRowToLifecycle, type LifecycleSession } from './utils';
+import type { Session } from '@shared/core/sessions/sessions';
+import { listedSessionRows } from './session-row-readers';
+import { mapSessionRowToLifecycle, mapSessionRowToSession, type LifecycleSession } from './utils';
 
 /**
  * spec session-graph:**会话的可见性只有一个过滤器** —— `sessions.archived_at`。这是生命周期的读法(启动、停、重载、按 id 投递):
@@ -15,4 +17,13 @@ export async function getSessions({ includeArchived = false }: { includeArchived
     .from(sessions)
     .where(includeArchived ? undefined : isNull(sessions.archivedAt));
   return rows.map(({ session }) => mapSessionRowToLifecycle(session, false));
+}
+
+/** The sessions a list shows (the sidebar's facts), with their names, through the one listing source (@@@session-outside-home). */
+export async function getListedSessions({ includeArchived = false }: { includeArchived?: boolean } = {}): Promise<Session[]> {
+  const rows = await db
+    .select({ session: sessions })
+    .from(sessions)
+    .where(includeArchived ? undefined : isNull(sessions.archivedAt));
+  return listedSessionRows(rows.map(({ session }) => session)).map(({ row, name }) => mapSessionRowToSession(row, false, name));
 }
