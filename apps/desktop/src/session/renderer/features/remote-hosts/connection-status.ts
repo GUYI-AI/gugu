@@ -243,6 +243,8 @@ export function cloudWakeFailureText(
       return translate('remoteHost.wake.signedOut');
     case 'gone':
       return translate('remoteHost.wake.gone', { device });
+    case 'computer_lost':
+      return translate('remoteHost.wake.computerLost', { device });
     default:
       return translate('remoteHost.wake.failed', { device });
   }
