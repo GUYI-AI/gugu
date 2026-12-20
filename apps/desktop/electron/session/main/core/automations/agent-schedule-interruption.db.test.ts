@@ -22,7 +22,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,config) VALUES ('s','p','S',json_object('version','1','type','acp','agentDisplayName','S'))");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime,config) VALUES ('s','p','S','acp',json_object('version','1','type','acp','agentDisplayName','S'))");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; vi.useRealTimers(); });
 
