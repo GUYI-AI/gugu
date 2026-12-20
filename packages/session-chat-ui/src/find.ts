@@ -34,6 +34,16 @@ const EMPTY: ChatFindStatus = { currentIndex: 0, total: 0 };
 const NONE: readonly FoldGate[] = [];
 /** A jump waits at most this many frames for its row to mount and settle. */
 const MAX_FRAMES = 90;
+/**
+ * A query reads every row, most of them off screen: what it keeps of them is their words, never their blocks (the parse
+ * cache holds only the rows in the window). Kept for the conversation's life, so the next query does not parse again.
+ */
+const conversationWords = new WeakMap<ChatState, Map<string, { markdown: string; text: string }>>();
+const wordsOf = (state: ChatState) => {
+  let words = conversationWords.get(state);
+  if (!words) conversationWords.set(state, words = new Map());
+  return words;
+};
 const behind = (outer: readonly FoldGate[], id: string): readonly FoldGate[] => [...outer, { id, stored: true }];
 const part = (text: string | null | undefined, gates = NONE): Part[] => (text ? [{ text, gates }] : []);
 const nonWs = (text: string): number => text.replace(/\s/gu, '').length;
@@ -162,9 +172,6 @@ export function createChatFind(deps: {
       .filter((p) => p.gates.every(isOpen))
       .reduce((n, p) => n + nonWs(p.text), nonWs((m.entry.parts[m.part] as Part).text.slice(0, m.start)));
 
-  // A query reads every row, most of them off screen: their words are kept while a query is open, never their blocks
-  // (the parse cache holds only the rows in the window). Cleared with the query.
-  let words = new Map<string, { markdown: string; text: string }>();
   const allUnits = () => {
     const state = deps.state();
     const caches: ChatCaches = { ...deps.context.sharedCaches, ...state.parseCaches };
@@ -179,6 +186,7 @@ export function createChatFind(deps: {
   const search = () => {
     const { units, caches: shown } = allUnits();
     const parse = deps.state().parseCaches;
+    const words = wordsOf(deps.state());
     const caches: Caches = {
       ...shown,
       parseBlocks: parse.readBlocks,
@@ -274,7 +282,6 @@ export function createChatFind(deps: {
   const find = (next: string): ChatFindStatus => {
     query = next.trim() ? next : '';
     matches = [];
-    if (!query) words = new Map();
     // Clearing (also on every model swap) must not measure the DOM.
     if (!query) return go(-1);
     const { units, found } = search();
