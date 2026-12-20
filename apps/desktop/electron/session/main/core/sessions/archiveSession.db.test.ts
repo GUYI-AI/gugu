@@ -447,7 +447,7 @@ describe('archiveSession', () => {
   });
 
   it('终端会话同样先经 session-life 归档', async () => {
-    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider) VALUES ('claude-tui', 'p1', 'claude-tui', 'pty', 'claude')`).run();
+    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider, config) VALUES ('claude-tui', 'p1', 'claude-tui', 'pty', 'claude', json_object('version', '1', 'type', 'pty', 'agentDisplayName', 'claude-tui'))`).run();
 
     await archiveSession('p1', 'claude-tui');
 

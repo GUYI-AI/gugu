@@ -13,7 +13,7 @@ import { lifeStore } from './session-pending';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,config) VALUES ('s','p','S',json_object('version','1','type','acp','agentDisplayName','S'))");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
@@ -263,7 +263,7 @@ it('drops a failed start\'s pending retry when its account signs out', async () 
 
 it('restarts the sessions the outage failed a bounded few at a time, the next once one of them is up', async () => {
   const ids = ['s1', 's2', 's3', 's4', 's5'];
-  fixture.sqlite.exec(ids.map(id => `INSERT INTO sessions(id,project_id,title) VALUES ('${id}','p','${id}')`).join(';'));
+  fixture.sqlite.exec(ids.map(id => `INSERT INTO sessions(id,project_id,title,config) VALUES ('${id}','p','${id}',json_object('version','1','type','acp','agentDisplayName','${id}'))`).join(';'));
   let down = true;
   const gates = new Map<string, PromiseWithResolvers<void>>();
   const starting = new Set<string>(); let most = 0;
