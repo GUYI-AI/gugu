@@ -90,9 +90,12 @@ type Proc = {
  * A started account process. `device`: its device row once it reported it (design §12: the row's only writer), null
  * until then. Stopping, no grant goes to it, and its start no longer comes up.
  */
+type PageSignInTokens = { accessToken: string; refreshToken: string }
 type Entry = Proc & {
   ready: Promise<RunningAccount>
   device: string | null
+  /** Page sign-ins asked of it (`pageSignIn`), by id, until it answers on its report channel. */
+  pageSignIns: Map<string, PromiseWithResolvers<PageSignInTokens>>
 }
 
 /**
@@ -230,7 +233,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     reports.on('line', (line: string) => {
-      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown }
+      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown; id?: unknown; accessToken?: unknown; refreshToken?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
@@ -240,6 +243,12 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         if (entry.stopping) return
         entry.device = report.deviceId
         return deps.deviceReported?.(accountId)
+      }
+      if (report.event === 'page-sign-in' && typeof report.id === 'string') {
+        const asked = entry.pageSignIns.get(report.id)
+        if (typeof report.accessToken === 'string' && typeof report.refreshToken === 'string') asked?.resolve({ accessToken: report.accessToken, refreshToken: report.refreshToken })
+        else asked?.reject(new Error(`The account process gave the page no sign-in: ${String(report.error)}`))
+        return
       }
       if (report.event === 'needs-grant') return void grant().catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))))
       if (report.event === 'ready' && typeof report.socket === 'string') {
@@ -257,6 +266,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       ended,
       ready: ready.promise,
       device: null,
+      pageSignIns: new Map(),
       stopping: false,
       stop() {
         entry.stopping = true
@@ -266,6 +276,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     void ended.then((outcome) => {
       reports.close()
+      for (const asked of entry.pageSignIns.values()) asked.reject(new Error('The account process ended before it gave the page a sign-in'))
       if (entries.get(accountId) === entry) entries.delete(accountId)
       entry.device = null
       const byItself = !entry.stopping
@@ -399,6 +410,29 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     /** The device row the account's latest run's process reported: null until it has, and once it is stopped or ended. */
     device(accountId: string): string | null {
       return liveRun(accountId)?.entry?.device ?? null
+    },
+
+    /**
+     * A fresh sign-in for the window's page of the account, made by its process with its own (design §2): when the one
+     * the window kept no longer renews. Its latest run's process, once it serves; refused when none runs.
+     */
+    async pageSignIn(accountId: string): Promise<PageSignInTokens> {
+      const run = liveRun(accountId)
+      if (!run) throw new Error(`No process of ${accountId} runs to give its page a sign-in`)
+      await run.ready
+      const entry = run.entry
+      if (!entry || entry.stopping) throw new Error(`The process of ${accountId} is stopping`)
+      const id = randomBytes(8).toString('hex'), asked = Promise.withResolvers<PageSignInTokens>()
+      entry.pageSignIns.set(id, asked)
+      const timer = setTimeout(() => asked.reject(new Error('The account process gave the page no sign-in within 30 s')), 30_000)
+      timer.unref()
+      try {
+        await writeLine(entry.child, { op: 'page-sign-in', id })
+        return await asked.promise
+      } finally {
+        clearTimeout(timer)
+        entry.pageSignIns.delete(id)
+      }
     },
 
     /** Stops the account's process; its sign-in and data stay for its next start. */

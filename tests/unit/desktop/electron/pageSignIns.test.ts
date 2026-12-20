@@ -31,7 +31,8 @@ async function register(signedIn: () => string | null) {
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
     identityMigrationPause: { reconnected: async () => {} } as never, accountId: signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, accountProcesses: { leave: async () => {} }, pageSignIns,
+    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns,
+    accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
   })
   const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(own, ...args)
@@ -50,6 +51,8 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(list.map(entry => entry.accountId).sort()).toEqual([A, B].sort())
     expect(await call('page-sign-ins:open', A)).toEqual({ access_token: `access-${A}-1`, refresh_token: `refresh-${A}-1` })
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-2`, refresh_token: `refresh-${B}-2` })
+    // The kept one no longer renews (design §2): the account's process grants a fresh one.
+    expect(await call('page-sign-ins:renew', A)).toEqual({ access_token: `fresh-access-${A}`, refresh_token: `fresh-refresh-${A}` })
     for (const name of fs.readdirSync(path.join(userData, 'page-sign-ins'))) {
       const bytes = fs.readFileSync(path.join(userData, 'page-sign-ins', name), 'utf8')
       expect(bytes).toMatch(/^sealed:/)
@@ -79,5 +82,25 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(() => createPageSignIns(userData, { ...seal, available: () => false }).keep({ accountId: A, email: null, accessToken: 'a', refreshToken: 'r' }))
       .toThrow('keychain')
     expect(await call('page-sign-ins:list')).toEqual([])
+  })
+
+  // Linux with no keyring: Electron's safeStorage falls back to a backend that is no encryption (basic_text). The window
+  // refuses there: nothing is written, never a sign-in in plain text.
+  it('keeps nothing where the system keychain is the plain-text backend', async () => {
+    vi.resetModules()
+    vi.doMock('electron', () => ({ ipcMain: { handle: () => {}, on: () => {} }, app: {}, dialog: {},
+      safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'basic_text', encryptString: (plain: string) => Buffer.from(plain), decryptString: (b: Buffer) => b.toString() } }))
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    try {
+      const { keychainSeal } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+      const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
+      expect(keychainSeal.available()).toBe(false)
+      expect(() => createPageSignIns(userData, keychainSeal).keep({ accountId: A, email: null, accessToken: 'a', refreshToken: 'r' })).toThrow('keychain')
+      expect(fs.existsSync(path.join(userData, 'page-sign-ins', `${A}.enc`))).toBe(false)
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+      vi.doUnmock('electron'); vi.resetModules()
+    }
   })
 })

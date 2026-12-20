@@ -1,3 +1,5 @@
+import type { RuntimeAuth } from '@gugu/core'
+
 /**
  * @@@account-ready - When an account process is serving: its attach socket is open (sessionpage-boot-continuation.ts),
  * after any sign-in grant was redeemed and the session host booted. The desktop's account process reports it to the
@@ -5,6 +7,11 @@
  * open before the row is.
  */
 export type AccountReadiness = { ready: true; socket: string } | { ready: false; error: string }
+
+let auth: (() => Promise<RuntimeAuth | null>) | null = null
+/** The account process's own sign-in (main.ts, server mode): what it grants the window's page a sign-in with (server-entry.ts). */
+export function serveAccountAuth(read: () => Promise<RuntimeAuth | null>): void { auth = read }
+export function accountAuth(): Promise<RuntimeAuth | null> { return auth ? auth() : Promise.resolve(null) }
 
 let settle: ((readiness: AccountReadiness) => void) | null = null
 const settled = new Promise<AccountReadiness>((resolve) => { settle = resolve })

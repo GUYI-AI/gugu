@@ -29,7 +29,11 @@ function harness(over: Partial<SessionCoordinatorDeps> = {}) {
     commitPersistedSession: vi.fn(async () => {}), clearPersistedSession: async () => { sequence.push('persisted-removed') },
     subscribeResume: () => () => {},
     decidedSignOut: { commit: async () => { sequence.push('main-commit'); return { cleanupFailed: null } }, revoke: async () => { sequence.push('server-revoke'); return { error: null } } },
-    openPageSignIn: vi.fn(async (id: string) => id === 'account-b' ? { access_token: b.access_token, refresh_token: b.refresh_token } : null),
+    pageSignIns: {
+      open: vi.fn(async (id: string) => id === 'account-b' ? { access_token: b.access_token, refresh_token: b.refresh_token } : null),
+      // The account's process grants a fresh one (design §2): none here unless a test says so.
+      renew: vi.fn(async (): Promise<{ access_token: string; refresh_token: string }> => { throw new Error('its process cannot sign in either') }),
+    },
     ...over,
   }
   const coordinator = new SessionCoordinator(deps); stops.push(coordinator.start())
@@ -46,19 +50,32 @@ it('shows the other account with the sign-in the window keeps for it, signing th
   expect(h.sequence.filter(step => ['main-commit', 'server-revoke', 'server-sign-out', 'clear-mirror', 'persisted-removed'].includes(step))).toEqual([])
 })
 
-it('answers needs-sign-in, staying on the account shown, when the window keeps none, it no longer renews, or it is another account', async () => {
+it('takes a fresh sign-in from the account\'s process when the kept one no longer renews, asking no one to sign in', async () => {
+  const h = harness()
+  await h.login(); h.sequence.length = 0
+  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid Refresh Token: Already Used') })
+  vi.mocked(h.deps.pageSignIns!.renew).mockResolvedValueOnce({ access_token: b.access_token, refresh_token: 'fresh-refresh-b' })
+  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
+  expect(h.deps.pageSignIns!.renew).toHaveBeenCalledExactlyOnceWith('account-b')
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-b'))
+})
+
+it('answers needs-sign-in, staying on the account shown, only when the account\'s process cannot sign in either', async () => {
   const h = harness()
   await h.login()
+  // Nothing kept and no process to grant one.
   await expect(h.coordinator.switchAccount('account-c')).resolves.toBe('needs-sign-in')
+  // The kept one no longer renews and the process cannot sign in.
   vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid Refresh Token: Already Used') })
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('needs-sign-in')
-  vi.mocked(h.deps.openPageSignIn!).mockResolvedValueOnce({ access_token: b.access_token, refresh_token: b.refresh_token })
+  // A sign-in of another account is never taken.
+  vi.mocked(h.deps.pageSignIns!.open).mockResolvedValueOnce({ access_token: b.access_token, refresh_token: b.refresh_token })
   await expect(h.coordinator.switchAccount('account-x')).resolves.toBe('needs-sign-in')
   expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
 })
 
 it('refuses where accounts run in the window: there is nothing to switch to', async () => {
-  const h = harness({ openPageSignIn: undefined })
+  const h = harness({ pageSignIns: undefined })
   await h.login()
   await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('their own processes')
 })

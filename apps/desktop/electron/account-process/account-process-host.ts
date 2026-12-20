@@ -135,6 +135,8 @@ export function createAccountProcessHost(
     localSocket(deviceId: string): string | null {
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
+    /** A fresh sign-in for the window's page of `accountId`, from its process (page-sign-ins.ts, design §2). */
+    pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
     stopAll: () => {
       stopComingUp()
       return processes.stopAll()

@@ -138,6 +138,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
     : undefined,
+  renewPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<{ access_token: string; refresh_token: string }> => ipcRenderer.invoke('page-sign-ins:renew', accountId)
+    : undefined,
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {

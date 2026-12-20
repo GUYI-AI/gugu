@@ -263,6 +263,7 @@ export const electronPlatform: AppPlatform = {
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')

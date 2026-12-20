@@ -245,6 +245,8 @@ export interface AppPlatform {
   listPageSignIns?: () => Promise<{ accountId: string; email: string | null }[]>
   /** Accounts in their own processes: the sign-in the window keeps for that account, for a switch to it; null when it has none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+  /** Accounts in their own processes: a fresh sign-in for that account's page, granted by its process (it no longer renews the kept one). */
+  renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

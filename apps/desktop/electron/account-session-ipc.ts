@@ -21,7 +21,7 @@ interface AccountSessionIpcDeps {
     clear(reason: unknown): Promise<unknown>
   }
   /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
-  accountProcesses: { leave(next: null): Promise<void> } | null
+  accountProcesses: { leave(next: null): Promise<void>; pageSignIn(accountId: string): Promise<{ accessToken: string; refreshToken: string }> } | null
   /** With accounts in their own processes: every signed-in account's page sign-in, kept for a switch. */
   pageSignIns: PageSignIns | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
@@ -93,6 +93,14 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (typeof accountId !== 'string') throw new Error('Which account to open is not given')
     const signIn = deps.pageSignIns?.open(accountId)
     return signIn ? { access_token: signIn.accessToken, refresh_token: signIn.refreshToken } : null
+  })
+  // The kept one no longer renews (design §2): the account's process, signed in on its own, grants the page a new one.
+  ipcMain.handle('page-sign-ins:renew', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account to sign in is not given')
+    if (!deps.accountProcesses) throw new Error('Accounts run in this window: no process grants a sign-in')
+    const fresh = await deps.accountProcesses.pageSignIn(accountId)
+    return { access_token: fresh.accessToken, refresh_token: fresh.refreshToken }
   })
   // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
   ipcMain.on('device-runtime:scheduled-tasks-changed', () => {

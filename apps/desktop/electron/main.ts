@@ -70,6 +70,7 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost, keychainSeal } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
+import { serveAccountAuth } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -477,6 +478,7 @@ const projectionDeviceRuntime = createDesktopProjectionHost({
 if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
+  serveAccountAuth(readAuth)
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are built: each signed-in account's sessions in a
