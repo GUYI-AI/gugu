@@ -3,7 +3,7 @@ import { getRendererSession, observeRendererSession } from '@/lib/sessionPublica
 import { rendererLogger } from '@/lib/log';
 import type { LiveWindowContext } from './types';
 import type { LiveWindowTransport } from './transport';
-import { LiveWindowConversation } from './conversation';
+import { LiveWindowConversation } from '@gugu/core/shared/chat-list/conversation';
 
 const log = rendererLogger('live-window/conversation');
 const conversations = new Map<string, LiveWindowConversation>();

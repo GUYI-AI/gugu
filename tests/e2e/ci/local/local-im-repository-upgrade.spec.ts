@@ -8,6 +8,8 @@ const CURRENT_SCHEMA_VERSION = 6
 const CURRENT_STORES = ['account_epochs', 'account_reclaim', 'chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster']
 // Same Vite origin and real IndexedDB/modules, without booting the unrelated renderer for every row shape.
 const FIXTURE_PAGE = '/@fs/' + resolve('tests/fixtures/local-im-repository.html').replaceAll('\\', '/').replace(/^\//, '')
+// The list's conversation model is in the core package (shared with the account processes): served from outside the app's src.
+const CONVERSATION_MODULE = '/@fs/' + resolve('packages/core/src/shared/chat-list/conversation.ts').replaceAll('\\', '/').replace(/^\//, '')
 
 function messageValue(overrides: Record<string, unknown> = {}) {
   return {
@@ -36,6 +38,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeEach(async ({ page }) => {
   await page.goto(FIXTURE_PAGE)
+  await page.evaluate((url) => { (globalThis as { __conversationModule?: string }).__conversationModule = url }, CONVERSATION_MODULE)
   await expect(page).toHaveTitle('Local IM repository fixture')
   await page.evaluate(async (names) => {
     localStorage.clear()
@@ -71,7 +74,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
       enqueuedAt: '2026-08-09T00:00:00.000Z',
       updatedAt: '2026-08-09T00:00:00.000Z',
     }
-    const conversationUrl = '/src/lib/sync/conversation.ts'
+    const conversationUrl = (globalThis as { __conversationModule?: string }).__conversationModule!
     const { emptyConversation } = await import(/* @vite-ignore */ conversationUrl)
     const repositoryA = await repositoryModule.openImRepository('account-a')
     const notifications: number[] = []
@@ -416,7 +419,7 @@ test('a synchronous DataCloneError aborts earlier requests in the same real IDB 
   const result = await page.evaluate(async () => {
     const moduleUrl = '/src/lib/imRepository.ts'
     const repositoryModule = await import(/* @vite-ignore */ moduleUrl)
-    const conversationUrl = '/src/lib/sync/conversation.ts'
+    const conversationUrl = (globalThis as { __conversationModule?: string }).__conversationModule!
     const { emptyConversation } = await import(/* @vite-ignore */ conversationUrl)
     const repository = await repositoryModule.openImRepository('account-a')
     const notifications: number[] = []
@@ -753,7 +756,7 @@ function healthyRows() {
 async function expectDroppedAlone(page: Page, store: 'identity' | 'profile' | 'chat' | 'roster'): Promise<void> {
   const result = await page.evaluate(async ({ store, database }) => {
     const repositoryUrl = '/src/lib/imRepository.ts'
-    const conversationUrl = '/src/lib/sync/conversation.ts'
+    const conversationUrl = (globalThis as { __conversationModule?: string }).__conversationModule!
     const repositoryModule = await import(/* @vite-ignore */ repositoryUrl)
     const { emptyConversation } = await import(/* @vite-ignore */ conversationUrl)
     const rowKeys = (repository: { snapshot(): Record<string, Array<{ id: string }>> }) => Object.fromEntries(

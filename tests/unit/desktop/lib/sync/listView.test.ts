@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { createCellTable } from '../../../../../apps/desktop/src/lib/sync/cells'
-import type { ListRow, Preview } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import type { ListRow, Preview } from '@gugu/core/shared/chat-list/conversation'
 import { createListView } from '../../../../../apps/desktop/src/lib/sync/listView'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { createServer, ME } from './server'

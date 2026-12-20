@@ -6,9 +6,9 @@
  * read again instead of being kept as if nothing had happened.
  */
 import type { Change } from './cells'
-import type { OutReason, SeatFacts } from './conversation'
+import type { OutReason, SeatFacts } from '@gugu/core/shared/chat-list/conversation'
 import { readRosterSeats, type RosterSeat } from './rosterSeats'
-import { count, decimal, optionalText, readChatFacts, readListRow, readPreview, record, text } from './wire'
+import { count, decimal, optionalText, readChatFacts, readListRow, readPreview, record, text } from '@gugu/core/shared/chat-list/wire'
 
 /**
  * One event's writes. `people`: the direct peer a carried row draws (identity rows, as the answer's people). `roster`: a

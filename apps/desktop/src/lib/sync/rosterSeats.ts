@@ -1,6 +1,6 @@
 // @@@roster-delta - the seats a roster event carries (on `chat:<id>` and on a group's head channel alike): the whole
 // change from the version before. Apart from the channels, so the list's event readers take it without them.
-import { count, record } from './wire'
+import { count, record } from '@gugu/core/shared/chat-list/wire'
 
 /**
  * One seat of a roster event's delta: who sits (their read position, where they joined, role, kind, listen mode; with

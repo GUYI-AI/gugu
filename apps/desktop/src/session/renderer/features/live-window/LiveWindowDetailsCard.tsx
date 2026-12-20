@@ -8,7 +8,7 @@ import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
 import { desktopLiveWindowTransport } from './desktop-transport';
 import { useLiveWindowConversation } from './use-live-window-conversation';
 import { useLiveWindowLabels } from './desktop-labels';
-import type { LiveWindowConversation } from './conversation';
+import type { LiveWindowConversation } from '@gugu/core/shared/chat-list/conversation';
 import { DetailsGroupTitle } from '@/components/details/DetailsParts';
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 

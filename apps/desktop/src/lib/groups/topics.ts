@@ -12,7 +12,7 @@ import { currentGroupAdmin } from '../groupAdmin'
 //   · 沉降 —— 纯列表位置,由 last_message_at 派生,不落任何状态位。
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatDb, getCurrentAuthUserId } from '../supabase'
-import { decimal } from '../sync/wire'
+import { decimal } from '@gugu/core/shared/chat-list/wire'
 import { i18n } from '@/i18n/runtime'
 
 export type CreateTopicInput = {

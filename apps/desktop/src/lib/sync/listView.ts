@@ -10,7 +10,7 @@ import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/syste
 import { composerCardLine } from '../composerCardCopy'
 import { sendGroupPreview } from '../sendGroupPreview'
 import type { CellTable } from './cells'
-import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from './conversation'
+import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from '@gugu/core/shared/chat-list/conversation'
 import { aliasKey } from './listAnswers'
 
 const word = (raw: Preview, field: string): string | null => typeof raw[field] === 'string' ? raw[field] as string : null
