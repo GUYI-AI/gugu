@@ -86,8 +86,9 @@ describe('conversation process display', () => {
     expect(button.textContent).toBe(words);
     expect(words).not.toMatch(/\d+s/);
     expect(words).not.toContain('Thinking and working');
-    expect(words).toBe('Sending…');
-    expect(button.title).toBe('Starting · starting engine');
+    expect(words).toBe('Sending · starting engine');
+    expect(button.getAttribute('aria-label')).toBe(words);
+    expect(button.hasAttribute('title')).toBe(false);
   });
 
   it('reads a host notice on an empty completed process and omits its disclosure', () => {

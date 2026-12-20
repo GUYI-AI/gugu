@@ -175,6 +175,18 @@ describe('turnProcessLabel', () => {
   it('now 比起点还早(时钟往回跳)⇒ 0s,❌ 负数', () => {
     expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 9_000, t)).toBe('Working for 0s');
   });
+  it.each([
+    ['starting', 'Starting'],
+    ['starting:engine', 'starting engine'],
+    ['restoring', 'Restoring'],
+    ['restoring:session', 'Restoring · opening session'],
+    ['connecting', 'Connecting to Gugu model service'],
+  ] as const)('names the recipient and stage once for %s without timing delivery', (starting, step) => {
+    const sending = { live: true, sending: true, starting, startedAt: 1000 };
+    expect(turnProcessLabel(sending, 48000, t, 'Ada')).toBe(`Sending to Ada · ${step}`);
+    expect(turnProcessLabel(sending, 48000, t)).toBe(`Sending · ${step}`);
+    expect(turnProcessLabel({ ...sending, sending: false }, 48000, t, 'Ada')).toBe('Working for 47s');
+  });
   it('does not invent a clock for pending inputs or undated records', () => {
     expect(turnProcessLabel({ live: true, sending: true, startedAt: 10_000 }, 26_400, t)).toBe('Sending…');
     expect(turnProcessLabel({ endedAt: 52_000 }, 26_400, t)).toBe('Process');

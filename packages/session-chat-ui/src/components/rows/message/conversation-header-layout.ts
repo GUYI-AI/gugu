@@ -33,7 +33,8 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const hasProcess = Number(Boolean(process));
   const naturalProcess = processWithBackgroundWidth(item.id, process, { ...ctx, width: Number.MAX_SAFE_INTEGER });
   const trailing = hasProcess;
-  const name = conversationShowsName(item, item.conversationPreviousSpeaker, ctx.selfIdentity?.userId) ? senderLabel(senderName, ctx) : null;
+  // The pending label already names the recipient.
+  const name = !process?.sending && conversationShowsName(item, item.conversationPreviousSpeaker, ctx.selfIdentity?.userId) ? senderLabel(senderName, ctx) : null;
   // A wrapped process keeps its own line so the sender name can use the whole first line.
   const remaining = ctx.width - naturalProcess;
   const wrap = name !== null && hasProcess !== 0 && name.width + naturalProcess + trailing * 8 > ctx.width;

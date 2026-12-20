@@ -2,7 +2,7 @@
 /**
  * turn-process — 一轮工作的时间头(#4874 → #4981)。
  *
- * 投递时只显示收件人。开轮后即使还没有可折叠的内容也开始计时。
+ * 投递时显示收件人和已知的启动阶段。开轮后即使还没有可折叠的内容也开始计时。
  * 折叠头和对话布局共用同一份计时和结束原因。
  *
  * 同屏只让一处在动:底下有内容(`withBody`)时头只数秒、不带微光 —— 底下活着的那些行自己带着;头再一起扫,
@@ -94,7 +94,8 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
       >
         <Show when={theme().layout.agentConversation} fallback={
           <div class={turnProcessLine} data-slot="tool-timeline-line">
-            <div class={turnProcessHeaderSlot}>
+            <div class={turnProcessHeaderSlot} role={props.data.sending ? 'status' : undefined}
+              aria-label={props.data.sending ? label() : undefined}>
               <CollapseHeader
                 id={props.data.toggleId ?? props.data.id}
                 anchorId={props.data.id}

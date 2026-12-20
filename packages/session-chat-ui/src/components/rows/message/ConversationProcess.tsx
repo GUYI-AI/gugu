@@ -4,7 +4,7 @@ import { useChatTranslator } from '@session-chat/localization';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useViewShown } from '@session-chat/view-visibility';
 import type { ChatMessage } from '@session-chat/model';
-import { startPhaseLabel, tickingHead } from '@session-chat/state/turn-fold';
+import { tickingHead } from '@session-chat/state/turn-fold';
 import { RunningGlyph } from '@session-chat/components/primitives/RunningGlyph';
 import { runningText } from '@session-chat/styles/effects.css';
 import type { MeasureCtx } from '@session-chat/core/define';
@@ -35,13 +35,12 @@ export function ConversationProcess(props: {
   const summary = () => processSummary(props.process, translate, now(), commands().conversationAgentName?.());
   const notice = () => commands().conversationProcessNotice?.(props.process.id);
   const label = () => notice()?.text ?? (summary() || translate('transcript.thinkingAndExecution'));
-  const title = () => props.process.starting ? startPhaseLabel(props.process.starting, translate) : label();
   const collapsible = () => props.collapsible !== false && !props.process.empty;
   const layout = () => processButtonLayout(props.process, props.measureCtx());
   return <button type="button" class={conversationProcessButton} style={{ width: `${layout().width}px`, height: `${layout().height}px` }} data-conversation-process={props.process.id}
     data-live={props.process.live ? 'true' : 'false'}
     disabled={!collapsible()} data-collapse-id={collapsible() ? props.process.toggleId ?? props.process.id : undefined} data-collapse-anchor={props.anchorId}
-    aria-expanded={collapsible() ? props.expanded : undefined} aria-label={label()} title={title()}>
+    aria-expanded={collapsible() ? props.expanded : undefined} aria-label={label()} title={props.process.sending ? undefined : label()}>
     <Show when={!props.process.live} fallback={<RunningGlyph class={processGlyphSlot} />}>
       <svg width="17" height="17" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.4"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

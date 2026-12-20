@@ -79,14 +79,15 @@ export function pendingTurnHeader(turn: TranscriptTurn, active: boolean): { head
   return { header, at: turn.items.length };
 }
 
-/** The one wording of a start phase: 「启动中 · 启动引擎」, or the phase alone when no step is known. */
-export function startPhaseLabel(starting: StartPhase, translate: (key: string, vars?: Record<string, string>) => string): string {
+/** The step already describes startup. Keep the separate restoring phase when resuming a session. */
+function startPhaseLabel(starting: StartPhase, translate: (key: string, vars?: Record<string, string>) => string): string {
   const [phase, word] = starting.split(':');
-  return word ? translate('transcript.startingStep', { phase: translate(`transcript.${phase}`), step: translate(`transcript.startWord.${word}`) })
-    : translate(`transcript.${phase}`);
+  if (!word) return translate(`transcript.${phase}`);
+  const step = translate(`transcript.startWord.${word}`);
+  return phase === 'restoring' ? translate('transcript.startingStep', { phase: translate('transcript.restoring'), step }) : step;
 }
 
-type ProcessHead = Pick<TurnProcessItem, 'live' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt' | 'idleMs' | 'outcome'>;
+type ProcessHead = Pick<TurnProcessItem, 'live' | 'sending' | 'starting' | 'placeholder' | 'startedAt' | 'endedAt' | 'idleMs' | 'outcome'>;
 
 export function tickingHead(process: ProcessHead): boolean {
   return !!process.live && !process.sending && Number.isFinite(process.startedAt);
@@ -100,7 +101,10 @@ export function turnProcessLabel(
   agent?: string | null,
 ): string {
   const { live, startedAt, endedAt, outcome } = process;
-  if (process.sending) return agent ? translate('transcript.sendingToAgent', { agent }) : translate('transcript.sendingPrompt');
+  if (process.sending) {
+    const phase = agent ? translate('transcript.sendingToAgent', { agent }) : translate('transcript.sendingPrompt');
+    return process.starting ? translate('transcript.startingStep', { phase, step: startPhaseLabel(process.starting, translate) }) : `${phase}…`;
+  }
   const end = live ? now : endedAt;
   if (startedAt === undefined || end === undefined || !Number.isFinite(startedAt) || !Number.isFinite(end)) {
     if (!live) return translate('transcript.turnProcess');
