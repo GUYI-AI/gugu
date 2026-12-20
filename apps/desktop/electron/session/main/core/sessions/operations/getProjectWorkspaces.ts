@@ -4,7 +4,7 @@ import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import type { ProjectWorkspace } from '@main/core/workspaces/project-workspace';
 import { resolveWorkspaceKind } from '../../workspaces/resolve-workspace-kind';
-import { sessionName } from '../session-name';
+import { knownSessionName, sessionName } from '../session-name';
 
 /**
  * Returns all workspaces for a project:
@@ -41,7 +41,9 @@ export async function getProjectWorkspaces(projectId: string): Promise<ProjectWo
     })
     .from(sessions)
     .innerJoin(workspaces, eq(sessions.workspaceId, workspaces.id))
-    .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)));
+    .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)))
+    // A session this home cannot name is in no list (@@@session-outside-home).
+    .then((rows) => rows.filter((row) => knownSessionName({ id: row.sessionId, config: row.sessionConfig }) !== undefined));
 
   // 3. If repositoryWorkspaceId exists, load it separately so we always have it
   //    even when no session points to it yet.

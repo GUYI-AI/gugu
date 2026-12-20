@@ -3,6 +3,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { scheduleExternalForkCapture } from './fork-capture';
+import { namedSessionRows } from './session-name';
 import { mapSessionRowToSession } from './utils';
 
 let requestSequence = 0;
@@ -29,7 +30,7 @@ export async function getUnarchivedSession(projectId: string, sessionId: string)
           isNull(sessions.archivedAt)
         )
       );
-    const result = rows.map((r) => mapSessionRowToSession(r, false));
+    const result = namedSessionRows(rows).map((r) => mapSessionRowToSession(r, false));
     log.info('getUnarchivedSession: return', {
       requestId,
       projectId,

@@ -15,7 +15,7 @@ import {
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
 import { mapSessionRowToSession } from '../sessions/utils';
-import { sessionName } from '../sessions/session-name';
+import { knownSessionName, sessionName } from '../sessions/session-name';
 import { projectEvents } from '../projects/project-events';
 import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
@@ -117,7 +117,10 @@ class SearchService {
         const key = JSON.stringify([match.sessionId, match.itemId]);
         if (retained.has(key)) continue;
         retained.add(key);
-        hits.push({ ...match, title: sessionName({ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } }) });
+        // A session this home cannot name is in no list (@@@session-outside-home).
+        const title = knownSessionName({ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } });
+        if (title === undefined) continue;
+        hits.push({ ...match, title });
         if (hits.length === size) break;
       }
       if (batch.length < size) break;
@@ -139,15 +142,19 @@ class SearchService {
       )
       .all() as RecentSessionRow[];
 
-    return rows.map((r) => ({
-      kind: 'session' as const,
-      id: r.id,
-      projectId: r.project_id,
-      title: sessionName({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } }),
-      lastInteractedAt: r.last_interacted_at,
-      subtitle: '',
-      score: 0,
-    }));
+    return rows.flatMap((r) => {
+      // A session this home cannot name is in no list (@@@session-outside-home).
+      const title = knownSessionName({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } });
+      return title === undefined ? [] : [{
+        kind: 'session' as const,
+        id: r.id,
+        projectId: r.project_id,
+        title,
+        lastInteractedAt: r.last_interacted_at,
+        subtitle: '',
+        score: 0,
+      }];
+    });
   }
 
   /** 会话按标题搜,外加它工作区的分支名与关联 issue。 */

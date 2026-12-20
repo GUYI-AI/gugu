@@ -4,6 +4,7 @@ import { sessions } from '@main/db/schema';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import type { SessionRow } from './orchestration/types';
+import { namedSessionRows } from './session-name';
 
 /** The row's transport. `type` is nullable in the schema; pre-ACP rows are pty, same as everywhere else. */
 export function transportOf(row: SessionRow): SessionRuntime {
@@ -27,10 +28,10 @@ export function sessionRuntime(sessionId: string): SessionpageSessionSummary['ru
 }
 
 export async function projectSessionRows(projectId: string): Promise<SessionRow[]> {
-  return db.select().from(sessions).where(eq(sessions.projectId, projectId));
+  return namedSessionRows(await db.select().from(sessions).where(eq(sessions.projectId, projectId)));
 }
 
 /** `session:<id>` 是账号级地址:本机上够得着任一项目里的会话,别的机器上的由宿主转过去。 */
 export async function allSessionRows(): Promise<SessionRow[]> {
-  return db.select().from(sessions);
+  return namedSessionRows(await db.select().from(sessions));
 }

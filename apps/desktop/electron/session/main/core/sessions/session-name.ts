@@ -1,7 +1,9 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { listAgents, onAgentsSaved, type LocalAgentRecord } from '@gugu/core/local/state/agents';
 import { agentMayBelongTo, agentOwnerUserId } from '@gugu/core/local/state/agentOwner';
+import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { db } from '@main/db/client';
+import { log } from '@main/lib/logger';
 import { sessions } from '@main/db/schema';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '../sessionpage/sessionpage-session-agent';
 
@@ -113,6 +115,14 @@ export async function loadSessionNames(env: NodeJS.ProcessEnv = process.env): Pr
   await reproject(env);
 }
 
+/** Boot says once, loudly, which sessions this home cannot name and so leaves out of every list (@@@session-outside-home). */
+export async function reportSessionsOutsideHome(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const rows = await db.select({ id: sessions.id, config: sessions.config }).from(sessions);
+  const outside = rows.filter((row) => knownSessionName(row) === undefined).map((row) => row.id);
+  if (outside.length) log.error(`${outside.length} session(s) have no name in this Gugu home and are left out of every list`, { guguHome: resolveGuguHome(env), sessionIds: outside });
+  return outside;
+}
+
 /** The host says who is signed in (sign-in, sign-out, account switch): it picks between two accounts' bindings of one task. */
 export async function setSessionNameOwner(ownerUserId: string | null, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   owner = ownerUserId;
@@ -135,6 +145,17 @@ type NamedRow = { id: string; config?: { agentDisplayName?: string } | null };
 /** The one name of a session, decided by its state: bound to an identity → that identity's name; otherwise its pending-bind record. */
 export function knownSessionName(row: NamedRow): string | undefined {
   return boundSessionName(row.id)?.name ?? (row.config?.agentDisplayName?.trim() || undefined);
+}
+
+/**
+ * @@@session-outside-home - A bound session's name lives only on its identity's roster record (agents.json in GUGU_HOME);
+ * the session database lives with the profile. Started with another GUGU_HOME, the profile still holds the row but this
+ * home has no record for it, so the row has no name here. Every listing leaves such rows out through this one filter;
+ * nothing is renamed or rewritten, so they come back with their home, and boot names them (loadSessionNames). A reader
+ * of one session by id still fails loudly ({@link sessionName}).
+ */
+export function namedSessionRows<T extends NamedRow>(rows: readonly T[]): T[] {
+  return rows.filter((row) => knownSessionName(row) !== undefined);
 }
 
 /** {@link knownTaskName}, where a session without one is a defect at its creating entry. */

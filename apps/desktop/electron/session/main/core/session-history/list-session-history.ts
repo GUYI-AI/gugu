@@ -28,7 +28,7 @@ import {
   type SessionHistoryRow,
 } from '@shared/core/session-history/session-history';
 import { sessionParentId } from '@main/core/sessions/utils';
-import { sessionName } from '@main/core/sessions/session-name';
+import { namedSessionRows, sessionName } from '@main/core/sessions/session-name';
 import { localGroupsOf } from './local-session-group';
 import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 
@@ -59,7 +59,7 @@ type GuguJoinedRow = {
 };
 
 async function readGuguRows(): Promise<GuguJoinedRow[]> {
-  return db
+  const rows = await db
     .select({
       session: sessions,
       projectName: projects.name,
@@ -70,6 +70,9 @@ async function readGuguRows(): Promise<GuguJoinedRow[]> {
     .from(sessions)
     .innerJoin(projects, eq(projects.id, sessions.projectId))
     .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId));
+  // A row this home cannot name is in no list (@@@session-outside-home).
+  const named = new Set(namedSessionRows(rows.map(({ session }) => session)));
+  return rows.filter(({ session }) => named.has(session));
 }
 
 /**
