@@ -99,7 +99,9 @@ function decode(entry: TreeNode): RecordEntry[] {
     if (event) out.push({ key: key(index), ...stamp, event });
   });
   const boundary = boundaryOf(message.stopReason, blocks.some((block: unknown) => asRecord(block)?.type === 'toolCall'));
-  if (boundary) out.push(boundaryEntry(`pi:${entry.id}`, at, assistantBoundary(boundary, message)));
+  // pi-ai stamps `message.timestamp` before the request goes out; the record line is written once the reply is whole,
+  // so the turn ends at the line's time, not at the start of its last model call.
+  if (boundary) out.push(boundaryEntry(`pi:${entry.id}`, parseTimestamp(entry.raw.timestamp), assistantBoundary(boundary, message)));
   return out;
 }
 
