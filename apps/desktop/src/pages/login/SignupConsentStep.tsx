@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
+import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { Button } from '@/components/ui/Button'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { validSignupConsent, type SignupConsent, type SignupConsentAdapter, type SignupConsentLanguage } from '@/lib/signupConsent'
@@ -22,7 +23,8 @@ export function SignupConsentStep({ language, adapter, onAccepted, onBack }: {
   useEffect(() => () => { attempt.current++ }, [])
   const words = copy[language]
   const policyToken = language === 'en' ? 'Privacy Policy' : '《隐私政策》'
-  const privacyUrl = `https://gugu.nextmind.space/${language}/privacy.html`
+  // The policy page is on the build's site; without a site the words stay, unlinked.
+  const privacyUrl = sitePage(`${language}/privacy.html`)
 
   async function agree() {
     if (flight.current) return
@@ -54,7 +56,7 @@ export function SignupConsentStep({ language, adapter, onAccepted, onBack }: {
       <h1 id="gugu-signup-consent-title">{words[0]}</h1>
       <div className="gugu-signup-consent-body">{words.slice(1).map((paragraph, index) => {
         const parts = paragraph.split(policyToken)
-        return <p key={index} data-consent-copy-index={index + 1}>{parts.length === 1 ? paragraph : <>
+        return <p key={index} data-consent-copy-index={index + 1}>{parts.length === 1 || !privacyUrl ? paragraph : <>
           {parts[0]}<a href={privacyUrl} target="_blank" rel="noopener noreferrer">{policyToken}</a>{parts[1]}
         </>}</p>
       })}</div>
