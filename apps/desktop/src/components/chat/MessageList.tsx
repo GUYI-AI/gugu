@@ -257,7 +257,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && !props.memberProfiles[agentId]?.isSupport).join(',') || undefined,
+      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
       botSteps: msg.is_mine ? botStepsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,

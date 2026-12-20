@@ -245,12 +245,12 @@ export const MessageBubble = memo(function MessageBubble({
   const { emoji, sticker, bubbleless } = messageExpression(msg, mediaAttachment, !!album, streaming)
   const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev, bubbleless)
 
-  const avatarIsAgent = !memberProfile?.isSupport && (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
+  const avatarIsAgent = memberProfile?.peerControls?.showAgent ?? (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
   // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
-  const profile = memberProfile && !memberProfile.isSupport && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
+  const profile = memberProfile && memberProfile.peerControls?.openProfile !== false && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
   const failure = replyFailureReason(msg)
   if (msg.content_type === 'system' && !failure && !msg.unreadable) return <SystemMessageNotice message={msg} onOpenTopic={onOpenTopicAnchor} />
@@ -325,7 +325,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
           targetingLabels={failure ? [] : mentionRender.fallbackLabels}
-          sentByAgent={!memberProfile?.isSupport && msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={memberProfile?.isSupport ? null : msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
+          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
         />
         {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>

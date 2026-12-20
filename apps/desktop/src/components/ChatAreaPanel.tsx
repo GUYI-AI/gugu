@@ -1,4 +1,4 @@
-import { useSupportDm, supportAvatar } from '@/features/support/supportContext'
+import { useConversationPeer } from '@/lib/messages/conversationPeer'
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
 import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
@@ -118,8 +118,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, present && !!activeChatId, surfaceElement)
   const filePreviewCloseRef = useRef<() => void>(() => {})
-  const support = useSupportDm(activeChat)
-  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => support && id === support.customer.serviceId ? support.name : identitiesById[id ?? '']?.display_name ?? '')
+  const { quote: quoteText, setQuote: setQuoteText, onQuote: handleQuote } = useMessageQuote(activeChatId, id => identitiesById[id ?? '']?.display_name ?? '')
   // @@@message-forward (#899) / @@@multi-select (#988) - messages pending forward; single-forward
   // sets [msg], batch sets the selected list. Opens ForwardMessageDialog when non-empty.
   const [forwardMessages, setForwardMessages] = useState<MessageItem[]>([])
@@ -129,15 +128,15 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // @@@whisper (#820) — 悄悄话目标：设置后 ChatMessageComposer 进入悄悄话模式，发送强制 isWhisper+toUserIds。
   const [whisperTarget, setWhisperTarget] = useState<{ userId: string; displayName: string } | null>(null)
   const messageProfile = useMessageProfileCard()
-  const peerIdentity = identitiesById[activeChat?.peer_user_id ?? '']
+  const { identity: peerIdentity, isAgent: isAgentDm, controls } = useConversationPeer(activeChat, identitiesById)
   const isGroupChat = activeChat?.kind === 'group'
   // @@@5856 场所型会话 = 群 + 话题:都有自己的名字、成员、文件与响应档位。头栏的搜索/工作区/成员
   // 三颗按钮问的是这个,不是「是不是群」。判据的唯一真源在 @gugu/core/shared/ui/chatModels。
   const isRoomChatSurface = activeChat ? isRoomChat(activeChat.kind) : false
   // 场所型(群/话题)读自己的 name/avatar;私聊读对端。名字与对话列表、⌘K 面板、「来自 X」同一个函数(chatDisplayName)。
-  const isAgentDm = !support && !isRoomChatSurface && peerIdentity?.type === 'agent'
-  const shownActiveChatName = useShownAgentName({ name: support?.name ?? (activeChat ? chatDisplayName(activeChat, peerIdentity?.display_name) : ''), createdAt: isAgentDm ? peerIdentity.created_at ?? undefined : undefined })
-  const activeChatAvatar = support ? supportAvatar : isRoomChatSurface ? (activeChat?.avatar ?? null) : (peerIdentity?.avatar ?? null)
+  const activeChatName = activeChat ? chatDisplayName(activeChat, peerIdentity?.display_name) : ''
+  const shownActiveChatName = useShownAgentName({ name: activeChatName, createdAt: !isRoomChatSurface && isAgentDm ? peerIdentity?.created_at ?? undefined : undefined })
+  const activeChatAvatar = isRoomChatSurface ? (activeChat?.avatar ?? null) : (peerIdentity?.avatar ?? null)
   // The file preview is the one surface beside the chat; info, folder and Apps are tabs of the line (chat-tabs, owner 10-26).
   const closeRightSurfaces = useCallback(() => {
     filePreviewCloseRef.current()
@@ -251,7 +250,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [deleteMessage])
 
   const pendingAgentCards = usePendingAgentCards(activeChatId)
-  const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id, support?.customer)
+  const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id, activeChat)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/history' }), 'error'), [toast, t])
   const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
@@ -388,7 +387,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const headerActions = (
     <>
       <ChatHeaderActions
-        hideApps={!!support}
+        hideApps={controls?.apps === false}
         isGroupChat={isGroupChat}
         isRoomChat={isRoomChatSurface}
         infoShown={tabs.infoShown}
@@ -416,6 +415,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签,和群文件夹同一套;从成员钮开就落在成员那一页。
   const infoPage = () => activeChat && activeChatId ? (
     <GroupRenameContext.Provider value={groupRename}><ChatSettingsPanel
+      peerControls={controls}
       visible={present && tabs.infoShown}
       key={infoTabOf(activeChatId)?.info.at}
       initialPage={infoTabOf(activeChatId)?.info.page}

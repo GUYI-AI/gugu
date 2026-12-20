@@ -5,15 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { annotationsFromRow } from '@gugu/core/cloud/messageItem'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { isSupportDm, pendingQuestion, readCustomerSupport, supportRows } from '@/features/support/customerSupport'
+import { i18n } from '@/i18n/runtime'
+import { support } from '@/features/support/supportApi'
+import { useContactVisibility, useConversationPeer } from '@/lib/messages/conversationPeer'
 import { SupportProvider } from '@/features/support/SupportProvider'
 import { SupportContext, useSupport } from '@/features/support/supportContext'
 import { SupportReplies } from '@/features/support/SupportReplies'
-import { chat, createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
+import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async original => ({
   ...await original<typeof import('@/lib/supabase')>(),
-  dataClient: { schema: (name: string) => ({ rpc: (method: string) => ({ abortSignal: () => rpc(name, method) }) }) },
+  dataClient: { schema: (name: string) => ({
+    rpc: (method: string, params?: unknown) => method === 'support_whoami'
+      ? { abortSignal: () => rpc(name, method) }
+      : rpc(name, method, params),
+  }) },
 }))
 
 const dm = chat({ peer_user_id: 'peer-1' })
@@ -58,7 +65,7 @@ describe('customer support identity and intake', () => {
 })
 
 function Identity() {
-  return <span>{useSupport()?.customer.serviceId ?? 'ordinary'}</span>
+  return <span>{useSupport()?.serviceId ?? 'ordinary'}</span>
 }
 
 describe('customer conversation', () => {
@@ -81,33 +88,80 @@ describe('customer conversation', () => {
     expect(harness.container.textContent).toBe('ordinary')
   })
 
-  const show = async (current: typeof state | null, activeChat = dm) => {
-    const send = vi.fn(async () => 'queued')
-    const reread = vi.fn(async () => current)
-    await renderWithAppProviders(harness,
-      <SupportContext.Provider value={{ customer: state, name: 'Smart Support', reread }}>
-        <SupportReplies message={question} mobile />
-      </SupportContext.Provider>,
-      { chat: { activeChat, activeChatId: activeChat.id, sendMessageToChat: send } })
-    return { send, reread, buttons: [...harness.container.querySelectorAll('button')] }
-  }
-
-  it.each(['解决了', '还是不行'])('rechecks and quotes the original question once for %s', async answer => {
-    const { send, reread, buttons } = await show(state)
-    const button = buttons.find(b => b.textContent === answer)!
-    await act(async () => { button.click(); button.click() })
-    expect(reread).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledExactlyOnceWith(dm.id, answer, { replyToMessageId: 'second' })
+  it('uses the directory name and picture while keeping the agent record intact', async () => {
+    const original = displayIdentity('peer-1', { type: 'agent', display_name: 'Desk', avatar: '/service.png', owner_user_id: 'owner' })
+    function Peer({ current = dm, avatar = original.avatar }: { current?: typeof dm; avatar?: string | null }) {
+      const peer = useConversationPeer(current, { [original.id]: { ...original, avatar } })
+      const visible = useContactVisibility()
+      return <output>{JSON.stringify([peer.identity?.display_name, peer.identity?.avatar, peer.isAgent,
+        peer.controls?.openProfile, peer.controls?.apps, visible(original.id), visible('someone')])}</output>
+    }
+    const read = () => JSON.parse(harness.container.textContent!)
+    await harness.render(<SupportContext.Provider value={state}><Peer /></SupportContext.Provider>)
+    expect(read()).toEqual(['Desk', '/service.png', false, false, false, false, true])
+    await harness.render(<SupportContext.Provider value={state}><Peer avatar={null} /></SupportContext.Provider>)
+    expect(read()[1]).toBeNull()
+    await harness.render(<SupportContext.Provider value={state}><Peer avatar="./assets/app/gugu-icon-512.png" /></SupportContext.Provider>)
+    expect(read()[1]).toBe('/assets/app/gugu-icon-512.png')
+    await harness.render(<SupportContext.Provider value={state}><Peer current={{ ...dm, id: 'another' }} /></SupportContext.Provider>)
+    expect(read()[2]).toBe(true)
+    await harness.render(<Peer />)
+    expect(read()).toEqual(['Desk', '/service.png', true, null, null, true, true])
+    expect(original.owner_user_id).toBe('owner')
   })
 
-  it('does not answer a different open case if the question has expired', async () => {
-    const { send, buttons } = await show({ ...state, questions: ['first'] })
+  const show = async (activeChat = dm) => {
+    const send = vi.fn(async () => 'queued')
+    const toast = vi.fn()
+    resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['support']) })
+    rpc.mockResolvedValueOnce({ data: { ...who, pending_confirmation_message_ids: state.questions }, error: null })
+    await renderWithAppProviders(harness,
+      <SupportProvider active>
+        <SupportReplies message={question} mobile />
+      </SupportProvider>,
+      { chat: { activeChat, activeChatId: activeChat.id, sendMessageToChat: send }, toast })
+    return { send, toast, buttons: [...harness.container.querySelectorAll('button')] }
+  }
+
+  it.each([
+    ['zh-CN', '解决了', true], ['zh-CN', '还是不行', false],
+    ['en-US', 'Solved', true], ['en-US', 'Still not working', false],
+  ] as const)('shows %s %s and sends only the original question ID and decision', async (language, label, solved) => {
+    await i18n.changeLanguage(language)
+    const { send, buttons } = await show()
+    rpc.mockResolvedValueOnce({ data: { message_id: 'delivered' }, error: null, status: 200 })
+    const button = buttons.find(b => b.textContent === label)!
+    await act(async () => { button.click(); button.click() })
+    expect(rpc.mock.calls).toEqual([['support_dm', 'support_whoami'],
+      ['support_dm', 'support_confirm', { p_question_id: 'second', p_solved: solved }]])
+    expect(send).not.toHaveBeenCalled()
+    expect(support.peekValue()?.questions).toEqual(['first'])
+    expect(harness.container.querySelector('button')).toBeNull()
+  })
+
+  it('retires only the expired question on a conflict and never posts a second reply', async () => {
+    const { send, buttons, toast } = await show()
+    rpc.mockResolvedValueOnce({ status: 409, error: { message: 'support_confirmation_expired' } })
     await act(async () => { buttons[0]!.click() })
     expect(send).not.toHaveBeenCalled()
+    expect(toast).toHaveBeenCalledWith(expect.any(String), 'info')
+    expect(support.peekValue()?.questions).toEqual(['first'])
+    expect(harness.container.querySelector('button')).toBeNull()
+  })
+
+  it('allows a retry for an unknown conflict or malformed receipt', async () => {
+    const { buttons, toast } = await show()
+    for (const reply of [{ status: 409, error: { message: 'other' } }, { status: 200, data: {} }]) {
+      rpc.mockResolvedValueOnce(reply)
+      await act(async () => { buttons[0]!.click() })
+      expect(buttons[0]!.disabled).toBe(false)
+      expect(toast).toHaveBeenCalledWith(expect.any(String), 'error')
+      expect(support.peekValue()?.questions).toEqual(state.questions)
+    }
   })
 
   it('does not offer replies in an ordinary DM', async () => {
-    const { buttons } = await show(state, chat({ id: 'another', peer_user_id: 'peer-1' }))
+    const { buttons } = await show(chat({ id: 'another', peer_user_id: 'peer-1' }))
     expect(buttons).toHaveLength(0)
   })
 })

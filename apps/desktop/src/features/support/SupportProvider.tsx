@@ -1,27 +1,12 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { useCapability } from '@/lib/installationCapabilities'
-import { replica, useReplica, valueOf } from '@/lib/replica'
-import { dataClient } from '@/lib/supabase'
+import { useReplica, valueOf } from '@/lib/replica'
 import { useChatStore } from '@/store/chatContext'
-import { readCustomerSupport, type CustomerSupport } from './customerSupport'
+import { support } from './supportApi'
 import { SupportContext } from './supportContext'
-
-const support = replica<[], CustomerSupport | null>({
-  name: 'customerSupport',
-  scope: 'account',
-  networkRead: async ({ postgrest }) => {
-    const { data, error } = await postgrest(dataClient.schema('support_dm').rpc('support_whoami'))
-    if (error) throw new Error(error.message)
-    return readCustomerSupport(data)
-  },
-  // Closing a question elsewhere need not add a message to this chat.
-  refreshEvery: (state, error) => error || state?.questions.length ? 30_000 : false,
-})
 
 export function SupportProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const offered = useCapability('support')
-  const { t } = useTranslation('messaging')
   const { chats } = useChatStore('chats')
   const enabled = active && offered
   const reading = useReplica(support, enabled ? [] : null)
@@ -36,8 +21,5 @@ export function SupportProvider({ active, children }: { active: boolean; childre
   useEffect(() => {
     if (chatId) void support.refresh()
   }, [chatId, next])
-  const value = useMemo(() => customer ? {
-    customer, name: t('customerSupport.name'), reread: () => support.reread(),
-  } : null, [customer, t])
-  return <SupportContext.Provider value={value}>{children}</SupportContext.Provider>
+  return <SupportContext.Provider value={customer ?? null}>{children}</SupportContext.Provider>
 }

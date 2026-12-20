@@ -4,14 +4,11 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
 import { useToast } from '@/components/toastContext'
 import { Button } from '@/components/ui/Button'
-import { useActiveChatIdentity, useChatStore } from '@/store/chatContext'
-import { replicaAccount } from '@/lib/replica'
+import { useActiveChatIdentity } from '@/store/chatContext'
+import { confirmSupportQuestion } from './supportApi'
 import { rendererLogger } from '@/lib/log'
 import { pendingQuestion } from './customerSupport'
 import { useSupportDm } from './supportContext'
-
-// The service accepts the two exact Chinese messages. Show what will be sent, with a localized tooltip.
-const replies = ['customerSupport.solved', 'customerSupport.unresolved'] as const
 
 const replyInset = {
   phone: { paddingInlineStart: `calc(var(--msg-avatar-gutter-touch) + ${layout.rowPadX.phone + layout.avatarGap.phone}px)` },
@@ -22,37 +19,26 @@ export function SupportReplies({ message, mobile }: { message: MessageItem; mobi
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const support = useSupportDm(useActiveChatIdentity())
-  const { sendMessageToChat } = useChatStore('sendMessageToChat')
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
-  if (!support || !pendingQuestion(support.customer, message)) return null
+  if (!support || !pendingQuestion(support, message)) return null
 
-  const send = async (answer: string) => {
+  const send = async (solved: boolean) => {
     if (sending.current) return
     sending.current = true
     setBusy(true)
     try {
-      const account = replicaAccount().id
-      const current = await support.reread()
-      if (!account || replicaAccount().id !== account) return
-      if (!pendingQuestion(current, message)) {
-        toast(t('customerSupport.expired'), 'info')
-        return
-      }
-      const id = await sendMessageToChat(message.chat_id, answer, { replyToMessageId: message.id })
-      if (!id) throw new Error('Support answer was not queued')
-      // The outbox owns retries after enqueue. Keep both buttons disabled until the question clears.
+      const result = await confirmSupportQuestion(message.id, solved)
+      if (result === 'expired') toast(t('customerSupport.expired'), 'info')
     } catch (error) {
-      rendererLogger('support').error({ error }, 'Could not queue confirmation')
+      rendererLogger('support').error({ error }, 'Could not confirm support question')
       toast(t('customerSupport.failed'), 'error')
       sending.current = false
       setBusy(false)
     }
   }
   return <div className="mt-2 flex flex-wrap gap-2" style={mobile ? replyInset.phone : replyInset.desktop}>
-    {replies.map(key => {
-      const answer = t(key, { lng: 'zh-CN' })
-      return <Button key={key} variant="option" title={t(key)} disabled={busy} onClick={() => void send(answer)}>{answer}</Button>
-    })}
+    <Button variant="option" disabled={busy} onClick={() => void send(true)}>{t('customerSupport.solved')}</Button>
+    <Button variant="option" disabled={busy} onClick={() => void send(false)}>{t('customerSupport.unresolved')}</Button>
   </div>
 }

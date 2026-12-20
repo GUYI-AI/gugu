@@ -1,4 +1,3 @@
-import { useSupportDm } from '@/features/support/supportContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { messageForUser } from '@/lib/userFacingError'
 import { useMemo, useRef } from 'react'
@@ -49,8 +48,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const { toast } = useToast()
   const line = useChatStore('identitiesById', 'messages', 'messageWindow', 'loadingMessages', 'messagesError', 'refreshMessages', 'unreadEntry',
     'setFollowingTail', 'loadMessageAnchor', 'loadOlderMessages', 'loadNewerMessages', 'returnToLatestMessages')
-  const support = useSupportDm(chat)
-  const { rows, listedMessages } = useChatRows(line.messages, undefined, user?.id, support?.customer)
+  const { rows, listedMessages } = useChatRows(line.messages, undefined, user?.id, chat)
   const listRef = useRef<FlowListHandle | null>(null)
   const isAtBottomRef = useRef(true)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
