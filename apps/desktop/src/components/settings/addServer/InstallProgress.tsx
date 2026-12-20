@@ -58,6 +58,9 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'connectTimeout',
 ])
 
+/** A retry hits the same refusal: another account holds the machine, or the download site serves another backend. */
+const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend'])
+
 export function InstallProgress({
   state,
   landing = null,
@@ -279,7 +282,7 @@ export function InstallProgress({
       <div className="flex justify-end gap-2">
         {!finished && <Button size="sm" onClick={onCancel}>{t('devices.cancel')}</Button>}
         {finished && failure && <Button size="sm" onClick={onBack}>{t('devices.addServer.back')}</Button>}
-        {finished && failure && failure.reason !== 'accountMismatch' && (
+        {finished && failure && !RETRY_UNCHANGED.has(failure.reason) && (
           <Button size="sm" variant="primary" onClick={onRetry}>{t('devices.retry')}</Button>
         )}
         {finished && !failure && (

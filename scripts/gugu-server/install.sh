@@ -5,6 +5,7 @@
 #   wget -qO- …/install.sh | sh                                # 没有 curl 的机器
 #   sh install.sh --package 包.tar.gz --version V --sha256 S   # 用现成的包(那台机器上不了网时,桌面下好经 SSH 传过来)
 #   sh install.sh --version V [--keep-current]                 # 准备指定版本;--keep-current 只装不切
+#   GUGU_SERVER_BACKEND=<后端地址> sh install.sh …              # 包连的后端不是它就不装(桌面经 SSH 装时带上自己的后端)
 #
 # 不要 root、不要事先装任何东西:只用 sh + (curl 或 wget) + tar + gzip + sha256 校验工具,busybox 也行。
 # 装到 ~/.gugu-server/versions/<版本>,current 软链指向在用的版本,~/.local/bin/gugu-server 启动 current。
@@ -28,6 +29,7 @@ PKG_SHA256=""
 KEEP_CURRENT=0
 UPDATE_OWNER=server
 MIGRATE_FROM=""
+BACKEND="${GUGU_SERVER_BACKEND:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +49,19 @@ done
 
 say() { printf '%s\n' "$*"; }
 die() { printf '安装失败:%s\n' "$*" >&2; exit 1; }
+
+# GUGU_SERVER_BACKEND=<url>: the backend the installing desktop signs in to. A package is built for one backend
+# (app/dist-electron/server-build.json); one built for another can never sign in to this one, so it is
+# refused before anything is activated. The URL is compared in the form the build wrote it
+# (server-package-environment.mts backendIdentity). An environment variable, not an option: an older install.sh
+# on a download site ignores it instead of refusing an unknown option.
+check_backend() {
+  [ -n "$BACKEND" ] || return 0
+  identity="$1/app/dist-electron/server-build.json"
+  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 $BACKEND)"
+  built="$(sed -n 's/.*"backendUrl":"\([^"]*\)".*/\1/p' "$identity")"
+  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端($built),不是 $BACKEND。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)"
+}
 
 [ "$(id -u)" = "0" ] && say "提示:不需要 root,agent 会以安装用户的身份运行。"
 
@@ -145,6 +160,7 @@ mkdir -p "$SERVER_HOME/versions/.prepared"
 PREV="$(readlink "$SERVER_HOME/current" 2>/dev/null | sed 's#^versions/##')"
 # Bootstrap stages packages only. The running supervisor owns all reclamation and rollback pointers.
 if [ -x "$TARGET/bin/gugu-server" ]; then
+  check_backend "$TARGET"
   say "版本 $VERSION 已经装过了。"
 else
   mkdir -p "$SERVER_HOME/versions"
@@ -171,6 +187,7 @@ else
   tar -xzf "$TMP/pkg.tar.gz" -C "$TMP/x" || die "解包失败"
   INNER="$(find "$TMP/x" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
   [ -x "$INNER/bin/gugu-server" ] || die "包里没有 bin/gugu-server"
+  check_backend "$INNER"
   # 试跑:认 selftest 的包(新包)真加载一遍原生模块和自带的 tmux;老包只能跑 help。
   if "$INNER/bin/gugu-server" help 2>/dev/null | grep -q selftest; then
     "$INNER/bin/gugu-server" selftest >/dev/null 2>&1 || die "这个包在本机跑不起来,执行 $INNER/bin/gugu-server selftest 查看原因"
