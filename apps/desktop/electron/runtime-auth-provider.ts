@@ -1,5 +1,6 @@
 import { createLogger } from './lib/logger'
-import { RuntimeAuthExpiredError, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
+import { RuntimeAuthExpiredError, RuntimeAuthUnavailableError, accessTokenExpirySeconds, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
+import { serverNow } from '@gugu/core/shared/serverClock'
 
 /**
  * F33 渲染进程推给主进程的会话 —— 桌面主进程登录态的唯一来源。GoTrue 会话本体在渲染进程里，协调器每接受一次会话
@@ -11,13 +12,39 @@ import { RuntimeAuthExpiredError, type RuntimeAuth, type RuntimeAuthProvider } f
  */
 export type PushedRuntimeAuth = RuntimeAuth | 'lost' | null | undefined
 
-export function createPushedRuntimeAuthProvider(pushedAuth: () => PushedRuntimeAuth): RuntimeAuthProvider {
+/** The window renews 120 s before expiry; a token this close to it has missed that, and a request with it may land expired. */
+const PUSHED_TOKEN_MARGIN_SECONDS = 30
+
+/**
+ * @@@pushed-token-expiry - main never sends a token it can tell is spent. A token at or near its `exp` (a sleeping laptop's
+ * window renews late, its timers stopped with the machine) is not handed out: the read fails as the login service not
+ * answering yet, and the window is asked to renew it through its own refresh — still the one refresher. `forceRefresh`
+ * (the backend refused the token) asks the same. Asked once per token; the window's refresh owns retries and backoff.
+ */
+export function createPushedRuntimeAuthProvider(
+  pushedAuth: () => PushedRuntimeAuth,
+  renewal: { requestRenewal: (accessToken: string) => void; nowSeconds?: () => number },
+): RuntimeAuthProvider {
+  const now = renewal.nowSeconds ?? (() => serverNow() / 1_000)
+  let asked: string | null = null
+  const ask = (accessToken: string): void => {
+    if (asked === accessToken) return
+    asked = accessToken
+    renewal.requestRenewal(accessToken)
+  }
   return {
-    async getAuth() {
+    async getAuth(options) {
       const pushed = pushedAuth()
       // 永久丢失 → 带类型的错，宿主据此发一次性的独立信号。
       if (pushed === 'lost') throw new RuntimeAuthExpiredError('Session permanently lost')
-      return pushed ?? null
+      if (!pushed) return null
+      const exp = accessTokenExpirySeconds(pushed.accessToken)
+      if (exp !== null && exp - PUSHED_TOKEN_MARGIN_SECONDS <= now()) {
+        ask(pushed.accessToken)
+        throw new RuntimeAuthUnavailableError(`The window has not renewed the sign-in: its access token expires at ${new Date(exp * 1_000).toISOString()}`)
+      }
+      if (options?.forceRefresh) ask(pushed.accessToken)
+      return pushed
     },
   }
 }

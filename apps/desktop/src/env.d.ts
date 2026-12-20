@@ -56,6 +56,7 @@ interface Window {
     accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     writeHumanAuthSession: (session: unknown) => Promise<void>
+    onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
     notifyScheduledTasksChanged: () => void
   }

@@ -246,6 +246,12 @@ export function notifyRendererForeground(): void {
   _window.webContents.send('app:foreground')
 }
 
+/** Main holds `accessToken` and finds it spent (expired, or refused by the backend): the window's coordinator renews it. */
+export function requestRendererAuthRenewal(accessToken: string): void {
+  if (!_window || _window.isDestroyed()) return
+  _window.webContents.send('human-auth-session:renew', accessToken)
+}
+
 /** The backend answered this process: the renderer's connection owner counts it as proof that the link is up, and is told whether it was a success. */
 export function notifyRendererCloudAnswered(status: number): void {
   if (!_window || _window.isDestroyed()) return

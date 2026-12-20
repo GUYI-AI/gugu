@@ -53,7 +53,7 @@ describe('SSH links at desktop startup', () => {
       io.open.mockClear()
       let pushed: PushedRuntimeAuth = undefined
       const known = Promise.withResolvers<void>()
-      const provider = createPushedRuntimeAuthProvider(() => pushed)
+      const provider = createPushedRuntimeAuthProvider(() => pushed, { requestRenewal: vi.fn() })
       const deps = {
         serverMode: false,
         sshMachineStore: { list: () => machines, remember: vi.fn(), forget: vi.fn(), onChange: vi.fn() },
