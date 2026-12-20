@@ -1,3 +1,4 @@
+import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
@@ -83,24 +84,26 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
   return (
     <ChatProvider active={effectsActive}>
-      <ComposerLinkNames account={user.id}>
-        <ImagePreviewProvider>
-          {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
-          <ShellErrorBoundary feedbackUserId={user.id}>
-            <MainLayout
-              user={user}
-              effectsActive={effectsActive}
-              onShellCommitted={onShellCommitted}
-            />
-          </ShellErrorBoundary>
-          <KeyboardDispatcher />
-          <AgentStatusFeedBridge />
-          <ShareIntakeHost active={effectsActive} />
-          <AndroidChatBackgroundWatch active={effectsActive} />
-          <ReleaseNotesOpener />
-          <AppModalHost />
-        </ImagePreviewProvider>
-      </ComposerLinkNames>
+      <SupportProvider active={effectsActive}>
+        <ComposerLinkNames account={user.id}>
+          <ImagePreviewProvider>
+            {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
+            <ShellErrorBoundary feedbackUserId={user.id}>
+              <MainLayout
+                user={user}
+                effectsActive={effectsActive}
+                onShellCommitted={onShellCommitted}
+              />
+            </ShellErrorBoundary>
+            <KeyboardDispatcher />
+            <AgentStatusFeedBridge />
+            <ShareIntakeHost active={effectsActive} />
+            <AndroidChatBackgroundWatch active={effectsActive} />
+            <ReleaseNotesOpener />
+            <AppModalHost />
+          </ImagePreviewProvider>
+        </ComposerLinkNames>
+      </SupportProvider>
     </ChatProvider>
   )
 }

@@ -1083,6 +1083,7 @@ export default {
     "submitted": "Report submitted. Thank you for your report.",
     "submitting": "Submitting...",
     "thanks": {
+      "reply": "Smart Support will reply in Messages.",
       "done": "Done",
       "title": "Thank you for the report"
     },

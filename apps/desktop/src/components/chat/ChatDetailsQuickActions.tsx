@@ -23,7 +23,8 @@ import { topicMenuRows, useGroupTopics } from './useGroupTopics'
  * folder, its Apps, a group's topics (a topic's: back to its source). On the desktop 详情 page they are the only entry for each (the group's Files row is
  * the phone's).
  */
-export function ChatDetailsQuickActions({ chatId, kind, sourceChatId, sourceKind }: {
+export function ChatDetailsQuickActions({ chatId, kind, sourceChatId, sourceKind, hideApps }: {
+  hideApps?: boolean
   chatId: string
   kind: ChatKind
   sourceChatId?: string
@@ -40,10 +41,10 @@ export function ChatDetailsQuickActions({ chatId, kind, sourceChatId, sourceKind
     <DetailsTiles>
       <DetailsTile icon={<Search />} label={t(isRoomChat(kind) ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
       <DetailsTile icon={<Folder />} label={folderName} testId="chat-details-folder" onClick={() => openPanelItem(chatId, folderItem())} />
-      <Popover.Root open={appsOpen} modal={false} onOpenChange={setAppsOpen}>
+      {!hideApps && <Popover.Root open={appsOpen} modal={false} onOpenChange={setAppsOpen}>
         <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={t('header.apps')} testId="chat-details-apps" />} />
         {appsOpen ? <ChatAppsPicker chatId={chatId} anchor={appsAnchor} onOpen={(app) => openApp(app.extensionId, chatId)} onClose={() => setAppsOpen(false)} /> : null}
-      </Popover.Root>
+      </Popover.Root>}
       {isGroup ? <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" mark={<TopicAttention calls={topicCalls} unread={false} />} />} />
         <DropdownMenu.Content className={searchableMenuClassName} align="end">

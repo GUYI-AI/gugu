@@ -1083,6 +1083,7 @@ export default {
     "submitted": "反馈已提交，感谢你的问题报告",
     "submitting": "提交中…",
     "thanks": {
+      "reply": "智能客服会在「消息」里回复你。",
       "done": "完成",
       "title": "谢谢你的反馈"
     },

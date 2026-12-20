@@ -1,3 +1,4 @@
+import { SupportReplies } from '@/features/support/SupportReplies'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -105,6 +106,7 @@ export interface MessageListRowProps {
   /** #1708 命中「来源消息跳转」时高亮闪烁的消息 id。 */
   flashMessageId: string | null | undefined
   memberReadSeqs: Record<string, number>
+  showReadReceipts?: boolean
   /** My messages an agent has not taken yet (useMessageDelivery): their bubbles say so until it reads them. */
   deliveryWaits: ReadonlyMap<string, HeldMessage>
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
@@ -142,7 +144,7 @@ export interface MessageListRowProps {
 // @@@2186 — 主时间线 rows 只有消息行。#1671 后 in-list 运行态改由 composer 上方浮动条统一显示，曾经的
 // agentActivity 行渲染恒为 null——一个零高的 virtuoso 行，agent 运行期间每次行测量都对它报一条
 // "react-virtuoso: Zero-sized element" console error（#2186），故该行类型随 #1671 的契约一并移除。
-export type ChatListRowItem = { type: 'message'; message: MessageItem }
+export type ChatListRowItem = { type: 'message'; message: MessageItem; newFeedback?: boolean; question?: boolean }
 
 const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
   <div
@@ -190,6 +192,8 @@ type RowView = {
   msg: MessageItem
   album: readonly MessageItem[] | undefined
   showReplyQuote: boolean
+  newFeedback?: boolean
+  question?: boolean
   showTimeDivider: boolean
   groupedWithPrev: boolean
   groupedWithNext: boolean
@@ -236,23 +240,26 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const album = albums.get(msg.id)
     const counted = album ? { ...msg, seq: newestDelivered(album).seq } : msg // read as far as its last file
     // A message that woke bots only shows their steps, not the read ring (gugu-dev#2745, 月魁 12-19).
-    const readReceipt = wakesOnlyBots(msg, bots) ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
+    const readReceipt = props.showReadReceipts === false || wakesOnlyBots(msg, bots)
+      ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts)
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
     // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
-    const showTimeDivider = shouldShowTimeDivider(props.messages, index, phoneToday)
+    const showTimeDivider = !!row.newFeedback || shouldShowTimeDivider(props.messages, index, phoneToday)
     const prevMsg = prevRow?.message ?? null
     const view: RowView = {
       msg,
       album,
       showReplyQuote: quoteIds.has(msg.id),
       showTimeDivider,
+      newFeedback: row.newFeedback,
+      question: row.question,
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
-      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
+      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId)).join(',') || undefined,
+      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
       botSteps: msg.is_mine ? botStepsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
@@ -274,6 +281,7 @@ type SeenRows = Map<string, () => void>
 const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { id: string; seenRows: SeenRows; parked: boolean }) {
   // The row is memoized: the language is one of its inputs, so a switch redraws it.
   const { resolvedLocale } = useLocale()
+  const { t } = useTranslation('messaging')
   const store = useContext(RowStoreContext)!
   const view = useSelect(store, (list) => list.rows.get(id), Object.is)
   const shared = useSelect(store, (list) => list.shared, Object.is)
@@ -358,7 +366,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       botSteps={view.botSteps}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
-      // #2098 owner 定:已读回执逐条显示(每条本人消息都挂环),非只末条。气泡内已按 is_mine + read>0 门控。
+      // #2098 Each outgoing row with receipt counts shows its own ring.
       showReadReceipt={msg.is_mine}
       groupedWithPrev={view.groupedWithPrev}
       groupedWithNext={view.groupedWithNext}
@@ -392,7 +400,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
         <div style={{ textAlign: 'center', margin: 'var(--spacing-sm) 0 var(--spacing-xs)', userSelect: 'none' }}>
-          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}</Chip>
+          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}{view.newFeedback && ` · ${t('customerSupport.newFeedback')}`}</Chip>
         </div>
       )}
       {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
@@ -411,6 +419,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
         >
           {selectMode && <SelectionCheckbox checked={isSelected} />}
           <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
+          {view.question && !selectMode && !shared.readOnly && <SupportReplies message={msg} mobile={shared.mobile} />}
         </div>
       )}
       {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
