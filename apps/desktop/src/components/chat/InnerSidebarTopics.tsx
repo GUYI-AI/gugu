@@ -139,7 +139,9 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   const windowChatId = useWindowChatId(windowId)
   const focusedChatId = windowId ? windowChatId : screenChatId
   const { needle, rows, unjoined, calling, active } = selectTopicRows(topics, others, query, focusedChatId)
-  const { setList, scroller, windowRef } = useTopicRowsWindow(active, active ? rows.findIndex(topic => topic.id === active) : -1, all)
+  // Only a shown row can be scrolled to: an active topic a search hides is left where it is.
+  const activeIndex = active ? rows.findIndex(topic => topic.id === active) : -1
+  const { setList, scroller, windowRef } = useTopicRowsWindow(activeIndex >= 0 ? active : null, activeIndex, all)
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
   const { settings, error } = useGroupChatSettings(rows.length ? chatId : null, sourceRole)
   // For group/project topics the server derives can_archive_topic from the source group's management authority.
