@@ -18,7 +18,7 @@ function setup(SERVER_MODE: boolean) {
   const SERVER_LOGIN_ACTION = 'signed-out-help'
   const globals = {
     SERVER_MODE, createServerAuthProvider, getSupabaseUrl, getSupabaseAnonKey, SERVER_LOGIN_ACTION,
-    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), serveAccountAuth: vi.fn(),
+    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), serveAccountAuth: vi.fn(), readAuth: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('if (SERVER_MODE) {\n  state.serverAuth =')
