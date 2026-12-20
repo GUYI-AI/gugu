@@ -48,9 +48,11 @@ describe('notification outlets', () => {
       'apps/desktop/src/lib/sync/alerts.ts',
       'apps/desktop/src/lib/agent-wait/agent-watch-alerts.ts',
       'apps/desktop/src/store/chat.tsx',
+      // The unread badge's one sum (the tray badge and each account process take it): chatAttention underneath.
+      'packages/core/src/shared/chat-list/attention.ts',
     ]) {
       expect(readFileSync(join(root, path), 'utf8'), `${path}: ${guide}`)
-        .toMatch(/import\s*{[^}]*\bshouldNotify\b[^}]*}\s*from\s*['"][^'"]*notificationModels['"]|import\s*{[^}]*\bchatAttention\b[^}]*}\s*from\s*['"][^'"]*chatModels['"]/s);
+        .toMatch(/import\s*{[^}]*\bshouldNotify\b[^}]*}\s*from\s*['"][^'"]*notificationModels['"]|import\s*{[^}]*\bchatAttention\b[^}]*}\s*from\s*['"][^'"]*chatModels['"]|import\s*{[^}]*\bbadgeOf\b[^}]*}\s*from\s*['"][^'"]*chat-list\/attention['"]/s);
     }
   });
 });
