@@ -11,7 +11,7 @@ import { hydrateSession } from './hydrateSession';
 import { sessionRowInProject } from './session-row-in-project';
 import { sessionLife } from './session-life';
 import { sessionHasRecordedTurn } from '../session-timeline/service';
-import { acquireForReader, release } from '../session-timeline/timeline-entries';
+import { acquireForReader, closeEntry, release } from '../session-timeline/timeline-entries';
 import { dropTimelineArchive } from '../session-timeline/archive-store';
 import { keepHistoryAcrossRestart } from './session-journal';
 
@@ -86,7 +86,11 @@ export async function restartSession(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(sessions.id, sessionId));
-  if (ran && row.providerSessionId) await dropTimelineArchive(sessionId);
+  if (ran && row.providerSessionId) {
+    // The open timeline's fold writes into the archive until it is closed: closed first, or it writes the old run back.
+    await closeEntry(sessionId);
+    await dropTimelineArchive(sessionId);
+  }
   // 重开:一次出生,经状态写入者写库、播出。只有首轮重来时有一轮在跑。
   await agentStatusWriter.restart({ sessionId, projectId }, Boolean(replay));
 

@@ -69,7 +69,7 @@ export function onRecordSourceFailed(handler: (conversationId: string, error: un
 
 // ─── timeline 缓存 ──────────────────────────────────────────────────────────
 
-function disposeEntry(entry: TimelineEntry): void {
+function disposeEntry(entry: TimelineEntry): Promise<void> {
   entry.disposed = true;
   try {
     entry.pendingWatch?.dispose();
@@ -82,7 +82,7 @@ function disposeEntry(entry: TimelineEntry): void {
   entry.pendingWatch = null;
   entry.stopIndex?.();
   entry.stopLive?.();
-  entry.timeline.dispose();
+  return entry.timeline.dispose();
 }
 
 function scheduleIdleDispose(entry: TimelineEntry): void {
@@ -334,13 +334,25 @@ function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry
   return row ? { ok: true, value: standInEntry(row) } : fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
 }
 
-export function evict(entry: TimelineEntry): void {
+/** Settles once it is disposed, when nothing holds it; held, its last release disposes it. */
+export function evict(entry: TimelineEntry): Promise<void> {
   // Only this entry: one opened after it (after a reset) holds the id now and stays.
   if (entries.get(entry.conversationId) === entry) entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
-  if (entry.refs <= 0) disposeEntry(entry);
+  return entry.refs <= 0 ? disposeEntry(entry) : Promise.resolve();
+}
+
+/**
+ * The session's open timeline closed now, held or not, once its fold wrote all it will (`restartSession`, before the
+ * session's archive goes). Its readers follow the next one (`subscriptions.ts`); their release finds it disposed.
+ */
+export async function closeEntry(conversationId: string): Promise<void> {
+  const entry = entries.get(conversationId);
+  if (!entry) return;
+  entry.refs = 0;
+  await evict(entry);
 }
 
 export function release(entry: TimelineEntry): void {

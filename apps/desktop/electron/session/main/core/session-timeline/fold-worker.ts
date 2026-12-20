@@ -82,7 +82,7 @@ port.onMessage((received) => {
     const known = sessions.get(message.open.checkpoint);
     if (known) void Promise.resolve(known).then((live) => { followRecord(live, message.open); attach(message.id, live); }, (error: unknown) => fail(message.id, error));
     else enqueue(message.open.checkpoint, 'open', () => openLive(message.id, message.open));
-  } else if ('close' in message) close(message.feed);
+  } else if ('close' in message) void close(message.feed).then(() => send({ id: message.id, result: null }), (error: unknown) => fail(message.id, error));
   else if ('hostEnds' in message) {
     const live = feeds.get(message.feed);
     if (live) { live.hostEnds = message.hostEnds; live.opened.fold.hostEndsChanged(); }
@@ -179,7 +179,8 @@ function attach(id: number, live: Live): void {
   send({ id, opened: pushOf(live, feed, {}, true) });
 }
 
-function close(feed: number): void {
+/** Settles once the feed is closed: when it was the fold's last, its checkpoint and stored turns are written by then. */
+async function close(feed: number): Promise<void> {
   const live = feeds.get(feed);
   if (!live) return;
   feeds.delete(feed);
@@ -188,7 +189,8 @@ function close(feed: number): void {
   sessions.delete(live.key);
   if (live.timer) clearTimeout(live.timer);
   live.stop();
-  void live.opened.write().catch(() => {}).finally(() => live.opened.fold.dispose());
+  await live.opened.write().catch(() => {});
+  await live.opened.fold.dispose();
 }
 
 /** A change is pushed once this turn of the event loop is done: a batch of record lines is one push. */

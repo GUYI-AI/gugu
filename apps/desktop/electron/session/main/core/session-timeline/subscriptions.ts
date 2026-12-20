@@ -202,6 +202,8 @@ export async function subscribe(
     if (channel !== sessionChangedChannel.name) return;
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
+    // Its timeline was closed under it (`closeEntry`): the next one is opened.
+    if (attached.entry.disposed) return follow();
     const next = changes?.providerSessionId;
     const { standIn, row } = attached.entry;
     const moved = standIn ? changes?.nativeRecordPath === true || recordReadable(input.conversationId)

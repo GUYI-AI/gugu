@@ -6,8 +6,10 @@ import type { FoldLane } from './fold-schedule';
 // until the test lets that finish too, so the test sees which folds are running at every point.
 const port = vi.hoisted(() => {
   const listeners: Array<(message: unknown) => void> = [];
-  return { onMessage: (listener: (message: unknown) => void) => { listeners.push(listener); return () => {}; },
-    onDisconnect: () => () => {}, emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), send: () => {} };
+  const sent: Array<Record<string, unknown>> = [];
+  return { onMessage: (listener: (message: unknown) => void) => { listeners.push(listener); return () => {}; }, sent,
+    onDisconnect: () => () => {}, emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)),
+    send: (reply: Record<string, unknown>) => { sent.push(reply); } };
 });
 const folds = vi.hoisted(() => [] as Array<{ session: string; request: FoldRequest; renamed: number; finish(): void; written(): void; writing: boolean }>);
 vi.mock('@gugu/session-wire/util/process-runtime', () => ({ resolveParentPort: () => port }));
@@ -108,5 +110,29 @@ describe('the fold process', () => {
     await settle();
     expect(live.renamed).toBe(0);
     expect(folds.filter((fold) => fold.session === 'acp')).toHaveLength(1);
+  });
+
+  // A restart removes the session's archive once its timeline is closed (`restartSession`): a fold still writing then
+  // would put the old run's checkpoint and turns back.
+  it('answers the close of a fold\'s last feed only once the fold wrote all it will', async () => {
+    port.emit('message', { id: ++id, open: { sessionId: 'closing', checkpoint: '/archive/closing.json', turns: '/archive/closing.turns',
+      journal: null, locator: { harness: 'claude', providerSessionId: 'closing', roots: [] } } });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    const { feed } = (port.sent.findLast((reply) => 'opened' in reply) as { opened: { feed: number } }).opened;
+
+    live.writing = false;
+    const closing = ++id;
+    port.emit('message', { id: closing, feed, close: true });
+    await settle();
+    expect(live.writing).toBe(true);
+    expect(port.sent.filter((reply) => reply.id === closing)).toEqual([]);
+    live.written();
+    await settle();
+    expect(port.sent.filter((reply) => reply.id === closing)).toEqual([{ id: closing, result: null }]);
   });
 });

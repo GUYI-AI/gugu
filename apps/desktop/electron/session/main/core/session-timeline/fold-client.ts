@@ -123,7 +123,6 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     return child;
   }
   const post = (message: FoldMessage) => {
-    if ('close' in message) feeds.delete(message.feed);
     const own = running;
     if (!own) return;
     void own.then((process) => process.send(message)).catch((error: unknown) => warn('sessionTimeline: fold process unreachable', { error: String(error) }));
@@ -155,7 +154,15 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       });
     });
   }
-  const link = { post, call: (feed: number, call: FeedCall) => ask((id) => ({ id, feed, call }), null) };
+  // A process that ended writes nothing more: its feed closes as it is (that exit failed the feed already).
+  const close = async (feed: number) => {
+    feeds.delete(feed);
+    if (!running) return;
+    await ask((id) => ({ id, feed, close: true }), null).catch((error: unknown) => {
+      if (!(error instanceof FoldProcessError)) throw error;
+    });
+  };
+  const link = { post, call: (feed: number, call: FeedCall) => ask((id) => ({ id, feed, call }), null), close };
   return {
     async fold(request, lane) {
       await ask((id) => ({ id, fold: request, lane }), request.sessionId);

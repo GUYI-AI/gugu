@@ -472,7 +472,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       const existing = settlements.get(itemId);
       return !!existing?.questions && !existing.resultRecorded && existing.state !== 'cancelled';
     },
-    dispose: () => {
+    dispose: async () => {
       timeline.disposed += 1;
     },
   };
