@@ -27,24 +27,29 @@ vi.unmock('lottie-web/build/player/lottie_light')
  * ⚠️ 但「第一次 tick 就撤掉」要那一 tick **落在本文件结束之前**:本文件的用例只要几十毫秒(CI 实测 76ms),
  * 跑完 jsdom 就拆了;tick 晚到(负载高时事件循环把它推后)就落在拆除之后,读 `document` 抛
  * ReferenceError,整片单测判红(GUYI-AI/gugu#106 的 CI)。所以这里记下那一条轮询,用例结尾等它真的撤掉。
+ *
+ * ⚠️ 记 setInterval 用直通的 vi.spyOn,❌ 别换成自己写的替身再去调真的 setInterval:file-start-reset.ts 按
+ *    「调 setInterval 的那一帧」判断计时器是谁的(穿过 vitest 的 spy 看)。替身挡在中间,这期间排的每个计时器
+ *    都算成本文件的,连 jsdom 驱动 requestAnimationFrame 的那个也算;下一个文件开头把它撤了,而真播放器的帧回调
+ *    还挂着,jsdom 就不再起新的计时器 —— 同一 worker 之后的 rAF 全都不跑(Q-0167:overlayOcclusion.test
+ *    在 gugu#6070 的 CI 里等了 1368 s)。
  */
 const readiness = vi.hoisted(() => {
   Object.defineProperty(document, 'readyState', { value: 'complete', configurable: true })
-  let checkReady: unknown
+  const intervals = vi.spyOn(globalThis, 'setInterval')
+  // The harness restores mocks inside the case; the calls recorded until then stay readable.
+  const checkReady = () => {
+    const at = intervals.mock.calls.findIndex(([handler]) => typeof handler === 'function' && handler.name === 'checkReady')
+    return at < 0 ? undefined : intervals.mock.results[at]?.value
+  }
   let markCleared = () => {}
   const cleared = new Promise<void>((resolve) => (markCleared = resolve))
-  const realSetInterval = globalThis.setInterval
   const realClearInterval = globalThis.clearInterval
-  vi.stubGlobal('setInterval', (handler: unknown, ...rest: unknown[]) => {
-    const handle = (realSetInterval as (...args: unknown[]) => unknown)(handler, ...rest)
-    if (typeof handler === 'function' && handler.name === 'checkReady') checkReady = handle
-    return handle
-  })
   vi.stubGlobal('clearInterval', (handle?: Parameters<typeof clearInterval>[0]) => {
-    if (checkReady !== undefined && handle === checkReady) markCleared()
+    if (handle !== undefined && handle === checkReady()) markCleared()
     realClearInterval(handle)
   })
-  return { cleared, found: () => checkReady !== undefined }
+  return { cleared, found: () => checkReady() !== undefined }
 })
 import { FullScreenLoader } from '../../../../apps/desktop/src/components/FullScreenLoader'
 import { awaitPending } from '../../../support/awaitFact'
@@ -107,5 +112,17 @@ describe('FullScreenLoader', () => {
       expect(document.querySelector('[data-gugu-boot]')).toBeNull()
       expect(harness.container.querySelector('[data-testid="loading-indicator-canvas"] svg')).not.toBeNull()
     } finally { harness.cleanup(); discardStartupMotion() }
+  })
+
+  // Q-0167: what the next file of this worker starts from. file-start-reset first cancels what this file scheduled;
+  // jsdom must still run an animation frame after that (❌ the real player's frame callback left waiting on a timer
+  // that was cancelled as this file's, and no frame ever again in the worker).
+  it('the next file in this worker still gets animation frames', async () => {
+    const worker = (globalThis as { __guguWorkerStart?: { pending: Set<() => void> } }).__guguWorkerStart!
+    for (const undo of worker.pending) undo()
+    worker.pending.clear()
+    const frame = new Promise<string>((resolve) => requestAnimationFrame(() => resolve('a frame')))
+    const none = new Promise<string>((resolve) => setTimeout(() => resolve('no frame within 2 s'), 2_000))
+    expect(await Promise.race([frame, none])).toBe('a frame')
   })
 })
