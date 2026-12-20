@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import { START_RETRIES } from '@gugu/core/local/session-life/step';
+import { displayStatus } from '@shared/core/sessions/session-life';
 import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
 import type { LegAdapter } from './session-life-adapter';
 import { SessionLife } from './session-life';
@@ -275,6 +276,9 @@ it('a person\'s stop on a failed start ends its retries, and nothing but the per
     r.send('first'); await r.owner.quiescent('s');
     await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
     expect(r.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
+    // It reads as the writer says once the stop settled its error (idle), not as the failure it was.
+    expect(displayStatus(r.owner.status('s'), 'idle')).toBe('idle');
+    expect(displayStatus(r.owner.status('s'), 'error')).toBe('error');
     r.send('delivered-after-stop'); await r.owner.quiescent('s');
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
     expect(starts).toBe(1);

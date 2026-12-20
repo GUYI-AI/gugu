@@ -929,7 +929,9 @@ export class SessionLife {
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
-    return { kind: entry.life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
+    const { life } = entry;
+    return { kind: life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
+      ...(life.kind === 'failed' && life.hold.reason === 'start-failed' && life.hold.awaitsPerson ? { awaitsPerson: true as const } : {}) };
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {

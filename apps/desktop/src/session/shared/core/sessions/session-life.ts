@@ -126,17 +126,18 @@ export function startPhase(view: LifeView | null): StartPhase | undefined {
 }
 
 /** What the agent status feed carries of a session's LifeView (the chat-page pill). */
-export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processExited'>;
+export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processExited' | 'awaitsPerson'>;
 
 /**
  * The one composition of a session-life session's status (session_get, session_peers, the pill): its lifecycle answers
- * first (archived, starting, failed), otherwise the activity the status writer recorded.
+ * first (archived, starting, failed), otherwise the activity the status writer recorded. A failure that waits for its
+ * person is what the writer says of it: an error until the person stops it, then stopped (idle).
  */
-export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
+export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes' | 'awaitsPerson'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
   switch (life.kind) {
     case 'archived': return 'archived';
     case 'starting': return 'starting';
-    case 'failed': return 'error';
+    case 'failed': return life.awaitsPerson && activity === 'idle' ? 'idle' : 'error';
     // Only the lifecycle owner's observed exit overrides activity. Silence, pending inputs and an
     // unstarted session (including an older host without this fact) are not evidence of an exit.
     // A recorded failure stays: the exit ended the process, not the failure the person has to see.
