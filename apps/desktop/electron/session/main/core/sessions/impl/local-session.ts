@@ -329,7 +329,7 @@ export class LocalSessionProvider implements SessionProvider {
   private readonly startsInFlight = new Map<string, Promise<void>>();
 
   private startSessionInternal(
-    session: Session,
+    session: LifecycleSession,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,

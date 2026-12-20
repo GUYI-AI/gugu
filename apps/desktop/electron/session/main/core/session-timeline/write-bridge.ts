@@ -8,7 +8,7 @@ import { sendMessage } from '@main/core/sessions/sendMessage';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { makeRoomForInsert } from './conversation-queue';
 import { nativePersonalInputContext } from '@main/core/sessions/native-publication-host';
-import type { LifecycleSession, Session } from '@shared/core/sessions/sessions';
+import type { LifecycleSession } from '@shared/core/sessions/sessions';
 import {
   remoteSettlementGap,
   type QuestionAnswer,

@@ -21,7 +21,7 @@ import { createSessionpagePlatformHooks } from '../../../../sessionpage/sessionp
 import * as platform from '../../../../sessionpage/sessionpage-platform-model';
 import { hydrateSession } from './hydrateSession';
 import { resolveAgentSessionCommandArgs } from './resolve-agent-session-command';
-import { mapSessionRowToSession } from './utils';
+import { mapSessionRowToLifecycle } from './utils';
 import { SessionLife } from './session-life';
 import { lifeStore } from './session-pending';
 import { forgetSessionProcess, recordSessionProcess } from './session-process';
@@ -208,7 +208,7 @@ it.for([
   if (providerId === 'pi') {
     expect(fixture.sqlite.prepare("SELECT provider_session_id FROM sessions WHERE id='s'").get())
       .toEqual({ provider_session_id: needsConsent ? 's' : first });
-    const session = mapSessionRowToSession(fixture.db.select().from(sessions).get()!);
+    const session = mapSessionRowToLifecycle(fixture.db.select().from(sessions).get()!);
     expect(resolveAgentSessionCommandArgs(session, true)).toEqual({ cliSessionId: needsConsent ? 's' : first, isResuming: !needsConsent });
     if (scenario !== 'pi-missing') expect(await readFile(first, 'utf8')).toBe(source);
     expect(await readFile(later, 'utf8')).toBe(record('second', 'UNKNOWN'));
