@@ -168,6 +168,30 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     await expect(host.tickOnce()).resolves.toEqual({ skipped: true })
   })
 
+  // Q-0166: the product's own relaunch after the first sign-in stops this host while its first tick is still registering
+  // the device. The stop reads the owner and the device once that tick has landed, so the device is marked offline;
+  // ❌ "no device published", with this instance's row left behind keeping the next process from saying offline.
+  test('a stop that comes while the first tick registers the device still marks the device offline', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-stop-registering-')
+    const client = newClient()
+    const resolving = Promise.withResolvers<void>()
+    const registered = Promise.withResolvers<void>()
+    const resolve = resolverFor(env, client)
+    const warn = vi.fn()
+    const { host } = startedHost(env, client, {
+      resolveDeviceId: async (input) => { resolving.resolve(); await registered.promise; return resolve(input) },
+      warn,
+    })
+    host.start()
+    await resolving.promise
+    const stopping = host.stop()
+    registered.resolve()
+    await stopping
+
+    expect(client.offlineUpdates.map(({ deviceId }) => deviceId)).toEqual([DEVICE_ID])
+    expect(warned(warn, 'offline on stop')).toBe(0)
+  })
+
   test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
     const env = await isolatedGuguEnv('gugu-runtime-owner-quiesce-')
     const client = newClient()
