@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
-export { events, tapMainEvents } from '../lib/events';
+export { events } from '../lib/events';
 export { log } from '../lib/logger';
 export { currentAccountAccessToken, forgetAccountFile, publishAccountFile, resolveAccountFile, uploadAccountKeptFile } from './apps/account-token';
 export { sessionHostLocale } from './host-locale';

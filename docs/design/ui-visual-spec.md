@@ -1220,7 +1220,7 @@ radix 边界的变异自测是**双向**的——只验一个方向会造出一�
 | 变异 | 结果 |
 |---|---|
 | 目录**外**（`acp-chat-panel.tsx`）加 `import { Slot } from 'radix-ui'` | `pnpm lint` rc=1，红 @ `12:1` |
-| 目录**内**（`tooltip-icon-button.tsx`）加同一行 | 无 radix 违规（例外成立） |
+| 目录**内**（`tooltip-icon-button.tsx`，该文件已于 #6049 删除；重做时换目录内任一现存文件）加同一行 | 无 radix 违规（例外成立） |
 | ↑ 的阳性对照：同一次 eslint run 同时报出临时塞进去的 `unusedProbe` | 证明 eslint 确实读了这个文件，那条「绿」不是因为文件被忽略 |
 | 还原 | `pnpm lint` rc=0 |
 
