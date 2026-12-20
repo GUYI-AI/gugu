@@ -1,3 +1,4 @@
+import { insertTurn } from '@gugu/session-core/session-record/inserts'
 import { createChatContext } from '@session-chat/chat-context'
 import { createChatView } from '@session-chat/chat-view'
 import { DEFAULT_THEME } from '@session-chat/core/theme'
@@ -303,6 +304,30 @@ describe('session start with a first message', () => {
       })
     }
   )
+
+  it('shows one untimed header for the host insert on each retry until its turn opens', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
+    const input = { id: 'first', text: FIRST, sentAt: Date.now() - 45_000 }
+    for (const failure of ['first attempt', 'second attempt']) {
+      state.session.setTurnStarting('starting:engine')
+      state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'receiving' } })])
+      await until('the host delivery names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada…'))
+      expect(header(host)?.textContent).not.toMatch(/\d+s/)
+      expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
+      state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'failed', failure, resendable: true } })])
+      await until('the attempt fails without a work timer', () => !header(host) && !!host.querySelector('[data-send-state="failed"]'))
+      state.session.setTurnStarting(null)
+    }
+    state.session.setTurnStarting('starting')
+    state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'receiving' } })])
+    await until('retry starts sending again', () => !!header(host)?.textContent?.includes('Sending to Ada…'))
+    state.transcript.history.seed([])
+    state.transcript.activeTurn.set({ id: 'run', seq: 0, initiator: 'user', startedAt: input.sentAt, openedAt: Date.now(),
+      items: [{ kind: 'message', role: 'user', id: input.id, seq: 0, text: input.text }] })
+    await until('only work is timed', () => !!header(host)?.textContent?.includes('Working for 0s'))
+    expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
+    expect(host.querySelectorAll('[data-slot="turn-process"]')).toHaveLength(1)
+  })
 
   it('a queued first message stays untimed through startup and a history seed', async () => {
     const { state, host } = mount('double', { agentConversation: true })

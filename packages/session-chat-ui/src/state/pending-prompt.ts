@@ -104,6 +104,17 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
     ? [...turn.items, ...items] : [...items, ...turn.items] };
 }
 
+/**
+ * A page opened during startup or retry may have no sender copy at all. The host already drew its
+ * insert in history. While it is being received, only the untimed header belongs in the live tier.
+ */
+export function startingInsert(turn: TranscriptTurn | undefined): TranscriptTurn | null {
+  const item = turn?.items[0];
+  if (!turn || item?.kind !== 'message' || turn.id !== insertTurnId(item.id)) return null;
+  const delivery = item._meta?.[DELIVERY_META] as InsertDelivery | undefined;
+  return delivery?.state === 'receiving' ? { ...turn, items: [], sending: true } : null;
+}
+
 /** Empty previous process headers must collapse when the pending row first becomes visible, not at native echo. */
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
