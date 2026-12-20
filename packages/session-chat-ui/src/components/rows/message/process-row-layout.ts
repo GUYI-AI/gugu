@@ -7,7 +7,9 @@ import { readableLabel, rowTranslator } from '../readable-label';
 type Process = NonNullable<ChatMessage['conversationProcess']>;
 
 export function processSummary(process: Process, translate: ReturnType<typeof rowTranslator>, now: number, agent?: string | null) {
-  const label = turnProcessLabel(process, now, translate, agent);
+  // An undated historical reply keeps the disclosure icon and any known steps.
+  const label = process.live || (Number.isFinite(process.startedAt) && Number.isFinite(process.endedAt))
+    ? turnProcessLabel(process, now, translate, agent) : null;
   const steps = process.steps ? translate(process.steps === 1 ? 'transcript.processStepsOne' : 'transcript.processSteps', { count: process.steps }) : null;
   return [label, steps].filter(Boolean).join(translate('metadata.separator'));
 }
@@ -17,7 +19,7 @@ export function processButtonLayout(process: Process, ctx: MeasureCtx) {
   const sample = (process.startedAt ?? 0) + (process.idleMs ?? 0) + 999 * 3600000 + 59 * 60000;
   const summary = processSummary(process, rowTranslator(ctx), sample, ctx.commands?.conversationAgentName?.());
   const label = readableLabel(summary, ctx, ctx.width - 40, 12, 22, 400, true);
-  return { width: Math.min(ctx.width, label.width + 40), height: label.height };
+  return { width: Math.min(ctx.width, label.width + 40), height: Math.max(22, label.height) };
 }
 
 export function backgroundPillLayout(ownerId: string, ctx: MeasureCtx) {

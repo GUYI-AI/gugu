@@ -34,7 +34,7 @@ export function ConversationProcess(props: {
   });
   const summary = () => processSummary(props.process, translate, now(), commands().conversationAgentName?.());
   const notice = () => commands().conversationProcessNotice?.(props.process.id);
-  const label = () => notice()?.text ?? summary();
+  const label = () => notice()?.text ?? (summary() || translate('transcript.thinkingAndExecution'));
   const title = () => props.process.starting ? startPhaseLabel(props.process.starting, translate) : label();
   const collapsible = () => props.collapsible !== false && !props.process.empty;
   const layout = () => processButtonLayout(props.process, props.measureCtx());

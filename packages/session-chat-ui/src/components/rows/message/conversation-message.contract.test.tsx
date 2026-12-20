@@ -413,7 +413,7 @@ describe('agent-centered conversation bubbles', () => {
     const view = await mount({ kind: 'message', id: 'historical', role: 'assistant', text: '你好', conversationProcess: { id: 'old:process' } });
     try {
       const button = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
-      expect(button.textContent).toBe('Process›');
+      expect(button.textContent).toBe('›');
       expect(button.querySelector('svg')).not.toBeNull();
     } finally { view.dispose(); }
   });
