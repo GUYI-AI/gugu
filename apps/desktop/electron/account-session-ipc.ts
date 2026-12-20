@@ -9,6 +9,7 @@ import type { IdentityMigrationPause } from './account-identity-migration-pause'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 import { createLogger } from './lib/logger'
 import { loadCustomModels } from './sessionpage/host-api/platform-models'
+import type { PageSignIns } from './account-process/page-sign-ins'
 
 /** What the handlers use from main.ts. Sign-in and window state change after registration: those are read at call time. */
 interface AccountSessionIpcDeps {
@@ -20,7 +21,9 @@ interface AccountSessionIpcDeps {
     clear(reason: unknown): Promise<unknown>
   }
   /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
-  accountProcesses: { leave(next: null): Promise<void> } | null
+  accountProcesses: { leave(next: null): Promise<void>; pageSignIn(accountId: string): Promise<{ accessToken: string; refreshToken: string }> } | null
+  /** With accounts in their own processes: every signed-in account's page sign-in, kept for a switch. */
+  pageSignIns: PageSignIns | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
   getLocalDeviceSelfSnapshot: () => Promise<unknown>
 }
@@ -44,7 +47,11 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     const document = deps.state.mainRendererDocument
-    const written = await deps.humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
+    const mirror = session as Parameters<typeof writeHumanAuthSession>[0]
+    const written = await deps.humanAuthSessionIpc.write(mirror)
+    // Kept for a switch back to this account (page-sign-ins.ts), each renewal too: after the write, so only a sign-in
+    // the window took is kept.
+    deps.pageSignIns?.keep({ accountId: mirror.user_id, email: mirror.email ?? null, accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
     await deps.identityMigrationPause.reconnected(deps.accountId(), document)
     return written
   })
@@ -52,6 +59,8 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   const clear = async (reason: unknown) => {
     const leaving = deps.accountId()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
+    // Signed out or lost: no switch brings it back.
+    if (leaving) deps.pageSignIns?.forget(leaving)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
     if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
@@ -73,6 +82,25 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
       createLogger('auth/sign-out').error({ error: String(error) }, 'Signed out; the window\'s sign-in mirror is still to be removed')
       return { cleanupFailed: String(error) }
     })
+  })
+  // The accounts signed in here, and one's page sign-in for a switch to it (sessionCoordinator.switchAccount).
+  ipcMain.handle('page-sign-ins:list', async (event) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    return deps.pageSignIns?.list() ?? []
+  })
+  ipcMain.handle('page-sign-ins:open', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account to open is not given')
+    const signIn = deps.pageSignIns?.open(accountId)
+    return signIn ? { access_token: signIn.accessToken, refresh_token: signIn.refreshToken } : null
+  })
+  // The kept one no longer renews (design §2): the account's process, signed in on its own, grants the page a new one.
+  ipcMain.handle('page-sign-ins:renew', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account to sign in is not given')
+    if (!deps.accountProcesses) throw new Error('Accounts run in this window: no process grants a sign-in')
+    const fresh = await deps.accountProcesses.pageSignIn(accountId)
+    return { access_token: fresh.accessToken, refresh_token: fresh.refreshToken }
   })
   // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
   ipcMain.on('device-runtime:scheduled-tasks-changed', () => {

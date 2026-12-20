@@ -4,7 +4,16 @@ import type { RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
-import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
+import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses, type Seal } from './account-processes'
+
+/** What the window keeps per account (account keys, page sign-ins) is sealed by the system keychain, as the app's own
+ * secrets are (encrypted-app-secrets-store.ts): Linux's plain-text backend is no keychain. */
+export const keychainSeal: Seal = {
+  available: () => safeStorage.isEncryptionAvailable()
+    && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+  encrypt: (plain) => safeStorage.encryptString(plain),
+  decrypt: (sealed) => safeStorage.decryptString(sealed),
+}
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
 
@@ -126,6 +135,8 @@ export function createAccountProcessHost(
     localSocket(deviceId: string): string | null {
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
+    /** A fresh sign-in for the window's page of `accountId`, from its process (page-sign-ins.ts, design §2). */
+    pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
     stopAll: () => {
       stopComingUp()
       return processes.stopAll()
@@ -187,13 +198,7 @@ export function createDesktopAccountProcessHost(options: {
     distDir: __dirname,
     execPath: process.execPath,
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
-    seal: {
-      // As the app's own secrets (encrypted-app-secrets-store.ts): Linux's plain-text backend is no keychain.
-      available: () => safeStorage.isEncryptionAvailable()
-        && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
-      encrypt: (plain) => safeStorage.encryptString(plain),
-      decrypt: (sealed) => safeStorage.decryptString(sealed),
-    },
+    seal: keychainSeal,
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
     makeDirectory: (accountId) => { makeAccountDirectory(app.getPath('userData'), accountId) },
     deviceReported: () => {

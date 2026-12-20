@@ -17,7 +17,7 @@ describe('the desktop account process control channel', () => {
   it('stops through the process stop when the window closes the channel', async () => {
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines(), stop)
+    await followDesktopControl(lines(), stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {})
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
@@ -91,10 +91,24 @@ describe('the desktop account process control channel', () => {
     expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n', '{"event":"device","deviceId":"device-a"}\n'])
   })
 
-  it('refuses any command: a sign-out is no command of a running process', async () => {
+  it('refuses any other command: a sign-out is no command of a running process', async () => {
     const stop = vi.fn()
-    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop)).rejects.toThrow('unknown command sign-out')
+    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {}))
+      .rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  // Design §2: the window's page of this account no longer renews its kept sign-in; this process grants a fresh one.
+  it('answers a page sign-in on the report channel by its id, a failure as its error', async () => {
+    const written: string[] = []
+    let calls = 0
+    const pageSignIn = async () => { calls += 1; if (calls === 2) throw new Error('grant refused'); return { accessToken: 'fresh-access', refreshToken: 'fresh-refresh' } }
+    await followDesktopControl(lines('{"op":"page-sign-in","id":"one"}', '{"op":"page-sign-in","id":"two"}'), vi.fn(), pageSignIn, line => { written.push(line) })
+    await vi.waitFor(() => expect(written).toHaveLength(2))
+    expect(written.map(line => JSON.parse(line))).toEqual([
+      { event: 'page-sign-in', id: 'one', accessToken: 'fresh-access', refreshToken: 'fresh-refresh' },
+      { event: 'page-sign-in', id: 'two', error: 'grant refused' },
+    ])
   })
 
   // The window reads nothing in the account's directory (design §15.1): the process says when it needs a grant.

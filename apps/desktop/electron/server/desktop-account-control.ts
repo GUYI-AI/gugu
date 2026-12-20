@@ -6,14 +6,24 @@ import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path
 import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
- * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
- * line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the process's
- * own stop (account-stop.ts), never a signal to itself.
+ * The desktop account process's control channel after its first line (and its grant). One command:
+ * `{ op: 'page-sign-in', id }` — a fresh sign-in for the window's page of this account (`pageSignIn`, design §2),
+ * answered on the report channel as `{ event: 'page-sign-in', id, accessToken, refreshToken }` or `{ …, id, error }`.
+ * Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
+ * process's own stop (account-stop.ts), never a signal to itself.
  */
-export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void): Promise<void> {
-  const next = await lines.next()
-  if (!next.done) throw new Error(`desktop-account: unknown command ${String((JSON.parse(next.value) as { op?: unknown }).op)}`)
-  stop()
+export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void,
+  pageSignIn: () => Promise<{ accessToken: string; refreshToken: string }>, write: (line: string) => void): Promise<void> {
+  for (;;) {
+    const next = await lines.next()
+    if (next.done) return stop()
+    const command = JSON.parse(next.value) as { op?: unknown; id?: unknown }
+    if (command.op !== 'page-sign-in' || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
+    const id = command.id
+    void pageSignIn().then(
+      ({ accessToken, refreshToken }) => write(`${JSON.stringify({ event: 'page-sign-in', id, accessToken, refreshToken })}\n`),
+      (error: unknown) => write(`${JSON.stringify({ event: 'page-sign-in', id, error: error instanceof Error ? error.message : String(error) })}\n`))
+  }
 }
 
 /**

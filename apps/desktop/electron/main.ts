@@ -68,7 +68,9 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
-import { createDesktopAccountProcessHost } from './account-process/account-process-host'
+import { createDesktopAccountProcessHost, keychainSeal } from './account-process/account-process-host'
+import { createPageSignIns } from './account-process/page-sign-ins'
+import { serveAccountAuth } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -476,6 +478,7 @@ const projectionDeviceRuntime = createDesktopProjectionHost({
 if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
+  serveAccountAuth(readAuth)
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are built: each signed-in account's sessions in a
@@ -505,6 +508,8 @@ const accountProcessHost = createDesktopAccountProcessHost({
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
 ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
+// Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
+const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'), keychainSeal)
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
@@ -928,6 +933,7 @@ registerAccountSessionIpcHandlers({
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,
+  pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
 })
