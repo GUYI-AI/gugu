@@ -30,6 +30,10 @@ import type { AppModalPage } from './app-modal';
 export const INSTALLED_NOT_SHOWN_NOTE =
   'It is installed; the gugu window has not confirmed it yet (it may be busy), so the App shows there in a moment or after a reload.';
 
+// A chat archive contains the App files only. The receiving card compares versions, not archive digests.
+export const APP_CARD_OPEN_NOTE =
+  'For the same App ID at the same or a newer version, Open launches the installed copy. A card cannot transfer or switch a local fork.';
+
 export interface AppHostActionOrigin {
   extensionId: string;
   /** null: a slot in no session (a group's side panel) — only what a page says about itself comes from one. */

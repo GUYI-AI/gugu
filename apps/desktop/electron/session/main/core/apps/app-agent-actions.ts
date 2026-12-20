@@ -26,11 +26,11 @@ import { appsService } from '@main/core/apps/apps-root';
 import { installPlan } from './install-plan';
 import { appDiagnostics } from './app-diagnostics';
 import { windowNoteOf, requestAppInstallConsent } from './app-bridge-relay';
-import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
+import { APP_CARD_OPEN_NOTE, type AppInstallConsentRequest, type AppInstallConsentResult } from '@shared/extensions/host-actions';
 import { installAppFromAttachment } from './app-attachment-install';
 import { dropReceivedPackage, readReceivedPackage, receivePackagePart } from './received-packages';
 import { installAppFromMarket } from './app-market-install';
-import { createAppFork, prepareForkVariant } from './app-forks';
+import { createAppFork, forkOfDirectory, prepareForkVariant } from './app-forks';
 import { appVariants, removeAppVariant, prepareVariant, switchAppVariant } from './app-variants';
 import { installPrepared, notGivenNoteOf } from './install-prepared';
 import { readAppSkills, sessionHostLocale } from '../session-extension-services';
@@ -751,6 +751,7 @@ function describeAppCreation(
 
 async function packAppForAgent(action: AppAgentActionOf<'pack'>, dependencies: AppAgentActionDependencies): Promise<unknown> {
   const sourceDir = await agentFolder('source_dir', action.source_dir, dependencies.callerWorkspaceRoot);
+  const fork = await forkOfDirectory(sourceDir);
   const { bytes, sha256, manifest } = await packAppArchive(appsService(), sourceDir);
   const fileName = `${manifest.id}-${manifest.version}${APP_ARCHIVE_SUFFIX}`;
   // F12 (L6 S6) output_path is optional: by default next to the bundle folder, a short path the agent copies into
@@ -772,7 +773,10 @@ async function packAppForAgent(action: AppAgentActionOf<'pack'>, dependencies: A
     sha256,
     id: manifest.id,
     version: manifest.version,
-    next: 'Send file_path with message_send; the chat shows it as an App card the people there can install.',
+    ...(fork ? { local_fork: fork.name } : {}),
+    next: fork
+      ? `Local fork ${fork.name}. ${APP_CARD_OPEN_NOTE} To try the fork on another device, apply the edits to a fork there and install its source_dir there.`
+      : `Send file_path with message_send to share the App card. ${APP_CARD_OPEN_NOTE}`,
   };
 }
 
@@ -868,7 +872,10 @@ async function installAppFolderPackageForAgent(action: AppAgentActionOf<'install
 }
 
 async function packInstalledAppForAgent(action: AppAgentActionOf<'pack_installed'>): Promise<unknown> {
-  return cardFile(await packInstalledApp(appsService(), action.id));
+  const service = appsService();
+  const packed = await cardFile(await packInstalledApp(service, action.id));
+  const active = service.variants(action.id).active;
+  return active === 'upstream' ? packed : { ...packed, local_fork: active };
 }
 
 /**

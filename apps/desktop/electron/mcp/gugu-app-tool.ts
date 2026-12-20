@@ -46,7 +46,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'app_pack',
-    description: 'Only for sharing an App with other people: pack a bundle directory into a .guguext file; it must pass the same checks app_install runs. With chat_id it also goes into that chat as an App card the people there install from, in the same call; without, send the returned file_path with message_send. Installing and testing your own App never needs it — app_install takes the folder, and puts it on your owner\'s computer.',
+    description: 'Pack a validated .guguext for sharing. With chat_id send its card, otherwise share file_path with message_send. Same ID and version opens the installed copy. Cards do not transfer forks. To try a local fork use app_install with its source_dir on that device.',
     schema: z.object(APP_PACK_ARGS).strict(),
     action: 'pack',
   },

@@ -43,7 +43,7 @@ Exactly one of `source_dir`, `file`, `market` and `app`.
 
 `device` (`device:<id>`, with `source_dir` or `file`): on another of the person's computers, without a card.
 
-- Installing again from the same folder replaces the App. Raise `version` when others have it.
+- Installing again from the same folder replaces the App. For an update to your own published App, raise `version`. A local fork keeps its upstream version.
 - New permissions are the person's to agree to (`apps/publish`): `asked: true` in the answer says they did.
 - Never change the installed copy. Change the folder, and install.
 - Switching an App on or off is the person's, on its page.
@@ -62,7 +62,7 @@ Only to give an App away without installing it: `app_pack` writes a `.guguext`, 
 - `chat_id`: A chat you are in: the packed App is sent there as an App card, and the answer carries its message_id.
 <!-- /table -->
 
-Someone in the chat installs it from the card. An App that should be found by everyone: `apps/publish/market`.
+The card offers installation on a device without the App. If that device has the same ID at the same or a newer version, **Open** launches its installed copy, even when the package has different contents. A card does not transfer a fork. See `apps/publish/fork` for trying one on another computer and `apps/publish/market` for publishing.
 
 ## Common mistakes
 

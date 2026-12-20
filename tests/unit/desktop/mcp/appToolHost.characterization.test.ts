@@ -72,6 +72,30 @@ describe('host-side App actions', () => {
     expect(chat.approval).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])('reports what Open does without bumping a fork or claiming a device install (existing card: %s)', async alreadyThere => {
+    const action = { action: 'pack', chat_id: 'room', source_dir: '/fixture/fork' }
+    const packed = { file_path: '/fixture/a.guguext', file_name: 'github-pr-0.4.1.guguext', version: '0.4.1', local_fork: 'inbox', sha256: 'edited' }
+    const run = vi.fn(async (_input: unknown) => packed)
+    chat.sendCard.mockResolvedValue({ alreadyThere, differs: alreadyThere, messageId: 'card' })
+    const answer = await runAppAction(action, context, run, undefined) as { next: string }
+    expect(run).toHaveBeenCalledOnce()
+    expect(chat.sendCard).toHaveBeenCalledOnce()
+    expect(answer.next).toMatch(/Open.*installed.*fork/i)
+    expect(answer.next).not.toContain('already put it')
+    if (alreadyThere) expect(answer.next).toContain('nothing new was sent')
+  })
+
+  it('preserves the same-version warning when installing and sharing a fork', async () => {
+    const action = { action: 'install', chat_id: 'room', source_dir: '/fixture/fork' }
+    const run = vi.fn(async (input: unknown) => (input as { action: string }).action === 'install'
+      ? { installed: true, id: 'github-pr', next: 'Installed here.' }
+      : { file_path: '/fixture/a.guguext', file_name: 'github-pr-0.4.1.guguext', local_fork: 'inbox', sha256: 'edited' })
+    chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'card' })
+    const answer = await runAppAction(action, context, run, undefined) as { next: string }
+    expect(answer.next).toContain('Installed here.')
+    expect(answer.next).toMatch(/Open.*installed.*fork/i)
+  })
+
   it('bumps and repacks once when the chat already has different bytes for this version', async () => {
     const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }
     const original = { file_path: '/fixture/app-1.guguext', file_name: 'app-1.guguext', sha256: 'old' }

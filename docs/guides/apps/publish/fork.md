@@ -31,6 +31,13 @@ change it, then `app_install`:
 
 It is the same App: one of its versions runs at a time, and the data, the chats and the permissions are shared. Never clear, replace or convert the data so that your code works.
 
+## Trying a fork on another computer
+
+The fork belongs to the computer where you created it. A successful install on a server does not switch the desktop App.
+A `.guguext` contains the App files only. With the same App ID and version on the receiving computer, **Open** launches the installed copy even when the files differ.
+
+To try the fork on a different computer, create a fork of the same release there, apply the edits and use `app_install` with that local `source_dir`. Check the active variant on that computer. Keep the original ID and version. Do not uninstall the original or raise the version to force an update.
+
 ## Switching
 
 `app_install { market: "<App id>", variant: "<name>" }`, or `variant: "upstream"` for the original. The person can do it on the App's page. Nothing is copied.
