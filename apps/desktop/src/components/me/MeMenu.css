@@ -47,3 +47,17 @@
 /* No title line above the App icons (shuxue 12-18), and the first icon's tile starts on the rows' icon column: the rows'
    12px inset, less the 9px a 40px item (.gg-sidebar-item) leaves on each side of its 22px icon. */
 .gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 3px; }
+
+/* @@@me-spaces - the accounts signed in on this computer: a 28px mark in the icon column, title and its one line. */
+.gg-me-space > :first-child { width: 28px; height: 28px; flex-basis: 28px; }
+.gg-me-space-label { display: flex; flex-direction: column; min-width: 0; text-align: start; }
+.gg-me-space-personal {
+  display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center;
+  border-radius: 50%; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--muted-fg);
+}
+.gg-me-space-check { flex: none; margin-inline-start: auto; color: var(--live); }
+.gg-me-space[data-signed-out] { opacity: 0.55; }
+.gg-me-space[aria-current] { cursor: default; }
+/* Signing a personal account in again: the sign-in page over the window, the account shown stays signed in under it. */
+.gg-me-sign-in-again { position: fixed; inset: 0; z-index: var(--z-modal); overflow: auto; background: var(--bg); }
+.gg-me-sign-in-again-close { position: absolute; inset-block-start: var(--spacing-lg); inset-inline-end: var(--spacing-lg); z-index: 1; }

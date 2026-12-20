@@ -21,12 +21,12 @@ import { readRegionalInvitation } from './invitation-region'
 import { teamInvitation } from './invitation'
 import '@/pages/login/login.css'
 
-export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneSignInBrand }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null; phoneSignInBrand?: ReactNode }) {
+export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneSignInBrand, initialMode = 'sign_in' }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null; phoneSignInBrand?: ReactNode; initialMode?: 'sign_in' | 'create' }) {
   const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
   const { t: tMain } = useTranslation('main')
   const invitationToken = invitationLink?.token
   const verifiedLink = useRef<TeamInvitationLink | null>(null)
-  const [mode, setMode] = useState<'sign_in' | 'create'>('sign_in'), [step, setStep] = useState<'email' | 'otp' | 'choice'>('email')
+  const [mode, setMode] = useState<'sign_in' | 'create'>(initialMode), [step, setStep] = useState<'email' | 'otp' | 'choice'>('email')
   const [email, setEmail] = useState(''), [name, setName] = useState(''), [code, setCode] = useState('')
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [choices, setChoices] = useState<TeamChoice[]>([])
   const [googlePending, setGooglePending] = useState(false)

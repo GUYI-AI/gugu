@@ -1,6 +1,7 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
+import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
 import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
 
@@ -133,7 +134,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     : undefined,
   // The accounts signed in here, and one's sign-in for a switch to it (account-process/page-sign-ins.ts).
   listPageSignIns: accountProcessModeOn()
-    ? (): Promise<{ accountId: string; email: string | null }[]> => ipcRenderer.invoke('page-sign-ins:list')
+    ? (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list')
+    : undefined,
+  describePageSignIn: accountProcessModeOn()
+    ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
     : undefined,
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)

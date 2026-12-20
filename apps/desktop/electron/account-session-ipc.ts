@@ -9,7 +9,7 @@ import type { IdentityMigrationPause } from './account-identity-migration-pause'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 import { createLogger } from './lib/logger'
 import { loadCustomModels } from './sessionpage/host-api/platform-models'
-import type { PageSignIns } from './account-process/page-sign-ins'
+import { readPageSpace, type PageSignIns } from './account-process/page-sign-ins'
 
 /** What the handlers use from main.ts. Sign-in and window state change after registration: those are read at call time. */
 interface AccountSessionIpcDeps {
@@ -87,6 +87,12 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   ipcMain.handle('page-sign-ins:list', async (event) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     return deps.pageSignIns?.list() ?? []
+  })
+  // The page says what the account it shows is: the switcher's row for it while another is shown.
+  ipcMain.handle('page-sign-ins:describe', async (event, accountId: unknown, space: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account to describe is not given')
+    deps.pageSignIns?.describe(accountId, readPageSpace(space))
   })
   ipcMain.handle('page-sign-ins:open', async (event, accountId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')

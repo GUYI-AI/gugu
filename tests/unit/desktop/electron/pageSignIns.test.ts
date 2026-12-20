@@ -74,6 +74,28 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(await call('page-sign-ins:open', '00000000-0000-0000-0000-000000000000')).toBeNull()
   })
 
+  it('lists what each page said its account is (the switcher\'s rows), and forgets that with the sign-in', async () => {
+    let shown: string | null = A
+    const { call } = await register(() => shown)
+    await call('human-auth-session:write', mirror(A, 1))
+    await call('page-sign-ins:describe', A, { kind: 'personal', name: null })
+    shown = B
+    await call('human-auth-session:write', mirror(B, 1))
+    expect(await call('page-sign-ins:list')).toEqual(expect.arrayContaining([
+      { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null } },
+      { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null },
+    ]))
+    await call('page-sign-ins:describe', B, { kind: 'team', name: '明川研究院' })
+    await expect(call('page-sign-ins:describe', B, { kind: 'company', name: 'x' })).rejects.toThrow()
+    // An account with no sign-in kept here is not described: nothing to show a row for.
+    await call('page-sign-ins:describe', '00000000-0000-0000-0000-000000000000', { kind: 'personal', name: null })
+    const listed = await call('page-sign-ins:list') as { accountId: string; space: unknown }[]
+    expect(listed.find(entry => entry.accountId === B)?.space).toEqual({ kind: 'team', name: '明川研究院' })
+    expect(listed).toHaveLength(2)
+    await call('human-auth-session:clear', 'signed-out')
+    expect(fs.readdirSync(path.join(userData, 'page-sign-ins')).filter(name => name.startsWith(B))).toEqual([])
+  })
+
   it('answers only this computer\'s own window, and keeps nothing without a keychain', async () => {
     const { call } = await register(() => A)
     await expect(handlers.get('page-sign-ins:open')!({ sender: {}, senderFrame: {} }, A)).rejects.toThrow()

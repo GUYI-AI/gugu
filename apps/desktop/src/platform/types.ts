@@ -242,7 +242,9 @@ export interface AppPlatform {
    */
   commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
   /** Accounts in their own processes: every account signed in on this computer, the one shown included. */
-  listPageSignIns?: () => Promise<{ accountId: string; email: string | null }[]>
+  listPageSignIns?: () => Promise<import('../../shared/account-process-mode').ListedPageSignIn[]>
+  /** Accounts in their own processes: the page says what the account it shows is (the switcher's row for it). */
+  describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
   /** Accounts in their own processes: the sign-in the window keeps for that account, for a switch to it; null when it has none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
   /** Accounts in their own processes: a fresh sign-in for that account's page, granted by its process (it no longer renews the kept one). */
