@@ -280,11 +280,14 @@ it.each(['dialogue', 'report'] as const)('keeps dual-mode %s playing through noi
     expect(stop).toHaveBeenCalledOnce()
     expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: kind === 'report' ? 'cancel-report' : 'cancel-response' }))
     if (kind === 'report') {
-      expect(reports.needsReport).toBe(true)
+      expect(reports.needsReport).toBe(false)
       expect(reports.waitingForSpeechEnd).toBe(true)
       call['handleRealtimeEvent']({ type: 'speech-end' })
       expect(reports.waitingForSpeechEnd).toBe(false)
-      expect(reports.nextDelivery(call['userTurn'])).toMatchObject({ report: { id: 'task', output: '完成' } })
+      expect(reports.nextDelivery(call['userTurn'])).toBeUndefined()
+      call['handleRealtimeEvent']({ type: 'tool', name: 'report_task', callId: 'lookup', args: {} })
+      expect(command).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'result', output: expect.stringContaining('完成') }))
+      expect(reports.active).toBe(false)
     }
   } finally {
     call.close()

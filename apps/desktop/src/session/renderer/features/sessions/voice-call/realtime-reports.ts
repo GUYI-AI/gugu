@@ -94,7 +94,9 @@ export class RealtimeReports {
     return true
   }
 
-  interrupt(): void {
+  interrupt(reason: 'retry' | 'barge-in' = 'retry'): void {
+    // Keep the result available for report_task, but don't restart narration over the next answer.
+    if (reason === 'barge-in' && this.attempt && this.hasReportAudio) this.remove(this.attempt.report)
     this.attempt = undefined
   }
 }

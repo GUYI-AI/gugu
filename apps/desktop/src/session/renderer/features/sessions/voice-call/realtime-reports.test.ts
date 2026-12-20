@@ -3,7 +3,7 @@ import { RealtimeReports } from './realtime-reports'
 
 const task = { id: 'one', task: '检查门锁', output: '验收码白色鲸鱼' }
 
-it('retries an interrupted report and retains its result for follow-up after playback', () => {
+it('retries a failed report and retains its result for follow-up after playback', () => {
   const reports = new RealtimeReports()
   reports.enqueue(task)
   expect(reports.begin()).toBe(true)
@@ -95,4 +95,28 @@ it('retries a silent original tool result through the binary protocol', () => {
   expect(reports.nextDelivery(1)?.type).toBe('tool')
   reports.interrupt()
   expect(reports.nextDelivery(1)).toEqual({ type: 'binary', report: result })
+})
+
+it.each(['audio', 'draining'])('does not restart a report interrupted during %s', stage => {
+  const reports = new RealtimeReports()
+  reports.enqueue(task)
+  reports.begin()
+  reports.audio()
+  if (stage === 'draining') reports.end()
+  reports.interrupt('barge-in')
+  expect(reports.read()).toEqual(task)
+  expect(reports.nextDelivery(2)).toBeUndefined()
+  expect(reports.active).toBe(false)
+})
+
+it('still delivers unheard results after speech and preserves later queued work', () => {
+  const reports = new RealtimeReports()
+  reports.enqueue(task)
+  reports.begin()
+  reports.interrupt('barge-in')
+  expect(reports.nextDelivery(2)?.report).toEqual(task)
+  reports.enqueue({ ...task, id: 'next' })
+  reports.audio()
+  reports.interrupt('barge-in')
+  expect(reports.nextDelivery(3)?.report.id).toBe('next')
 })

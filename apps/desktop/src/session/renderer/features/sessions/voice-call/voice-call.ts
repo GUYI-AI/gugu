@@ -201,7 +201,7 @@ export class AgentVoiceCall {
         if (this.muted) break
         this.userTurn++
         this.reports.speechStarted()
-        if (this.reports.active) this.resetReportAttempt()
+        if (this.reports.active) this.resetReportAttempt('barge-in')
         this.stopAudio()
         break
       case 'report-audio':
@@ -215,7 +215,7 @@ export class AgentVoiceCall {
         break
       case 'interrupt':
         if (this.binaryAttempt || this.reportSynthesis) break
-        if (this.reports.hasReportAudio) this.resetReportAttempt()
+        if (this.reports.hasReportAudio) this.resetReportAttempt('barge-in')
         this.stopAudio()
         this.scheduleReport()
         break
@@ -381,11 +381,11 @@ export class AgentVoiceCall {
     }, this.binaryAttempt || this.reportSynthesis ? 27_000 : 3_000)
   }
 
-  private resetReportAttempt(): void {
+  private resetReportAttempt(reason: 'retry' | 'barge-in' = 'retry'): void {
     clearTimeout(this.reportDeadline)
     clearTimeout(this.reportPlaybackTimer)
     this.reportSynthesis = undefined
-    this.reports.interrupt()
+    this.reports.interrupt(reason)
     const attemptId = this.binaryAttempt
     this.binaryAttempt = undefined
     if (attemptId && this.realtimeStarted) this.command({ type: 'cancel-report', id: this.id, attemptId })
@@ -423,7 +423,7 @@ export class AgentVoiceCall {
     const wasBinary = Boolean(this.binaryAttempt)
     const wasPlaying = this.playing.size > 0 || this.reports.active
     this.reports.speechStarted()
-    if (this.reports.active) this.resetReportAttempt()
+    if (this.reports.active) this.resetReportAttempt('barge-in')
     this.stopAudio()
     if (!wasBinary && wasPlaying) this.command({ type: 'cancel-response', id: this.id })
     this.deferReport(250)
