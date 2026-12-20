@@ -1,5 +1,6 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { isOwnerTypedInput } from '@gugu/session-core/session-record/personal-conversation';
@@ -21,32 +22,50 @@ export interface OwnerAskedReads {
  * the session page (`isOwnerTypedInput`), or a chat message whose sender the server reads as them. Decided by
  * message, never by turn (personal-conversation.ts @@@no-turn-ownership): who opened a turn is not a fact anything can
  * rely on, a turn holds several messages, so a single message from anyone else refuses it. Nothing the agent passes is
- * read. Every step that cannot be read refuses too, and says which step it was.
+ * read. Every step that cannot be read refuses too, and says which step it was. The senders are read side by side;
+ * the steps are still judged in the turn's order, so the refusal names the first step that fails.
  */
 export async function assertOwnerAsked(sessionId: string, reads: OwnerAskedReads): Promise<void> {
-  const turn = await reads.activeTurn(sessionId);
+  const [turn, owner] = await Promise.all([reads.activeTurn(sessionId), reads.owner()]);
   if (turn === undefined) refuse('this session\'s runtime could not be read, so who asked is unknown');
   if (!turn) refuse('no turn of this session is running, so who asked is unknown');
-  const owner = await reads.owner();
   if (!owner) refuse('nobody is signed in on this machine, so its owner is unknown');
   const messages = turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item] : []);
   if (!messages.length) refuse('this turn holds no message, so who asked is unknown');
+  const steps = ownerAskedSteps(messages);
+  const ids = steps.flatMap(step => 'messageId' in step ? [step.messageId] : []);
+  const senders = await mapWithConcurrency(ids, id => reads.senderOf(owner, id).then(
+    sender => ({ sender }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })));
+  let read = 0;
+  for (const step of steps) {
+    if ('refusal' in step) refuse(step.refusal);
+    const id = step.messageId;
+    const answer = senders[read++]!;
+    if ('error' in answer) refuse(`the sender of message msg:${id} could not be read (${answer.error})`);
+    if (answer.sender !== owner) refuse(`message msg:${id} of this turn was sent by someone other than your owner`);
+  }
+}
+
+/** The turn's messages as steps in order: a chat message whose sender the server must name, or a refusal; none after one. */
+function ownerAskedSteps(messages: TranscriptTurn['items']): ({ messageId: string } | { refusal: string })[] {
+  const steps: ({ messageId: string } | { refusal: string })[] = [];
   for (const message of messages) {
+    if (message.kind !== 'message') continue;
     const segments = readDeliveryEnvelope(message.text)?.segments ?? [];
     if (!segments.length) {
       if (isOwnerTypedInput(message)) continue;
-      refuse(`a message of this turn was not typed by your owner in this session (origin ${String(message._meta?.guguOrigin ?? 'unrecorded')})`);
+      return [...steps, { refusal: `a message of this turn was not typed by your owner in this session (origin ${String(message._meta?.guguOrigin ?? 'unrecorded')})` }];
     }
     // An envelope is checked whatever its origin: a human DM is queued as 'manual' (inject-prompt.ts promptOrigin; only an
     // agent's owner can open one with it), and the sender it names is only what the envelope says. The server says who sent it.
     for (const { facts } of segments) {
-      if (facts?.route !== 'chat' || !facts.messageId) refuse(`a message of this turn came by ${String(facts?.route ?? 'an unknown route')}, not from your owner in a chat`);
-      const id = facts.messageId.replace(/^msg:/, '');
-      const sender: string | null = await reads.senderOf(owner, id).catch((error: unknown) =>
-        refuse(`the sender of message msg:${id} could not be read (${error instanceof Error ? error.message : String(error)})`));
-      if (sender !== owner) refuse(`message msg:${id} of this turn was sent by someone other than your owner`);
+      if (facts?.route !== 'chat' || !facts.messageId) {
+        return [...steps, { refusal: `a message of this turn came by ${String(facts?.route ?? 'an unknown route')}, not from your owner in a chat` }];
+      }
+      steps.push({ messageId: facts.messageId.replace(/^msg:/, '') });
     }
   }
+  return steps;
 }
 
 function refuse(why: string): never {

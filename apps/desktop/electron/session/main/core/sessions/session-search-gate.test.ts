@@ -72,6 +72,39 @@ describe('session_search owner check', () => {
     await expect(assertOwnerAsked('s1', reads(turnOf(message(chat('unknown-message', 'group'), 'communication')))))
       .rejects.toThrow('sent by someone other than your owner');
   });
+
+  it('reads the turn and the owner together, then the senders side by side (at most four at once), one read each', async () => {
+    let turnRead = false, ownerAskedWhileTurnPending = false;
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    let inFlight = 0, maxInFlight = 0;
+    const senderOf = vi.fn(async (_owner: string, _id: string) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      inFlight -= 1;
+      return OWNER;
+    });
+    const turn = turnOf(...ids.map(id => message(chat(id, 'group'), 'communication')));
+    await expect(assertOwnerAsked('s1', reads(turn, {
+      activeTurn: async () => { await new Promise(resolve => setTimeout(resolve, 20)); turnRead = true; return turn; },
+      owner: async () => { ownerAskedWhileTurnPending = !turnRead; return OWNER; },
+      senderOf,
+    }))).resolves.toBeUndefined();
+    expect(ownerAskedWhileTurnPending).toBe(true);
+    expect(senderOf.mock.calls.map(([, id]) => id)).toEqual(ids);
+    expect(maxInFlight).toBe(4);
+  });
+
+  it('read side by side, the refusal still names the first failing step of the turn', async () => {
+    const turn = turnOf(message(chat('from-member', 'group'), 'communication'), message(chat('broken', 'group'), 'communication'));
+    await expect(assertOwnerAsked('s1', reads(turn, {
+      senderOf: async (_owner, id) => { if (id === 'broken') throw new Error('502'); return senders[id] ?? null; },
+    }))).rejects.toThrow('message msg:from-member of this turn was sent by someone other than your owner');
+    // A refusal before any chat message: no sender is read at all.
+    const early = reads(turnOf(message('plain text', 'typed'), message(chat('from-owner', 'group'), 'communication')));
+    await expect(assertOwnerAsked('s1', early)).rejects.toThrow('origin typed');
+    expect(early.senderOf).not.toHaveBeenCalled();
+  });
 });
 
 
