@@ -584,6 +584,7 @@ describe('session orchestration', () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       const { noopLogger } = await import('@gugu/session-shared/logger');
       const { AutomationScheduler } = await import('../automations/automation-scheduler');
+      const { runQueuedAutomation } = await import('../automations/runtime');
       const { setAgentScheduleDelivery } = await import('../automations/actions/deliverToAgent');
       const { createAgentSchedule, getAutomation } = await import('../automations/repo');
       setAgentScheduleDelivery(messageSessionDeliveryFrom);
@@ -612,7 +613,7 @@ describe('session orchestration', () => {
         await new Promise(() => {}); // A lost process never completes this continuation or signs out.
       });
       let after: InstanceType<typeof SessionLife> | undefined;
-      let scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} });
+      let scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} }, runQueuedAutomation);
       mocks.sendMessage.mockImplementation(actual.sendMessage);
       mocks.readAcceptedMessage.mockImplementation(actual.readAcceptedMessage);
       try {
@@ -640,7 +641,7 @@ describe('session orchestration', () => {
 
         const ready = Promise.withResolvers<void>();
         after = runtime(() => ready.promise);
-        scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} });
+        scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} }, runQueuedAutomation);
         scheduler.start();
         await scheduler.reload();
         await vi.waitFor(() => expect(runRow(), JSON.stringify(runRow())).toMatchObject({ status: 'queued' }));
