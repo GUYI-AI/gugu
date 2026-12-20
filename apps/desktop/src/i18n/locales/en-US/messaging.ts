@@ -14,7 +14,7 @@ export default {
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
   },
-  "customerSupport": { "name": "Smart Support", "newFeedback": "New feedback", "expired": "This question is no longer awaiting confirmation.", "failed": "Could not confirm this question. Please try again." },
+  "customerSupport": { "solved": "Solved", "unresolved": "Still not working", "name": "Smart Support", "newFeedback": "New feedback", "expired": "This question is no longer awaiting confirmation.", "failed": "Could not confirm this question. Please try again." },
   "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {

@@ -14,7 +14,7 @@ export default {
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
   },
-  "customerSupport": { "name": "智能客服", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
+  "customerSupport": { "solved": "解决了", "unresolved": "还是不行", "name": "智能客服", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {

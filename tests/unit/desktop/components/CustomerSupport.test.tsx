@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
+import '@/i18n/registerMessagingCatalog'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { annotationsFromRow } from '@gugu/core/cloud/messageItem'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'

@@ -10,8 +10,8 @@ import { rendererLogger } from '@/lib/log'
 import { pendingQuestion } from './customerSupport'
 import { useSupportDm } from './supportContext'
 
-// These are ordinary, quoted chat messages. Their visible text is the answer the service accepts.
-const replies = ['解决了', '还是不行'] as const
+// The service accepts the two exact Chinese messages. Show what will be sent, with a localized tooltip.
+const replies = ['customerSupport.solved', 'customerSupport.unresolved'] as const
 
 const replyInset = {
   phone: { paddingInlineStart: `calc(var(--msg-avatar-gutter-touch) + ${layout.rowPadX.phone + layout.avatarGap.phone}px)` },
@@ -27,7 +27,7 @@ export function SupportReplies({ message, mobile }: { message: MessageItem; mobi
   const sending = useRef(false)
   if (!support || !pendingQuestion(support.customer, message)) return null
 
-  const send = async (answer: typeof replies[number]) => {
+  const send = async (answer: string) => {
     if (sending.current) return
     sending.current = true
     setBusy(true)
@@ -50,6 +50,9 @@ export function SupportReplies({ message, mobile }: { message: MessageItem; mobi
     }
   }
   return <div className="mt-2 flex flex-wrap gap-2" style={mobile ? replyInset.phone : replyInset.desktop}>
-    {replies.map(answer => <Button key={answer} variant="option" disabled={busy} onClick={() => void send(answer)}>{answer}</Button>)}
+    {replies.map(key => {
+      const answer = t(key, { lng: 'zh-CN' })
+      return <Button key={key} variant="option" title={t(key)} disabled={busy} onClick={() => void send(answer)}>{answer}</Button>
+    })}
   </div>
 }
