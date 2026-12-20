@@ -15,10 +15,7 @@ export type PendingPrompt = {
   attachments?: ChatAttachment[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
-  /**
-   * 发出的时刻:这一轮唯一的计时起点。真的那一轮开出时带着同一个时刻(`PromptInput.sentAt`),交接时计时不回跳、
-   * 那句话也不跳(同一天)。
-   */
+  /** Position and date of the input, retained when the runtime takes it over. */
   sentAt?: number;
   /** A host queue row: new history (a seed while the session attaches) does not take it, only its own turn does. */
   held?: boolean;
@@ -211,6 +208,7 @@ function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string)
 export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
   return {
     id: insertTurnId(prompt.id),
+    sending: true,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),

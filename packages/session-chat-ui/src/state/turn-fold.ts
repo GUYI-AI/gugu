@@ -1,4 +1,5 @@
 /** Shared turn headers, labels and completion text. */
+import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
 import { canBeReply } from '@gugu/session-core/session-record/turn-reply';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
@@ -31,7 +32,7 @@ export function turnProcessId(turnId: string, segment = 0): string {
 }
 
 /** 一段过程的时间头:和桌面 `turn-process` 行同一组事实。 */
-export type TurnProcessHeader = { id: string; live: boolean; placeholder?: boolean; startedAt?: number; endedAt?: number };
+export type TurnProcessHeader = Pick<TurnProcessItem, 'id' | 'placeholder' | 'sending' | 'startedAt' | 'endedAt'> & { live: boolean };
 
 /** Real results for the completion action bar when this run has no reply text. */
 export function completedTurnResult(turn: TranscriptTurn, active: boolean): string | null {
@@ -72,7 +73,10 @@ export function placeholderTurnHeader(id: string): TurnProcessHeader {
 /** 非对话首帧只在等待第一条非用户记录时保留占位。 */
 export function pendingTurnHeader(turn: TranscriptTurn, active: boolean): { header: TurnProcessHeader; at: number } | null {
   if (!active || !(turn.items as readonly ChatItem[]).every(itemIsUser)) return null;
-  return { header: placeholderTurnHeader(turnProcessId(turn.id)), at: turn.items.length };
+  const header = placeholderTurnHeader(turnProcessId(turn.id));
+  if (turn.sending) header.sending = true;
+  else header.startedAt = ranFrom(turn);
+  return { header, at: turn.items.length };
 }
 
 /** The one wording of a start phase: 「启动中 · 启动引擎」, or the phase alone when no step is known. */
@@ -82,38 +86,28 @@ export function startPhaseLabel(starting: StartPhase, translate: (key: string, v
     : translate(`transcript.${phase}`);
 }
 
-type ProcessHead = { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number };
+type ProcessHead = Pick<TurnProcessItem, 'live' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt' | 'idleMs' | 'outcome'>;
 
-/**
- * The words of a live head that is not working yet, the same in every layout: its session still starting, or a
- * placeholder (no process to fold yet — the input may not even have reached its machine).
- */
-export function liveHeadWithoutWork(process: ProcessHead, translate: (key: string, vars?: Record<string, string>) => string): string | null {
-  if (!process.live) return null;
-  // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
-  if (process.starting) return startPhaseLabel(process.starting, translate);
-  return process.placeholder ? translate('transcript.turnPlaceholder') : null;
+export function tickingHead(process: ProcessHead): boolean {
+  return !!process.live && !process.sending && Number.isFinite(process.startedAt);
 }
 
-/** A placeholder has nothing to time: seconds appear with the work (owner 2026-10-23), whatever the layout. */
-export function untimedHead(process: ProcessHead): boolean {
-  return !!process.live && !!process.placeholder && !process.starting;
-}
-
+/** Same words for the conversation, classic view, measurement and accessible name. */
 export function turnProcessLabel(
   process: ProcessHead,
   now: number,
-  translate: (key: string, vars?: Record<string, string>) => string
+  translate: (key: string, vars?: Record<string, string>) => string,
+  agent?: string | null,
 ): string {
-  const { live, startedAt, endedAt } = process;
-  if (live) {
-    const waiting = liveHeadWithoutWork(process, translate);
-    if (waiting) return waiting;
-    if (startedAt === undefined) return translate('transcript.working');
-    return translate('transcript.turnElapsed', { elapsed: formatElapsed(Math.max(0, now - startedAt)) });
+  const { live, startedAt, endedAt, outcome } = process;
+  if (process.sending) return agent ? translate('transcript.sendingToAgent', { agent }) : translate('transcript.sendingPrompt');
+  const end = live ? now : endedAt;
+  if (startedAt === undefined || end === undefined || !Number.isFinite(startedAt) || !Number.isFinite(end)) {
+    if (!live) return translate('transcript.turnProcess');
+    return translate(process.placeholder ? 'transcript.turnPlaceholder' : 'transcript.working');
   }
-  if (startedAt !== undefined && endedAt !== undefined) {
-    return translate('transcript.turnTook', { elapsed: formatElapsed(Math.max(0, endedAt - startedAt)) });
-  }
-  return translate('transcript.turnProcess');
+  const elapsed = formatElapsed(end - startedAt - (process.idleMs ?? 0));
+  const key = live ? 'transcript.turnElapsed' : outcome === 'cancelled' ? 'transcript.turnInterruptedAfter'
+    : outcome === 'error' ? 'transcript.turnFailedAfter' : 'transcript.turnTook';
+  return translate(key, { elapsed });
 }
