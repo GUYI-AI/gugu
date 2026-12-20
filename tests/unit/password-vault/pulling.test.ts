@@ -14,7 +14,7 @@ function fixture(view: ReturnType<VaultSync['view']> = { state: 'off' }, presenc
     dispose: vi.fn(),
   }
   const controller = new AbortController()
-  const hints: (() => void)[] = [], unsubscribed = vi.fn()
+  const hints: (() => void)[] = [], unsubscribed = vi.fn(async () => {})
   const changes = vi.fn(async (changed: () => void) => { hints.push(changed); return unsubscribed })
   const here: (() => void)[] = [], gone = vi.fn()
   const host = { presence: vi.fn(() => presence), notify: vi.fn(), changes, atMachine: vi.fn((listener: () => void) => { here.push(listener); return gone }) }

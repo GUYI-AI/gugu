@@ -30,27 +30,31 @@ function saveCardCommand(opened: z.infer<typeof openedSchema>, requestId: string
   return command
 }
 
-/** Person card endpoint, separate from the Agent tools. Every command is scoped to one still-pending request. */
-export function passwordSaveCardHandler(load: () => Promise<{ ownerId: string; saves: BetaPasswordSaves; items(): Promise<PasswordItem[]>; invoke(command: PasswordUiCommand): Promise<PasswordUiReply> }>) {
+type SaveCardAccount = { saves: BetaPasswordSaves; items(): Promise<PasswordItem[]>; invoke(command: PasswordUiCommand): Promise<PasswordUiReply> }
+/**
+ * Person card endpoint, separate from the Agent tools. Every command is scoped to one still-pending request.
+ * `within`: one operation for the asking account only (the vault's admission, beta-host accounts.use); refused for any other.
+ */
+export function passwordSaveCardHandler(within: <R>(owner: string, operation: (value: SaveCardAccount) => Promise<R>) => Promise<R>) {
   return async (payload: unknown, ctx: { request: { user_id: string } }) => {
     try {
-      const value = await load()
-      if (ctx.request.user_id !== value.ownerId) throw new Error('unavailable')
-      const input = envelope.parse(payload), pending = value.saves.card(input.requestId)
-      const opened = openedSchema.parse(await openPasswordCard(pending.key, input.sealed))
-      const command = saveCardCommand(opened, input.requestId, pending)
-      let reply: PasswordUiReply
-      if (command.type === 'save') reply = await value.invoke(command)
-      else {
-        if (command.type === 'reject-save') value.saves.reject(input.requestId)
-        // A new proposal has no stored credential to read. Its draft must not depend on opening the vault.
-        const items = pending.result === 'pending' && pending.view.credentialId ? (await value.items()).filter(item => item.reference.id === pending.view.credentialId) : []
-        if (pending.result === 'pending' && pending.view.credentialId && !items.length) throw new Error('unavailable')
-        reply = { ok: true, snapshot: { items, approvals: [], saves: value.saves.pending(), candidates: [], outcomes: value.saves.outcomes() },
-          ...(command.type === 'save-draft' ? { draft: value.saves.draft(input.requestId) } : {}) }
-      }
-      const scoped = scopedSaveReply(reply, pending, input.requestId)
-      return { result: { sealed: await sealPasswordCard(opened.replyKey, { requestId: input.requestId, nonce: opened.nonce, reply: scoped }) } }
+      return await within(ctx.request.user_id, async value => {
+        const input = envelope.parse(payload), pending = value.saves.card(input.requestId)
+        const opened = openedSchema.parse(await openPasswordCard(pending.key, input.sealed))
+        const command = saveCardCommand(opened, input.requestId, pending)
+        let reply: PasswordUiReply
+        if (command.type === 'save') reply = await value.invoke(command)
+        else {
+          if (command.type === 'reject-save') value.saves.reject(input.requestId)
+          // A new proposal has no stored credential to read. Its draft must not depend on opening the vault.
+          const items = pending.result === 'pending' && pending.view.credentialId ? (await value.items()).filter(item => item.reference.id === pending.view.credentialId) : []
+          if (pending.result === 'pending' && pending.view.credentialId && !items.length) throw new Error('unavailable')
+          reply = { ok: true, snapshot: { items, approvals: [], saves: value.saves.pending(), candidates: [], outcomes: value.saves.outcomes() },
+            ...(command.type === 'save-draft' ? { draft: value.saves.draft(input.requestId) } : {}) }
+        }
+        const scoped = scopedSaveReply(reply, pending, input.requestId)
+        return { result: { sealed: await sealPasswordCard(opened.replyKey, { requestId: input.requestId, nonce: opened.nonce, reply: scoped }) } }
+      })
     } catch { return { error: { code: 'PASSWORD_CARD_UNAVAILABLE', message: '保存卡暂时无法读取，请稍后重试。' } } }
   }
 }

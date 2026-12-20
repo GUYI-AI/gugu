@@ -25,7 +25,7 @@ export function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn, topic
   /** How its warnings name it. */
   said: string
   onChanged: () => Promise<void> | void
-}): Promise<() => void> {
+}): Promise<() => Promise<void>> {
   let active = true
   const changed = () => {
     if (active) void Promise.resolve(onChanged()).catch(error => warn(`${said} refresh failed: ${String(error)}`))
@@ -46,5 +46,6 @@ export function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn, topic
       if (active && isSubscribeFailure(status)) warn(`${said} subscribe failed: ${subscribeStatusName(status)}${error ? ` ${error.message}` : ''}`)
     },
     reconnectOnStatus: isSubscribeFailure,
-  }).then(unsubscribe => () => { active = false; unsubscribe() })
+  // The stop settles once the channel has left: subscribing the same topic before that gets the leaving one back.
+  }).then(unsubscribe => () => { active = false; return unsubscribe() })
 }

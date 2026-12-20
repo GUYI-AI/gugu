@@ -18,9 +18,22 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
   constructor(private readonly ports: Ports<T>) {}
   isClosing(ownerId: string): boolean { return this.closedOwners.has(ownerId) }
 
-  async get(): Promise<T> {
+  /**
+   * The one way in: the current account's value for one operation, which that value's disposal waits for (and refuses
+   * once it began). `owner`: only for that account, refused for any other.
+   */
+  async use<R>(operation: (value: T) => Promise<R>, owner?: string): Promise<R> {
+    const value = await this.get()
+    if (owner !== undefined && value.ownerId !== owner) throw this.ports.unavailable()
+    return this.run(value, () => operation(value))
+  }
+
+  private async get(): Promise<T> {
     const ownerId = await this.ports.currentOwner()
     if (!ownerId || this.isClosing(ownerId)) throw this.ports.unavailable()
+    // One being disposed (a switch away and straight back): its disposal ends first, ❌ handed out again.
+    const leaving = this.current && this.disposing.get(this.current)
+    if (leaving) await leaving.catch(() => undefined)
     if (this.current && this.current.ownerId !== ownerId) await this.dispose(this.current)
     const pending = this.current?.ownerId === ownerId ? Promise.resolve(this.current) : this.creating.get(ownerId) ?? this.ports.create(ownerId)
     if (this.current?.ownerId !== ownerId) this.creating.set(ownerId, pending)
@@ -52,7 +65,7 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
     return pending
   }
 
-  async run<R>(value: T, operation: () => Promise<R>): Promise<R> {
+  private async run<R>(value: T, operation: () => Promise<R>): Promise<R> {
     if (await this.ports.currentOwner() !== value.ownerId || this.current !== value || this.isClosing(value.ownerId) || this.disposing.has(value)) throw this.ports.unavailable()
     const pending = Promise.resolve().then(() => {
       if (this.isClosing(value.ownerId) || this.disposing.has(value)) throw this.ports.unavailable()

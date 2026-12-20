@@ -268,9 +268,10 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   },
 })
 
-// Dedicated trusted settings channel: no generic action logger or Agent RPC.
-contextBridge.exposeInMainWorld('passwordVaultBeta', {
-  invoke: (command: PasswordUiCommand) => ipcRenderer.invoke('gugu:password-beta-ui', command),
+// Dedicated trusted settings channel: no generic action logger or Agent RPC. `owner`: the account the page shows (the
+// renderer's passwordVaultBeta adds it, passwordVaultUi.ts); the window answers only while it has the same one.
+contextBridge.exposeInMainWorld('passwordVaultHost', {
+  invoke: (owner: string | null, command: PasswordUiCommand) => ipcRenderer.invoke('gugu:password-beta-ui', owner, command),
   subscribe: (listener: () => void) => {
     const changed = () => listener()
     ipcRenderer.on('gugu:password-beta-changed', changed)
