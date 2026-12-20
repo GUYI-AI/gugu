@@ -125,5 +125,7 @@ export function startNativeConversationPublicationHost(deps: {
   const kick = () => { requested = true; void flush().catch(deps.failed); };
   const unlisten = onNativePublicationQueued(kick);
   kick();
-  return { flush, identityChanged() { identityGeneration++; blocked.clear(); kick(); }, dispose() { stopped = true; clearTimeout(retry); unlisten(); if (currentHost === host) currentHost = null; } };
+  // A new token for the same account retries what failed on the old one, never what the database denied (#4443): only
+  // a different account, or a sign-out and back, earns a denied entry its next attempt.
+  return { flush, identityChanged() { identityGeneration++; blocked.clear(); kick(); }, authRefreshed: kick, dispose() { stopped = true; clearTimeout(retry); unlisten(); if (currentHost === host) currentHost = null; } };
 }

@@ -173,6 +173,34 @@ it('allows one new attempt per identity notification and host restart, keeping t
   expect(publish).toHaveBeenCalledTimes(3);
   expect(publish.mock.calls.every(([sent]) => sent.id === entry.id)).toBe(true);
 });
+it('a new token for the same account resends what failed on the old one, never a denied entry; a new account does', async () => {
+  // Hourly token refreshes used to count as identity changes and replay every denied entry each hour.
+  vi.useFakeTimers();
+  const denied = queueNativeInput(owner, 's', 'input-denied', at, fixture.db);
+  const expired = queueNativeInput(owner, 's', 'input-expired', at, fixture.db);
+  let tokenFresh = false;
+  const publish = vi.fn(async (sent: import('./native-publication-journal').NativePublication) => {
+    if (sent.id === denied.id) throw publicationDenied();
+    if (!tokenFresh) throw new Error('Native personal-message publication failed: JWT expired', { cause: { code: 'PGRST303', message: 'JWT expired' } });
+    return { accountRevision: '9', already: false };
+  });
+  const tries = (id: string) => publish.mock.calls.filter(([sent]) => sent.id === id).length;
+  host = startNativeConversationPublicationHost({ context: async () => owner, address, publish, failed: vi.fn() });
+  await host.flush();
+  expect(tries(denied.id)).toBe(1);
+  expect(pendingNativePublications().map(item => item.id)).toEqual([denied.id, expired.id]);
+
+  tokenFresh = true;
+  host.authRefreshed(); await host.flush();
+  expect(pendingNativePublications().map(item => item.id)).toEqual([denied.id]);
+  expect(nativePublicationFailures('s')).toEqual([denied.id, 'input-denied']);
+  await vi.advanceTimersByTimeAsync(90_000);
+  host.authRefreshed(); await host.flush();
+  expect(tries(denied.id)).toBe(1);
+
+  host.identityChanged(); await host.flush();
+  expect(tries(denied.id)).toBe(2);
+});
 it.each([
   new Error('other denial', { cause: { code: '42501', message: 'other_denial' } }),
   new Error('native_conversation_publication_denied', { cause: { code: '500', message: 'native_conversation_publication_denied' } }),
