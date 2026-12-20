@@ -64,13 +64,13 @@ export function readShellSlots(w: Window = window): ShellSlots | null {
  * components/appBundle/AppGivenSlotHost.tsx 画进来。键里是它要的全部;会话页的 App 设置页只留这一格。
  */
 export const APP_GIVEN_SLOT_PREFIX = 'app-given:'
-export interface AppGivenSlotProps { hostKey: string; extensionId: string; machineName: string; blocked?: 'off' | 'revoked' }
+export interface AppGivenSlotProps { hostKey: string; extensionId: string; machineName?: string; blocked?: 'off' | 'revoked' }
 export const appGivenSlotKey = (props: AppGivenSlotProps) =>
-  `${APP_GIVEN_SLOT_PREFIX}${JSON.stringify([props.hostKey, props.extensionId, props.machineName, props.blocked ?? null])}`
+  `${APP_GIVEN_SLOT_PREFIX}${JSON.stringify([props.hostKey, props.extensionId, props.machineName ?? null, props.blocked ?? null])}`
 export function appGivenSlotOf(key: string): AppGivenSlotProps | null {
   if (!key.startsWith(APP_GIVEN_SLOT_PREFIX)) return null
-  const [hostKey, extensionId, machineName, blocked] = JSON.parse(key.slice(APP_GIVEN_SLOT_PREFIX.length)) as [string, string, string, 'off' | 'revoked' | null]
-  return { hostKey, extensionId, machineName, ...(blocked ? { blocked } : {}) }
+  const [hostKey, extensionId, machineName, blocked] = JSON.parse(key.slice(APP_GIVEN_SLOT_PREFIX.length)) as [string, string, string | null, 'off' | 'revoked' | null]
+  return { hostKey, extensionId, ...(machineName !== null ? { machineName } : {}), ...(blocked ? { blocked } : {}) }
 }
 
 /** 画一个对话的那种格子(对话块):壳那边 components/ChatSlotHost.tsx 认这个前缀。 */
