@@ -154,7 +154,8 @@ export const DispatchSheet = observer(function DispatchSheet() {
     </div>
   ) : (
     <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', listHidden ? 'min-h-0 flex-1' : 'shrink-0')} data-testid="dispatch-preview">
-      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
+      {/* While the rows are shown, a long text scrolls in a short box: the rows keep room to pick from. */}
+      <div className={cn('min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] px-2 py-1', listHidden ? 'max-h-[60vh] flex-1' : 'max-h-[25vh]')} data-testid="dispatch-text">
         <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
           placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
       </div>
