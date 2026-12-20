@@ -95,6 +95,15 @@ describe('session_search owner check', () => {
     expect(maxInFlight).toBe(4);
   });
 
+  it('the turn and the owner both failing: the turn\'s failure is the one thrown, even when the owner\'s comes first', async () => {
+    await expect(assertOwnerAsked('s1', reads(undefined, {
+      activeTurn: async () => { await new Promise(resolve => setTimeout(resolve, 20)); throw new Error('runtime read failed'); },
+      owner: async () => { throw new Error('token read failed'); },
+    }))).rejects.toThrow('runtime read failed');
+    await expect(assertOwnerAsked('s1', reads(undefined, { owner: async () => { throw new Error('token read failed'); } })))
+      .rejects.toThrow('runtime could not be read');
+  });
+
   it('read side by side, the refusal still names the first failing step of the turn', async () => {
     const turn = turnOf(message(chat('from-member', 'group'), 'communication'), message(chat('broken', 'group'), 'communication'));
     await expect(assertOwnerAsked('s1', reads(turn, {

@@ -29,6 +29,22 @@ describe('mapWithConcurrency', () => {
     }, 2)).rejects.toThrow('first')
     expect(started).toEqual([0, 1])
   })
+
+  it('settles only once every item already running has finished, the first failure then', async () => {
+    let slowDone = false
+    let settled = false
+    const call = mapWithConcurrency([0, 1], async (n) => {
+      if (n === 0) throw new Error('fast failure')
+      for (let i = 0; i < 5; i += 1) await tick()
+      slowDone = true
+      return n
+    }, 2)
+    void call.then(() => { settled = true }, () => { settled = true })
+    for (let i = 0; i < 3; i += 1) await tick()
+    expect(settled).toBe(false)
+    await expect(call).rejects.toThrow('fast failure')
+    expect(slowDone).toBe(true)
+  })
 })
 
 it('fetchInChunks reads REQUEST_CONCURRENCY chunks at a time, one request a chunk, the rows in chunk order', async () => {

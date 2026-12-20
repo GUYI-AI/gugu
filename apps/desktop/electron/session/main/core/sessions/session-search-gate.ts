@@ -26,9 +26,14 @@ export interface OwnerAskedReads {
  * the steps are still judged in the turn's order, so the refusal names the first step that fails.
  */
 export async function assertOwnerAsked(sessionId: string, reads: OwnerAskedReads): Promise<void> {
-  const [turn, owner] = await Promise.all([reads.activeTurn(sessionId), reads.owner()]);
+  // Read together, judged in order: the turn's outcome (a failure included) before the owner's, whichever came first.
+  const [turnRead, ownerRead] = await Promise.allSettled([reads.activeTurn(sessionId), reads.owner()]);
+  if (turnRead.status === 'rejected') throw turnRead.reason;
+  const turn = turnRead.value;
   if (turn === undefined) refuse('this session\'s runtime could not be read, so who asked is unknown');
   if (!turn) refuse('no turn of this session is running, so who asked is unknown');
+  if (ownerRead.status === 'rejected') throw ownerRead.reason;
+  const owner = ownerRead.value;
   if (!owner) refuse('nobody is signed in on this machine, so its owner is unknown');
   const messages = turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item] : []);
   if (!messages.length) refuse('this turn holds no message, so who asked is unknown');

@@ -6,7 +6,8 @@ export const REQUEST_CONCURRENCY = 4
 
 /**
  * `map` over `items`, at most `concurrency` at a time, the results in the order of `items`. The first failure is the
- * whole call's, as `mapper` threw it: the ones already running finish, and none starts after it.
+ * whole call's, as `mapper` threw it, once every item already running has finished: none starts after it, and the call
+ * never settles while one of its items is still at work (a caller that retries meets none of the first try's).
  */
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
@@ -18,18 +19,18 @@ export async function mapWithConcurrency<T, R>(
   }
   const results = new Array<R>(items.length)
   let next = 0
-  let failed = false
+  const failures: unknown[] = []
   const worker = async () => {
-    while (!failed && next < items.length) {
+    while (failures.length === 0 && next < items.length) {
       const index = next++
       try {
         results[index] = await mapper(items[index]!, index)
       } catch (error) {
-        failed = true
-        throw error
+        if (failures.length === 0) failures.push(error)
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker))
+  await Promise.allSettled(Array.from({ length: Math.min(concurrency, items.length) }, worker))
+  if (failures.length > 0) throw failures[0]
   return results
 }
