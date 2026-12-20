@@ -88,6 +88,10 @@ if (globals && jsdom) {
 // The caller is the first frame above the recorder that is not vitest's spy: a call made while a file spies on
 // window.addEventListener (or setTimeout) passes through the spy, and judging the spy's own frame filed the repo listeners
 // as a package's (appBridgeGestureB4 spied while importing a preload, and its keydown listener fired in later files).
+//   ❌ A file that puts its own function in place of a scheduler and calls the real one from it is that first frame for
+//   every call while it stands, a package's included: jsdom's animation-frame timer was cancelled as that file's, with a
+//   package's frame callback still waiting, and no frame ran again in the worker (Q-0167). Watch a scheduler with
+//   vi.spyOn, which passes through.
 const fromNodeModules = () => new Error().stack!.split('\n').slice(3)
   .find(frame => !frame.includes('/node_modules/@vitest/spy/'))?.includes('/node_modules/')
 
