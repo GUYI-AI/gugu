@@ -79,7 +79,7 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   const header = bell.closest<HTMLElement>('[data-slot="pane-header"]')!
   const headerBox = header.getBoundingClientRect()
   const badgeBox = badge.getBoundingClientRect()
-  expect(badge.textContent).toBe('99+')
+  expectWholeCount(badge)
   expect(bell.getAttribute('aria-pressed')).toBe('false')
   expect([bell.offsetWidth, bell.offsetHeight]).toEqual([44, 44])
   expectBellFace(bell)
@@ -112,6 +112,12 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   expect(scroller.scrollTop).toBe(87)
 })
 
+// textContent reads 「99+」 even when the chip draws 「9…」: a count is whole when nothing in it is cut.
+function expectWholeCount(badge: HTMLElement) {
+  expect(badge.textContent).toBe('99+')
+  for (const node of [badge, ...badge.querySelectorAll<HTMLElement>('*')]) expect(node.scrollWidth).toBeLessThanOrEqual(node.clientWidth)
+}
+
 function expectBellFace(bell: HTMLButtonElement) {
   const face = getComputedStyle(bell, '::before')
   expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
@@ -125,6 +131,12 @@ it('the desktop sidebar\'s foot keeps the bell badge inside the window', async (
   await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
   const badge = harness.container.querySelector<HTMLElement>('[data-testid="notification-count"]')!
   await until('the workspace badge is laid out', () => badge?.getBoundingClientRect().width > 0)
+  expectWholeCount(badge)
+  // Whether 「99+」 fits the 32px bell depends on the font (on a Mac it read 「9…」); the count must not
+  // depend on what it sits on at all.
+  badge.parentElement!.style.width = '12px'
+  expectWholeCount(badge)
+  badge.parentElement!.style.width = ''
   const box = badge.getBoundingClientRect()
   expect(box.left).toBeGreaterThanOrEqual(0)
   expect(box.top).toBeGreaterThanOrEqual(0)
