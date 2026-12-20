@@ -146,11 +146,10 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     pull(Math.max(0, Math.min(wide, dx)))
   }
   const endTouch = (event: TouchEvent) => {
-    const drag = touch
-    if (!drag) return
+    const drag = touch, point = Array.from(event.changedTouches).find(item => item.identifier === drag?.id)
+    if (!drag || !point) return // another finger's
     touch = null
-    const point = Array.from(event.changedTouches).find(item => item.identifier === drag.id)
-    if (!drag.moved || !point) return
+    if (!drag.moved) return
     if (event.cancelable) event.preventDefault()
     drag.velocity.add(point.clientX, point.clientY, event.timeStamp)
     const velocity = drag.velocity.read().x

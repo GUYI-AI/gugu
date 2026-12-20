@@ -422,6 +422,19 @@ describe('back over an open topic', () => {
     expect([atRest(), opened.chatIds]).toEqual([rest, []])
   })
 
+  it.each(['dm', 't2'])('let go to close just as %s comes, that one stays', async next => {
+    const { draw, back } = await mountPhone('t1')
+    await still()
+    const rest = atRest()
+    expect(back()).toBe(true)
+    await draw(next)
+    await frames(4)
+    await still()
+    expect(opened.chatIds).toEqual([])
+    if (next === 't2') expect(atRest()).toEqual(rest)
+    else expect(drawer()).toBeNull()
+  })
+
   it('a page opened in the topic goes first', async () => {
     const { back } = await mountPhone('t1')
     await still()
@@ -465,6 +478,9 @@ describe('back over an open topic', () => {
     }
     touch('touchstart', 12, 70); touch('touchmove', 52, 74); touch('touchmove', 72, 110)
     expect(drawer()!.getBoundingClientRect().top).toBeCloseTo(rest.top + 60, 1)
+    const finger = (identifier: number, x: number) => new Touch({ identifier, target: head, clientX: x, clientY: 110 })
+    head.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [finger(1, 72)], changedTouches: [finger(2, 200)] }))
+    expect(drawer()!.getBoundingClientRect().top, 'another finger lifted').toBeCloseTo(rest.top + 60, 1)
     touch('touchend', 72, 110)
     await still()
     expect([atRest(), opened.chatIds], 'a short one').toEqual([rest, []])

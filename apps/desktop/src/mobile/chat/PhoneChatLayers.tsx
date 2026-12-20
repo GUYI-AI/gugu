@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { holdAnimations } from '@gugu/session-shared/animation-visibility'
 import { ActiveChatArea } from '@/components/ActiveChatArea'
@@ -55,7 +55,7 @@ export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelPro
   const behind = topic === null || later === base ? base : null
   const drawn = topic ?? now.leaving
   const pageOver = useMobxReading(() => topic !== null && ['panel', 'info'].includes(focusedChatTab(topic)?.kind ?? ''), [topic])
-  return <TopicStack open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} stageShown={onScreen && !pageOver}
+  return <TopicStack chatId={chatId} open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} stageShown={onScreen && !pageOver}
     base={open && behind === null ? null : <ChatPanel {...panel} mobile chatId={behind} covered={covers} navigationTarget={!covers} onBack={onBack} />}>
     {drawn && <ChatPanel {...panel} mobile chatId={drawn} covered={covered} navigationTarget={!covered} onBack={close} />}
   </TopicStack>
@@ -138,8 +138,8 @@ function afterFrame(done: () => void) {
 /** What `follow` writes on the boxes it moves. */
 const PULLED = ['scale', 'translate', 'opacity']
 
-function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, stageShown, base, children }: {
-  open: boolean
+function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, stageShown, base, children }: {
+  chatId: string | null; open: boolean
   /** The conversation behind is out of reach; so is the topic, on its way down (@@@covered-after). */
   covers: boolean; covered: boolean
   rises: boolean; leaving: boolean; onGone: () => void; onClose: () => void
@@ -174,7 +174,11 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
     stopClose.current?.()
     stopClose.current = afterFrame(onClose)
   }, [closesInPlace, settle, onClose])
-  useEffect(() => () => stopClose.current?.(), [])
+  // Another chat came before that step (a notification): the close was not of it. A topic has the drawer back up.
+  useLayoutEffect(() => {
+    if (open) settle()
+    return () => stopClose.current?.()
+  }, [chatId, open, settle])
   const drag = usePhoneDrawerDrag({ drawer, follow, onClose: leave, closeAt: PULL_CLOSE, stretch: 0.14 })
   const dragHandlers = useRef(drag)
   dragHandlers.current = drag
