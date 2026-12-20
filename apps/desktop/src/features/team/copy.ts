@@ -33,6 +33,7 @@ export function teamErrorCopy(error: unknown, t: TFunction<'team'>): string {
   if (!(error instanceof TeamApiError)) return t('updateFailed')
   if (error.reason_code) return teamFailureCopy(error.reason_code, t)
   const keys: Record<string, string> = {
+    no_team_membership: 'noTeamMembership',
     membership_disabled: 'memberDisabled', team_identity_required: 'signInRequired', unauthenticated: 'signInRequired',
     region_mismatch: 'regionMismatch', forbidden: 'forbidden', not_authorized: 'forbidden', invalid_code: 'invalidCode',
     verification_expired: 'expiredVerification', verification_required: 'expiredVerification', rate_limited: 'rateLimited',
