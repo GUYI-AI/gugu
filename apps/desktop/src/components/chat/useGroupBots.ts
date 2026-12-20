@@ -4,8 +4,9 @@ import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { contactsService } from '../../lib/contacts'
+import { validateAgentAvatarFile } from '../../lib/agentAvatar'
 import { createGroupBots, type MyBot } from '@gugu/core/cloud/groupBots'
-import type { GroupBot } from '../../lib/groups/groupBots'
+import { createThenDescribe, type GroupBot } from '../../lib/groups/groupBots'
 import { chatDb, identityDb } from '../../lib/supabase'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
@@ -64,7 +65,8 @@ export function useGroupBotMap(chatId: string | null): ReadonlyMap<string, Group
 /** 「机器人 3 个」(gugu-dev#2745):本群在座的机器人数,读到之前不写数。 */
 export function useGroupBotCount(chatId: string): string | undefined {
   const { t } = useTranslation('messaging')
-  const bots = valueOf(useReplica(groupBotList, [chatId]))
+  const home = useBotHome(chatId)
+  const bots = valueOf(useReplica(groupBotList, home ? [home] : null))
   return bots ? t('group.bots.count', { count: bots.filter((bot) => bot.seated).length }) : undefined
 }
 
@@ -149,12 +151,21 @@ export function useGroupBots(chatId: string) {
     error: changeError ?? (readError ? messageForUser(readError) : null),
     clearError: () => setChangeError(null),
     /** The key comes back here once; the caller shows it on the connect page and nowhere else. */
-    create: (input: { name: string; origin: string; bio: string; avatar: File | null }) => change(async () => {
-      const bot = await currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null)
-      if (input.bio.trim()) await contactsService.updateOwnedAgentProfile(bot.id, { bio: input.bio })
-      if (input.avatar) await contactsService.uploadOwnedAgentAvatar(bot.id, input.avatar)
-      return bot
-    }),
+    create: async (input: { name: string; origin: string; bio: string; avatar: File | null }) => {
+      // A picture that would be refused is refused before the bot exists.
+      const refused = input.avatar ? validateAgentAvatarFile(input.avatar) : null
+      if (refused) { setChangeError(refused); return null }
+      const { avatar } = input
+      const made = await change(() => createThenDescribe(
+        () => currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null),
+        [
+          ...(input.bio.trim() ? [(botId: string) => contactsService.updateOwnedAgentProfile(botId, { bio: input.bio })] : []),
+          ...(avatar ? [(botId: string) => contactsService.uploadOwnedAgentAvatar(botId, avatar)] : []),
+        ]))
+      // The bot is made and its key goes to the connect page; a failed bio or picture is said there.
+      if (made?.describeError) setChangeError(messageForUser(made.describeError))
+      return made?.bot ?? null
+    },
     rotate: (bot: GroupBot) => change(() => currentGroupBots().rotate(bot.id)),
     setOrigin: (bot: GroupBot, origin: string) => change(() => currentGroupBots().setOrigin(bot.id, origin.trim() || null)),
     setDisabled: (bot: GroupBot, disabled: boolean) => change(() => currentGroupBots().setDisabled(bot.id, disabled)),

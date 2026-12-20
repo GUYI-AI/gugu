@@ -235,6 +235,7 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
           </div>
           <div style={hintStyle}>{t('group.bots.keyOnce')}</div>
         </> : null}
+        {bots.error ? <div role="alert" style={settingsErrorStyle}>{bots.error}</div> : null}
         <div style={settingsSectionLabelStyle}>{t('group.bots.instructionsLabel')}</div>
         <div style={instructionsStyle} data-testid="group-bot-instructions">{instructions}</div>
         <Button variant="primary" className="mt-3 w-full" data-testid="group-bot-instructions-copy" onClick={() => copy(instructions, t('group.bots.instructionsCopied'))}>

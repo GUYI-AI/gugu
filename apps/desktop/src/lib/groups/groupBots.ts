@@ -68,3 +68,18 @@ export function botStepsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs
 /** It woke someone, and only bots: its bubble says their steps instead of a read ring. */
 export const wakesOnlyBots = (msg: Pick<MessageItem, 'wakes'>, bots: ReadonlySet<string>) =>
   !!msg.wakes?.length && msg.wakes.every((agentId) => bots.has(agentId))
+
+/**
+ * 新建机器人: create first, then its bio and picture. Once the bot exists, the bot (and its key, shown only once) is the
+ * result; a failed bio or picture comes back beside it, never in place of it (a second Create would make a second bot).
+ */
+export async function createThenDescribe<Bot extends { id: string }>(create: () => Promise<Bot>,
+  describe: ((botId: string) => Promise<unknown>)[]): Promise<{ bot: Bot; describeError: unknown }> {
+  const bot = await create()
+  try {
+    for (const step of describe) await step(bot.id)
+    return { bot, describeError: null }
+  } catch (describeError) {
+    return { bot, describeError }
+  }
+}

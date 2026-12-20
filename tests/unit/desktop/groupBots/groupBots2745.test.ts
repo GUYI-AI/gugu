@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { botStepsOf, groupBotLink, groupBotMentionHint, wakesOnlyBots } from '../../../../apps/desktop/src/lib/groups/groupBots'
+import { botStepsOf, createThenDescribe, groupBotLink, groupBotMentionHint, wakesOnlyBots } from '../../../../apps/desktop/src/lib/groups/groupBots'
 import { canEditAgentListenMode } from '../../../../apps/desktop/src/lib/groups/groupMemberPermissions'
 import { pickerModel } from '../../../../apps/desktop/src/components/member-picker/memberPickerModel'
 import { contactWithProfile, message } from '../../../support/testHarness'
@@ -84,5 +84,22 @@ describe('a message that woke bots only shows their steps, not the read ring', (
     expect(wakesOnlyBots({ wakes: ['bot-1', 'agent-1'] }, bots)).toBe(false)
     expect(wakesOnlyBots({ wakes: [] }, bots)).toBe(false)
     expect(wakesOnlyBots({}, bots)).toBe(false)
+  })
+})
+
+describe('creating a bot keeps it once it exists', () => {
+  it('a failed picture comes back beside the bot and its key, so the connect page still gets the key', async () => {
+    const pictureFailed = new Error('upload failed')
+    const made = await createThenDescribe(async () => ({ id: 'bot-1', token: '1:key' }), [
+      async () => undefined,
+      async () => { throw pictureFailed },
+    ])
+    expect(made).toEqual({ bot: { id: 'bot-1', token: '1:key' }, describeError: pictureFailed })
+  })
+
+  it('a failed create makes nothing and says why', async () => {
+    const steps: string[] = []
+    await expect(createThenDescribe(async () => { throw new Error('limit') }, [async (id) => { steps.push(id) }])).rejects.toThrow('limit')
+    expect(steps).toEqual([])
   })
 })
