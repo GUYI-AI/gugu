@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
+import { currentGroupAdmin } from '../../lib/groupAdmin'
 import { groupJoinError } from '../../lib/groupAgentJoinService'
 import { myAgentJoinRequests } from '../../lib/agentJoinRequests'
 import { useReplica } from '../../lib/replica'
@@ -52,7 +53,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
     setError(null)
     setNotice(null)
     try {
-      const results = await Promise.allSettled(ids.map((id) => removedBots.has(id) ? chatService.addBackGroupBot(chatId, id) : chatService.inviteGroupMember(chatId, id)))
+      const results = await Promise.allSettled(ids.map(async (id) => removedBots.has(id) ? (await currentGroupAdmin()).addAgent(chatId, id) : chatService.inviteGroupMember(chatId, id)))
       await onReload()
       const failed = ids.filter((_, i) => results[i].status === 'rejected')
       const pendingApproval = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'pending_approval').length

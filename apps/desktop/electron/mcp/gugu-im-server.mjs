@@ -47,6 +47,8 @@ import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
+import { createGroupBots } from '../../../../packages/core/src/cloud/groupBots'
+import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIdentityRemoval'
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
@@ -2483,6 +2485,59 @@ async function handleWebhook({ action, ...fields }, deps) {
   if (action === 'delete') return JSON.stringify(shown(await hooks.remove(args.webhook_id)))
 }
 
+const botFields = z.object({
+  chat_id: chatIdSchema.describe("create: the group; list: that group's bots, or omit for all your owner's bots."),
+  bot: z.string().trim().min(1).describe('rotate/disable/enable/delete: user:<id> or gugu:<number>.'),
+  name: z.string().trim().min(1).describe('create: its name.'),
+  origin: z.string().trim().min(1).describe('create: where it runs.'),
+}).strict()
+
+const botActions = {
+  list: botFields.pick({ chat_id: true }).partial(),
+  create: botFields.pick({ chat_id: true, name: true, origin: true }).partial({ origin: true }),
+  rotate: botFields.pick({ bot: true }),
+  disable: botFields.pick({ bot: true }),
+  enable: botFields.pick({ bot: true }),
+  delete: botFields.pick({ bot: true }),
+}
+const botAction = z.enum(Object.keys(botActions))
+
+// gugu-dev#2745 群机器人,以主人的身份管(主人的 JWT,不带 p_as_user_id):跟界面走同一组数据库函数,权限全由数据库判。
+// 密钥只在 create / rotate 的返回里出现一次;这里不记日志。加回群、移出、收到什么交给 group_add_agent / group_remove_member / group_set_role。
+async function handleGroupBot({ action, ...fields }, deps) {
+  if (!botAction.safeParse(action).success) throw new Error(`group_bot: action must be one of ${botAction.options.join(', ')}`)
+  const parsed = botActions[action].safeParse(fields)
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((issue) => [...issue.path, issue.message].join(': ')).join('; ')
+    throw new Error(`group_bot ${action}: ${detail}`)
+  }
+  const args = parsed.data
+  const asOwner = (profile) => ({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body, profile), error: null }) })
+  const identity = asOwner('identity')
+  const bots = createGroupBots(asOwner('chat'), identity)
+  if (action === 'list') {
+    if (args.chat_id === undefined) {
+      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), chat_id: bot.homeChatId,
+        origin: bot.origin, seated: bot.seated, disabled: bot.disabled, last_polled_at: bot.lastPolledAt })))
+    }
+    return JSON.stringify((await bots.list(await requireChat(args, deps))).map((bot) => ({
+      bot: encodeTypedId('user', bot.id), name: bot.name, origin: bot.origin, seated: bot.seated, disabled: bot.disabled,
+      last_polled_at: bot.lastPolledAt, listen_mode: bot.listenMode, pending: bot.pending,
+      ...(bot.guguNumber !== null ? { gugu: `gugu:${bot.guguNumber}` } : {}),
+      creator: bot.ownerUserId ? encodeTypedId('user', bot.ownerUserId) : null,
+    })))
+  }
+  if (action === 'create') {
+    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    return JSON.stringify({ bot: encodeTypedId('user', created.id), token: created.token })
+  }
+  const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
+  if (action === 'rotate') return JSON.stringify({ token: await bots.rotate(botId) })
+  if (action === 'delete') await permanentlyRemove({ agentId: botId, client: identity })
+  else await bots.setDisabled(botId, action === 'disable')
+  return JSON.stringify({ ok: true })
+}
+
 async function createGroupFromTool(args, deps) {
   const name = typeof args.name === 'string' ? args.name.trim() : ''
   if (!name) throw new Error('group_create: name cannot be empty')
@@ -3884,6 +3939,12 @@ export const TOOL_DEFS = [
     description: 'Group owners and admins manage incoming webhooks for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
     schema: webhookFields.partial().extend({ action: webhookAction }),
     handler: handleWebhook,
+  },
+  {
+    name: 'group_bot', writer: true,
+    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate return the token once; keep it out of chats. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
+    schema: botFields.partial().extend({ action: botAction.describe('list | create | rotate | disable | enable | delete') }),
+    handler: handleGroupBot,
   },
   {
     name: 'group_info', description: 'Read group settings, your role and whether you may manage it. Management uses your own role, not your owner’s.',
