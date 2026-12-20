@@ -5,6 +5,7 @@ import { createReferralLinkForApp, parseReferralLink } from '@gugu/core/shared/r
 import { oauthHandoffRedirect, oauthHandoffUrl, isOAuthAttemptRedirect } from '../../../apps/desktop/shared/oauth-attempt'
 import { releaseNotesPageUrl } from '../../../apps/desktop/electron/updateFeeds'
 import { siteOriginSetting } from '../../../scripts/build/site-origin.mts'
+import { loginErrorParts } from '../../../apps/desktop/src/pages/login/loginErrorLinks'
 
 // The build replaces __GUGU_SITE_ORIGIN__ (vite.config.mts); here the identifier reads the global, so a stub is a build.
 const build = (origin: string | undefined) => {
@@ -59,6 +60,24 @@ describe('one site origin for every site link', () => {
     expect(() => oauthHandoffRedirect(`gugu://auth/callback?gugu_oauth_attempt=${ATTEMPT}`)).toThrow()
     expect(isOAuthAttemptRedirect(`${OFFICIAL_SITE_ORIGIN}/zh/auth/callback/?scheme=gugu&gugu_oauth_attempt=${ATTEMPT}`, 'gugu://auth/callback')).toBe(false)
     expect(releaseNotesPageUrl('linux')).toBeNull()
+  })
+})
+
+describe('login error links follow the site', () => {
+  const links = (message: string) => loginErrorParts(message).filter(part => part.href).map(part => part.href)
+  const official = `See ${OFFICIAL_SITE_ORIGIN}/help/ or gugu.nextmind.space/hk to recover.`
+  it('links the official site and its bare recovery address by default', () => {
+    build(undefined)
+    expect(links(official)).toEqual([`${OFFICIAL_SITE_ORIGIN}/help/`, `${OFFICIAL_SITE_ORIGIN}/hk`])
+  })
+  it('links only the build\'s own site, and no bare official address', () => {
+    build('https://chat.example.org')
+    expect(links(official)).toEqual([])
+    expect(links('See https://chat.example.org/help/ please')).toEqual(['https://chat.example.org/help/'])
+  })
+  it('links nothing without a site', () => {
+    build('')
+    expect(links(official)).toEqual([])
   })
 })
 
