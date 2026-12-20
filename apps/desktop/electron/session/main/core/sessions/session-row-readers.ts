@@ -40,6 +40,11 @@ export function sessionRuntime(sessionId: string): SessionpageSessionSummary['ru
   return row ? summaryRuntime(row.runtime) : null;
 }
 
+/** The `runtime` column as stored, unnamed: null when the row left it out, undefined when no session has that id. */
+export function storedRuntime(sessionId: string): string | null | undefined {
+  return db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get()?.runtime;
+}
+
 export async function projectSessionRows(projectId: string): Promise<SessionRow[]> {
   return db.select().from(sessions).where(eq(sessions.projectId, projectId));
 }

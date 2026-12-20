@@ -22,7 +22,7 @@ import { stopAcpSessionAndSettle } from '@main/core/acp/runtime-process/host';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
@@ -168,7 +168,7 @@ async function quitThenRestart(teardown: LegAdapter['teardown']) {
 async function freshFixture() {
   fixture.close();
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 }
 
 it('#1995 a worker killed before the quit reaches its session ends the session where ⌘Q does: same state, same hold, usable after restart', async () => {

@@ -7,9 +7,11 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
+  markInboxRowsRead,
   pullAgentInbox,
   unreadRowFromRpc,
   resetAgentInboxReaderStateForTests,
+  type AgentInboxReaderDeps,
   type AgentInboxUnreadRow,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
@@ -88,14 +90,20 @@ async function pull(room: Room, agent: string): Promise<AgentInboxUnreadRow[]> {
 }
 async function deliver(room: Room, agent: string): Promise<string[]> {
   const texts: string[] = []
-  await pullAgentInbox(agent, {
+  // The host's queue takes each unit at once; taking it settles its rows (markInboxRowsRead).
+  const deps: AgentInboxReaderDeps = {
     accessToken: 'owner-authorized-sql-fixture',
-        fetchUnread: () => pull(room, agent),
-    inject: async ({ text }) => { texts.push(text); return 'accepted' },
+    fetchUnread: () => pull(room, agent),
+    inject: async (input) => {
+      texts.push(input.text)
+      await markInboxRowsRead(agent, input.sources ?? [], deps)
+      return 'enqueued'
+    },
     markRead: async ({ messageId }) => {
       await as(room.owner, () => db.query('SELECT identity.mark_read_on_deliver($1,$2,$3)', [room.group, messageId, agent]))
     },
-  })
+  }
+  await pullAgentInbox(agent, deps)
   return texts
 }
 

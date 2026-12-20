@@ -1,3 +1,4 @@
+import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
@@ -69,7 +70,8 @@ function canBeContinued(turn: TranscriptTurn): boolean {
 
 /** `turn` appended to `previous`: one turn under `previous`'s id, so its process line, fold state and anchors stay put. */
 function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
-  const idle = previous.endedAt !== undefined && turn.startedAt !== undefined ? Math.max(0, turn.startedAt - previous.endedAt) : 0;
+  const resumed = ranFrom(turn);
+  const idle = previous.endedAt !== undefined && resumed !== undefined ? Math.max(0, resumed - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
   resumedAfterIdle.set(turn.items[0].id, idle);
   const terminals = previous.terminals || turn.terminals ? [...(previous.terminals ?? []), ...(turn.terminals ?? [])] : undefined;
@@ -140,7 +142,8 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
 export function planConversationSegments(turn: TranscriptTurn, active: boolean): ConversationBlock[] {
   const blocks: ConversationBlock[] = [];
   let segment: ConversationSegment | undefined;
-  let startedAt = turn.startedAt;
+  const from = turn.sending ? undefined : ranFrom(turn);
+  let startedAt = from;
   let boundary: string | undefined;
   let hadSegment = false;
   let pendingInput = false;
@@ -211,7 +214,7 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (item.kind === 'message' && item.role === 'user') {
       // Later completion updates to an earlier tool cannot extend the sealed process clock.
       if (segment && at !== undefined) segment.endedAt = at;
-      close(hadSegment ? at : turn.startedAt ?? at, item.id);
+      close(hadSegment ? at : from, item.id);
       if (!hadSegment) boundary = undefined;
       blocks.push({ kind: 'input', item });
       pendingInput = true;
@@ -244,6 +247,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (resumed?.segment === segment) segment.toggleId = `${segment.id}~${resumed.at}${active ? '' : ':ended'}`;
     // Message.at is the first streamed chunk; the turn's completion is the authentic final clock.
     if (!active && turn.endedAt !== undefined) segment.endedAt = turn.endedAt;
+  } else if (pendingInput && !active && (turn.outcome?.kind === 'error' || turn.outcome?.kind === 'cancelled') && startedAt !== undefined && turn.endedAt !== undefined) {
+    // A turn can end before its first step. A startup failure never opened this turn.
+    open().endedAt = turn.endedAt;
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.
     open().live = true;

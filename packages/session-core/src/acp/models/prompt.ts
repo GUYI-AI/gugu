@@ -34,7 +34,7 @@ export const promptInputSchema = z.object({
    * one turn per click. Only a prompt still waiting is replaced; one already sent is history.
    */
   coalesceKey: z.string().optional(),
-  /** When the person sent it: the one clock origin of the turn it opens, whatever it waited for before. */
+  /** When the person sent it: retained for timeline position even if the message waits in a queue. */
   sentAt: z.number().optional(),
   /** Runtime admission intent retained while waiting; absent entries keep next-turn semantics. */
   queueTiming: z.enum(['next-tool-call', 'held']).optional(),

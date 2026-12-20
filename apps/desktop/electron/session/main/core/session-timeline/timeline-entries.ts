@@ -59,7 +59,7 @@ export function fail<T>(code: string, message: string): SessionTimelineResult<T>
 
 const opening = new Map<string, Promise<TimelineEntry>>();
 /** 每次整体重置（`beginEntriesReset`）+1 —— 用来认出「开到一半、服务已经重置过」的那些 timeline。不是记录的 epoch，也不是 turn store 的 generation。 */
-export let resetCount = 0;
+let resetCount = 0;
 
 /** How a failed record source reaches the subscriptions reading it; `subscriptions.ts` registers it (it imports this file, not the other way). */
 let recordFailed: (conversationId: string, error: unknown) => void = () => {};

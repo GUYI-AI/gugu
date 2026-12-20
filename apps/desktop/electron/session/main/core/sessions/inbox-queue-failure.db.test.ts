@@ -11,7 +11,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   resetAgentInboxReaderStateForTests();
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('root','local','project-root','local','/repo','root'); INSERT INTO projects (id,name,path,repository_workspace_id) VALUES ('p','P','/repo','root'); INSERT INTO sessions (id,project_id,workspace_id,title) VALUES ('s','p','root','T')");
+  fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('root','local','project-root','local','/repo','root'); INSERT INTO projects (id,name,path,repository_workspace_id) VALUES ('p','P','/repo','root'); INSERT INTO sessions (id,project_id,workspace_id,title,runtime) VALUES ('s','p','root','T','acp')");
 });
 afterEach(() => { resetAgentInboxReaderStateForTests(); fixture.close(); mocks.db = undefined; });
 const AGENT = '00000000-0000-4000-8000-000000000001';
@@ -32,10 +32,9 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
     publish, removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', deliveryTiming: () => 'next-tool-call',
+    accessToken: 'fixture',
     fetchUnread: async () => cloudRows.filter(message => !read.has(message.id)),
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
-    queuesInbox: () => true,
     inject: async input => {
       if (input.sources?.some(source => source.row.id === cloudRows[0]!.id)) throw new Error('invalid payload');
       enqueuePending({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });
@@ -69,10 +68,10 @@ it('an archived queue row stays unread and is not delivered again after a restar
     publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   const inject = vi.fn(async () => 'enqueued' as const);
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', deliveryTiming: () => 'next-tool-call',
+    accessToken: 'fixture',
     fetchUnread: async () => cloudRows.filter(message => !read.has(message.id)),
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
-    queuesInbox: () => true, inject,
+    inject,
     markRead: async input => { read.add(input.messageId); }, postDisclosure: vi.fn(async () => {}),
   };
   enqueuePending({ sessionId: 's', text: 'queued', kind: 'inbox-batch', sources: [{ row: cloudRows[0]!, agentUserId: AGENT }] });
