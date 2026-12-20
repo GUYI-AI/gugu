@@ -119,6 +119,11 @@ export function useKnownBots(): ReadonlySet<string> {
   return useSyncExternalStore(subscribeKnownBots, readKnownBots, readKnownBots)
 }
 
+/** 删除机器人(gugu-dev#2745): its creator's explicit removal of an owned agent; the identity goes, and its key stops working with it. */
+async function deleteGroupBot(botId: string) {
+  await permanentlyRemove({ agentId: botId, client: identityDb })
+}
+
 export type GroupBotsState = ReturnType<typeof useGroupBots>
 
 /** Every change reads the list again (what the database keeps is the answer); a failed change says why and keeps the list. */
@@ -157,7 +162,6 @@ export function useGroupBots(chatId: string) {
     setAvatar: (bot: GroupBot, file: File) => change(() => contactsService.uploadOwnedAgentAvatar(bot.id, file)),
     /** What it receives: the group managers' to change (the database refuses its creator otherwise). */
     setListenMode: (bot: GroupBot, mode: ListenMode) => change(() => chatService.setAgentListenMode(chatId, bot.id, mode)),
-    /** Deleting is the creator's removal of an owned agent: the identity goes, and its key stops working with it. */
-    remove: (bot: GroupBot) => change(() => permanentlyRemove({ agentId: bot.id, client: identityDb })),
+    remove: (bot: GroupBot) => change(() => deleteGroupBot(bot.id)),
   }
 }
