@@ -58,9 +58,9 @@ die() { printf '安装失败:%s\n' "$*" >&2; exit 1; }
 check_backend() {
   [ -n "$BACKEND" ] || return 0
   identity="$1/app/dist-electron/server-build.json"
-  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 $BACKEND)"
+  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 ${BACKEND})"
   built="$(sed -n 's/.*"backendUrl":"\([^"]*\)".*/\1/p' "$identity")"
-  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端($built),不是 $BACKEND。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)"
+  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端(${built}),不是 ${BACKEND}。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)"
 }
 
 [ "$(id -u)" = "0" ] && say "提示:不需要 root,agent 会以安装用户的身份运行。"
