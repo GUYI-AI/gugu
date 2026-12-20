@@ -134,7 +134,9 @@ async function world(record: HarnessRecord, form: Form, seed: number) {
             const sent = page.after(result)
             line.push({ channel: subscriptionId, push: true, run: () => answer({ kind: 'pushed', run, result: sent }) })
           }, { terminalPatch: true }))
-        }, () => ({ kind: 'subscribed', run }), 'loadFailed')
+          const head = host.getCursor()
+          return head.epoch === cursor.epoch && head.seq === cursor.seq
+        }, (current) => ({ kind: 'subscribed', run, current }), 'loadFailed')
       }
       case 'unsubscribe':
         line.push({ channel: `request-${requests++}`, push: false, run: () => { subscriptions.get(effect.subscriptionId)?.(); subscriptions.delete(effect.subscriptionId) } })
@@ -347,14 +349,15 @@ describe('following a timeline, step by step', () => {
   const batch = (from: number, to: number, epoch = 'e1'): TimelineAfterResult => ({ ok: true, batch: { from, cursor: cursor(to, epoch), turns: [], removedTurnIds: [], settlements: [] } })
   const opened = (cached: AgentWatchTimeline | null = null) => step(initialFollow('f', streamOf(cached)), { kind: 'start', live: true })
   const run = (state: Follow, ...events: FollowEvent[]) => events.reduce((at, event) => step(at.state, event), { state, effects: [] as Effect[] })
-  const following = () => run(opened({ ...emptyAgentWatchTimeline(), cursor: cursor(1) }).state, { kind: 'subscribed', run: 1 }).state
+  const following = () => run(opened({ ...emptyAgentWatchTimeline(), cursor: cursor(1) }).state, { kind: 'subscribed', run: 1, current: true }).state
 
   it('E5: a reader that starts from a copy it can continue subscribes from its cursor and reads no snapshot', () => {
     const { state, effects } = opened({ ...emptyAgentWatchTimeline(), cursor: cursor(4) })
     expect(effects).toEqual([{ kind: 'subscribe', run: 1, subscriptionId: 'f.1', cursor: cursor(4) }])
     expect(state.stream).toMatchObject({ phase: 'ready', link: 'connecting' })
     expect(state.synced).toBe(false)
-    expect(step(state, { kind: 'subscribed', run: 1 }).state).toMatchObject({ synced: true, stream: { link: 'ok' } })
+    expect(step(state, { kind: 'subscribed', run: 1, current: false }).state).toMatchObject({ synced: false, stream: { link: 'ok' } })
+    expect(step(state, { kind: 'subscribed', run: 1, current: true }).state).toMatchObject({ synced: true, stream: { link: 'ok' } })
   })
 
   it('a reader that holds nothing looks in the local store, then reads a snapshot and subscribes from its cursor', () => {
