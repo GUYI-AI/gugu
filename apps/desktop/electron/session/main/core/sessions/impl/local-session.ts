@@ -74,7 +74,7 @@ import {
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import type { Session, SessionMessage } from '@shared/core/sessions/sessions';
+import type { LifecycleSession, Session, SessionMessage } from '@shared/core/sessions/sessions';
 import { sessionDeliveryFailedChannel, sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { makePtySessionId, parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionPlatformModel } from '../platform-model-selection';
@@ -301,7 +301,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async startSession(
-    session: Session,
+    session: LifecycleSession,
     initialSize: PtySize = {
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,

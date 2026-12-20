@@ -39,7 +39,7 @@ import {
 import { sessionListDelta } from '@gugu/session-core/session-record/session-list-delta';
 import { SessionOptionsError, readSessionOptions, setSessionOption } from './live-options';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
+import { sessionParentId, sessionSpawnerId, mapSessionRowToLifecycle } from '@main/core/sessions/utils';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionName } from '@main/core/sessions/session-name';
 import { listedSessionRows } from '@main/core/sessions/session-row-readers';
@@ -208,7 +208,7 @@ function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: stri
 /** 一条会话的摘要,与 `listSessions` 同一个投影;建会话时交回发起方,它就不用自己拼一份「不知道」的。 */
 export async function sessionSummary(conversationId: string): Promise<SessionpageSessionSummary | null> {
   const [row] = db.select().from(sessions).where(eq(sessions.id, conversationId)).limit(1).all();
-  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id]))) : null;
+  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id])), sessionName(row)) : null;
 }
 
 /**
@@ -219,8 +219,8 @@ function summaryOf(
   session: SessionRow,
   agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null,
   schedules: ReadonlyMap<string, SessionSchedule[]>,
-  // A list passes the name its listing source gave; the summary of one session by id takes the throwing sessionName.
-  title: string = sessionName(session),
+  // A list passes the name its listing source gave; the summary of one session by id passes sessionName(row).
+  title: string,
 ): SessionpageSessionSummary {
   const agent = agents?.get(session.id);
   const location = locateRow(session);
@@ -893,7 +893,7 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
   // 再发这一句。❌ 直接唤醒:唤醒不带第一句,agent 会只看到后来这一句。
   // A never-started session is ACP only (neverStarted), and its delivery itself starts it (session-life row 1).
   try {
-    const accepted = await deliverSessionText(mapSessionRowToSession(row), input, admissionFence);
+    const accepted = await deliverSessionText(mapSessionRowToLifecycle(row), input, admissionFence);
     return { ok: true, value: { ...accepted, admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     const admission = sessionInputAdmission(error);
@@ -910,7 +910,7 @@ export async function cancel(
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   withdrawAll(conversationId, 'agent-question');
   try {
-    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
+    return { ok: true, value: await deliverSessionCancel(mapSessionRowToLifecycle(row)) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
     return fail('cancel_failed', caughtMessage(error));
@@ -1016,7 +1016,7 @@ async function respondOn(
   row: SessionRow,
   input: SessionpageSessionRespondRequest
 ): Promise<SessionTimelineResult<SessionpageSessionRespondResult>> {
-  const target = mapSessionRowToSession(row);
+  const target = mapSessionRowToLifecycle(row);
 
   const acquired = await acquire(input.conversationId);
   if (!acquired.ok) return acquired;

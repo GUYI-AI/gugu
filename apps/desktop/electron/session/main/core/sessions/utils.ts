@@ -1,5 +1,5 @@
 import { runtimeModelId, customModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
-import { knownSessionName, sessionName } from './session-name';
+import { knownSessionName } from './session-name';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { type SessionRow } from '@main/db/schema';
 import { readInterruptedTurn } from '@main/core/agent-status/interrupted-turns';
@@ -80,20 +80,17 @@ function interruptedBy(sessionId: string): { interruptedBy?: InterruptedBy } {
   }
 }
 
-/**
- * A session as lifecycle reads it (start, stop, reload, delivery by id): every row, named or not. It carries no name,
- * so a row this Gugu home cannot name is still found and run (@@@session-outside-home).
- */
-export type LifecycleSession = Omit<Session, 'title'>;
+export type { LifecycleSession } from '@shared/core/sessions/sessions';
+import type { LifecycleSession } from '@shared/core/sessions/sessions';
 
 /**
- * A session with its one name (session-name.ts). A list passes the name its listing source gave
- * (session-row-readers.ts `listedSessionRows`); a read of one session by id takes {@link sessionName}, which fails loudly.
+ * A session with its one name (session-name.ts), given by the caller: a list passes the name its listing source gave
+ * (session-row-readers.ts `listedSessionRows`); a read of one session by id passes `sessionName(row)`, which fails loudly.
  */
 export function mapSessionRowToSession(
   row: SessionRow,
-  resume: boolean = false,
-  title: string = sessionName(row)
+  resume: boolean,
+  title: string
 ): Session {
   return { ...mapSessionRowToLifecycle(row, resume), title };
 }

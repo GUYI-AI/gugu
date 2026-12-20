@@ -24,6 +24,7 @@ import {
   snapshot,
 } from './rows';
 import { stopSessionTransport } from '../session-transport-stop';
+import { sessionName } from '@main/core/sessions/session-name';
 
 /** The parent relation defines children, including a parent on another device. */
 // Owner 10-08: sessions merely dispatched by this agent do not belong to its child tree. Report the spawner as provenance only.
@@ -72,7 +73,11 @@ export async function readSessionDetails(sessionIds: unknown, signal?: AbortSign
       const id: string = sessionIds[i];
       const row = byId.get(id);
       if (!row) { result[i] = { session_id: id, preview: { error: { code: 'session_not_found', message: '这台机器上没有这条会话' } } }; continue; }
-      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null, reported.get(id) ?? null));
+      // One session by id: one this home cannot name fails as its own item, the batch goes on (@@@session-outside-home).
+      let title: string;
+      try { title = sessionName(row); }
+      catch (error) { result[i] = { session_id: id, preview: { error: { code: 'session_has_no_name', message: error instanceof Error ? error.message : String(error) } } }; continue; }
+      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null, reported.get(id) ?? null), title);
       if (row.archivedAt) { result[i] = value; continue; }
       try { result[i] = { ...value, preview: await sessionPreview(id) }; }
       catch (error) { result[i] = { ...value, preview: { error: { code: 'preview_failed', message: error instanceof Error ? error.message : String(error) } } }; }
@@ -94,7 +99,7 @@ async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Prom
   const refreshed = fresh.find((row) => row.id === target.id);
   signal?.throwIfAborted();
   if (!refreshed) throw new Error('session disappeared after stop');
-  return snapshot(refreshed, summaries, await sessionModel(refreshed));
+  return snapshot(refreshed, summaries, await sessionModel(refreshed), sessionName(refreshed));
 }
 
 export async function runTargetAction(
@@ -125,7 +130,7 @@ export async function runTargetAction(
       const summaries = await readAcpSessionSummaries();
       signal?.throwIfAborted();
       const model = await sessionModel(target);
-      return { ...snapshot(target, summaries, model), ...await chatSeatOf(target), preview: await sessionPreview(target.id),
+      return { ...snapshot(target, summaries, model, sessionName(target)), ...await chatSeatOf(target), preview: await sessionPreview(target.id),
         ...selfExecutionFields(local, target, model, executionSelf) };
     }
     case 'stop':

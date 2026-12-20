@@ -14,7 +14,6 @@ import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
 import { sessionParentId, sessionSpawnerId } from '../utils';
-import { sessionName } from '../session-name';
 import { transportOf } from '../session-row-readers';
 import type { SessionCallerContext, SessionPreview, SessionRow, SessionSnapshot } from './types';
 
@@ -78,7 +77,7 @@ export function snapshot(
   row: SessionRow,
   summaries: Record<string, SessionSummary>,
   model: SessionModel,
-  title?: string,
+  title: string,
 ): SessionSnapshot {
   const metadata = sessionMetadata(row, title);
   const summary = metadata.transport === 'acp' ? summaries[row.id] : undefined;
@@ -87,8 +86,8 @@ export function snapshot(
   return { ...metadata, model, runtime };
 }
 
-/** A list passes the name its listing source gave (session-row-readers.ts); a read of one session by id takes the throwing sessionName. */
-export function sessionMetadata(row: SessionRow, title: string = sessionName(row)): Omit<SessionSnapshot, 'model' | 'runtime'> {
+/** The title is the caller's: a list passes the name its listing source gave (session-row-readers.ts); a read of one session by id passes `sessionName(row)`. */
+export function sessionMetadata(row: SessionRow, title: string): Omit<SessionSnapshot, 'model' | 'runtime'> {
   const transport = transportOf(row);
   const status = parseAgentStatus(row.agentStatus);
   const remoteSpawner = row.config?.spawnedByRemote;

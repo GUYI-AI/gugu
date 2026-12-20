@@ -21,6 +21,7 @@ import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
 import { workspaceFileIndexService } from './workspace-file-index-service';
 import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
+import { sessionName } from '@main/core/sessions/session-name';
 
 type FtsRow = {
   item_type: string;
@@ -64,7 +65,7 @@ class SearchService {
     // a rename, a publish, another device, and the roster projection filling in at sign-in.
     sessionEvents.on('session:renamed', (sessionId) => {
       const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all().at(0);
-      if (row) void this.upsertSession(mapSessionRowToSession(row));
+      if (row) void this.upsertSession(mapSessionRowToSession(row, false, sessionName(row)));
     });
     // 已归档任务离开活动搜索,历史仍保留。
     sessionEvents.on('session:archived', (sessionId) =>
