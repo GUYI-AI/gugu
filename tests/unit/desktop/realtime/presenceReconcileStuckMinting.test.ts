@@ -38,7 +38,7 @@ function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, wa
       env,
       warn: () => undefined,
     }),
-    runtimeBridge: { create: async () => {}, injectAgentInbox: async () => 'accepted' as const, stop: async () => {} },
+    runtimeBridge: { create: async () => {}, injectAgentInbox: async () => 'enqueued' as const, stop: async () => {} },
     subscribeCommandWake: ({ onSubscribed }) => { onSubscribed?.(); return () => undefined },
     onAgentRosterRemoved,
     warn,

@@ -148,7 +148,7 @@ export const transcriptTurnSchema = z.object({
   /** What started it (see `transcriptTurnTriggerSchema`); absent on old or replayed turns. */
   trigger: transcriptTurnTriggerSchema.optional(),
   /**
-   * Epoch ms read off the wall clock at the moment this turn opened.
+   * Timeline position and calendar date: when the prompt was sent, or when the turn opened without a send time.
    *
    * **Absent means "unknown", never "now".** A turn rebuilt by provider replay
    * (ACP `session/load`) has no authentic clock: the protocol replays the
@@ -169,9 +169,7 @@ export const transcriptTurnSchema = z.object({
    * Epoch ms when this turn was closed (turn_end, or the next user prompt).
    *
    * Same rule as `startedAt`: absent during replay, because the only clock the
-   * reducer holds then is the replay's own. Consumers pair it with `startedAt`
-   * to say how long the turn worked (owner 2026-09-06: 「过程我不关心几步,我关心的
-   * 是运行多长时间」); with either side missing there is no honest reading.
+   * reducer holds then is the replay's own. Work duration pairs it with `ranFrom(turn)` on the same device.
    */
   endedAt: z.number().optional(),
   items: z.array(transcriptItemSchema),

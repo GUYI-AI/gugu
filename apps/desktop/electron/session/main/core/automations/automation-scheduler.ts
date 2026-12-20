@@ -15,7 +15,7 @@ import {
   startCreatingSession,
 } from './repo';
 import { markRunFailed, markRunSkipped, updateRunOrThrow, type OnStepCompleted } from './run-transitions';
-import { runQueuedAutomation, type AutomationRunExecutor } from './runtime';
+import type { AutomationRunExecutor } from './runtime';
 
 const TICK_MS = 60_000;
 // 每分钟整点之后这么久扫一次:排定的时刻都落在整分钟上(cron 最细到分;一次性的 `at` 默认也是),
@@ -78,7 +78,7 @@ export class AutomationScheduler {
 
   constructor(
     private readonly callbacks: SchedulerCallbacks,
-    private readonly executor: AutomationRunExecutor = runQueuedAutomation
+    private readonly executor: AutomationRunExecutor
   ) {}
 
   start(): void {

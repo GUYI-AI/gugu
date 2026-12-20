@@ -378,12 +378,12 @@ describe('agent-centered conversation bubbles', () => {
       const button = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
       expect(button.parentElement!.querySelector('time')).toBeNull();
       const bubble = view.host.querySelector('[data-user-card]')!;
-      expect(button.textContent).toBe('24s›');
+      expect(button.textContent).toBe('Worked for 24s›');
       expect(button.querySelector('svg')).not.toBeNull();
       expect(button.dataset.collapseId).toBe('turn:process');
       expect(button.dataset.collapseAnchor).toBe('reply');
       expect(button.getAttribute('aria-expanded')).toBe('false');
-      expect(button.getAttribute('aria-label')).toContain('Thinking and execution');
+      expect(button.getAttribute('aria-label')).toBe('Worked for 24s');
       expect(bubble.contains(button)).toBe(false);
       // owner 2026-10-27 原型:过程行在气泡上方 —— 正文在流式长高时,这一行不跟着往下挪。
       expect(button.parentElement!.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
@@ -393,7 +393,7 @@ describe('agent-centered conversation bubbles', () => {
   it('writes the step count after the duration on the process line', async () => {
     const view = await mount({ kind: 'message', id: 'counted', role: 'assistant', text: '好了', conversationProcess: { id: 'counted:process', startedAt: 1000, endedAt: 75000, steps: 10 } });
     try {
-      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('1m14s, 10 steps›');
+      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('Worked for 1m14s, 10 steps›');
     } finally { view.dispose(); }
   });
   it('keeps a zero-body process clock without a disclosure arrow or action', async () => {
@@ -401,7 +401,7 @@ describe('agent-centered conversation bubbles', () => {
       conversationProcess: { id: 'woken:process', startedAt: 1000, endedAt: 3500, steps: 0, empty: true } });
     try {
       const process = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
-      expect(process.textContent).toBe('2s');
+      expect(process.textContent).toBe('Worked for 2s');
       expect(process.disabled).toBe(true);
       expect(process.hasAttribute('data-collapse-id')).toBe(false);
       expect(process.hasAttribute('aria-expanded')).toBe(false);

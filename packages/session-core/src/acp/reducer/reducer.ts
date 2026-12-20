@@ -136,7 +136,7 @@ function nextTurnSeq(t: TranscriptSlice, base = 0): number {
 /**
  * Open a new active turn.
  *
- * `startedAt` is the wall clock when the turn opened, or `undefined` when the
+ * `startedAt` is the timeline timestamp (send time for a prompt), or `undefined` when the
  * caller has no authentic clock to offer (replay). It is spread conditionally
  * so an unknown time is an ABSENT key rather than an explicit `undefined` —
  * the two are indistinguishable to a reader of the object but not to

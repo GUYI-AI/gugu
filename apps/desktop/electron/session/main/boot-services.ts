@@ -15,6 +15,7 @@ import { projectSettingsService } from '@main/core/projects/settings/project-set
 import { mcpLibraryService } from '@main/core/mcp-library/service'
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
 import { automationsService } from '@main/core/automations/automations-service'
+import { runQueuedAutomation } from '@main/core/automations/runtime'
 import { appService } from '@main/core/app/service'
 import { appSettingsService } from '@main/core/settings/settings-service'
 import { settleTerminalEnabled } from '@main/core/settings/terminal-visibility'
@@ -23,7 +24,7 @@ import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
 import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
-import { initializeAcpRuntimeProcess } from '@main/core/acp/controller'
+import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from '@main/core/acp/controller'
 import { initializeAgentConfigRuntimeProcess } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import { setConnectionConfigRootResolver, setSessionStatusFeed } from '@main/core/session-timeline/service'
@@ -55,7 +56,7 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   projectSettingsService.initialize()
   prSyncScheduler.initialize()
   setStopActivityCollector(installActivityCollector())
-  automationsService.start()
+  automationsService.start(runQueuedAutomation)
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
@@ -112,7 +113,7 @@ export function connectSessionHostServices({
   initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
-  acpAgentStatusBridge.initialize()
+  acpAgentStatusBridge.initialize({ initialize: initializeAcpRuntimeProcess, onSpawned: onAcpRuntimeSpawned })
   installPlatformCheckpointFeed()
   // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与
   // agent_status 列的对账(补上不经过那条事件的状态写入:出生即 working、restart)。

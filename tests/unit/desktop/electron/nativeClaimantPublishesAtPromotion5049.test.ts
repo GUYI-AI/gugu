@@ -219,7 +219,8 @@ describe('native claimants publish their claim at promotion, never while booting
 
     it('keeps the claim invisible while the serve boots, so the offline blocker is the sole owner', async () => {
       const opencode = new OpencodeServeAttachSessionDelivery()
-      const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget, opencode])
+      const enqueueInbox = vi.fn(async () => undefined)
+      const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget, opencode], { enqueueInbox })
       const binding = {
         agentUserId: AGENT,
         sessionId: SESSION,
@@ -235,8 +236,9 @@ describe('native claimants publish their claim at promotion, never while booting
       expect(opencode.boundSessionIdByAgent(AGENT)).toBeNull()
       expect(opencode.deliveryKeyForSession(SESSION)).toBeNull()
       expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
-      // …and that owner answers not-live (cursor untouched; the session-live pull delivers later).
-      await expect(router.injectForAgent(AGENT, { id: 'msg-1', text: 'hello' })).resolves.toBe('not-live')
+      // …and an inbox unit goes into that one conversation's queue (cursor untouched; it is written once the channel is up).
+      expect(router.enqueueInboxForAgent(AGENT, { text: 'hello' })).toMatchObject({ verdict: 'enqueued' })
+      expect(enqueueInbox).toHaveBeenCalledExactlyOnceWith(SESSION, { text: 'hello', agentUserId: AGENT, sources: [] })
 
       transport.releaseStart!()
       const handle = await starting
@@ -270,7 +272,7 @@ describe('native claimants publish their claim at promotion, never while booting
       expect(opencode.sessionProviderSurface(SESSION)).toEqual({ providerId: 'mimocode', surface: 'tui' })
       // The declared cell resolves to idle-only (opencode/mimocode tui carry no injection tier), which the
       // router only accepts from a channel with an admission entry — the same serve receipt, exposed as such.
-      await expect(router.injectForAgent(AGENT, { id: 'msg-2', text: 'hello' })).resolves.toBe('accepted')
+      await expect(router.tryInjectSessionMessage(SESSION, { id: 'msg-2', text: 'hello' })).resolves.not.toBe(false)
     })
   })
 
@@ -305,7 +307,7 @@ describe('native claimants publish their claim at promotion, never while booting
       // "lacks detached injection admission" without one. droid has no product-面 rig on mac1, so the
       // whole chain — declaration resolves, admission entry satisfies the tier, bytes are accepted — is
       // proven here rather than assumed.
-      await expect(router.injectForAgent(AGENT, { id: 'msg-d', text: 'hello' })).resolves.toBe('accepted')
+      await expect(router.tryInjectSessionMessage(SESSION, { id: 'msg-d', text: 'hello' })).resolves.not.toBe(false)
     })
   })
 

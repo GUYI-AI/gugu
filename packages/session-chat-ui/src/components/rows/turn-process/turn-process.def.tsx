@@ -2,23 +2,13 @@
 /**
  * turn-process — 一轮工作的时间头(#4874 → #4981)。
  *
- * 跑着的时候「已处理 16s」在数、带微光,底下的内容默认摊开;落定后同一条头默认收起,
- * 写的是总时长「用时 42s ›」(owner 2026-09-06:「时间头本身算是过程的折叠,只不过是
- * 运行完成后,时间头是对过程的折叠」「结束后用用时来表达吧」)。❌ 不写步数:「过程我不关心几步,我关心的是运行多长时间」。
- *
- * 展开不会长高这一行 —— flatten 在它下面重新发出被折起来的单元 —— 所以 measure()
- * 是一个常数头高,这一行自己没有过渡动画。
- *
- * 一轮开始了、还没有可折的过程时,它也是这一行(`placeholderTurnHeader`):写「正在思考…」占着位置,
- * 过程一出现就落在它下面、它接着数「已处理 Ns」—— 中途 ❌ 撤掉再冒出来(owner 2026-10-23)。
+ * 投递时显示收件人和已知的启动阶段。开轮后即使还没有可折叠的内容也开始计时。
+ * 折叠头和对话布局共用同一份计时和结束原因。
  *
  * 同屏只让一处在动:底下有内容(`withBody`)时头只数秒、不带微光 —— 底下活着的那些行自己带着;头再一起扫,
  * 两三处同时亮暗就是「不断闪烁」(owner 2026-10-22)。数秒时数字等宽(见 `turnProcessHeaderSlot`),头上的字与箭头不挪窝。
  *
- * 计时的起点是 `TranscriptTurn.startedAt`(事件到达时刻,存在数据里):虚拟列表把行滚出
- * 视窗就卸载,拿挂载时刻当起点的话滚回来会从 0 重数;拿会话级「首次见到」当起点,打开一个
- * 已经跑了五分钟的会话时会说 3 秒。回放来的一轮没有时刻,那就不写时间
- * —— 一个会少报的计时器比没有计时器更糟。
+ * Use the recorded runtime clock so remounting a virtual row does not restart the timer.
  */
 import type { MeasureCtx } from '@session-chat/core/define';
 import { readableLabel, rowTranslator } from '../readable-label';
@@ -28,7 +18,7 @@ import { CollapseHeader } from '@session-chat/components/primitives/CollapseHead
 import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import type { TurnProcessItem } from '@session-chat/model';
-import { turnProcessExpanded, turnProcessLabel } from '@session-chat/state/turn-fold';
+import { tickingHead, turnProcessExpanded, turnProcessLabel } from '@session-chat/state/turn-fold';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { conversationHeader, conversationHeadBreak, conversationName, conversationTime } from '../message/conversation-message.css';
 import { UserMessageActions } from '../message/UserMessageActions';
@@ -49,7 +39,7 @@ function headerLayout(data: TurnProcessItem, ctx: MeasureCtx) {
 function silentLayout(ctx: MeasureCtx) { return readableLabel(rowTranslator(ctx)('transcript.processSilent'), ctx, ctx.width, 12, 22); }
 function classicHeight(data: TurnProcessItem, ctx: MeasureCtx) {
   const sampleClock = (data.startedAt ?? 0) + 999 * 3600000 + 59 * 60000;
-  const label = readableLabel(turnProcessLabel(data, sampleClock, rowTranslator(ctx)), ctx, ctx.width - 20, ctx.theme.config.roles.body.size, 18);
+  const label = readableLabel(turnProcessLabel(data, sampleClock, rowTranslator(ctx), ctx.commands?.conversationAgentName?.()), ctx, ctx.width - 20, ctx.theme.config.roles.body.size, 18);
   return Math.max(ctx.theme.fonts.body.lineHeight + HEADER_ROW_EXTRA_H, label.height + 8);
 }
 function conversationHeight(data: TurnProcessItem, ctx: MeasureCtx) {
@@ -82,7 +72,7 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
     // The turn was stamped on its session's machine: count on that clock (`conversationClock`), as ConversationProcess.
     const clock = () => commands().conversationClock?.() ?? Date.now();
     const [now, setNow] = createSignal(clock());
-    const ticking = createMemo(() => !theme().layout.agentConversation && props.data.live === true && props.data.startedAt !== undefined);
+    const ticking = createMemo(() => !theme().layout.agentConversation && tickingHead(props.data));
     createEffect(() => {
       if (!ticking()) return;
       setNow(clock());
@@ -91,7 +81,7 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
     });
 
     const header = () => headerLayout(props.data, props.ctx.measureCtx!());
-    const label = () => turnProcessLabel(props.data, now(), translate);
+    const label = () => turnProcessLabel(props.data, now(), translate, commands().conversationAgentName?.());
 
     return (
       <div
@@ -104,7 +94,8 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
       >
         <Show when={theme().layout.agentConversation} fallback={
           <div class={turnProcessLine} data-slot="tool-timeline-line">
-            <div class={turnProcessHeaderSlot}>
+            <div class={turnProcessHeaderSlot} role={props.data.sending ? 'status' : undefined}
+              aria-label={props.data.sending ? label() : undefined}>
               <CollapseHeader
                 id={props.data.toggleId ?? props.data.id}
                 anchorId={props.data.id}

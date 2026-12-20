@@ -6,9 +6,11 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
+  markInboxRowsRead,
   pullAgentInbox,
   unreadRowFromRpc,
   resetAgentInboxReaderStateForTests,
+  type AgentInboxReaderDeps,
 } from '@gugu/core/local/agent/agentInboxReader'
 
 interface DatabaseClient {
@@ -332,9 +334,10 @@ describe('#6327 a wall clock that steps backwards cannot split push from pull', 
 describe('#6077 场景(话题里两个 active agent,人只 @A)经真 reader', () => {
   async function readOnce(room: Room, agent: string): Promise<string[]> {
     const seen: string[] = []
-    await pullAgentInbox(agent, {
+    // The host's queue takes each unit at once; taking it settles its rows (markInboxRowsRead).
+    const deps: AgentInboxReaderDeps = {
       accessToken: 'owner-authorized-sql-fixture',
-            fetchUnread: async () => {
+      fetchUnread: async () => {
         await db.query('SET LOCAL role TO authenticated')
         await db.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: room.owner, role: 'authenticated' })])
         try {
@@ -342,12 +345,17 @@ describe('#6077 场景(话题里两个 active agent,人只 @A)经真 reader', ()
           return rows.map(({ row }) => unreadRowFromRpc(row))
         } finally { await db.query('RESET role') }
       },
-      inject: async ({ sourceMessageId: messageId }) => { seen.push(messageId!); return 'accepted' },
+      inject: async (input) => {
+        seen.push(input.sourceMessageId!)
+        await markInboxRowsRead(agent, input.sources ?? [], deps)
+        return 'enqueued'
+      },
       markRead: async ({ chatId, messageId }) => {
         await db.query(`SELECT set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: room.owner })])
         await db.query('SELECT identity.mark_read_on_deliver($1,$2,$3)', [chatId, messageId, agent])
       },
-    })
+    }
+    await pullAgentInbox(agent, deps)
     return seen
   }
   async function exactReads(message: string): Promise<string[]> {

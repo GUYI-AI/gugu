@@ -36,7 +36,6 @@ import {
   pullAgentInbox,
   type AgentInboxInjectionInput,
   type AgentInboxInjectionResult,
-  type AgentInboxDeliveryTiming,
   type AgentInboxPullResult,
   type AgentInboxReaderDeps,
 } from './agentInboxReader'
@@ -215,18 +214,14 @@ export interface AgentRuntimeBridge {
   }>
   /** Exact provider-visible names for the transport that owns this agent's injected turns. */
   deliveryToolNames?(agentUserId: string): AgentDeliveryToolNames | null
-  /** Declared admission tier for the mapped session-page transport. */
-  deliveryTiming?(agentUserId: string): AgentInboxDeliveryTiming | null | Promise<AgentInboxDeliveryTiming | null>
   /**
-   * 读者的注入口(conversation 键控权威在 host 侧):把一个已拼好的 provider 输入交给该 agent
-   * 真正在跑的控制通道。判决归通道:accepted / not-live(映射在、会话冷)/ not-now(仅兼容
-   * 明确的通道原子判决)。queued-only admission 必须由注入口响亮失败,不能推进游标。真基础设施错误照旧 THROW。❌ 无 pty 回落。
+   * 读者的交付口(conversation 键控权威在 host 侧):把一个单元放进该 agent 会话的耐久队列。
+   * 判决:enqueued / not-live(映射在、会话冷)/ not-now(此刻不收)。真基础设施错误照旧 THROW。
    */
   injectAgentInbox?(input: AgentInboxInjectionInput): Promise<AgentInboxInjectionResult>
   rejectAgentInbox?(input: AgentInboxInjectionInput, cause: unknown): Promise<void>
   /** Apps as inbox sources (appInbox.ts). Absent: this host runs no Apps. */
   appInbox?: AppInboxPort
-  queuesAgentInbox?(agentUserId: string): boolean
   /** Inbox rows this agent's session queue already holds (see AgentInboxReaderDeps.claimedSources). */
   claimedInboxSources?(agentUserId: string, messageIds: readonly string[]): ReadonlyMap<string, boolean>
   /** 冷会话唤醒踢一脚——不 await(收信方开机代价记在收信方头上,#4320)。 */
@@ -398,7 +393,7 @@ export interface AgentDeliverDeviceCommandResult {
   message_id: string
   pulled: number
   injected: number
-  verdict: 'idle' | 'accepted' | 'not-live' | 'not-now'
+  verdict: 'idle' | 'enqueued' | 'not-live' | 'not-now'
   /** Provider turn completion is intentionally settled outside the device-command tick. */
   completion?: Promise<void>
 }
@@ -651,7 +646,7 @@ export async function handleAgentDeliverDeviceCommand(
       message_id: messageId,
       pulled: result.pulled,
       injected: result.injected,
-      verdict: result.verdict as AgentDeliverDeviceCommandResult['verdict'],
+      verdict: result.verdict,
       ...(result.completion ? { completion: result.completion } : {}),
     }
   } catch (err) {
@@ -705,7 +700,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(input.env ? { env: input.env } : {}),
     inject: (injection) => bridge.injectAgentInbox!(injection),
     ...(bridge.rejectAgentInbox ? { recordFailure: (injection: AgentInboxInjectionInput, cause: unknown) => bridge.rejectAgentInbox!(injection, cause) } : {}),
-    ...(bridge.queuesAgentInbox ? { queuesInbox: (agentUserId: string) => bridge.queuesAgentInbox!(agentUserId) } : {}),
     // App 来源:与聊天同一个读者、同一批触发。
     ...(bridge.appInbox ? {
       fetchAppUnread: (agentUserId: string) => bridge.appInbox!.pull(agentUserId, input.appSource),
@@ -716,9 +710,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
-      : {}),
-    ...(bridge.deliveryTiming
-      ? { deliveryTiming: (agentUserId: string) => bridge.deliveryTiming!(agentUserId) }
       : {}),
     ...(input.markDeliveredRead
       ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }

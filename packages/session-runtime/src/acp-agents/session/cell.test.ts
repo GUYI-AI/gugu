@@ -387,7 +387,7 @@ describe('SessionCell prompts', () => {
       .mockResolvedValueOnce({ stopReason: 'end_turn' });
 
     const first = cell.prompt({ text: 'first', origin: 'typed' });
-    const second = await cell.prompt({ text: 'second', origin: 'typed' });
+    const second = await cell.prompt({ text: 'second', origin: 'typed', sentAt: 1000 });
 
     expect(second).toEqual({ success: true, data: { queued: true } });
     expect(cell.sessionState.queuedPrompts).toHaveLength(1);
@@ -397,6 +397,9 @@ describe('SessionCell prompts', () => {
 
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(cell.sessionState.queuedPrompts).toHaveLength(0);
+    const [previous, queued] = cell.history().committed;
+    expect(queued.startedAt).toBe(1000);
+    expect(queued.openedAt).toBeGreaterThanOrEqual(previous.endedAt!);
   });
 
   it('never publishes a dequeued prompt as absent from both queue and transcript', async () => {
