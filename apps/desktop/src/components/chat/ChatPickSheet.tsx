@@ -34,7 +34,8 @@ interface ChatPickSheetProps {
   above?: ReactNode
   /** Above the rows while nothing is searched. */
   top?: ReactNode
-  /** Under the rows (an App's Hand to: what goes, in the composer's editor); with `listHidden` the rows give it their room. */
+  /** Under the rows (an App's Hand to: what goes, in the composer's editor); with `listHidden` the rows give it their room.
+   *  Otherwise the rows keep at least `PICK_ROWS_ROOM` and a taller `below` gives way: it shrinks and scrolls inside. */
   below?: ReactNode
   listHidden?: boolean
   /** The foot: how many are picked (several at once; a one-row pick says nothing), and what the pick is for. */
@@ -62,6 +63,8 @@ interface ChatPickSheetProps {
   onClosed?: () => void
 }
 
+// @@@pick-rows-room - the rows never shrink below about three rows: a long `below` (an App's words) once left half a row.
+const PICK_ROWS_ROOM = 'min-h-[10rem]'
 // The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
 const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 const focusPickerFrame = (mobile: boolean, enabled?: boolean) => mobile && enabled !== false
@@ -112,7 +115,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
     />
   }
   const list = (
-    <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3">
+    <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className={cn(PICK_ROWS_ROOM, 'min-w-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3')}>
       {!query.trim() && props.top}
       {sections.length === 0
         ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{props.empty}</p>
@@ -149,7 +152,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
             ))}
           </div>
         ) : null}
-        {props.sources ? <div className="flex min-h-0 flex-1">{props.sources}{list}</div> : list}
+        {props.sources ? <div className={cn('flex flex-1', PICK_ROWS_ROOM)}>{props.sources}{list}</div> : list}
         {props.below}
         {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
         {pickerFooter(props, mobile)}

@@ -188,6 +188,22 @@ describe('DispatchSheet', () => {
     expect([...document.body.querySelectorAll('[data-testid="dispatch-pill"]')].map((p) => p.textContent)).toEqual(['@round.soup.json'])
     // Nothing picked: nothing to send.
     expect(button('发送')?.disabled).toBe(true)
+    // The corner button opens the text over the rows, and closes it again.
+    const rows = document.body.querySelector<HTMLElement>('[role="listbox"]')!
+    const opener = document.body.querySelector<HTMLButtonElement>('[data-testid="dispatch-text-open"]')!
+    await click(opener)
+    expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([true, 'true'])
+    await click(opener)
+    expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([false, 'false'])
+    // Opened, then a name typed: the rows come back and the button goes (it could not hide them); cleared, both return.
+    await click(opener)
+    await type(document.body.querySelector('input') as HTMLInputElement, 'k')
+    expect([rows.hidden, document.body.querySelector('[data-testid="dispatch-text-open"]')]).toEqual([false, null])
+    await type(document.body.querySelector('input') as HTMLInputElement, '')
+    const reopened = document.body.querySelector<HTMLButtonElement>('[data-testid="dispatch-text-open"]')!
+    expect([rows.hidden, reopened.getAttribute('aria-expanded')]).toEqual([true, 'true'])
+    await click(reopened)
+    expect([rows.hidden, reopened.getAttribute('aria-expanded')]).toEqual([false, 'false'])
     // An agent of theirs: no 「visible」, that is a chat's.
     await click(document.body.querySelector('[data-pick-row="agent:user:a-here"]'))
     expect(document.body.querySelector('[data-testid="dispatch-visible"]')).toBeNull()
