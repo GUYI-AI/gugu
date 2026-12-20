@@ -3,6 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/
 import { dirname, join, resolve } from 'node:path'
 import JSZip from 'jszip'
 import { resolveGuguHome, retryWindowsFileLock } from '@gugu/core/local/state/paths'
+import { createLogger } from '../lib/logger'
 import {
   ARCHIVE_NAME,
   MANIFEST_NAME,
@@ -10,6 +11,7 @@ import {
   type NpmBundleManifest
 } from './format.cjs'
 
+const log = createLogger('bundled-npm')
 const preparations = new Map<string, Promise<string | null>>()
 const MARKER = '.gugu-npm-complete.json'
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
@@ -126,7 +128,7 @@ async function verifiedCache(root: string, manifest: NpmBundleManifest): Promise
 // marker gone) is moved out of the way whole and the archive, verified above, extracted again. ❌ Throwing instead made
 // every engine install fail until the user found and deleted the directory. Damaged code is never launched.
 async function setAside(cache: string, cacheBase: string, damage: CacheDamage): Promise<void> {
-  console.warn(`${damage.message}; extracting the npm cache again`)
+  log.warn({ damage: damage.message }, 'npm cache damaged; extracting it again')
   const aside = join(cacheBase, `.npm-damaged-${randomUUID()}`)
   try {
     await retryWindowsFileLock(() => rename(cache, aside))
@@ -137,7 +139,7 @@ async function setAside(cache: string, cacheBase: string, damage: CacheDamage): 
   try {
     await retryWindowsFileLock(() => rm(aside, { recursive: true, force: true }))
   } catch (error) {
-    console.warn(`[bundled-npm] could not remove the damaged npm cache at ${aside}: ${String(error)}`)
+    log.warn({ aside, err: String(error) }, 'could not remove the damaged npm cache')
   }
 }
 
