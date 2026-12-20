@@ -35,10 +35,11 @@ type SaveCardAccount = { saves: BetaPasswordSaves; items(): Promise<PasswordItem
  * Person card endpoint, separate from the Agent tools. Every command is scoped to one still-pending request.
  * `within`: one operation for the asking account only (the vault's admission, beta-host accounts.use); refused for any other.
  */
+type SaveCardReply = { result: { sealed: string }; error?: undefined } | { result?: undefined; error: { code: string; message: string } }
 export function passwordSaveCardHandler(within: <R>(owner: string, operation: (value: SaveCardAccount) => Promise<R>) => Promise<R>) {
-  return async (payload: unknown, ctx: { request: { user_id: string } }) => {
+  return async (payload: unknown, ctx: { request: { user_id: string } }): Promise<SaveCardReply> => {
     try {
-      return await within(ctx.request.user_id, async value => {
+      return await within(ctx.request.user_id, async (value): Promise<SaveCardReply> => {
         const input = envelope.parse(payload), pending = value.saves.card(input.requestId)
         const opened = openedSchema.parse(await openPasswordCard(pending.key, input.sealed))
         const command = saveCardCommand(opened, input.requestId, pending)
