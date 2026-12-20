@@ -65,7 +65,7 @@ export function runtimeForksOf(parentId: string): readonly string[] {
 export const forkStore: LifeStore = {
   // A side chat always branches from its parent's native session.
   read(forkId) { return { archived: false, hold: record(forkId).hold, resumes: true }; },
-  pending: forkId => pendingView(rowsOf(forkId)),
+  pending: forkId => pendingView(rowsOf(forkId), 'acp'),
   row: (forkId, seq) => entry(forkId, seq).row,
   unaccepted: forkId => rowsOf(forkId).filter(row => row.state !== 'accepted'),
   enqueue(input: EnqueuePending) {

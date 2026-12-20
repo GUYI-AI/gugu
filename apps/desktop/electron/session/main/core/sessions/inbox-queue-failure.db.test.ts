@@ -32,10 +32,9 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
     publish, removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', deliveryTiming: () => 'next-tool-call',
+    accessToken: 'fixture',
     fetchUnread: async () => cloudRows.filter(message => !read.has(message.id)),
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
-    queuesInbox: () => true,
     inject: async input => {
       if (input.sources?.some(source => source.row.id === cloudRows[0]!.id)) throw new Error('invalid payload');
       enqueuePending({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });
@@ -69,10 +68,10 @@ it('an archived queue row stays unread and is not delivered again after a restar
     publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const inject = vi.fn(async () => 'enqueued' as const);
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', deliveryTiming: () => 'next-tool-call',
+    accessToken: 'fixture',
     fetchUnread: async () => cloudRows.filter(message => !read.has(message.id)),
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
-    queuesInbox: () => true, inject,
+    inject,
     markRead: async input => { read.add(input.messageId); }, postDisclosure: vi.fn(async () => {}),
   };
   enqueuePending({ sessionId: 's', text: 'queued', kind: 'inbox-batch', sources: [{ row: cloudRows[0]!, agentUserId: AGENT }] });

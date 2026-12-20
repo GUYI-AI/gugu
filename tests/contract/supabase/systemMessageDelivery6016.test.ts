@@ -10,9 +10,11 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
+  markInboxRowsRead,
   pullAgentInbox,
   unreadRowFromRpc,
   resetAgentInboxReaderStateForTests,
+  type AgentInboxReaderDeps,
   type AgentInboxUnreadRow,
 } from '@gugu/core/local/agent/agentInboxReader'
 
@@ -116,19 +118,22 @@ async function pull(room: Room, agent: string, chat = room.group): Promise<Agent
 }
 async function readOnce(room: Room, agent: string, chat = room.group): Promise<string[]> {
   const seen: string[] = []
-  await pullAgentInbox(agent, {
+  // The host's queue takes each unit at once; taking it settles its rows (markInboxRowsRead).
+  const deps: AgentInboxReaderDeps = {
     accessToken: 'owner-authorized-sql-fixture',
-        fetchUnread: () => pull(room, agent, chat),
-    inject: async ({ sourceMessageId: messageId, text }) => {
-      expect(text).toContain('from_id="system:gugu"')
-      seen.push(messageId!)
-      return 'accepted'
+    fetchUnread: () => pull(room, agent, chat),
+    inject: async (input) => {
+      expect(input.text).toContain('from_id="system:gugu"')
+      seen.push(input.sourceMessageId!)
+      await markInboxRowsRead(agent, input.sources ?? [], deps)
+      return 'enqueued'
     },
     markRead: async ({ messageId }) => {
       await db.query(`SELECT set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: room.owner })])
       await db.query('SELECT identity.mark_read_on_deliver($1,$2,$3)', [chat, messageId, agent])
     },
-  })
+  }
+  await pullAgentInbox(agent, deps)
   return seen
 }
 
@@ -147,14 +152,15 @@ describe('#6016 system delivery follows event-time listening state; #6860 unaddr
     const before = await db.query<{ last_read_seq: string }>('SELECT last_read_seq FROM chat.chat_members WHERE chat_id=$1 AND user_id=$2', [room.group, agent])
     const failed = new Set<string>()
     const injected: string[] = []
-    const deps = {
-      accessToken: 'owner-authorized-sql-fixture', queuesInbox: () => true,
+    const deps: AgentInboxReaderDeps = {
+      accessToken: 'owner-authorized-sql-fixture',
       fetchUnread: () => pull(room, agent),
       claimedSources: (_agent: string, ids: readonly string[]) => new Map(ids.filter(id => failed.has(id)).map(id => [id, false])),
       inject: async (input: import('@gugu/core/local/agent/agentInboxReader').AgentInboxInjectionInput) => {
         if (input.sourceMessageId === bad) throw new Error('invalid recipient payload')
         injected.push(input.sourceMessageId!)
-        return 'accepted' as const
+        await markInboxRowsRead(agent, input.sources ?? [], deps)
+        return 'enqueued' as const
       },
       recordFailure: async (input: import('@gugu/core/local/agent/agentInboxReader').AgentInboxInjectionInput) => {
         for (const source of input.sources ?? []) failed.add(source.row.id)
