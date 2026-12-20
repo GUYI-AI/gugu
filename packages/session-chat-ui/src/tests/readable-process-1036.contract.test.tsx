@@ -46,7 +46,7 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     for (const width of [198, 430]) {
       const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation } } });
       const result = await renderAndMeasureUnit(turnProcessUnitDef, {
-        kind: 'turn-process', id: 'delivery', turnId: 't', live: true, placeholder: true, sending: true, starting: 'starting:engine',
+        kind: 'turn-process', id: 'delivery', turnId: 't', live: true, empty: true, placeholder: true, sending: true, starting: 'starting:engine',
       }, ctx, host => {
         const label = host.querySelector(agentConversation ? '[data-conversation-process]' : '[role="status"]');
         expect(label?.textContent).toBe(text);
