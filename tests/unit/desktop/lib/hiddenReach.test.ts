@@ -133,3 +133,25 @@ it('ordinary messages after a whisper go on from it', async () => {
     expect(await range()).toEqual([[1, 9, 9]])
   })
 })
+
+it('changes of several whispers I hold, landed together, are read again side by side, one read each', async () => {
+  const { chatDb } = await import('../../../../apps/desktop/src/lib/supabase') as unknown as { chatDb: Record<string, unknown> }
+  let inFlight = 0, maxInFlight = 0
+  const asked: number[] = []
+  chatDb.rpc = vi.fn(async (name: string, args: { p_from_seq: number }) => {
+    expect(name).toBe('changed_in')
+    asked.push(args.p_from_seq)
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    inFlight -= 1
+    return { data: [], error: null }
+  })
+  try {
+    hidden(8, 2); hidden(9, 4); hidden(10, 5)
+    await vi.waitFor(() => expect(asked).toHaveLength(3))
+    await hiddenIngested(5)
+    expect(asked.toSorted((a, b) => a - b)).toEqual([2, 4, 5])
+    expect(maxInFlight).toBe(3)
+  } finally { delete chatDb.rpc }
+})

@@ -141,6 +141,8 @@ export interface AppPlatform {
   subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
   /** The backend answered the host process's own cloud request; `served`: with success. Only hosts that make any implement it (desktop). */
   subscribeHostCloudAnswers?: (listener: (served: boolean) => void) => () => void
+  /** The host process holds this access token and found it spent; the session coordinator renews it. Only hosts whose own process sends with the window's token implement it (desktop). */
+  subscribeHostAuthRenewal?: (listener: (accessToken: string) => void) => () => void
   /**
    * App 此刻在不在前台 —— 订阅时先用当前值回调一次,之后每次变化再回调。
    *

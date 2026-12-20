@@ -82,7 +82,8 @@ import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
 import './egress/install' // load order only: used by ./desktop-ready-stages
 import './shellPath' // load order only: used by ./desktop-ready-stages
-import { bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
+import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
+import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
@@ -459,7 +460,7 @@ const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } 
 const mainAccount = createAccountAuth({
   provider: () => state.authProvider,
   adopt: (created) => { state.authProvider = created },
-  createProvider: () => createPushedRuntimeAuthProvider(() => state.pushedHumanAuth),
+  createProvider: () => createPushedRuntimeAuthProvider(() => state.pushedHumanAuth, { requestRenewal: requestRendererAuthRenewal }),
   pushedAuth: () => state.pushedHumanAuth,
   ...(SERVER_MODE ? { serverAccountId: () => state.serverAuth?.signedInUserId() ?? null } : {}),
 })
@@ -498,6 +499,9 @@ const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
+// The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
+// refresher renews before exp).
+onElectronAccessTokenExpired(requestRendererAuthRenewal)
 // The installation's optional services (official models, hosting, billing): read once, retried until answered.
 const capabilitiesLogger = createLogger('installation-capabilities')
 void app.whenReady().then(() => startInstallationCapabilities(error =>

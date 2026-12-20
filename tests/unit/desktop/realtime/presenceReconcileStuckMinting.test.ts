@@ -217,3 +217,37 @@ test('a pending row disappearing during presence read does not block the sibling
     await host.stop()
   }
 })
+
+test('more than one presence batch: the batches are asked side by side, one call each', async () => {
+  const env = await isolatedGuguEnv('gugu-presence-batches-')
+  // 201 agents = two batches of `get_agent_presence_batch` (200 a call).
+  for (let i = 0; i <= 200; i++) {
+    await createTestLocalAgent(env, { gugu_user_id: `batch-agent-${i}`, name: `Batch ${i}` }, { cache: { [OWNER_KEY]: USER_ID } })
+  }
+  const client = new MemoryRuntimeIdentityClient([], { insertError: 'insert is not used here', singleError: 'single is not used here' })
+  const original = client.rpc.bind(client)
+  let inFlight = 0, maxInFlight = 0
+  const sizes: number[] = []
+  const bothAsked = Promise.withResolvers<void>()
+  vi.spyOn(client, 'rpc').mockImplementation(async (name, args) => {
+    if (name !== 'get_agent_presence_batch') return original(name, args)
+    sizes.push((args.p_agent_user_ids as string[]).length)
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    if (inFlight === 2) bothAsked.resolve()
+    // Each batch answers once both are asked, or after 300 ms: one batch after the other gets there by the timer.
+    await Promise.race([bothAsked.promise, new Promise((resolve) => setTimeout(resolve, 300))])
+    inFlight -= 1
+    return original(name, args)
+  })
+  const { host } = hostFor(env, client)
+  try {
+    host.start()
+    await vi.waitFor(() => expect(sizes.length).toBeGreaterThanOrEqual(2), { timeout: 2000 })
+    expect(sizes.slice(0, 2)).toEqual([200, 1])
+    expect(maxInFlight).toBe(2)
+  } finally {
+    bothAsked.resolve()
+    await host.stop()
+  }
+})

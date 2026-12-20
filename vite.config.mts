@@ -117,6 +117,9 @@ const bakedSupabaseDefine = {
   // 这套库的网站(packages/core/src/shared/siteOrigin.ts):分享与二维码链接、登录回跳页、条款、发布说明都在它上面。
   // 不设 = 正式站;设成空 = 没有网站(自建后端),那些链接一律不出。
   ...(process.env.GUGU_SITE_ORIGIN !== undefined ? { __GUGU_SITE_ORIGIN__: JSON.stringify(siteOriginSetting(process.env.GUGU_SITE_ORIGIN)) } : {}),
+  // 给别的机器装的 server 包放在哪(apps/desktop/electron/server/server-download.ts):一个包只连构建它的库,
+  // 所以下载站也跟着库烘进去;不设就是正式站。
+  ...(process.env.GUGU_SERVER_DOWNLOAD_BASE ? { __GUGU_SERVER_DOWNLOAD_BASE__: JSON.stringify(process.env.GUGU_SERVER_DOWNLOAD_BASE) } : {}),
 }
 // 发布说明在这套库的网站上(GUGU_SITE_ORIGIN,见下);没有网站的构建烘空串,手机端就不取。
 const changelogSite = process.env.GUGU_SITE_ORIGIN === undefined ? OFFICIAL_SITE_ORIGIN : siteOriginSetting(process.env.GUGU_SITE_ORIGIN)

@@ -19,6 +19,8 @@ import {
 } from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
 import { serverDownloadBase } from '../server-download'
+import { backendIdentity } from '../server-package-environment.mts'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
 import { downloadServerOnDesktop } from './desktop-download'
 import { oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
@@ -130,8 +132,7 @@ export function registerServerSshInstallIpc(options: {
           controlPath,
           ...(keepConnection ? { controlPersist: SHARED_CONTROL_PERSIST } : {}),
           downloadBase: base,
-          // 只有指到别处时才带给那台机器上的 install.sh;默认地址它自己知道。
-          customDownloadBase: Boolean(process.env.GUGU_SERVER_DOWNLOAD_BASE?.trim()),
+          backend: backendIdentity(getSupabaseUrl()),
           channel: options.channel,
           signal: abort.signal,
         })

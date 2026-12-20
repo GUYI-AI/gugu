@@ -1,4 +1,5 @@
 import { serverNow } from '../shared/serverClock'
+import { mapWithConcurrency } from '../shared/mapWithConcurrency'
 import { bindBackendProbe, noteBackendAnswer } from './backendReachability'
 import {
   createAgentRuntimeStateReporter,
@@ -256,6 +257,8 @@ export async function stopRuntimeHostWithTimeout(
   }
 }
 
+/** Agents asked in one `get_agent_presence_batch` call. */
+const PRESENCE_BATCH_SIZE = 200
 // @@@1676 — 周期性 orphan 恢复的默认间隔(可注入覆盖,便于测试)。见下方使用处说明。
 const ORPHAN_RECOVERY_INTERVAL_MS = 60_000
 // @@@activity-reconcile — activity 周期对账间隔:响应性(卡死 running 最多存活约一个周期)与写放大
@@ -1339,12 +1342,18 @@ class DeviceRuntimeLoop {
       const owned = await this.localOwnedAgents(auth.userId)
       const pending = new Set(owned.filter(agentCloudIdentityPending).map((agent) => agent.gugu_user_id))
       const agentUserIds = owned.map((agent) => agent.gugu_user_id)
-      for (let i = 0; i < agentUserIds.length; i += 200) {
-        const chunk = agentUserIds.slice(i, i + 200)
+      const chunks: string[][] = []
+      for (let i = 0; i < agentUserIds.length; i += PRESENCE_BATCH_SIZE) chunks.push(agentUserIds.slice(i, i + PRESENCE_BATCH_SIZE))
+      // The batches are read side by side; their rows are applied in order once all have answered (a failed batch
+      // applies none: the reconcile is retried as a whole).
+      const replies = await mapWithConcurrency(chunks, async (chunk) => {
         const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
         if (error) throw new Error(error.message)
-        if (!this.isRunningGeneration(generation)) return false
-        const results = (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+        return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+      })
+      if (!this.isRunningGeneration(generation)) return false
+      for (const [index, chunk] of chunks.entries()) {
+        const results = replies[index]!
         for (const agentUserId of chunk) {
           const row = results[agentUserId]
           if (!row) throw new Error(`presence batch omitted ${agentUserId}`)
