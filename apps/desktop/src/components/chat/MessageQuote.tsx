@@ -42,10 +42,10 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
     noticeText ?? partialQuotedContent(msg)?.quoteText)
   const sender = card ? t(composerCardCopy[card].head) : quotedSenderName(msg, memberProfiles)
   // @@@bubble-quote-width - the line is as wide as its words, never wider than the reply under it (one-line-quote.css).
-  return <div className="gg-bubble-quote" data-quote-line={sender ? `${sender}: ${text}` : text}><div className="gg-bubble-quote-fit">
+  return <div className="gg-bubble-quote">
     <OneLineQuote variant="inline" mine={msg.is_mine} testId="message-reply-quote"
       lead={card && <ComposerCardMark type={card} agentUserId={quoterIsAgent ? msg.sender_user_id : null} size={12} />}
       sender={sender} text={text}
       label={t('message.showQuoted')} onOpen={onShowMessage && target ? () => onShowMessage(target) : undefined} />
-  </div></div>
+  </div>
 }
