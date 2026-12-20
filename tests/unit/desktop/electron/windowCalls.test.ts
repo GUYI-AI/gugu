@@ -13,6 +13,7 @@ import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/d
 import { callWindow } from '../../../../apps/desktop/electron/server/window-calls'
 import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
+import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/deviceRpcResponder'
 
 const DEVICE = 'account-device'
 // vitest.config.ts runs with no test timeout: a call that is never answered must fail its own case, not hang the job.
@@ -24,10 +25,10 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 20))
 })
 
-async function accountProcess() {
+async function accountProcess(handlers: DeviceRpcHandlers = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'window-calls-'))
   const socketPath = path.join(dir, 'a.sock')
-  const link = createDeviceLinkHost({ userId: () => 'owner', createHandlers: () => ({ handlers: {}, dispose: () => undefined }) })
+  const link = createDeviceLinkHost({ userId: () => 'owner', createHandlers: () => ({ handlers, dispose: () => undefined }) })
   const sockets = new Set<net.Socket>()
   const server = net.createServer((socket) => {
     sockets.add(socket)
@@ -115,5 +116,27 @@ describe('the account process asks the window of this computer', () => {
     expect(forwarded).toEqual([expect.objectContaining({ deviceId: DEVICE, message: expect.objectContaining({ payload: expect.objectContaining({ type: 'window.call', method: 'act' }) }) })])
     links.closeAll()
     expect(await settled).toBe('window_absent')
+  }, TIMEOUT)
+  // The session host refuses another computer what belongs to the screen showing the page (device-session-host.ts
+  // remoteInvokePolicy); its handlers tell the two apart by this mark, set from the link's hello alone.
+  it('marks a request as asked by this computer\'s window only on the window\'s own link', async () => {
+    const { socketPath } = await accountProcess({ 'fixture.asker': (_payload, ctx) => ({ result: { window: ctx.window ?? null } }) })
+    async function ask(hello: Record<string, unknown>) {
+      const socket = net.connect(socketPath)
+      cleanups.push(() => socket.destroy())
+      const decoder = new FrameDecoder()
+      const answered = new Promise<unknown>((resolve) => socket.on('data', (chunk: Buffer) => {
+        for (const frame of decoder.push(chunk)) {
+          if (frame.type !== FRAME.message) continue
+          const reply = (JSON.parse(frame.payload.toString('utf8')) as { payload?: { result?: unknown } }).payload
+          if (reply?.result) resolve(reply.result)
+        }
+      }))
+      socket.write(encodeJsonFrame(FRAME.link, hello))
+      socket.write(encodeJsonFrame(FRAME.message, { type: 'broadcast', event: 'broadcast', payload: { type: 'fixture.asker', request_id: `r-${hello.window ? 'w' : 'o'}`, user_id: 'owner', payload: null } }))
+      return answered
+    }
+    expect(await ask({ v: 1, window: true })).toEqual({ window: true })
+    expect(await ask({ v: 1 })).toEqual({ window: null })
   }, TIMEOUT)
 })
