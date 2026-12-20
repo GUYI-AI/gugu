@@ -10,7 +10,7 @@ import { useQrScan } from '@/layouts/mainLayout/useQrScan'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
-import { entryOf, setRequestNotifications } from '@/lib/notification-center'
+import { addEntry, entryOf, setRequestNotifications } from '@/lib/notification-center'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -223,4 +223,28 @@ it('does not replay a notification request route when desktop Contacts is closed
   await userEvent.click(page.getByRole('button', { name: 'Open contacts fixture' }))
   await expect.element(page.getByTestId('contacts-new-friends-nav')).toBeVisible()
   await expect.element(page.getByTestId('new-requests')).not.toBeInTheDocument()
+})
+
+it('keeps the desktop notification panel and its first row in place when all entries become read', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+  const key = 'fixture-read-all'
+  await act(async () => {
+    addEntry({ key, kind: 'event', at: Date.now(), title: 'Upload complete', detail: 'Report saved' })
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  const action = page.getByTestId('notification-mark-all-read')
+  await expect.element(action).toBeVisible()
+  const panel = document.querySelector<HTMLElement>('[data-testid="notification-popover"]')!
+  const row = () => panel.querySelector<HTMLElement>(`[data-notification="${key}"]`)!
+  await until('the newest entry is visible', () => !!row()?.offsetHeight)
+  await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  const layout = () => [panel, row()].map(node => node.getBoundingClientRect().toJSON())
+  const before = layout()
+  await userEvent.click(action)
+  await expect.element(action).not.toBeVisible()
+  expect(entryOf(key)?.read).toBe(true)
+  expect(layout()).toEqual(before)
 })
