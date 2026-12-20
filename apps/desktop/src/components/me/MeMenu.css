@@ -38,9 +38,12 @@
 /* My menu is a menu (@@@me-menu-flat): the surface, rows, icon slot and line are the menu's own (components/ui/Menu).
    Here only what a menu has no piece for: who I am at its top, a row's dot, and the pinned Apps on the text column. */
 .gg-me-who { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
-.gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
+.gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--font-weight-semibold); }
 .gg-me-credits { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gg-me-row-badge { position: static; flex: none; }
+/* Rows sized with the bell's (shuxue 12-19): 40px rows, 22px icons, the same text. */
+.gg-me-row { min-height: 40px; }
+.gg-me-row > :first-child { width: 22px; height: 22px; flex-basis: 22px; }
 /* No title line above the App icons (shuxue 12-18), and the first icon's tile starts on the rows' icon column: the rows'
    12px inset, less the 9px a 40px item (.gg-sidebar-item) leaves on each side of its 22px icon. */
 .gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 3px; }

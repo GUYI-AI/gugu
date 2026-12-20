@@ -138,8 +138,11 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
-  /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; retain?(): boolean; restore(): void } | null;
+  /**
+   * One recording: a provisional tail, its final words, and exact pre-recording document restoration. The text comes in
+   * segments; after `retain`, `append` corrects each segment the user has not edited.
+   */
+  beginDictation(placement?: 'end' | 'caret'): { partial(segments: readonly string[]): void; append(segments: readonly string[]): void; retain?(): boolean; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */

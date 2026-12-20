@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+
+// @@@local-file-url: a `file:` link in any message names a path on the computer it is clicked on — whoever sent it, from
+// whichever machine. It is shown in this computer's file manager (a folder opened), or said not to be here.
+vi.mock('@/platform', async original => {
+  const actual = await original<typeof import('@/platform')>()
+  return { ...actual, platform: { ...actual.platform, kind: 'electron' } }
+})
+const { openIn, notify, extensionsOpenLink } = vi.hoisted(() => ({ openIn: vi.fn(), notify: vi.fn(), extensionsOpenLink: vi.fn() }))
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openIn, openPath: vi.fn(), showItemInFolder: vi.fn() }, extensions: { openLink: extensionsOpenLink } } }))
+vi.mock('@/lib/notices', () => ({ notify }))
+
+const { followLink } = await import('../guguLinks')
+const { followMessageLink } = await import('./followMessageLink')
+
+afterEach(() => vi.clearAllMocks())
+
+it('shows the path a file: link names on this computer, whoever sent the message', async () => {
+  openIn.mockResolvedValue({ success: true })
+  const message = { id: 'm1', chat_id: 'c1', sender_user_id: 'an-agent-on-another-machine' } as never
+  expect(followMessageLink('file:///Users/Shared/', { message })).toBe(true)
+  expect(followMessageLink('file://localhost/Applications/')).toBe(true)
+  expect(followMessageLink('file:///C:/Users/me/a%20b.txt')).toBe(true)
+  await vi.waitFor(() => expect(openIn).toHaveBeenCalledTimes(3))
+  // Each opens on its own: the order they reach main is not the order they were clicked in.
+  expect(openIn.mock.calls.map(([asked]) => asked)).toEqual(expect.arrayContaining([
+    { app: 'finder', path: '/Users/Shared' },
+    { app: 'finder', path: '/Applications' },
+    { app: 'finder', path: 'C:/Users/me/a b.txt' },
+  ]))
+  expect(extensionsOpenLink).not.toHaveBeenCalled()
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('says the file is not on this computer when it is not', async () => {
+  openIn.mockResolvedValue({ success: false, error: 'ENOENT', missing: true })
+  expect(followMessageLink('file:///Users/Shared/gone.txt')).toBe(true)
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1))
+  expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error', title: expect.stringMatching(/isn't on this computer|这台电脑上没有这个文件/) })
+})
+
+it('leaves a file: link that names no absolute path here to the other link openers', () => {
+  expect(followMessageLink('file://nas/share/a.md')).toBe(false)
+  expect(followMessageLink('file:Applications')).toBe(false)
+  expect(openIn).not.toHaveBeenCalled()
+})
+
+it('leaves file: to a page preview\'s own opener: only a message link is this computer\'s path', () => {
+  expect(followLink('file:///tmp/a.html')).toBe(false)
+  expect(openIn).not.toHaveBeenCalled()
+})

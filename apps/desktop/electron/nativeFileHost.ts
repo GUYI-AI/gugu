@@ -376,7 +376,7 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       // The server's refusal (too_large, denied, …) keeps its status and code across the IPC boundary, as a folder
       // rule's does on publish: the sender is told why this file did not go.
       if (!(error instanceof AttachmentsError)) throw error
-      return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details } }
+      return { refused: { route: error.route, status: error.status, code: error.code, message: error.reason, details: error.details, limitBytes: error.limitBytes } }
     }
   })
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))

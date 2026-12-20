@@ -110,3 +110,46 @@ it('adds a historical delivery when its missing sender identity arrives', async 
     context.dispose();
   }
 });
+
+it('redraws its reader for what the rail shows, not for every streamed chunk', async () => {
+  const context = createChatContext({ locale: () => 'en-US' });
+  const chat = createChatState(context);
+  const harness = createReactHarness();
+  const opening = 'word '.repeat(80); // 400 characters: past what the card shows (OUTLINE_REPLY_CHARS)
+  chat.transcript.history.seed([turn('committed', 2, 'Committed reply')]);
+  chat.transcript.activeTurn.set(turn('active', 3, opening));
+  let draws = 0;
+
+  function Probe() {
+    draws += 1;
+    const turns = useTranscriptTimeline(chat.transcript, viewer, select, chat.session);
+    return <ul>{turns.map(row => <li key={row.id} data-items={row.itemIds.length}>{row.reply}</li>)}</ul>;
+  }
+
+  const last = () => harness.container.querySelector<HTMLLIElement>('li:last-child')!;
+  try {
+    await harness.render(<Probe />);
+    await until('the streaming reply is on the rail', () => last()?.textContent?.length ?? 0, (length) => length > 0);
+    const shown = last().textContent;
+    expect(shown!.length).toBe(320);
+    const before = draws;
+
+    // The reply keeps streaming: every chunk is a new snapshot of the active turn, and none changes what the rail shows.
+    for (let chunk = 1; chunk <= 20; chunk += 1) {
+      await act(async () => chat.transcript.activeTurn.set(turn('active', 3, opening + 'more '.repeat(chunk))));
+    }
+    expect(draws).toBe(before);
+    expect(last().textContent).toBe(shown);
+
+    // A new item of the turn is a change the rail maps rows by: the reader draws it.
+    const grown = turn('active', 3, opening + 'more '.repeat(20));
+    grown.items.push({ kind: 'message', id: 'active-next', seq: 2, role: 'assistant', text: 'Next' });
+    await act(async () => chat.transcript.activeTurn.set(grown));
+    expect(draws).toBe(before + 1);
+    expect(last().dataset.items).toBe('3');
+  } finally {
+    harness.cleanup();
+    chat.dispose();
+    context.dispose();
+  }
+});

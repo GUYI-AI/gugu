@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
-import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { AttachmentsError, attachmentSizeLimit } from '@gugu/core/cloud/attachmentsApi'
 import { serverDenial, messageForUser } from '@/lib/userFacingError'
 import type { TransientNoticeSpec } from '@/lib/notices'
 import { folderRuleSendRefusal } from '@/lib/files/folderRuleRefusal'
@@ -16,7 +16,10 @@ export function chatSendFailureReason(error: unknown, t: TFunction<'messaging'>)
   const refused = folderRuleSendRefusal(error)
   if (refused) return refused
   if (error instanceof AttachmentsError) {
-    if (error.code === 'too_large' || error.status === 413) return t('composer.failureReason.tooLarge')
+    if (error.code === 'too_large' || error.status === 413) {
+      const limit = attachmentSizeLimit(error)
+      return limit ? t('composer.failureReason.overLimit', { limit }) : t('composer.failureReason.tooLarge')
+    }
     if (error.status === 401) return t('composer.failureReason.signIn')
     if (error.status === 403) return t('composer.failureReason.denied')
     if (error.status === 429) return t('composer.failureReason.busy')

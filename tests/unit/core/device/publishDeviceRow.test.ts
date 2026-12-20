@@ -12,9 +12,17 @@ function fakeClient(runtimes: () => string[] | null = () => []) {
       return Promise.resolve({ data: { device_id: args.p_device.device_id, created: registrations.length === 1 }, error: null })
     },
     from: () => ({
-      update: (value) => {
+      update: (value, options) => {
         updates.push(value)
-        return { eq: () => ({ select: async () => ({ error: null, data: [{ runtimes: runtimes() }] }) }) }
+        expect(options).toEqual({ count: 'exact' })
+        return {
+          eq: () => ({
+            not: async (column, operator, filter) => {
+              expect([column, operator, filter]).toEqual(['capabilities->>runtimes', 'is', null])
+              return { error: null, count: runtimes() === null ? 0 : 1 }
+            },
+          }),
+        }
       },
     }),
   }
@@ -90,7 +98,7 @@ describe('publishDeviceRow', () => {
     await publishDeviceRow(client, published, row(ACTIONS), now)
     const failing: DeviceRowClient = {
       ...client,
-      from: () => ({ update: () => ({ eq: () => ({ select: async () => ({ error: { message: 'network down' } }) }) }) }),
+      from: () => ({ update: () => ({ eq: () => ({ not: async () => ({ error: { message: 'network down' }, count: null }) }) }) }),
     }
     await expect(publishDeviceRow(failing, published, row(ACTIONS), now)).rejects.toThrow('network down')
     expect(published.has(DEVICE)).toBe(false)

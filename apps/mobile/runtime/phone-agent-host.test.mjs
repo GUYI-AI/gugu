@@ -49,13 +49,13 @@ function fakeCloud() {
     from: (table) => {
       let filters = []
       let patch
-      let columns
+      let counted = false
       const result = () => {
         if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
         if (table === 'gugu_devices') {
-          const matching = devices.filter((device) => filters.every(([key, value]) => device[key] === value))
+          const matching = devices.filter((device) => filters.every(([key, value]) => key === 'capabilities->>runtimes' ? device.capabilities?.runtimes != null : device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
-          if (columns === 'runtimes:capabilities->runtimes') return { data: matching.map((device) => ({ runtimes: device.capabilities?.runtimes ?? null })), error: null }
+          if (counted) return { data: null, count: matching.length, error: null }
           return { data: matching, error: null }
         }
         if (table === 'chats') return { data: [{ id: groupId, kind: 'group', status: 'active' }], error: null }
@@ -81,10 +81,14 @@ function fakeCloud() {
           else devices.push(structuredClone(row))
           return { data: null, error: null }
         },
-        select: (value) => { columns = value; return query },
-        update: (value) => { patch = value; return query },
+        select: () => query,
+        update: (value, options) => { patch = value; counted = options?.count === 'exact'; return query },
         eq: (key, value) => { filters.push([key, value]); return query },
         in: (key, value) => { filters.push([key, value]); return query },
+        not: (key, operator, value) => {
+          if (operator !== 'is' || value !== null) throw new Error(`unexpected not filter ${key} ${operator}`)
+          filters.push([key, 'not null']); return query
+        },
         order: () => query,
         single: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] : answer.data } },
         maybeSingle: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },

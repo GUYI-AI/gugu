@@ -240,6 +240,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
     missing: fold.missingRefs(),
+    partial: fold.partialLines(),
   };
 }
 

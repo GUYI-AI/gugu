@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clickElement, createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { StandaloneSurfaceState } from './standalone-browser-surface-lifetime';
@@ -23,7 +23,8 @@ vi.mock('../settings/components/BrowserKernelSettingsConnected', () => ({ Browse
 
 import { BrowserPageSurface } from './browser-page-surface';
 
-const harness = createReactHarness();
+let harness: ReturnType<typeof createReactHarness>;
+beforeEach(() => { harness = createReactHarness(); });
 afterEach(() => { harness.cleanup(); lifetimes.length = 0; });
 
 it('says the page crashed, and reopens it through a new mount at the address it was at', async () => {
@@ -45,4 +46,16 @@ it('says the page crashed, and reopens it through a new mount at the address it 
   await clickElement(button);
   expect(lifetimes.map(mount => mount.initialUrl)).toEqual(['https://start.test/', 'https://start.test/deep']);
   expect(harness.container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('does not ask a cover to step aside for the Chrome install prompt: the start page needs no Chrome', async () => {
+  const attention = vi.fn();
+  await harness.render(<BrowserPageSurface browserId="b" partition="persist:gugu-browser-profile" initialUrl="about:blank"
+    visible onHandle={() => {}} onAttention={attention} />);
+  await act(async () => {
+    const { changes } = lifetimes[0]!;
+    changes.publish({ ...changes.get(), install: true });
+    changes.notify();
+  });
+  expect(attention).not.toHaveBeenCalledWith(true);
 });

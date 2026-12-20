@@ -95,7 +95,7 @@ export const topicService = {
   /**
    * 一条线上长出来的全部话题。锚点卡与话题清单共用这一个数据源。
    * 可见继承来源 ⇒ 只要我在来源线里就列得出;是不是参与者由 is_participant 说清,两件事不混。
-   * 给了 topicChatId 就只读那一条(不在这条线上、已归档或看不见 ⇒ 空)。
+   * 给了 topicChatId 就只读那一条(不在这条线上、已归档 ⇒ 空)。来源线读不到,库拒并说明原因(gugu-supabase 20261220150000)。
    */
   async listTopicsOfChat(sourceChatId: string, topicChatId?: string): Promise<TopicSummary[]> {
     const { data, error }: PostgrestSingleResponse<RawTopicSummary[] | null> = await chatDb.rpc('list_topics_of_chat', topicChatId

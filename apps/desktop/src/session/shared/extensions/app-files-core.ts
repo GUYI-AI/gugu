@@ -400,8 +400,8 @@ export function rosterMoved(members: readonly { id: string }[] | null, changes: 
 
 /**
  * Faces only for the chat's own members. Read through the door an agent's `message_members` takes (`list_member_ids`), as
- * whoever reads (`asUser`: an agent; null, the person): who may see a chat's members is judged there — the reader or the
- * person in it, or in the line a topic grew out of (gugu-supabase 20261016231621) — and nobody else has any.
+ * whoever reads (`asUser`: an agent; null, the person): who may see a chat's members is judged there by the reader's own seat,
+ * or its seat in the line a topic grew out of (chat.history_floor, gugu-supabase 20261220150000); anyone else is refused.
  */
 async function membersOfChat(token: string, chatId: string, platform: Pick<FilesPlatform, 'identities' | 'faces'>, asUser: string | null): Promise<ChatMember[]> {
   const { data, error, status }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: asUser });

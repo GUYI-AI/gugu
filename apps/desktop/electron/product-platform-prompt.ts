@@ -97,6 +97,7 @@ What you send with a \`message_*\` tool is a chat message, not terminal output.
 ${slots.acknowledgement}
 - Match the language of the person you are replying to, otherwise the chat's. No emojis unless the chat already uses them.
 - No terminal transcripts, whole-file dumps, or long code. Quote the lines that matter; anything long is a file in the chat's folder.
+- Label every code fence with its language (\`\`\`ts, \`\`\`bash, \`\`\`json); a fence without one shows as plain, uncoloured text.
 - A file people should look at is sent with the message (message_send file or file_path); a file you only mention is a link in the text.
 - Cite code as \`path/to/file.ts:42\` and say where: pushed branch, worktree, or the chat's folder.
 - Cite a session or message as \`session:\`/\`msg:\` + 8+ characters of its id, or the link a tool gave; never build a link.

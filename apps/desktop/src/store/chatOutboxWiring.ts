@@ -254,7 +254,7 @@ function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArg
     return { item_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId, ...send }
   }
   return { source_message_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId,
-    to_user_ids: record.payload.toUserIds ?? [], ...send }
+    to_user_ids: record.payload.toUserIds ?? undefined, ...send }
 }
 
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {

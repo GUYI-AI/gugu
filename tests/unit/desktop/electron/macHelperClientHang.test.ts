@@ -25,18 +25,49 @@ describe('mac helper client while a keychain read waits', () => {
   let dir = ''
   afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
 
-  function client() {
+  function client(script = FAKE_HELPER) {
     dir = mkdtempSync(path.join(tmpdir(), 'mac-helper-hang-'))
     const binary = path.join(dir, 'gugu-mac-helper')
-    writeFileSync(binary, FAKE_HELPER)
+    writeFileSync(binary, script)
     chmodSync(binary, 0o755)
     const logged: unknown[] = []
     const log = { info: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg), warn: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg) }
     return { helper: createMacHelperClient({ binary, missingMessage: 'missing', log }), logged }
   }
 
+  // The helper starts on its first call: over 2 s on a busy CI Mac. Started here, so no time or limit below includes it.
+  async function started() {
+    const made = client()
+    try {
+      await made.helper.call('system.ping', {}, { timeoutMs: 30_000 })
+    } catch (error) {
+      made.helper.dispose()
+      throw error
+    }
+    return made
+  }
+
+  // Cold start: no ping first. A helper that never answers its first request is still judged by the call's own limit.
+  it('times out the first call of a helper that never answers', async () => {
+    const { helper } = client('#!/usr/bin/env node\nprocess.stdin.resume()\n')
+    try {
+      const sent = Date.now()
+      await expect(helper.call('system.ping', {}, { timeoutMs: 3_000 })).rejects.toMatchObject({ name: 'NativeCallError', code: 'timeout' })
+      expect(Date.now() - sent).toBeGreaterThanOrEqual(2_900)
+    } finally {
+      helper.dispose()
+    }
+  })
+
+  it('refuses at once, without starting anything, when the helper is missing', async () => {
+    const helper = createMacHelperClient({ binary: path.join(tmpdir(), 'no-such-dir-mac-helper', 'gugu-mac-helper'), missingMessage: 'missing' })
+    expect(helper.available()).toMatchObject({ ok: false })
+    await expect(helper.call('system.ping', {}, { timeoutMs: 600_000 })).rejects.toMatchObject({ name: 'NativeCallError', code: 'unsupported' })
+    helper.dispose()
+  })
+
   it('answers another call at once while a keychain read hangs', async () => {
-    const { helper } = client()
+    const { helper } = await started()
     try {
       const keychain = helper.call('keychain.genericPassword', { service: 'Chrome Safe Storage', account: 'Chrome' }, { timeoutMs: 600_000 })
       keychain.catch(() => {})
@@ -49,7 +80,7 @@ describe('mac helper client while a keychain read waits', () => {
   })
 
   it('after Cancel, drops the late reply and logs none of it', async () => {
-    const { helper, logged } = client()
+    const { helper, logged } = await started()
     try {
       const cancel = new AbortController()
       const keychain = helper.call('keychain.genericPassword', { service: 'Chrome Safe Storage', account: 'Chrome' }, { signal: cancel.signal, timeoutMs: 600_000 })

@@ -10,6 +10,7 @@ import { phoneFileSender } from './phone-agent-files.mjs'
 import { expressionBackendError } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../packages/core/src/cloud/recipientsRequired.ts'
 import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
 import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
@@ -179,7 +180,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: async (_callId, args) => toolResult(await manageAgentStickers(stickerHost, args)),
     },
     {
-      name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
+      name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. ' + RECIPIENTS_REQUIRED_RULE + ' With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
         sticker_name: { type: 'string', minLength: 1, maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
         reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
@@ -253,6 +254,7 @@ export async function deliverPhoneOutbox(cloud, store, id, authorize = async () 
   if (!message) throw new Error('phone reply journal entry is missing')
   if (message.status === 'sent') return message.receipt
   if (message.status === 'revoked') throw new Error('Permission for this phone result was revoked; it cannot be delivered again')
+  if (message.status === 'refused') throw new Error(message.error)
   try { await authorize(message.usedGroups ?? [], message) } catch (error) {
     if (['revoked', 'not_granted', 'os_permission'].includes(error.code)) {
       message.status = 'revoked'; message.error = error.message
@@ -265,6 +267,14 @@ export async function deliverPhoneOutbox(cloud, store, id, authorize = async () 
     p_to_user_ids: message.toUserIds, p_content: message.content, p_content_type: 'text',
     p_reply_to_message_id: message.replyToMessageId, p_thread_root_id: null,
     p_is_thread_root: false, p_is_whisper: message.isWhisper,
+  }).catch(async (error) => {
+    // Refused for naming no one (@@@recipients-required): every try of this entry is refused alike, so it is settled,
+    // never tried again in the background; the agent reads the database's words and sends anew.
+    const namesNoOne = namesNoOneRefusal(error)
+    if (!namesNoOne) throw error
+    message.status = 'refused'; message.error = namesNoOne
+    await store.save()
+    throw new Error(namesNoOne)
   })
   const row = rowOf(data)
   if (!row || typeof row.id !== 'string') throw new Error('send_message_idempotent returned no message receipt')

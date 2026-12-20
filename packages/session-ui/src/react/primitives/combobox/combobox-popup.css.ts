@@ -58,11 +58,6 @@ export const popupItemTextStack = style({
 /** 用字重代替图标区分条目(见 ComboboxPopupItem.strong)。 */
 export const popupItemLabelStrong = style({ fontWeight: 600 });
 
-/** A row the pointer can rest on before the keyboard reaches it. */
-export const popupItemHover = style({
-  selectors: { '&:hover': { backgroundColor: 'var(--menu-item-hover)' } },
-});
-
 export const popupItemAvatar = style({
   display: 'flex',
   width: '1.25rem',

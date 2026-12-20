@@ -66,7 +66,7 @@ describe('the fold process', () => {
     await settle();
     const open = started[0]!.sent[0] as Extract<FoldMessage, { open: FoldRequest }>;
     started[0]!.reply({ id: open.id, opened: { feed: 7, change: { reset: 'source_replaced' }, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: [], order: [],
-      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [] } });
+      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [], partial: [] } });
     await opening;
     const folding = client.fold(request('big'), 'open');
     await settle();
@@ -106,7 +106,7 @@ describe('the fold process', () => {
     await settle();
     const open = started[0]!.sent[0] as Extract<FoldMessage, { open: FoldRequest }>;
     started[0]!.reply({ id: open.id, opened: { feed: 7, change: { reset: 'source_replaced' }, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: [], order: [],
-      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [] } });
+      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [], partial: [] } });
     await opening;
     const folding = client.fold(request('big'), 'open');
     await settle();

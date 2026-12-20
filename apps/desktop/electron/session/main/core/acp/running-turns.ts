@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { journalCommittedTurn, journalLineId, keepRunningTurn, recordSource } from '@main/core/sessions/session-journal';
 import type { JournalSource } from '@gugu/session-core/session-record';
 import { keepNativePromptReceipts } from '@main/core/sessions/native-prompt-receipts';
-import { onSessionInserts, runningTurnIs, turnAsDrawn, turnEnded, watchSessionInserts } from '@main/core/sessions/session-inserts';
+import { onSessionInserts, runningTurnIs, turnAsDrawn, turnEnded, turnSettled, watchSessionInserts } from '@main/core/sessions/session-inserts';
 import { log } from '@main/lib/logger';
 
 const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
@@ -114,6 +114,7 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
       }
       const drawn = turnAsDrawn(sessionId, turn);
       turnEnded(sessionId, turn);
+      turnSettled(sessionId, drawn);
       await journalCommittedTurn({ ...event, turn: drawn });
     },
     dispose() {

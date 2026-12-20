@@ -946,7 +946,8 @@ it.each(['unknown', 'hidden'])('cancels a timed-out tray fall in the first resiz
   const keyboard = (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
   if (ime === 'hidden') await keyboard(false)
   await page.elementLocator(u.expression()).click()
-  await until('full expression tray before the late keyboard', () => panel()?.offsetHeight === 296)
+  // Its real height, ❌ offsetHeight: rounded, that says 296 a moment before the tray is up, and the editor is still on its way.
+  await until('full expression tray before the late keyboard', () => panel()?.getBoundingClientRect().height === 296)
   const top = u.input.getBoundingClientRect().top
   await page.elementLocator(u.expression()).click()
   await until('the no-resize timeout starts the fall', () => panel()?.dataset.phonePanelMotion === 'falls')
@@ -1326,8 +1327,8 @@ it.each(phones)('$surface: keeps session controls below a full-width card, a cha
     const menu = page.getByTestId('phone-room-controls-sheet').element()
     await waitForEntranceSettled(menu)
     expect(topics.getAttribute('aria-expanded')).toBe('true')
-    // The room's bottom drawer stands 8px over the page's bottom, the keyboard's top.
-    expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.get('[data-phone-shell]').getBoundingClientRect().bottom - 8, 0)
+    // The room's bottom drawer stands on the page's bottom, the keyboard's top.
+    expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.get('[data-phone-shell]').getBoundingClientRect().bottom, 0)
   } finally {
     await act(async () => { keyboard(false); u.editor.blur() })
   }

@@ -46,10 +46,6 @@
 }
 
 .gg-phone-target-caption { display: flex; gap: 6px; align-items: center; min-width: 0; }
-.gg-phone-target-caption > span {
-  flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--font-caption); color: var(--muted-fg);
-}
 /* The place trigger (the desktop's) keeps a touch target's height; a folder whose name collides wraps, so its telling
    parent stays readable. */
 .gg-phone-target-caption > button { min-width: 0; max-width: calc(50% - 3px); min-height: var(--control-h-touch); }
@@ -58,7 +54,10 @@
 .gg-phone-place-read-failed > [data-testid="place-read-failed"] { min-height: var(--control-h-touch); }
 /* The place and the model's words take at most half the row each (owner 12-18). The words take the room the place
    leaves, so their arriving or changing never resizes the place trigger. */
-.gg-phone-target-caption > .gg-phone-target-model { flex: 1 1 0; min-width: 0; max-width: calc(50% - 3px); margin-inline-start: auto; text-align: end; }
+.gg-phone-target-caption > .gg-phone-target-model {
+  flex: 1 1 0; min-width: 0; max-width: calc(50% - 3px); margin-inline-start: auto; text-align: end;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); color: var(--muted-fg);
+}
 
 .gg-phone-composer-shade { position: fixed; z-index: var(--z-modal); background: var(--bg-overlay-soft); left: var(--phone-control-left, 0px); top: var(--phone-control-top, 0px); width: var(--phone-control-width, 100dvw); height: var(--phone-control-height, 100dvh); }
 .gg-phone-composer-sheet { position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; border: 0; border-radius: 20px; background: var(--muted); color: var(--fg); box-shadow: var(--shadow-menu); outline: none; animation: gg-phone-composer-sheet-in 180ms ease-out; left: var(--phone-control-left, 12px); top: var(--phone-control-top, calc(100dvh - 8px)); width: var(--phone-control-width, calc(100dvw - 24px)); max-height: var(--phone-control-max-height, 500px); transform: translateY(-100%); }
