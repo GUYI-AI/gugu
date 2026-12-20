@@ -76,8 +76,8 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: var(--phone-send-inset, 4px 2px); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:is([data-phone-multiline], [data-phone-notice]) [data-slot='composer-phone-chat-tools'] { bottom: 4px; }
-/* A one-line draft with the notification capsule keeps its text where one line sits, over the key row. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice]:not([data-phone-multiline]) [data-slot='composer-input'] { border-top-width: 12px; min-height: calc(12px + var(--gg-phone-key-band) + var(--lh-prose)); }
+/* A one-line draft with the notification capsule is as high as a one-line draft with the editor key: typing on does not move the card until a line is added. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice]:not([data-phone-multiline], [data-phone-expanded]) [data-slot='composer-input'] { border-top-width: 8px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > [data-voice-microphone] > svg {
   width: 24px;
   height: 24px;
@@ -144,16 +144,19 @@
 
 /* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area.
    An open keyboard covers the bottom safe area, so the part it covers is no longer padded (@@@phone-keyboard-inset). */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] {
+  --gg-phone-editor-under: calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+}
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
-  padding: 0 12px calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+  padding: 0 12px var(--gg-phone-editor-under);
   border-radius: 0;
   animation: none; /* growPhoneEditor moves it from the compact card */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
   right: 16px;
-  bottom: calc(4px + var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 32px);
+  bottom: calc(4px + var(--gg-phone-editor-under));
 }
 
 /* Animate the Send face independently of the touch target. Stop uses the shared session button. */

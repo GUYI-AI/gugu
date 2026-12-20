@@ -22,13 +22,18 @@ import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
 
-vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), chatDb: { rpc: async (_name: string, args: { p_to_user_ids?: string[] | null }) => ({ error: null,
-  data: { directed: !!args.p_to_user_ids, everyone: false, everyoneAccepted: false, activeIds: [], agentIds: ['lead'], rawActiveCount: 0, blockedCount: 0, recipientIds: args.p_to_user_ids ?? [] } }) } }))
+// `lookup.wait` holds the answer to who a draft notifies; `lookup.active` are the agents that listen without a mention.
+const lookup = vi.hoisted(() => ({ active: [] as string[], wait: undefined as Promise<void> | undefined }))
+vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), chatDb: { rpc: async (_name: string, args: { p_to_user_ids?: string[] | null }) => {
+  await lookup.wait
+  return { error: null, data: { directed: !!args.p_to_user_ids, everyone: false, everyoneAccepted: false, activeIds: lookup.active, agentIds: ['lead', ...lookup.active],
+    rawActiveCount: lookup.active.length, blockedCount: 0, recipientIds: args.p_to_user_ids ?? lookup.active } }
+} } }))
 
 const HOOKS = ['CI', 'Nightly (mac mini) done', 'CI (mac mini) nightly build done']
 const LEAD = '总管（release 12）'
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness.cleanup(); document.documentElement.removeAttribute('style'); document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(() => { lookup.active = []; lookup.wait = undefined; harness.cleanup(); document.documentElement.removeAttribute('style'); document.documentElement.removeAttribute('data-phone-shell') })
 
 /** What a 375-wide phone with a larger system font cut off: every line of text is as high as its box, whatever the scale. */
 it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut off', async scale => {
@@ -74,6 +79,168 @@ it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut 
   expect(notice.right).toBeLessThanOrEqual(keys.left)
   if (scale <= 1.25) expect(notice.height).toBe(24)
   if (scale <= 1.25) expect(of('.composer-notification-label').scrollWidth).toBeLessThanOrEqual(of('.composer-notification-label').clientWidth)
+})
+
+const TEAM = Array.from({ length: 16 }, (_, i) => ({ id: `agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
+async function mountRoom(chatId: string, { scale = 1, locale = 'en-US' as 'en-US' | 'zh-CN', people = TEAM as { id: string; name: string; type: 'agent' | 'human' }[], rosterRead = true } = {}) {
+  await page.viewport(375, 817)
+  setLocalePreference(locale)
+  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true })
+  document.documentElement.setAttribute('data-phone-shell', '')
+  document.documentElement.style.setProperty('--text-scale', String(scale))
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatBottomDock reserve={false}>
+    <ChatMessageComposer chatId={chatId} currentUserId="owner" isGroupChat groupMembers={people} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})}
+      groupAgents={!rosterRead ? null : people.filter(one => one.type === 'agent').map(({ id }) => ({ id, type: 'agent', role: 'member', account_status: 'active', listen_mode: lookup.active.length ? 'active' : 'passive' }))} />
+  </ChatBottomDock></LocalizationProvider></ThemeProvider>)
+  await until('the composer', () => !!harness.container.querySelector('[contenteditable]'))
+  const of = (selector: string) => harness.container.querySelector<HTMLElement>(selector)!
+  // The field keeps its natural height while the card is on its way to it (usePhoneCardMotion): one entry a move of the card.
+  const heights: number[] = []
+  const watch = new ResizeObserver(([{ target }]) => { const { height } = target.getBoundingClientRect(); if (target.isConnected && heights.at(-1) !== height) heights.push(height) })
+  watch.observe(of('[data-slot="composer-input"]'))
+  await until('the empty card', () => heights.length === 1)
+  await userEvent.click(of('[contenteditable]'))
+  return { of, heights, notice: () => of('.composer-notification')?.textContent ?? null }
+}
+const hold = () => { let release = () => {}; lookup.wait = new Promise<void>(resolve => { release = resolve }); return () => release() }
+
+it.each([
+  { scale: 1, locale: 'zh-CN', listening: true, says: '通知 16 个智能体' }, { scale: 1.25, locale: 'zh-CN', listening: true, says: '通知 16 个智能体' },
+  { scale: 1, locale: 'en-US', listening: true, says: 'Notify 16 agents' }, { scale: 1.25, locale: 'en-US', listening: true, says: 'Notify 16 agents' },
+  { scale: 1.25, locale: 'zh-CN', listening: false, says: '不通知智能体' }, { scale: 1.25, locale: 'en-US', listening: false, says: 'No agents notified' },
+] as const)('at $scale× the card rises once for "$says", with the first character, and the words are whole', async ({ scale, locale, listening, says }) => {
+  lookup.active = listening ? TEAM.map(agent => agent.id) : []
+  const { of, heights, notice } = await mountRoom(`rise-${scale}-${locale}-${listening}`, { scale, locale })
+  const answer = hold()
+  await userEvent.keyboard('o')
+  await until('the row is held for the answer', () => heights.length === 2)
+  expect(notice()).toBe('')
+  if (scale === 1) expect(heights).toEqual([48, 70])
+  answer()
+  await until('who is notified', () => !!notice()?.includes(says))
+  // Whole, in the key row, clear of the keys at its end: with one line, with the editor key beside it, and with two lines.
+  const whole = () => {
+    const label = of('.composer-notification-label'), capsule = of('.composer-notification').getBoundingClientRect()
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+    expect(capsule.right).toBeLessThanOrEqual(of('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect().left)
+    expect(capsule.top).toBeGreaterThanOrEqual(of('[contenteditable]').getBoundingClientRect().bottom)
+  }
+  whole()
+  // The draft grows up to the width at which the editor key comes: still one line, still the same card.
+  while (!of('[data-phone-multiline]')) await userEvent.keyboard('o')
+  whole()
+  expect(heights).toHaveLength(2)
+  await userEvent.keyboard('k'.repeat(20))
+  await until('a second line', () => heights.length === 3)
+  whole()
+})
+
+it('the card stays while the recipients change, and falls once when the draft is emptied', async () => {
+  lookup.active = TEAM.map(agent => agent.id)
+  const { of, heights, notice } = await mountRoom('stay')
+  await userEvent.keyboard('ok @')
+  await until('everyone listening', () => notice() !== null && notice()!.includes('Notify 16 agents'))
+  // Each change asks again, and slowly: the row says nothing until the answer, and the card does not move.
+  let answer = hold()
+  await userEvent.click(page.getByRole('option').first())
+  await until('the named one is being looked up', () => notice() === '')
+  answer()
+  await until('the named one', () => !!notice()?.includes('Only notify Agent 0'))
+  answer = hold()
+  while (of('[contenteditable] [data-mention-id]')) await userEvent.keyboard('{Backspace}')
+  await until('the rest are being looked up', () => notice() === '')
+  answer()
+  await until('everyone listening again', () => !!notice()?.includes('Notify 16 agents'))
+  expect(heights).toEqual([48, 70])
+  while (of('[contenteditable]').textContent) await userEvent.keyboard('{Backspace}')
+  await until('the empty card', () => heights.length === 3)
+  await untilStable('the card settles', () => of('[data-slot="composer-bar"]').getBoundingClientRect().height)
+  expect(heights).toEqual([48, 70, 48])
+  expect(notice()).toBeNull()
+  // Two lines emptied at once fall in one go too, not by way of one line.
+  await userEvent.keyboard('k'.repeat(50))
+  await until('two lines', () => heights.at(-1) === 94)
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}')
+  await untilStable('the card settles', () => of('[data-slot="composer-bar"]').getBoundingClientRect().height)
+  expect(heights).toEqual([48, 70, 48, 70, 94, 48])
+})
+
+it('a room whose own members are not read, or cannot be, still says who is notified', async () => {
+  lookup.active = TEAM.map(agent => agent.id)
+  const { heights, notice } = await mountRoom('unread', { rosterRead: false })
+  const answer = hold()
+  await userEvent.keyboard('ok')
+  await until('the row is held', () => heights.length === 2)
+  expect(notice()).toBe('')
+  answer()
+  await until('who is notified', () => !!notice()?.includes('Notify 16 agents'))
+  expect(heights).toEqual([48, 70])
+})
+
+it('in full-screen editing the line stands in the key row, between the editor key and the microphone', async () => {
+  lookup.active = TEAM.map(agent => agent.id)
+  const { of, notice } = await mountRoom('full')
+  await userEvent.keyboard('k'.repeat(50))
+  await until('who is notified', () => !!notice()?.includes('Notify 16 agents'))
+  const place = () => {
+    const line = of('.composer-notification').getBoundingClientRect(), keys = of('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect(), editor = of('[data-phone-editor-toggle]').getBoundingClientRect()
+    return { left: line.left - editor.right, up: keys.bottom - line.bottom, clear: keys.left - line.right, editor: Math.abs(editor.top + editor.height / 2 - line.top - line.height / 2) }
+  }
+  const faces = () => [...harness.container.querySelectorAll('.composer-notification-avatar')].filter(face => face.checkVisibility()).length
+  const compact = place()
+  expect(faces()).toBe(3)
+  const same = (when: string) => {
+    const now = place()
+    expect(now.up, when).toBeCloseTo(compact.up, 0)
+    expect(now.left, when).toBeCloseTo(compact.left, 0)
+    expect(now.editor, when).toBeCloseTo(compact.editor, 0)
+    expect(now.clear, when).toBeGreaterThanOrEqual(0)
+    expect(faces(), when).toBe(3)
+  }
+  // The row moves as one, at the start, on the way and at the end, up and back.
+  const follow = async (way: string, then = () => same(`${way} done`)) => {
+    const moving = () => of('[data-slot="composer"]')?.getAnimations({ subtree: true }).filter(one => one.effect?.getTiming().duration === 250) ?? []
+    await until(`the editor ${way}`, () => moving().length > 0)
+    const parts = moving()
+    for (const part of parts) part.pause()
+    for (const at of [0, 60, 125, 200, 249]) {
+      for (const part of parts) part.currentTime = at
+      same(`${way} ${at}ms`)
+    }
+    for (const part of parts) part.play()
+    await until(`the editor has gone ${way}`, () => moving().length === 0)
+    then()
+  }
+  await userEvent.click(of('[data-phone-editor-toggle]'))
+  await follow('up')
+  expect(of('[data-phone-expanded]')).toBeTruthy()
+  await userEvent.click(of('[data-phone-editor-toggle]'))
+  await follow('down')
+  expect(of('[data-phone-expanded]')).toBeNull()
+  // Cut to one line up there, it comes down beside the editor key, which goes once it is down.
+  await userEvent.click(of('[data-phone-editor-toggle]'))
+  await follow('up')
+  const textTop = () => of('[contenteditable]').getBoundingClientRect().top + parseFloat(getComputedStyle(of('[contenteditable]')).borderTopWidth)
+  const twoLines = textTop()
+  await userEvent.click(of('[contenteditable]'))
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}ok')
+  await until('one line', () => of('[contenteditable]').textContent === 'ok' && !!notice()?.includes('Notify 16 agents'))
+  expect(textTop()).toBe(twoLines)
+  await userEvent.click(of('[data-phone-editor-toggle]'))
+  await follow('down', () => expect(of('[data-phone-editor-toggle]')).toBeNull())
+})
+
+it('a phone draft in a room without agents keeps its one-line card', async () => {
+  const answer = hold()
+  const { heights, notice } = await mountRoom('people-only', { people: [{ id: 'kim', name: 'Kim', type: 'human' }] })
+  await userEvent.keyboard('ok')
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  answer()
+  await new Promise<void>(resolve => setTimeout(resolve, 50))
+  expect(heights).toEqual([48])
+  expect(notice()).toBeNull()
 })
 
 const LONG = 'Payment reconciliation worker for the finance team'
