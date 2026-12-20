@@ -81,4 +81,9 @@ describe('password vault native account lifetime', () => {
     disposal.resolve(); await releasing
     expect(await again).toBe(second)
   })
+  it('refuses use inside an admitted operation at once (it would deadlock at a switch), and lets the next one in', async () => {
+    const f = fixture(); f.pending.get('A')!.resolve({ ownerId: 'A' })
+    await expect(f.lifetime.use(async () => f.lifetime.use(async () => 'nested'))).rejects.toThrow('would deadlock')
+    await expect(f.lifetime.use(async () => 'after')).resolves.toBe('after')
+  })
 })

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 interface Ports<T> {
   currentOwner(): Promise<string | null>
   create(ownerId: string): Promise<T>
@@ -14,6 +15,8 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
   private readonly operations = new WeakMap<T, Set<Promise<unknown>>>()
   private readonly closedOwners = new Set<string>()
   current: T | undefined
+  /** Set while an operation admitted by `use` runs: `use` inside it is refused (see there). */
+  private readonly inside = new AsyncLocalStorage<true>()
 
   constructor(private readonly ports: Ports<T>) {}
   isClosing(ownerId: string): boolean { return this.closedOwners.has(ownerId) }
@@ -23,9 +26,12 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
    * once it began). `owner`: only for that account, refused for any other.
    */
   async use<R>(operation: (value: T) => Promise<R>, owner?: string): Promise<R> {
+    // @@@vault-use-not-nested - ❌ `use` inside an operation: at an account switch its `get` waits for the disposal, and
+    // the disposal waits for the outer operation — a deadlock. Thrown here at once, never left to a switch to find.
+    if (this.inside.getStore()) throw new Error('PasswordAccountLifetime.use inside an admitted operation would deadlock at an account switch')
     const value = await this.get()
     if (owner !== undefined && value.ownerId !== owner) throw this.ports.unavailable()
-    return this.run(value, () => operation(value))
+    return this.run(value, () => this.inside.run(true, () => operation(value)))
   }
 
   private async get(): Promise<T> {
