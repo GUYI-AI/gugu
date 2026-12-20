@@ -222,7 +222,11 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
-function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, bots: ReadonlySet<string>): Map<string, RowView> {
+/** A group's bots, and those seated now: a removed bot will never fetch here, so its old messages show no step for it. */
+type GroupBotIds = { all: ReadonlySet<string>; seated: ReadonlySet<string> }
+
+function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, groupBots: GroupBotIds): Map<string, RowView> {
+  const { all: bots, seated } = groupBots
   const now = Date.now()
   const views = new Map<string, RowView>()
   // Every phone conversation draws today's first normal message with its bubble clock only.
@@ -249,7 +253,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId)).join(',') || undefined,
-      botSteps: msg.is_mine ? botStepsOf(msg, bots, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
+      botSteps: msg.is_mine ? botStepsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -572,8 +576,11 @@ export function MessageList({
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
   // The group's bots (gugu-dev#2745): the messages that wake one say whether it has fetched them yet.
   const botMap = useGroupBotMap(rowProps.messages[0]?.chat_id ?? null)
-  const botKey = [...botMap.keys()].sort().join(',')
-  const botIds = useMemo(() => new Set(botKey ? botKey.split(',') : []), [botKey])
+  const botKey = [...botMap.values()].map((bot) => `${bot.id}:${bot.seated}`).sort().join(',')
+  const botIds = useMemo((): GroupBotIds => {
+    const entries = botKey ? botKey.split(',').map((entry) => entry.split(':')) : []
+    return { all: new Set(entries.map(([id]) => id)), seated: new Set(entries.filter(([, seated]) => seated === 'true').map(([id]) => id)) }
+  }, [botKey])
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
