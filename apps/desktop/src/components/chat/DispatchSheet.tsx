@@ -139,7 +139,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const [picked] = shown
   // Someone picked, or the text opened, the rows give it their room; typing a name brings them back.
   const listHidden = !asked.pick && !query.trim() && (!!picked || textOpen)
-  // Opened is what shows: a search brings the rows back over an opened text, and the button says expand again.
+  // Opened is what shows. A search brings the rows back over an opened text, and hides the button: it could not hide them.
   const textShownOpen = textOpen && listHidden
   const toMember = picked?.startsWith('member:') === true
   const said = text.trim()
@@ -167,8 +167,8 @@ export const DispatchSheet = observer(function DispatchSheet() {
           <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
             placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
         </div>
-        {/* Someone picked, the rows are away already: no button. */}
-        {(!listHidden || textOpen) && <Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5" aria-expanded={textShownOpen} data-testid="dispatch-text-open"
+        {/* Someone picked, the rows are away already; a name typed, the rows stay: no button. */}
+        {!query.trim() && (!listHidden || textOpen) && <Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5" aria-expanded={textShownOpen} data-testid="dispatch-text-open"
           aria-label={translate(textShownOpen ? 'composer.collapseEditor' : 'composer.expandEditor')} onClick={() => setTextOpen(!textShownOpen)}>
           {textShownOpen ? <Minimize size={16} /> : <Expand size={16} />}
         </Button>}
