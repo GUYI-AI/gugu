@@ -11,6 +11,7 @@
   "exports": {
     "./content-menu": "./src/content-menu.ts",
     "./canonical-path": "./src/canonical-path.ts",
+    "./copy-confirmation": "./src/copy-confirmation.ts",
     "./animation-visibility.css": "./src/animation-visibility.css",
     "./animation-visibility": "./src/animation-visibility.ts",
     "./running-glyph.css": "./src/running-glyph.css",

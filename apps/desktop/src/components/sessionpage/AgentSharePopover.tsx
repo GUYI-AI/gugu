@@ -1,4 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -51,7 +52,6 @@ interface AgentSharePopoverProps {
   onClose: () => void
 }
 
-const COPIED_MS = 1600
 // 脚上那一个动作:与本仓其它浮层里的次级按钮同一副样子(边框 + input 底)。
 const actionButton: React.CSSProperties = {
   fontSize: 'var(--font-body)',
@@ -137,7 +137,7 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
   const flash = (next: string) => {
     setState(next)
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setState(null), COPIED_MS)
+    timer.current = setTimeout(() => setState(null), COPY_CONFIRMATION_MS)
   }
   const { value } = row
   const copyState = state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'

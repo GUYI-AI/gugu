@@ -7,7 +7,7 @@
  * break that ends its last line is the fence's, not the code's.
  */
 
-const COPIED_MS = 1500;
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 
 /** Answers a click on a code block's copy button; false when the click was not on one. The write starts in the click. */
 export function copyCodeOnClick(target: Element, write: (code: string) => Promise<unknown>, failed: (error: unknown) => void): boolean {
@@ -16,7 +16,7 @@ export function copyCodeOnClick(target: Element, write: (code: string) => Promis
   const code = (button.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '');
   void write(code).then(() => {
     button.setAttribute('data-copied', '');
-    setTimeout(() => button.removeAttribute('data-copied'), COPIED_MS);
+    setTimeout(() => button.removeAttribute('data-copied'), COPY_CONFIRMATION_MS);
   }, failed);
   return true;
 }

@@ -1,4 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -79,7 +80,7 @@ export function ExtPanel({ agent }: { agent: ContactWithProfile }) {
       await platform.writeClipboardText(shareUrl)
       setCopied(true)
       setError(null)
-      setTimeout(() => setCopied(false), 1800)
+      setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS)
     } catch (error) {
       const reason = String((error as Error)?.message ?? error)
       rendererLogger('clipboard').error({ error: reason }, 'copy agent link failed')
