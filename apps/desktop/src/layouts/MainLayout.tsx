@@ -82,7 +82,7 @@ import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/sh
 import { UI_EVENTS } from '../lib/uiEvents'
 import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
-import { machineShellIpc } from '../platform/desktopIpc'
+import { desktopIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -519,7 +519,7 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = machineShellIpc()
+    const api = desktopIpc()
     if (!api) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))

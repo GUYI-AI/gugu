@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
-import { machineShellIpc } from '@/platform/desktopIpc'
+import { desktopIpc } from '@/platform/desktopIpc'
 import { agentConversationOf, installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
@@ -65,7 +65,7 @@ export function useOwnedAgentConversationEntry(input: {
     const text = incoming?.append ? appendToDraft(existing, incoming.text) : incoming?.text ?? existing
     const carried = [...(chatId ? store.draftAttachments?.[chatId] ?? [] : []), ...(incoming?.files ?? []).map(file => ({ id: crypto.randomUUID(), file, kind: file.type.startsWith('image/') ? 'image' as const : 'file' as const }))]
     if (incoming && chatId) { store.writeDraft(chatId, text); store.setDraftAttachments(chatId, carried) }
-    const api = machineShellIpc()
+    const api = desktopIpc()
     void ownedAgentConversation(agentId, {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),

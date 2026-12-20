@@ -1,7 +1,5 @@
 import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
-import type { RpcRouter } from '@main/rpc'
-import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
@@ -286,9 +284,9 @@ export const electronPlatform: AppPlatform = {
     api.rendererCmdResult(domain, reqId, result)
   },
   async getLocalUsageSnapshot(request) {
-    const api = electronApi()
-    if (!api?.invoke) throw unavailable('Local usage snapshot')
-    return await createRPCClient<Pick<RpcRouter, 'usage'>>((...args) => api.invoke(...args)).usage.localDaily(request)
+    const ipc = desktopIpc()
+    if (!ipc) throw unavailable('Local usage snapshot')
+    return await ipc.rpc.usage.localDaily(request)
   },
   async getLocalDeviceSelfSnapshot(): Promise<Device | null> {
     const api = electronApi()
