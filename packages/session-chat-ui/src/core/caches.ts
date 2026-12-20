@@ -383,6 +383,11 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
 // Keeping Block object identities stable across streaming updates is what lets
 // WeakMap measurement caches hit without full re-measurement.
 
+/** A part of a row drawn in pieces (`conversation-body.ts`). */
+const PART = /:batch-\d+$/;
+/** A role of a row with keys of its own (plan, plan entries, plan body: `plan.def.tsx`, `plan-review.def.tsx`). */
+const ROLE = /:(?:plan|body|e\d+)$/;
+
 /** What the host read of the files a parse's pills link (`HtmlBlock.fileLinks`), as one key. */
 function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefined): string {
   const links = blocks.flatMap((block) => block.kind === 'html' ? block.fileLinks ?? [] : []);
@@ -435,13 +440,11 @@ export function createParseCaches(
     },
 
     retainBlocks(window) {
-      // A row's item id can carry a part (`<id>:batch-1`) and a key a role (`<id>:plan`): either side's prefix matches.
+      // A row's item id can carry a part (`<id>:batch-1`) and a key a role (`<id>:plan`, `<id>:e0`, `<id>:body`). Only
+      // those suffixes come off: an agent conversation's ids all start with the conversation's, so no wider prefix may match.
       const ids = new Set<string>();
-      for (const id of window) for (let at = id.length; at > 0; at = id.lastIndexOf(':', at - 1)) ids.add(id.slice(0, at));
-      const inWindow = (key: string) => {
-        for (let at = key.length; at > 0; at = key.lastIndexOf(':', at - 1)) if (ids.has(key.slice(0, at))) return true;
-        return false;
-      };
+      for (const id of window) ids.add(id.replace(PART, ''));
+      const inWindow = (key: string) => ids.has(key) || ids.has(key.replace(ROLE, ''));
       for (const [key, entry] of blockCache) {
         if (entry.used || inWindow(key)) entry.used = false;
         else blockCache.delete(key);

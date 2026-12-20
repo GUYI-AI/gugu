@@ -5,21 +5,23 @@ import { expect, it } from 'vitest';
 
 it('keeps the parsed blocks of the rows in the window, and of what was parsed since the last trim', () => {
   const caches = createParseCaches();
-  const onScreen = caches.parseBlocks('m0', 'a message on screen');
-  const plan = caches.parseBlocks('m0:plan', 'its plan');
-  const part = caches.parseBlocks('m2', 'a message drawn in parts');
-  const scrolledPast = caches.parseBlocks('m1', 'a message scrolled past');
-  // A row's parts (`m2:batch-1`) and a row's roles (`m0:plan`) count as the row.
-  const window = new Set(['m0', 'm2:batch-1']);
+  // An agent conversation's row ids carry the conversation and the turn they come from: every row shares their prefix.
+  const row = (i: number) => `c1:source:t${i}:message:m${i}`;
+  const onScreen = caches.parseBlocks(row(0), 'a message on screen');
+  const plan = caches.parseBlocks(`${row(0)}:plan`, 'its plan');
+  const part = caches.parseBlocks(row(2), 'a message drawn in parts');
+  const scrolledPast = caches.parseBlocks(row(1), 'a message scrolled past');
+  // A row's parts (`…:batch-1`) and a row's roles (`…:plan`) count as the row.
+  const window = new Set([row(0), `${row(2)}:batch-1`]);
   caches.retainBlocks(window);
   // Parsed since the last trim: still kept once.
-  expect(caches.readBlocks('m1', 'a message scrolled past')).toBe(scrolledPast);
+  expect(caches.readBlocks(row(1), 'a message scrolled past')).toBe(scrolledPast);
   caches.retainBlocks(window);
-  expect(caches.parseBlocks('m0', 'a message on screen')).toBe(onScreen);
-  expect(caches.parseBlocks('m0:plan', 'its plan')).toBe(plan);
-  expect(caches.parseBlocks('m2', 'a message drawn in parts')).toBe(part);
+  expect(caches.parseBlocks(row(0), 'a message on screen')).toBe(onScreen);
+  expect(caches.parseBlocks(`${row(0)}:plan`, 'its plan')).toBe(plan);
+  expect(caches.parseBlocks(row(2), 'a message drawn in parts')).toBe(part);
   // Off the window it is parsed again when it comes back: equal blocks, not the ones kept before.
-  const again = caches.parseBlocks('m1', 'a message scrolled past');
+  const again = caches.parseBlocks(row(1), 'a message scrolled past');
   expect(again).not.toBe(scrolledPast);
   expect(again).toEqual(scrolledPast);
 });
