@@ -21,7 +21,7 @@ import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-sa
 import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
-import { PASSWORD_AGENT_RPC, remoteOpSchema, type RemoteCaller } from './server-delivery'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, type RemoteCaller } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -285,6 +285,20 @@ export const passwordBetaAgent = Object.freeze({
     return value.saves.status(requestId, identity.sessionId)
   },
 })
+
+/**
+ * The account process of this computer asks the vault for one of its Agents (`password` over the window's own link,
+ * server/window-calls.ts): answered as the device RPC above, and only for the account this window shows. Another
+ * account's request is refused before any vault is opened: the window never answers it from the shown account's vault.
+ */
+export async function answerPasswordWindowCall(params: unknown): Promise<{ result?: unknown; error?: unknown }> {
+  const { account, payload } = (params ?? {}) as { account?: unknown; payload?: unknown }
+  if (!native) throw unavailable()
+  const shown = await native.account()
+  if (!shown) throw unavailable()
+  if (typeof account !== 'string' || account !== shown) throw new PasswordAccountNotShownError()
+  return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
+}
 
 // Device RPC requires the same owner and a machine-independent Agent grant. Project grants stay local.
 export function passwordBetaRemoteHandlers() {

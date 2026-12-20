@@ -132,6 +132,27 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
+  /**
+   * The password vault of the person at this computer: with a session host here, as part of it; with accounts in their
+   * own processes, the window keeps it for the account it shows and each account's process asks it over its link.
+   */
+  function installPasswordVault(emdash: EmdashBridgeModule) {
+    installDesktopPasswordVaultHost({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      crossMachine,
+      crossMachineRequester: () => state.crossMachineRequester,
+      mainWindow: () => state.mainWindow,
+      SERVER_MODE,
+      desktopClosureBootReady: () => state.desktopClosureBootReady,
+      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
+      deviceActionsRuntime,
+      appPresence,
+      notify: notifyPasswordVault,
+    })
+  }
+
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
@@ -164,20 +185,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.
-    installDesktopPasswordVaultHost({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      crossMachine,
-      crossMachineRequester: () => state.crossMachineRequester,
-      mainWindow: () => state.mainWindow,
-      SERVER_MODE,
-      desktopClosureBootReady: () => state.desktopClosureBootReady,
-      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
-      deviceActionsRuntime,
-      appPresence,
-      notify: notifyPasswordVault,
-    })
+    installPasswordVault(emdash)
     const sessionpageIdentityHost = installDesktopSessionIdentity({
       emdash,
       getSessionpageAuth,
@@ -398,5 +406,5 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { boot: emdashBoot, ready }
   }
 
-  return { installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
+  return { installPasswordVault, installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
 }

@@ -12,6 +12,19 @@ import { createDeviceKeyPair, keyPairFromSeed, type DeviceKeyPair } from './sync
  */
 export const PASSWORD_AGENT_RPC = 'password.agent'
 
+/**
+ * With accounts in their own processes the desktop's account process is that server and the window of this computer
+ * keeps the vault: the same request goes over the window's own link (server/window-calls.ts) as `{ account, payload }`.
+ * The window answers only for the account it shows; for any other it refuses with PASSWORD_ACCOUNT_NOT_SHOWN, reading
+ * nothing of its vault, and the Agent is told why.
+ */
+export const PASSWORD_WINDOW_CALL = 'password'
+export const PASSWORD_ACCOUNT_NOT_SHOWN = 'account_not_shown'
+export class PasswordAccountNotShownError extends Error {
+  readonly code = PASSWORD_ACCOUNT_NOT_SHOWN
+  constructor() { super('该账号不在前台：请先在这台电脑的咕咕里切换到这个账号，再用它的密码。') }
+}
+
 // The same id shapes the vault's audit accepts: a malformed one must be refused here, never fail an audit write.
 const remoteCallerSchema = z.strictObject({ deviceId: z.string().uuid(), sessionId: z.string().uuid(), agentId: z.string().uuid(),
   agentName: z.string().max(200), sessionTitle: z.string().max(500) })

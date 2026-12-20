@@ -17,6 +17,9 @@ export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collec
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+import { answerPasswordWindowCall } from '../password-vault/beta-host'
+import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
@@ -222,8 +225,10 @@ export {
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
 export { bootWindowHost } from '@main/window-host-boot'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts)。
-export { answerWindowCall } from '@main/core/apps/app-bridge-relay'
+// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 与会话的动作,以及密码库(只答它显示的账号)。
+export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
+  return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params) : answerRelayWindowCall(method, params)
+}
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
