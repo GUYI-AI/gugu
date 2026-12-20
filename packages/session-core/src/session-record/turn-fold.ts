@@ -13,7 +13,7 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { ParserState } from '../acp/reducer/reducer';
 import type { AgentState } from '../acp/models/agents';
 import { AcpTranscriptParser } from '../acp/reducer';
-import { forEachImage, toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
+import { forEachImage, toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
 import { upstreamSaid } from '../acp/upstream-said';
@@ -1871,8 +1871,6 @@ function hasRunningItem(items: readonly TranscriptItem[]): boolean {
     return node.status === 'running' || node.agentStatus === 'running' || (node.children ? hasRunningItem(node.children) : false);
   });
 }
-
-export type { ToolNode };
 
 /**
  * A turn at its place (`seq`) in the timeline: the same copy while it stays there, so a reader diffing turns sees it

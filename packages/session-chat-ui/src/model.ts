@@ -14,7 +14,6 @@ import type {
   ToolNode,
   ToolStatus,
   TranscriptItem,
-  TranscriptMessage,
   TranscriptThinking,
   TranscriptTurn as RecordedTurn,
   TranscriptTurnOutcome,
@@ -41,7 +40,6 @@ export type {
   ToolNode,
   ToolStatus,
   TranscriptItem,
-  TranscriptMessage,
   TranscriptThinking,
   TranscriptTurnOutcome,
 };
