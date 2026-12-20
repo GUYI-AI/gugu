@@ -42,6 +42,8 @@ export interface ImageViewerItem {
   quote?: () => Promise<void> | void
   /** An unsent composer image: the editor's Done hands the edited copy back here, in its place. */
   replace?: (file: File, caption: string) => void
+  /** An unsent photo that goes compressed unless it is set to Original here. `choose` keeps `chosen` as it is drawn. */
+  original?: { readonly chosen: boolean; choose: (original: boolean) => void }
 }
 
 /** 缩略图 <img> → 取它原图的办法(附件进群文件夹 ③:气泡用 CDN 缩略图,原图到看的时候才下)。 */
@@ -181,8 +183,8 @@ export function openImageFromThumb(thumb: HTMLImageElement): void {
  * The chip is a thumbnail as a message's is (`openImageFromThumb`): it opens out of the `cell` with the pixels the chip
  * already drew, never by reading the bytes again after the opening animation.
  */
-export function openComposerImage(attachment: { kind: 'image' | 'file'; name: string; previewUrl?: string; mimeType?: string }, cell?: HTMLElement, replace?: ImageViewerItem['replace']): boolean {
+export function openComposerImage(attachment: { kind: 'image' | 'file'; name: string; previewUrl?: string; mimeType?: string }, cell?: HTMLElement, replace?: ImageViewerItem['replace'], original?: ImageViewerItem['original']): boolean {
   if (attachment.kind !== 'image' || !attachment.previewUrl) return false
-  openImageViewer([{ url: attachment.previewUrl, alt: attachment.name, file: { name: attachment.name, contentType: attachment.mimeType }, thumb: cell, ...(replace ? { replace } : {}) }])
+  openImageViewer([{ url: attachment.previewUrl, alt: attachment.name, file: { name: attachment.name, contentType: attachment.mimeType }, thumb: cell, ...(replace ? { replace } : {}), ...(original ? { original } : {}) }])
   return true
 }

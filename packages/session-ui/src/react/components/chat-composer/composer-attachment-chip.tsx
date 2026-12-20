@@ -94,7 +94,8 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
       onKeyUp={previewKind ? (event) => { if (event.target === event.currentTarget && event.key === ' ') onView?.(att, event.currentTarget); } : undefined}
       className={styles.attachmentChip}
     >
-      <span className={styles.attachmentIconCell}>{cell}</span>
+      {/* The picture listens for itself: inside one shared target, a phone gives every tap near the × to the ×, the middle of a 56px photo included. */}
+      <span className={styles.attachmentIconCell} onClick={previewKind ? () => {} : undefined}>{cell}</span>
       {!previewKind && <span className={stripStyles.mobileName}>{att.name}: {att.meta}</span>}
       <span className={styles.attachmentLabel}>
         <span className={styles.attachmentName}>{att.name}</span>
