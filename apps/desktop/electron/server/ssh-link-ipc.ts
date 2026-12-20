@@ -118,7 +118,7 @@ export function registerSshLinkIpc(options: {
       const asked = (message as { payload?: { type?: unknown; request_id?: unknown; method?: unknown; params?: unknown } } | null)?.payload
       // Every account process of this computer is answered, the ones in the background too: never handed to the page.
       const caller = asked?.type === WINDOW_CALL ? options.localAccountOf?.(deviceId) : null
-      if (caller) return answerWindow(deviceId, caller, asked)
+      if (asked && caller) return answerWindow(deviceId, caller, asked)
       send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
     },
