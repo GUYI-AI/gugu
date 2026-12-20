@@ -3,7 +3,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { activityJournal } from '@main/core/activity/collector';
 import { agentIdsBySession } from '../sessionpage/sessionpage-session-agent';
-import { sessionName } from './session-name';
+import { listedSessionRows } from './session-row-readers';
 import type { AttentionPage } from '@shared/core/sessions/attentionEvents';
 
 /** How far back a bell meeting this machine for the first time reads: the bell's keep window (notification-center.ts). */
@@ -18,7 +18,8 @@ export async function attentionEvents(after: number | null): Promise<AttentionPa
   const page = activityJournal().attention(after, Date.now() - FIRST_CONTACT_MS);
   const ids = [...new Set(page.events.map(event => event.session_id))];
   const rows = ids.length ? db.select().from(sessions).where(inArray(sessions.id, ids)).all() : [];
-  const titles = new Map(rows.map(row => [row.id, sessionName(row)]));
+  // A session this home cannot name has no title here (@@@session-outside-home); its events stay, untitled.
+  const titles = new Map(listedSessionRows(rows).map(({ row, name }) => [row.id, name]));
   const agents = ids.length ? await agentIdsBySession(process.env) : new Map<string, string>();
   return {
     ...page,
