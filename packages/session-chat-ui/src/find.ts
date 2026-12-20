@@ -25,7 +25,10 @@ export type ChatFindStatus = { currentIndex: number; total: number };
 type Part = { text: string; gates: readonly FoldGate[] };
 type Entry = { unit: RenderUnit; order: number; parts: Part[]; userCard: boolean };
 type Match = { entry: Entry; part: number; start: number };
-type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff'>;
+type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff'> & {
+  /** A settled text's reader words: every row of the transcript, whether its blocks are kept or not. */
+  plainText(id: string, markdown: string): string;
+};
 type Payload = Pick<ChatToolCall, 'id' | 'status' | 'request' | 'result' | 'error'>;
 const EMPTY: ChatFindStatus = { currentIndex: 0, total: 0 };
 const NONE: readonly FoldGate[] = [];
@@ -37,7 +40,7 @@ const nonWs = (text: string): number => text.replace(/\s/gu, '').length;
 
 /** The text each row paints, from the same functions its renderer uses, tagged with the folds hiding it. */
 function unitParts(unit: RenderUnit, caches: Caches): Part[] {
-  const md = (id: string, text: string) => blocksPlainText(caches.parseBlocks(id, text));
+  const md = (id: string, text: string) => caches.plainText(id, text);
   const payload = (item: Payload, outer: readonly FoldGate[]): Part[] => {
     const gates = behind(outer, item.id);
     const result = toolDisclosedResult(item);
@@ -92,8 +95,8 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       return part(md(compaction.id, compaction.summary), behind(NONE, `${compaction.id}:conversation-text`));
     }
     case 'message': {
-      const msg = unit.data as ChatMessage;
-      return part(blocksPlainText(messageBlocks(presentedMessage(msg), caches)));
+      const msg = presentedMessage(unit.data as ChatMessage);
+      return part(msg.streaming ? blocksPlainText(messageBlocks(msg, caches)) : md(msg.id, msg.text));
     }
     case 'thinking': {
       const thinking = unit.data as ChatThinking;
@@ -171,20 +174,28 @@ export function createChatFind(deps: {
   };
 
   const search = () => {
-    const { units, caches } = allUnits();
+    const { units, caches: shown } = allUnits();
+    // A query reads every row, most of them off screen: it keeps their reader text in the parse budget, never their blocks.
+    const parse = deps.state().parseCaches;
+    const reader = parse.readerTexts();
+    const caches: Caches = { ...shown, parseBlocks: parse.readBlocks, plainText: reader.text };
     const needle = query.toLowerCase();
     const found: Match[] = [];
-    units.forEach((unit, order) => {
-      const msg = unit.data as ChatMessage;
-      const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
-      const entry = { unit, order, parts: unitParts(unit, caches), userCard };
-      entry.parts.forEach((p, part) => {
-        const hay = p.text.toLowerCase();
-        for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
-          found.push({ entry, part, start: at });
-        }
+    try {
+      units.forEach((unit, order) => {
+        const msg = unit.data as ChatMessage;
+        const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
+        const entry = { unit, order, parts: unitParts(unit, caches), userCard };
+        entry.parts.forEach((p, part) => {
+          const hay = p.text.toLowerCase();
+          for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
+            found.push({ entry, part, start: at });
+          }
+        });
       });
-    });
+    } finally {
+      reader.done();
+    }
     return { units, found };
   };
 

@@ -1159,6 +1159,25 @@ export function ChatRoot(props: ChatRootProps) {
   }
 
   /**
+   * The parse cache keeps what was on screen most recently: tell it which rows are on screen when that changes, and
+   * that none are when this view shows another conversation or goes.
+   */
+  let seen: { from: number; to: number; units: unknown; state: ChatState | null } = { from: -1, to: -1, units: null, state: null };
+  onCleanup(() => seen.state?.parseCaches.seeRows(new Set()));
+  function seeRows(): void {
+    const us = units(), current = state(), from = lastVisibleStart, to = Math.min(us.length - 1, lastVisibleEnd);
+    if (seen.from === from && seen.to === to && seen.units === us && seen.state === current) return;
+    if (seen.state && seen.state !== current) seen.state.parseCaches.seeRows(new Set());
+    seen = { from, to, units: us, state: current };
+    const ids = new Set<string>();
+    for (let i = from; i <= to; i++) {
+      const unit = us.at(i);
+      if (unit) for (const id of unitItemIds(unit)) ids.add(id);
+    }
+    current.parseCaches.seeRows(ids);
+  }
+
+  /**
    * Returns true if the latest user message's canvas block intersects the
    * current scroll viewport [st, st+vh]. Called from writePhase using the
    * frame's shadow geometry.
@@ -1603,6 +1622,7 @@ export function ChatRoot(props: ChatRootProps) {
     };
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
+    seeRows();
 
     // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
     emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
