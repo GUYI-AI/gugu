@@ -88,10 +88,7 @@ export function createDesktopDeviceCommandWakeSubscription<TChannel>({
         onSubscribeFailure()
       },
       reconnectOnStatus: (status) => isSubscribeFailure(status),
-      unsubscribeOnStatus: (status) => {
-        const name = subscribeStatusName(status)
-        return isSubscribeFailure(status) && !subscribedOnce && !name.endsWith('.SUBSCRIBED')
-      }
+      unsubscribeOnStatus: (status) => isSubscribeFailure(status) && !subscribedOnce
     })
 
     return () => {
