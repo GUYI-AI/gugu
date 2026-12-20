@@ -1,6 +1,6 @@
 import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { RpcRouter } from '../../electron/session/main/rpc'
-import { findSessionHostBridge } from '@/session/renderer/lib/electron-api'
+import { electronApi } from '@/session/renderer/lib/electron-api'
 
 /**
  * 只有桌面版才有的主进程通道(例如「设置 → 设备」里经本机 ssh 做的那些事:列出用 SSH 装上的机器、卸载咕咕 server)。
@@ -19,7 +19,7 @@ export function desktopIpc() {
   if (typeof window === 'undefined') return null
   const api = window.electronAPI
   if (!api || typeof api.invoke !== 'function' || typeof api.eventOn !== 'function') return null
-  const bridge = findSessionHostBridge() ?? api
+  const bridge = electronApi()
   const invoke = (channel: string, ...args: unknown[]): Promise<unknown> => bridge.invoke(channel, ...args)
   return {
     invoke,
