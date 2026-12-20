@@ -195,6 +195,14 @@ describe('DispatchSheet', () => {
     expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([true, 'true'])
     await click(opener)
     expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([false, 'false'])
+    // Opened, then a name typed: the rows come back and the button says expand, and opens the text again.
+    await click(opener)
+    await type(document.body.querySelector('input') as HTMLInputElement, 'k')
+    expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([false, 'false'])
+    await type(document.body.querySelector('input') as HTMLInputElement, '')
+    expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([true, 'true'])
+    await click(opener)
+    expect(rows.hidden).toBe(false)
     // An agent of theirs: no 「visible」, that is a chat's.
     await click(document.body.querySelector('[data-pick-row="agent:user:a-here"]'))
     expect(document.body.querySelector('[data-testid="dispatch-visible"]')).toBeNull()

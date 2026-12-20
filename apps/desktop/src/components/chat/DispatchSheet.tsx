@@ -139,6 +139,8 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const [picked] = shown
   // Someone picked, or the text opened, the rows give it their room; typing a name brings them back.
   const listHidden = !asked.pick && !query.trim() && (!!picked || textOpen)
+  // Opened is what shows: a search brings the rows back over an opened text, and the button says expand again.
+  const textShownOpen = textOpen && listHidden
   const toMember = picked?.startsWith('member:') === true
   const said = text.trim()
   const pickedTarget = (): NonNullable<DispatchPicked>['to'] | null => {
@@ -166,9 +168,9 @@ export const DispatchSheet = observer(function DispatchSheet() {
             placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
         </div>
         {/* Someone picked, the rows are away already: no button. */}
-        {(!listHidden || textOpen) && <Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5" aria-expanded={textOpen} data-testid="dispatch-text-open"
-          aria-label={translate(textOpen ? 'composer.collapseEditor' : 'composer.expandEditor')} onClick={() => setTextOpen((was) => !was)}>
-          {textOpen ? <Minimize size={16} /> : <Expand size={16} />}
+        {(!listHidden || textOpen) && <Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5" aria-expanded={textShownOpen} data-testid="dispatch-text-open"
+          aria-label={translate(textShownOpen ? 'composer.collapseEditor' : 'composer.expandEditor')} onClick={() => setTextOpen(!textShownOpen)}>
+          {textShownOpen ? <Minimize size={16} /> : <Expand size={16} />}
         </Button>}
       </div>
       {asked.resource && <div className="flex flex-wrap gap-1" data-testid="dispatch-templates">
