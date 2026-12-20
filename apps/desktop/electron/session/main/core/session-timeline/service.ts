@@ -41,7 +41,7 @@ import { SessionOptionsError, readSessionOptions, setSessionOption } from './liv
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
-import { sessionName } from '@main/core/sessions/session-name';
+import { namedSessionRows, sessionName } from '@main/core/sessions/session-name';
 import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/sessionpage-session-agent';
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
@@ -179,7 +179,10 @@ export function activeSessionStates(): Array<Pick<SessionpageSessionSummary, 'co
 
 function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null, limit?: number, withSchedules = true): SessionpageSessionsListResult {
   const visibleProjects = readLocalProjects();
-  const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
+  // A row this home cannot name is in no list (@@@session-outside-home).
+  const read = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
+  const named = new Set(namedSessionRows(read.map(({ session }) => session)));
+  const rows = read.filter(({ session }) => named.has(session));
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
   // Only the listed rows' schedules: ❌ every automation on the machine (archived sessions' too) per list.
