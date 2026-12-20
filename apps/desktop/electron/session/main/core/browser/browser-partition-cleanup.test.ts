@@ -6,11 +6,16 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearOldElectronPartition,
   listPersistedBrowserPartitions,
   migrateLegacyBrowserPartitionDirs,
 } from './browser-partition-cleanup';
 
-vi.mock('electron', () => ({ app: { getPath: () => '/nonexistent-user-data' } }));
+const electronSessions = vi.hoisted(() => ({ cleared: [] as Array<[string, unknown]> }));
+vi.mock('electron', () => ({
+  app: { getPath: () => '/nonexistent-user-data' },
+  session: { fromPartition: (partition: string) => ({ clearData: async (options?: unknown) => { electronSessions.cleared.push([partition, options]); } }) },
+}));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const created: string[] = [];
@@ -102,7 +107,8 @@ describe('explicit browsing-data cleanup', () => {
       'persist:gugu-browser-isolated-Project-Task', 'persist:gugu-browser-profile', 'persist:gugu-browser-tab-2',
     ]);
 
-    const clear = vi.fn(async (_kind: string, _partitions: readonly string[]) => true);
+    const legacy = vi.fn();
+    const clear = vi.fn(async (_partition: string, _kind: string) => true);
     const inert: unknown = new Proxy(function () { return inert; }, {
       get: (_target, key) => key === 'then' ? undefined : key === Symbol.iterator ? function* () {} : inert,
     });
@@ -110,15 +116,16 @@ describe('explicit browsing-data cleanup', () => {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
       '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
       '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
-      '@main/core/browser/browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'], clearBrowsingData: clear } },
-      './browser-partition-cleanup': { listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
+      './browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'] } },
+      './browser-data-clear': { clearBrowserData: clear },
+      './browser-partition-cleanup': { clearPartitionBrowsingData: legacy, listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
     };
-    const entry = join(__dirname, 'controller.ts');
+    const entry = join(__dirname, 'browser-desktop-controller.ts');
     const compiled = ts.transpileModule(readFileSync(entry, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     });
     const requireBuiltin = createRequire(import.meta.url);
-    const module = { exports: {} as { browserController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
+    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
     // Vite supplies import.meta.env in the app; the CommonJS VM receives the same environment explicitly.
     runInNewContext(compiled.outputText.replaceAll('import.meta.env', 'testImportMetaEnv'), {
       testImportMetaEnv: { DEV: false },
@@ -127,14 +134,16 @@ describe('explicit browsing-data cleanup', () => {
       module, exports: module.exports,
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(await module.exports.browserController.clearBrowsingData('all')).toEqual({ success: true });
-    expect(clear).toHaveBeenCalledOnce();
-    expect(clear).toHaveBeenCalledWith('all', expect.arrayContaining([
-      ...persisted, 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
+    expect(await module.exports.browserDesktopController.clearBrowsingData('all')).toEqual({ success: true });
+    const targets = clear.mock.calls.map(([partition]) => partition);
+    // A profile's own old partition is cleared by clearBrowserData with it, not a second time here.
+    expect(legacy.mock.calls).toEqual(persisted.filter(partition => !targets.includes(partition)).map(partition => [partition, 'all']));
+    expect(targets).toEqual(expect.arrayContaining([
+      'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
     ]));
-    const targets = clear.mock.calls[0] as unknown as [string, string[]];
-    expect(new Set(targets[1]).size).toBe(targets[1].length);
-    expect(targets[1]).not.toContain('persist:gugu-extension-paper-desk');
+    expect(clear.mock.calls.every(([, kind]) => kind === 'all')).toBe(true);
+    expect(new Set(targets).size).toBe(targets.length);
+    expect(targets).not.toContain('persist:gugu-extension-paper-desk');
   });
 
   it('an absent partition directory is empty, but an inspection failure is not an empty successful cleanup', async () => {
@@ -143,5 +152,25 @@ describe('explicit browsing-data cleanup', () => {
     const file = join(dir, 'not-a-directory');
     writeFileSync(file, 'not a readable partition directory');
     await expect(listPersistedBrowserPartitions(file)).rejects.toMatchObject({ code: 'ENOTDIR' });
+  });
+});
+
+describe('a standalone profile is cleared with its old Electron partition', () => {
+  it('clears the old partition when it exists, so the next first open has no logins to migrate back', async () => {
+    const dir = partitionsDir({ 'gugu-browser-profile-work': 'session=work' });
+    electronSessions.cleared = [];
+    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'all', dir);
+    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'cookies', dir);
+    expect(electronSessions.cleared).toEqual([
+      ['persist:gugu-browser-profile-work', undefined],
+      ['persist:gugu-browser-profile-work', { dataTypes: ['cookies'] }],
+    ]);
+  });
+
+  it('opens no Electron session for a profile the built-in browser never had', async () => {
+    const dir = partitionsDir({});
+    electronSessions.cleared = [];
+    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'all', dir);
+    expect(electronSessions.cleared).toEqual([]);
   });
 });

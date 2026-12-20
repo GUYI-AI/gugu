@@ -15,23 +15,50 @@ import { useMessageAlbum } from './MessageAlbumContext'
 import { MessageSendingIndicator } from './MessageSendingIndicator'
 
 // slot: where the bubble keeps its status mark (messageStatusSlot); the sending ring sits there, as the read receipt does after it.
-type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; phone?: boolean; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; slot?: CSSProperties }
+type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; phone?: boolean; slot?: CSSProperties }
 
 export function MessageSendStatus(props: Props) {
+  return <MessageTransportStatus {...props} />
+}
+
+type DeliveryReason = 'undelivered' | 'archived' | 'removed' | 'refused'
+const REASON_TEXT: Record<DeliveryReason, string> = {
+  undelivered: 'message.sendStatus.undelivered', archived: 'message.sendStatus.archived',
+  removed: 'message.sendStatus.removed', refused: 'message.sendStatus.refused',
+}
+// Each reason is one whole sentence with the names in it, so a translator sees the line as it is read.
+const NAMED_TEXT: Record<DeliveryReason, string> = {
+  undelivered: 'message.sendStatus.named.undelivered', archived: 'message.sendStatus.named.archived',
+  removed: 'message.sendStatus.named.removed', refused: 'message.sendStatus.named.refused',
+}
+
+/**
+ * @@@delivery-notice — who this message did not reach, under the bubble on its own side: one line per reason
+ * ("A, B, C: instance not running, not delivered"), names wrapping in full (a phone has no hover). It never sits
+ * beside the bubble, so it never narrows or moves it.
+ */
+export function MessageDeliveryNotice({ blocks, undeliveredTo, botSteps }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; botSteps?: string }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
-  return <>
-    {props.blocks?.map((block) => <span key={block.agent_user_id} data-agent-delivery-block={block.reason} data-agent-id={block.agent_user_id}
-      className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">
-      {identitiesById[block.agent_user_id]?.display_name ? `${identitiesById[block.agent_user_id].display_name}: ` : ''}{t(block.reason === 'agent_archived' ? 'message.sendStatus.archived' : block.reason === 'identity_removed' ? 'message.sendStatus.removed' : 'message.sendStatus.refused')}
+  const lines = new Map<DeliveryReason, string[]>()
+  const add = (reason: DeliveryReason, agentId: string) => lines.set(reason, [...lines.get(reason) ?? [], agentId])
+  for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
+  for (const block of blocks ?? []) add(block.reason === 'agent_archived' ? 'archived' : block.reason === 'identity_removed' ? 'removed' : 'refused', block.agent_user_id)
+  // gugu-dev#2745 A bot my message woke: 等X来取 → X已取走 (its reply follows in the chat); 24 h unfetched, 已过期.
+  const steps = (botSteps ? botSteps.split(',') : []).map((pair) => pair.split(':') as [string, 'waiting' | 'taken' | 'expired'])
+  if (lines.size === 0 && steps.length === 0) return null
+  return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
+    {[...lines].map(([reason, agentIds]) => {
+      const names = agentIds.map(agentId => identitiesById[agentId]?.display_name).filter(Boolean).join(t('shareIntake.listSeparator'))
+      return <span key={reason} data-send-state={reason === 'undelivered' ? 'undelivered' : undefined} data-agent-delivery-block={reason === 'undelivered' ? undefined : reason}
+        data-agent-ids={agentIds.join(',')} title={reason === 'undelivered' ? t('agent.turnFailure.undelivered') : undefined}>
+        {names ? t(NAMED_TEXT[reason], { names }) : t(REASON_TEXT[reason])}
+      </span>
+    })}
+    {steps.map(([botId, step]) => <span key={botId} data-bot-step={step} data-agent-ids={botId}>
+      {t(`message.botStep.${step}`, { name: identitiesById[botId]?.display_name ?? '' })}
     </span>)}
-    {/* 没有运行中的实例持有它叫醒的 agent:等不来,字直接写在气泡旁(手机没有悬停);写名字,因为群里的人是收到了的。 */}
-    {props.undeliveredTo?.map((agentId) => <span key={agentId} data-send-state="undelivered" data-agent-id={agentId} title={t('agent.turnFailure.undelivered')}
-      className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">
-      {identitiesById[agentId]?.display_name ? `${identitiesById[agentId].display_name}: ` : ''}{t('message.sendStatus.undelivered')}
-    </span>)}
-    <MessageTransportStatus {...props} />
-  </>
+  </div>
 }
 
 function MessageTransportStatus({ state, messageId, reason, retryable = true, phone, slot }: Props) {

@@ -116,6 +116,9 @@ const bakedSupabaseDefine = {
   ...(bakedSupabaseAnonKey ? { __GUGU_DEFAULT_SUPABASE_ANON_KEY__: JSON.stringify(bakedSupabaseAnonKey) } : {}),
   // 远程隧道的中转(一库一中转,packages/core/src/cloud/remoteTunnel.ts):与库地址一起按目标烘进去。
   ...(process.env.GUGU_RELAY_URL ? { __GUGU_RELAY_URL__: JSON.stringify(process.env.GUGU_RELAY_URL) } : {}),
+  // 给别的机器装的 server 包放在哪(apps/desktop/electron/server/server-download.ts):一个包只连构建它的库,
+  // 所以下载站也跟着库烘进去;不设就是正式站。
+  ...(process.env.GUGU_SERVER_DOWNLOAD_BASE ? { __GUGU_SERVER_DOWNLOAD_BASE__: JSON.stringify(process.env.GUGU_SERVER_DOWNLOAD_BASE) } : {}),
 }
 const workspaceAliases = {
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),

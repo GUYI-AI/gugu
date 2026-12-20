@@ -56,8 +56,6 @@ vi.mock('@renderer/lib/ipc', () => ({
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => h.showConfirm }));
 vi.mock('@renderer/features/apps/register-app-tabs', () => ({ registerInstalledAppTabs: vi.fn() }));
-// A row's 「给哪些 agent」 is the main renderer's editor, which reads the platform as it loads: not what these cells are about.
-vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => {
   const appHost = {
     key: 'local',

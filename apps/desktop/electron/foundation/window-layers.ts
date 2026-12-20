@@ -2,7 +2,7 @@ import { WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptio
 import { hardenWebPreferences } from './devtools-lock'
 
 /**
- * #77 浮在网页之上的那几块(Agent 操作网页的小条、构建角标)是咕咕窗口里叠在最上面的几层 view,❌ 另开子窗。
+ * #77 浮在网页之上的那几块(构建角标等)是咕咕窗口里叠在最上面的几层 view,❌ 另开子窗。
  *
  * 子窗要露出来只有 show / showInactive,macOS 上那会把咕咕连同子窗提到别的 App 前面(electron#49393;mac1 实测:
  * 别的 App 的窗盖着咕咕时,showInactive 一扇子窗,咕咕就跑到它上面)。不那样露、只 moveAbove 摆上去,又挂不上原生父子关系,
@@ -28,7 +28,7 @@ import { hardenWebPreferences } from './devtools-lock'
 export type WindowLayerContent = { webContents: WebContents; webPreferences?: WebPreferences }
 
 /** 层之间谁在上:数大的在上。 */
-export const WINDOW_LAYER_RANK = { agentBadge: 0, buildTag: 1, hostLayer: 2 } as const
+export const WINDOW_LAYER_RANK = { buildTag: 1, hostLayer: 2 } as const
 
 type Layer = { view: WebContentsView; rank: number }
 
@@ -107,15 +107,12 @@ function wireHost(host: BrowserWindow): void {
 }
 
 /** 往窗口上挂了网页之后:把层重新叠回最上面(再挂一次就到最上层,按 rank 从下往上)。 */
-export function raiseWindowLayers(host: BrowserWindow): void {
+function raiseWindowLayers(host: BrowserWindow): void {
   if (host.isDestroyed()) return
   for (const { view } of layersByHost.get(host) ?? []) host.contentView.addChildView(view)
 }
 
-/**
- * 谁来接哪种名字的层:agent 浮层归会话页主进程那边(browser-page-views.ts)。它是另一个入口、启动后才加载,
- * 宿主这边不直接引它 ⇒ 那边加载时在这里登记,宿主的 window.open 处理按名字来问。
- */
+/** Window layers register their own frame names and presentation rules. */
 type WindowLayerServer = {
   /** 认不认这个名字。 */
   accepts: (frameName: string) => boolean

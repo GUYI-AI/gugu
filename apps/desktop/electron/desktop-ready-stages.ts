@@ -1,4 +1,4 @@
-import { app, BrowserWindow, powerMonitor, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
@@ -103,7 +103,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   function installLocaleAndPasskeys(): void {
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     try {
-      enableMacTouchIdPasskeys(loadEmdashBridge)
+      enableMacTouchIdPasskeys()
     } catch (error) {
       createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
     }
@@ -204,6 +204,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     state.emdashBridgeModule = sessionModule
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
+    // The account's process is this computer's session host: the window answers only what is its own.
+    if (emdash && deps.sessionsInAccountProcesses) emdash.bootWindowHost(ipcMain)
     if (emdash && !deps.sessionsInAccountProcesses) {
       const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
       await sessionpageReady.publishSessionOwner(emdash)

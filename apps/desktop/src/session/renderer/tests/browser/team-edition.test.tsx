@@ -307,6 +307,31 @@ it('accepts an invitation only after verifying the invited email while keeping i
   expect(auth.accept).toHaveBeenCalledWith(41, teamSignIn().session)
 })
 
+it.each([
+  ['no_team_membership', '这个邮箱尚未加入任何团队。你可以创建团队，或请团队管理员邀请你加入。'],
+  ['membership_disabled', '团队账号已停用，请联系管理员。'],
+])('shows the verified sign-in refusal %s and offers creation only for an unassigned email', async (code, message) => {
+  const api = mockTeamApi(), signIn = vi.fn(api.signIn).mockRejectedValue(new TeamApiError(code, 403))
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <TeamApiProvider api={{ ...api, signIn }}><TeamAuthPane googleEnabled={false} onPersonal={vi.fn()} /></TeamApiProvider>, { auth: null })
+  await userEvent.fill(page.getByRole('textbox', { name: '邮箱', exact: true }), 'lin@example.test')
+  await click('继续')
+  await until('the code field opens', () => !!harness.container.querySelector('input[autocomplete="one-time-code"]'))
+  await userEvent.fill(page.getByRole('textbox', { name: '验证码' }), '123456')
+  await click('验证并登录')
+  await until('the refusal is shown', () => harness.container.querySelector('[role="alert"]')?.textContent === message)
+  expect(signIn).toHaveBeenCalledWith('receipt-fixture')
+  expect(auth.accept).not.toHaveBeenCalled()
+  if (code === 'membership_disabled') {
+    expect(harness.container.textContent).not.toContain('创建团队')
+    return
+  }
+  expect(harness.container.querySelector('input[autocomplete="one-time-code"]')).toBeNull()
+  await click('创建团队')
+  await expect.element(page.getByRole('textbox', { name: '管理员邮箱' })).toHaveValue('lin@example.test')
+  expect(harness.container.querySelector('[role="alert"]')).toBeNull()
+})
+
 it('keeps verified team choices in the same login form and reuses the verified receipt once', async () => {
   const api = mockTeamApi(), verify = vi.fn(api.verify), signIn = vi.fn(api.signIn).mockRejectedValueOnce(new TeamApiError('context_required', 409, undefined, undefined,
     Array.from({ length: 20 }, (_, index) => ({ team_id: index === 0 ? 'team-ming' : `team-${index}`, team_name: index === 0 ? '明川研究院' : `协作团队 ${index}`, role: 'member' as const, member_state: 'active' as const, region: 'cn' as const }))))

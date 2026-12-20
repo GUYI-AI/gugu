@@ -13,6 +13,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
     connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
     bootEmdashModule: () => { record('boot-session'); return boot.promise },
+    bootWindowHost: () => record('boot-window-host'),
     startSessionpageSearchBackfill: () => record('backfill'),
   }
   const noop = () => undefined
@@ -58,7 +59,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
       emdashBridgeModule: null as typeof importedBridge | null,
       authProvider: null, isQuitting: false, deviceRuntimeHost: null, mainWindow: null, crossMachineRequester: null,
       primaryGuguMcpHost: null, emdashBridge: null, desktopClosureBootReady: false, serverAuth: null,
-      notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null,
+      notifyNativePublicationIdentityChanged: null as (() => void) | null, notifyNativePublicationAuthRefreshed: null as (() => void) | null, adoptCloudSessionNames: null,
       reconcileSessionpagePlatformOnResume: null, sessionpageArchival: undefined, watchOwnerConnections: null,
       sessionpageLocalSessionSource: null,
     },
@@ -82,7 +83,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     startSessionpageAgentArchivalSync: () => { record('archival-sync'); return { stop: noop } }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
     startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop } },
-    startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed') } },
+    startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed'), authRefreshed: () => record('publication-auth-refreshed') } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
     createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
@@ -166,8 +167,11 @@ describe('desktop main ready lifecycle', () => {
       'archival-sync', 'native-inbox', 'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
+    expect(f.calls).not.toContain('boot-window-host')
     f.context.state.notifyNativePublicationIdentityChanged?.()
     expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
+    f.context.state.notifyNativePublicationAuthRefreshed?.()
+    expect(f.calls.filter(call => call === 'publication-auth-refreshed')).toHaveLength(1)
     const activate = f.handlers.get('activate')
     activate?.()
     expect(f.calls.at(-1)).toBe('focusMainWindow')
@@ -200,11 +204,12 @@ describe('desktop main ready lifecycle', () => {
     expect(f.calls).not.toContain('start-tray')
   })
 
-  // The account's sessions run in its own process (one database is never open in two): the window boots none of its own.
+  // The account's sessions run in its own process (one database is never open in two): the window boots none of its own,
+  // and answers only what is its own (its dialogs, App views, previews) before the page loads.
   it('boots no session host of its own when the accounts run in their own processes', async () => {
     const f = setup({ bridge: true, accountProcesses: true })
     await f.run()
-    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'loadMainWindowContents', 'start-tray'])
+    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'loadMainWindowContents', 'start-tray'])
     for (const step of ['message-router', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
       expect(f.calls).not.toContain(step)
     }

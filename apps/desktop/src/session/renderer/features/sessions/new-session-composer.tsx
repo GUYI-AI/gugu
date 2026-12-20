@@ -339,6 +339,6 @@ function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, notice
 }
 
 /** Only this computer's usable engines can seed the guide, Codex before Claude. */
-export function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
+function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
   return PREFERRED_SESSION_PROVIDERS.find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
 }

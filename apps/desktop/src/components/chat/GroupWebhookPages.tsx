@@ -274,10 +274,11 @@ function useMoreBelow(box: HTMLElement | null) {
   return more
 }
 
-function WebhookDialog({ testId, title, description, body, actions, onClose }: {
+/** The settings pages' dialog: its header and actions stay in view, the middle scrolls (webhooks, bots). */
+export function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   testId: string
   title: string
-  description: string
+  description?: string
   body?: ReactNode
   actions: ReactNode
   onClose: () => void
@@ -292,7 +293,7 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
       <DialogContent data-testid={testId} className="sm:max-w-[440px]">
         <DialogHeader className="items-start"><DialogTitle>{title}</DialogTitle></DialogHeader>
         <DialogContentArea ref={setMiddle} className="gap-3 pb-3">
-          <DialogDescription>{description}</DialogDescription>
+          {description ? <DialogDescription>{description}</DialogDescription> : null}
           {body}
         </DialogContentArea>
         <div data-slot="dialog-footer" data-more-below={moreBelow || undefined}

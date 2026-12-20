@@ -15,7 +15,7 @@
  *   SUPPORTED_LANGS etc.         — immutable constants.
  *
  * Moved to per-instance (this file):
- *   blockCache       — string-keyed by messageId; unbounded; conflict vector.
+ *   blockCache       — string-keyed by messageId; kept in the order rows were last on screen, PARSE_CACHE_CHARS of markdown across all conversations.
  *   highlightCache   — content-keyed; bounded LRU 200, but leaked across instances.
  *   diffCache        — content-keyed; bounded LRU 100, but leaked across instances.
  *
@@ -39,6 +39,7 @@ import {
   type HighlightResult,
 } from './highlight/highlighter';
 import type { Block } from './markdown/document';
+import { blocksPlainText } from './markdown/plain-text';
 import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
 import { parseMarkdownToBlocks } from './markdown/parse';
@@ -219,8 +220,22 @@ export type ParseCaches = {
   /** Per-segment native scroll intent; survives virtual-row unmounts and view remounts. */
   processScrollPositions: Map<string, { top: number; atEnd: boolean }>;
 
-  /** Parse markdown into a Block[] with identity-stable caching per messageId. */
+  /**
+   * Parse markdown into a Block[] with identity-stable caching per messageId. Every conversation's parses together keep
+   * up to `PARSE_CACHE_CHARS` of markdown; past it, the rows off screen the longest are dropped and parse again when they return.
+   */
   parseBlocks(id: string, markdown: string): Block[];
+  /** The kept blocks when they are current, else a parse that is not kept: for reading every row (find). */
+  readBlocks(id: string, markdown: string): Block[];
+  /**
+   * Rows' reader text for one find: read every row without keeping its blocks, and keep only its text, in the same
+   * budget as the blocks (never on screen, so it goes with the rows off screen the longest). What one find reads does
+   * not push out what it read before: the budget is trimmed once, at `done`. A conversation larger than the budget then
+   * parses again on the next query only the part that did not fit, instead of every row.
+   */
+  readerTexts(): { text(id: string, markdown: string): string; done(): void };
+  /** The rows on screen now (their item ids; none when the view leaves): the most recently seen, never dropped while they are on screen. */
+  seeRows(onScreen: ReadonlySet<string>): void;
   /**
    * Incremental streaming parse. Reads of the same revision share the result.
    *
@@ -262,8 +277,6 @@ const HIGHLIGHT_CACHE_MAX = 200;
 const DIFF_CACHE_MAX = 100;
 const MERMAID_CACHE_MAX = 100;
 const HTML_RENDER_HEIGHTS_MAX = 200;
-// Messages whose parsed blocks are kept: far more than a screen shows, far fewer than a long chat holds.
-const BLOCK_CACHE_MAX = 500;
 
 // ── createSharedCaches ────────────────────────────────────────────────────────
 //
@@ -378,6 +391,58 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
 // Keeping Block object identities stable across streaming updates is what lets
 // WeakMap measurement caches hit without full re-measurement.
 
+/**
+ * Markdown the parse caches of every conversation keep together (in characters): rows' parsed blocks, and the reader
+ * text find read from rows (counted at its markdown, though it is smaller). A row's parse holds its html and its
+ * reader text, measured at about four bytes per character of markdown: about 16 MB in all, however many conversations
+ * hold their transcript and however long they are; some 130 long agent replies (~30k characters each) scroll back and
+ * forth without parsing again.
+ */
+export const PARSE_CACHE_CHARS = 4 * 1024 * 1024;
+/**
+ * What a key adds to its row's item id: one delivered message of a batch (`DeliveryCard`), or a part with blocks of its
+ * own (plan, its entries, its body). A part may sit on a part (`<id>:batch-1:plan`): all of them come off.
+ */
+const ROW_PART = /(?::(?:batch-\d+|plan|body|e\d+))+$/;
+
+/** A conversation's kept parses: its rows' blocks, the reader text find read from its rows, and its rows on screen. */
+type Kept = { blocks: Map<string, KeptParse>; texts: Map<string, KeptText>; onScreen: ReadonlySet<string> };
+type KeptParse = { kind: 'blocks'; text: string; files: string; blocks: Block[]; key: string; cache: Kept };
+type KeptText = { kind: 'text'; markdown: string; text: string; key: string; cache: Kept };
+/**
+ * Every conversation's kept parses in one queue, in the order they were last on screen or read, the oldest first.
+ * `reads`: the reader text of each find under way, which no trim drops until that find ends.
+ */
+export type ParseBudget = { kept: Set<KeptParse | KeptText>; chars: number; reads: Set<Set<KeptText>> };
+const sharedBudget: ParseBudget = { kept: new Set(), chars: 0, reads: new Set() };
+
+/** What a kept parse costs the budget: the markdown it was read from, in characters. */
+const charsOf = (kept: KeptParse | KeptText) => kept.kind === 'blocks' ? kept.text.length : kept.markdown.length;
+
+function forgetKept(budget: ParseBudget, kept: KeptParse | KeptText): void {
+  budget.kept.delete(kept);
+  if (kept.kind === 'blocks') kept.cache.blocks.delete(kept.key);
+  else kept.cache.texts.delete(kept.key);
+  budget.chars -= charsOf(kept);
+}
+
+function keepIn(budget: ParseBudget, kept: KeptParse | KeptText): void {
+  budget.kept.add(kept);
+  budget.chars += charsOf(kept);
+}
+
+/**
+ * Past the cap the oldest go, of whichever conversation, except the blocks of rows on screen now and the text a find
+ * under way has read, which may hold more by themselves.
+ */
+function trimBudget(budget: ParseBudget): void {
+  for (const kept of budget.kept) {
+    if (budget.chars <= PARSE_CACHE_CHARS) return;
+    if (kept.kind === 'blocks' ? kept.cache.onScreen.has(kept.key.replace(ROW_PART, '')) : budget.reads.size > 0 && [...budget.reads].some((read) => read.has(kept))) continue;
+    forgetKept(budget, kept);
+  }
+}
+
 /** What the host read of the files a parse's pills link (`HtmlBlock.fileLinks`), as one key. */
 function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefined): string {
   const links = blocks.flatMap((block) => block.kind === 'html' ? block.fileLinks ?? [] : []);
@@ -392,15 +457,30 @@ export function createParseCaches(
   mentionProvider?: MentionProvider,
   uri?: string,
   /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
-  fileLinks?: () => FileLinkReadings
+  fileLinks?: () => FileLinkReadings,
+  /** Shared by every conversation; a test gives its own. */
+  budget: ParseBudget = sharedBudget
 ): ParseCaches {
-  // Block parse cache — keyed by messageId and the readings of the files its text links, the most recently read last;
-  // the oldest go past BLOCK_CACHE_MAX.
-  const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
+  // Block parse cache — keyed by messageId and the readings of the files its text links; how long a parse stays is
+  // the budget's queue, shared with every other conversation.
+  const cache: Kept = { blocks: new Map(), texts: new Map(), onScreen: new Set() };
+  const blockCache = cache.blocks;
+  const seen = (kept: KeptParse | KeptText) => {
+    budget.kept.delete(kept);
+    budget.kept.add(kept);
+  };
+  const current = (id: string, markdown: string, files: FileLinkReadings | undefined) => {
+    const hit = blockCache.get(id);
+    return hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files) ? hit : undefined;
+  };
 
   // Streaming records live only while their message belongs to the active turn.
   const streamCache = new Map<string, StreamingRecord>();
   const processScrollPositions = new Map<string, { top: number; atEnd: boolean }>();
+  const readBlocks = (id: string, markdown: string) => {
+    const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
+    return current(id, markdown, files)?.blocks ?? parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
+  };
 
   return {
     processScrollPositions,
@@ -409,15 +489,52 @@ export function createParseCaches(
       streamCache.delete(id);
       // A text linking chat files is built with what the host read of them: a new reading of one of them builds it again.
       const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
-      const hit = blockCache.get(id);
-      blockCache.delete(id);
-      if (hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files)) {
-        blockCache.set(id, hit);
+      const hit = current(id, markdown, files);
+      if (hit) {
+        seen(hit);
         return hit.blocks;
       }
+      const old = blockCache.get(id);
+      if (old) forgetKept(budget, old);
       const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
-      lruSet(blockCache, id, { text: markdown, files: readingsKey(blocks, files), blocks }, BLOCK_CACHE_MAX);
+      const parse: KeptParse = { kind: 'blocks', text: markdown, files: readingsKey(blocks, files), blocks, key: id, cache };
+      blockCache.set(id, parse);
+      keepIn(budget, parse);
+      trimBudget(budget);
       return blocks;
+    },
+
+    readBlocks,
+
+    readerTexts() {
+      const read = new Set<KeptText>();
+      budget.reads.add(read);
+      return {
+        text(id, markdown) {
+          const kept = cache.texts.get(id);
+          if (kept?.markdown === markdown) {
+            seen(kept);
+            read.add(kept);
+            return kept.text;
+          }
+          if (kept) forgetKept(budget, kept);
+          const text: KeptText = { kind: 'text', markdown, text: blocksPlainText(readBlocks(id, markdown)), key: id, cache };
+          cache.texts.set(id, text);
+          keepIn(budget, text);
+          read.add(text);
+          return text.text;
+        },
+        done() {
+          budget.reads.delete(read);
+          trimBudget(budget);
+        },
+      };
+    },
+
+    seeRows(rows) {
+      cache.onScreen = rows;
+      for (const parse of blockCache.values()) if (rows.has(parse.key.replace(ROW_PART, ''))) seen(parse);
+      trimBudget(budget);
     },
 
     retainStreams(ids) {
@@ -471,7 +588,8 @@ export function createParseCaches(
     },
 
     clearAll() {
-      blockCache.clear();
+      for (const kept of [...blockCache.values(), ...cache.texts.values()]) forgetKept(budget, kept);
+      cache.onScreen = new Set();
       streamCache.clear();
       processScrollPositions.clear();
     },

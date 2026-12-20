@@ -18,12 +18,13 @@ import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
-import { hasConversationActions } from '@session-chat/components/rows/message/conversation-body';
+import { hasConversationActions, runLogType } from '@session-chat/components/rows/message/conversation-body';
 import { stampGroupRoles, withUnitFields } from '@session-chat/core/units';
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import type { ChatItem, ChatMessage, DaySeparatorItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { fileChangeSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
 import { collectOpenedOutputs, dedupeOpenedOutputs, type OpenedEntry } from '@session-chat/state/opened-outputs';
+import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { completedTurnResult, itemIsUser, pendingTurnHeader, turnProcessExpanded } from '@session-chat/state/turn-fold';
 import { isEmptyAgentTurn } from './turn-visibility';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
@@ -82,12 +83,12 @@ function processToggleId(id: string, live: boolean): string {
   return live ? `${id}:live` : id;
 }
 
-export type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
+type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
 export type DisplayTurnGroup = {
   turn: TranscriptTurn; items: ChatItem[]; hidden: boolean; latest: boolean; live: boolean;
   run: readonly TranscriptTurn[]; opened: OpenedEntry[]; openedItems: ReadonlySet<ChatItem>; rewound?: ChatItem;
 };
-export type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
+type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
 export function createGroupPlanCache(): GroupPlanCache {
   return { projections: new WeakMap(), joins: new WeakMap(), prepared: new WeakMap(), groups: new WeakMap() };
 }
@@ -171,6 +172,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   let activityEvent: AgentActivityEvent | undefined;
   // Incremental flattening carries the last utterance through the committed/live seam.
   let lastUtterance = seam.utterance;
+  let lastStep: RunLogStep | null = null;
 
   const processItem = (item: ChatItem | SyntheticItem, folds?: readonly FoldGate[], owner = conversationOwner): void => {
     if (isSubagentChild(item)) return;
@@ -205,8 +207,12 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       if (utterance && lastUtterance) {
         group[0].gapBefore = conversationGaps(ctx.phone)[lastUtterance === utterance ? 'block' : 'utterance'];
       }
+      const step = runLogStep(item);
+      const seam = utterance && lastUtterance === utterance ? runLogSeam(ctx.phone, lastStep, step) : null;
+      if (seam !== null) group[0].gapBefore = seam;
       if (utterance) for (const u of group) u.conversationUtterance = utterance;
       lastUtterance = utterance;
+      lastStep = step;
     }
 
   }
@@ -293,7 +299,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const last = items.at(-1);
       activityEvent = last?.kind === 'message' ? incomingActivity(last, ctx) ?? undefined : undefined;
       if (!activityEvent && turn.outcome) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
-        startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
+        startedAt: ranFrom(turn), endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
       return false;
     }
@@ -422,10 +428,12 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
         function processHeader() {
           const idleMs = (block.live ? 0 : block.idleMs) + block.resumedIdleMs;
-          const starting = block.live ? ctx.pendingStarting?.() : undefined;
+          const sending = block.live && turn.sending;
+          const starting = sending ? ctx.pendingStarting?.() : undefined;
           return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
-            ...(starting ? { starting } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
+            ...(sending ? { sending, starting } : {}),
+            ...(block === blocks.at(-1) && turn.outcome ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
         }
         const expanded = ops.length > 0 && (ctx.revealAllFolds || turnProcessExpanded(block.live, ctx.isTurnProcessExpanded?.(toggle) ?? false));
         const steps = () => {
@@ -492,12 +500,12 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
-        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(ctx.pendingStarting?.() ? { starting: ctx.pendingStarting() } : {}) });
+        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
         emitTurnOutputs();
       } else if (!ctx.active && latest && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);
         processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
-          startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
+          startedAt: ranFrom(turn), endedAt: turn.endedAt, empty: true });
       } else {
         emitBody(items);
       }
@@ -660,4 +668,20 @@ export function makeUnitsView(committed: RenderUnit[], active: RenderUnit[]): Un
       return i === continued?.index ? continued.unit : i < cl ? committed[i] : active[i - cl];
     },
   };
+}
+
+type RunLogStep = 'narration' | 'stats' | 'other';
+const runLogStep = (item: ChatItem | SyntheticItem): RunLogStep =>
+  item.kind === 'message' && 'conversationNarration' in item && item.conversationNarration ? 'narration' : item.kind === 'tool-run' ? 'stats' : 'other';
+
+/**
+ * Desktop run log (design B): a tally line hangs 4 px under its progress line; the next progress line starts 17 px below.
+ * Any step row before a progress line counts (an opened tally's rows too), so opening a tally moves nothing below it.
+ * null: the ordinary conversation gap stands.
+ */
+function runLogSeam(phone: boolean | undefined, previous: RunLogStep | null, step: RunLogStep): number | null {
+  const seams = runLogType(phone).seams;
+  if (!seams) return null;
+  if (previous === 'narration' && step === 'stats') return seams.underNarration;
+  return previous !== 'narration' && step === 'narration' ? seams.betweenSteps : null;
 }

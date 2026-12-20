@@ -417,17 +417,20 @@ it('puts received friend requests and group invitations in the bell, unread, wit
   } finally { harness.cleanup() }
 })
 
-it('a decided friend request becomes handled history from the request event itself, nobody opening 「新的请求」', async () => {
-  contactsServiceMock.getPendingRequests.mockResolvedValue([friendRequest()])
+it('a decided friend request is read from the request event itself, nobody opening 「新的请求」, and keeps the words it was born with', async () => {
+  const created_at = new Date().toISOString()
+  contactsServiceMock.getPendingRequests.mockResolvedValue([friendRequest({ created_at })])
   const harness = await renderShell()
   try {
     await flushReact()
-    expect(requestEntries()).toMatchObject([{ key: 'friend-request:fr-1', read: false }])
+    const born = requestEntries()[0]!
+    expect(born).toMatchObject({ key: 'friend-request:fr-1', read: false })
     contactsServiceMock.getPendingRequests.mockResolvedValue([])
-    contactsServiceMock.getDecidedRequests.mockResolvedValue([friendRequest({ status: 'accepted' })])
+    contactsServiceMock.getDecidedRequests.mockResolvedValue([friendRequest({ status: 'accepted', created_at })])
     const relay = revisionHooks.get('friend_requests_changed')!
     await act(async () => { await relay([{ revision: '51', event: 'friend_requests_changed', payload: {} }]) })
     await flushReact()
-    expect(requestEntries()).toMatchObject([{ key: 'friend-request:fr-1', read: true, handled: { outcome: expect.any(String) } }])
+    // A notice is born once and never rewritten: the decision only reads it (shuxue's append-only rule).
+    expect(requestEntries()).toEqual([{ ...born, read: true }])
   } finally { harness.cleanup() }
 })

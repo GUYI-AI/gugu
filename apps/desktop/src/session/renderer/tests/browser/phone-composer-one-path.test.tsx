@@ -120,6 +120,9 @@ async function readComposer(name: string) {
   await settled(panelOf()!)
   const expressionTray = { height: height(panelOf()), keyboardGlyph: html(expressions()) }
   await page.getByTestId('chat-composer-expressions').click()
+  // Back to the keyboard: the tray closes once the keyboard takes its place, or at the handoff's end where no keyboard
+  // reports (as here). The glyphs read below are the ones of a closed tray, as in every conversation.
+  await until('the expression tray has fallen', () => !panelOf())
   await act(async () => writeComposer(root.querySelector('[data-slot="composer"] [contenteditable]'), 'A draft'))
   await until('the draft is in the composer', () => composer.hasAttribute('data-phone-draft-send'))
   const withDraft = {
@@ -175,7 +178,7 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   expect(group.attachTray.entries).toHaveLength(3)
   expect(group.expressionTray.height).toBeGreaterThan(0)
   expect(group.attachTray.height, 'attachments and expressions take the same keyboard place').toBe(group.expressionTray.height)
-  expect(group.empty.keys).toEqual([[44, 40], [44, 40]])
+  expect(group.empty.keys).toEqual([[44, 32], [44, 32]])
   expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { connectionStateOf } from '@/components/connection/connectionState'
-import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
+import { cloudWakeFailureText, machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
 import { machineNotice } from '@renderer/features/remote-hosts/machine-notice'
 import { i18n } from '@/i18n/runtime'
 import { registerSessionLocaleResources, type SessionMessageValues } from '@renderer/localization/locale-store'
@@ -55,5 +55,18 @@ describe('live machine notice', () => {
       title: failed, description: undefined, waiting: false, delayed: false,
     })
     expect(machineUnavailableReason('reconnecting', input.label, translate)).toBe(failed)
+  })
+})
+
+describe('reclaimed cloud computer', () => {
+  it.each([
+    { locale: 'en-US', text: 'Cloud PC was reclaimed by the cloud provider, and its data cannot be recovered.' },
+    { locale: 'zh-CN', text: 'Cloud PC 已被云服务商回收，原有数据无法恢复。' },
+  ])('says the provider reclaimed it, not a retryable error, in $locale', ({ locale, text }) => {
+    registerSessionLocaleResources()
+    const translate = (key: string, values?: SessionMessageValues) => i18n.t(key, {
+      ...values, lng: locale, ns: 'session', interpolation: { prefix: '{', suffix: '}' },
+    })
+    expect(cloudWakeFailureText({ reason: 'failed', code: 'computer_lost' }, 'Cloud PC', translate)).toBe(text)
   })
 })

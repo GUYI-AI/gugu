@@ -1,4 +1,4 @@
-import { pendingPromptLanded, type PendingPrompt } from '@session-chat/state/pending-prompt'
+import { inputShown, inputTakenOver, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import { type TranscriptTurn } from '@gugu/session-core/acp/client'
 import { i18n } from '@/i18n'
 import { messageForUser } from '../userFacingError'
@@ -43,22 +43,25 @@ function senderPrompt(input: SessionInput): PendingPrompt {
   return { ...senderFields(input), held: true, delivery: senderInputDelivery(input) }
 }
 
-/** The sender's copy of one ordinary input, until the host holds it: from then on its host row is its one owner
- * (`projectSessionPendingDeliveries`), and this copy draws nothing. */
+/** The sender's copy of one ordinary input, until its host draws it: its row, or (`emitsInserts`, a host that draws the
+ * messages it holds in the timeline) its message there. From then on the host's is its one owner and this copy draws
+ * nothing. */
 export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
-  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[]): PendingPrompt | null {
+  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean): PendingPrompt | null {
   const hosted = (id: string) => host.some(row => row.messageId === id)
   const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
   const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !hosted(row.id))
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
     ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
-  // Its sender row ended (the host acknowledged it), its host row not seen yet: the copy holds its place, receiving,
-  // until the host row takes it.
-  const prompt = input ? senderPrompt(input) : previous?.delivery && !hosted(previous.id)
+  // Its sender row ended (the host acknowledged it): on a host that draws it in the timeline the copy holds its place,
+  // receiving, until the timeline takes it over (`inputTakenOver`). Its host row says nothing of that: it comes by another channel, before the
+  // timeline does, and dropping the copy then leaves its place empty until the timeline arrives. Elsewhere the host's
+  // answer was the last word: a message it took at once has no row, and nothing would ever take the copy over.
+  const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery
     && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
     ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
-  return prompt && !pendingPromptLanded(prompt, turns) ? prompt : null
+  return prompt && !inputTakenOver(prompt.id, turns) ? prompt : null
 }
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */
@@ -80,6 +83,6 @@ export function projectSenderSessionInputs(sender: readonly SessionInput[], host
 function senderCopies(inputs: readonly SessionInput[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
   return inputs.flatMap(input => {
     const prompt: PendingPrompt = { ...senderFields(input), held: true, fromSender: true, delivery: senderInputDelivery(input) }
-    return pendingPromptLanded(prompt, turns) ? [] : [prompt]
+    return inputShown(prompt.id, turns) ? [] : [prompt]
   })
 }

@@ -1,3 +1,5 @@
+import { count as requireConversationCount } from './sync/wire'
+export { count as requireConversationCount } from './sync/wire'
 import type { ImMessageWrite } from '../session/shared/core/im-messages'
 import { chatChannel, userChannel } from './chatChannelNames'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
@@ -53,12 +55,6 @@ const log = rendererLogger('chat/conversation-channel')
 export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${what} is malformed`)
   return value as Record<string, unknown>
-}
-
-export function requireConversationCount(raw: Record<string, unknown>, field: string, what: string): number {
-  const value = raw[field]
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${what} requires a numeric ${field}`)
-  return value
 }
 
 /** One event of `chat:<id>`, or one event of events_since's answer (the same shapes, its name in `event`). */
@@ -143,7 +139,7 @@ export const reopenConversation = (viewerId: string, chatId: string): Promise<bo
 /** Its list knows a message as new as `seq` (@@@behind): a current conversation that has not landed it reads what it missed. */
 export const conversationBehind = (viewerId: string, chatId: string, seq: number): void => entryOf(viewerId, chatId)?.behind(seq)
 /** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
-export const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
+const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
 
 /**
  * Subscribe `chat:<id>` and keep the conversation as the server has it (SPEC §2.2). It is read when it is opened and when

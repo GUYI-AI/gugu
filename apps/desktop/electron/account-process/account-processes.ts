@@ -26,13 +26,13 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
  */
 
-export type Seal = {
+type Seal = {
   available(): boolean
   encrypt(plain: string): Buffer
   decrypt(sealed: Buffer): string
 }
 
-export type AccountProcessLog = {
+type AccountProcessLog = {
   info(message: string, detail?: Record<string, unknown>): void
   error(message: string, detail?: Record<string, unknown>): void
 }
@@ -69,7 +69,7 @@ export class AccountProcessStoppedError extends Error {
   override readonly name = 'AccountProcessStoppedError'
 }
 
-export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
+type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
 
 /** How a child ended: it exited, or it could not be started at all (no `exit` follows a spawn failure). */
 type Ended = { code: number | null; signal: NodeJS.Signals | null } | { spawnError: Error }
@@ -131,6 +131,9 @@ function signedOutRecord(userData: string, accountId: string): string {
 }
 
 const noop = (): void => undefined
+
+/** A start gets this long to report that it serves (`readyTimeoutMs`), and then its device row (account-process-host.ts). */
+export const ACCOUNT_READY_TIMEOUT_MS = 60_000
 
 /** A stop (or sign-out) gets this long before the process is killed: quitting, inside the app's quit phase. */
 export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
@@ -214,7 +217,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         : new Error(`The account process did not come up: ${error.message} (log: ${logFile})`))
       if (!entry.stopping) over()
     }
-    const timer = setTimeout(() => fail(new Error(`no report within ${deps.readyTimeoutMs ?? 60_000} ms`)), deps.readyTimeoutMs ?? 60_000)
+    const timer = setTimeout(() => fail(new Error(`no report within ${deps.readyTimeoutMs ?? ACCOUNT_READY_TIMEOUT_MS} ms`)), deps.readyTimeoutMs ?? ACCOUNT_READY_TIMEOUT_MS)
     timer.unref()
     let granted = false
     const grant = async (): Promise<void> => {

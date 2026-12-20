@@ -5,6 +5,9 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { nativePromptDigest, SESSION_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePermissionRequest, createRequestActivity, permissionWaitKind, type SessionPromptReceipt } from '@gugu/session-core/acp';
+import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { echoOf } from '@gugu/session-core/session-record/inserts';
+import type { TimelineInsert } from '@gugu/session-core/session-record/contract';
 import { FakeAcpAgent } from '../acp-test-support';
 import { SessionCell } from './cell';
 
@@ -402,7 +405,7 @@ describe('SessionCell prompts', () => {
       .mockResolvedValueOnce({ stopReason: 'end_turn' });
 
     const first = cell.prompt({ text: 'first', origin: 'typed' });
-    const second = await cell.prompt({ text: 'second', origin: 'typed' });
+    const second = await cell.prompt({ text: 'second', origin: 'typed', sentAt: 1000 });
 
     expect(second).toEqual({ success: true, data: { queued: true } });
     expect(cell.sessionState.queuedPrompts).toHaveLength(1);
@@ -412,6 +415,9 @@ describe('SessionCell prompts', () => {
 
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(cell.sessionState.queuedPrompts).toHaveLength(0);
+    const [previous, queued] = cell.history().committed;
+    expect(queued.startedAt).toBe(1000);
+    expect(queued.openedAt).toBeGreaterThanOrEqual(previous.endedAt!);
   });
 
   it('never publishes a dequeued prompt as absent from both queue and transcript', async () => {
@@ -638,6 +644,35 @@ describe('SessionCell prompts', () => {
       detail: 'provider rate limited',
     });
     expect(JSON.stringify(failedTurn?.items)).toContain('retry me');
+  });
+
+  // The host lets go of a message by its identity in the turn that took it (`InsertPlaces.ended`), with no timeout: a
+  // turn that fails before its agent reads the message must still commit that message, first, under the message's id.
+  describe('a turn that fails before its agent reads the message', () => {
+    async function failedTurnOf(input: { text: string; origin: 'typed' | 'communication'; clientMessageId: string }) {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockRejectedValue(new Error('provider unavailable'));
+      await cell.prompt(input);
+      const turn = cell.history().committed.at(-1)!;
+      expect(turn.outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed' });
+      return turn;
+    }
+
+    it('commits a typed message first, under its id', async () => {
+      const turn = await failedTurnOf({ text: 'are you there?', origin: 'typed', clientMessageId: 'client-typed-1' });
+      expect(turn.items[0]).toMatchObject({ kind: 'message', role: 'user', text: 'are you there?', _meta: { guguClientMessageId: 'client-typed-1' } });
+      expect(echoOf({ id: 'client-typed-1', text: 'are you there?' } as TimelineInsert, turn.items)).toBe(turn.items[0]);
+    });
+
+    it('commits a delivery envelope first, known by its id and by its source message', async () => {
+      const envelope = renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
+        messageId: 'msg:0f2e8a51-3c7d-4b19-9e60-2a4d1c8b7f35', at: '2026-11-02 04:00 UTC-8', content: 'hello' });
+      const turn = await failedTurnOf({ text: envelope, origin: 'communication', clientMessageId: 'client-delivery-1' });
+      expect(turn.items[0]).toMatchObject({ kind: 'message', role: 'user', text: envelope, _meta: { guguClientMessageId: 'client-delivery-1' } });
+      expect(echoOf({ id: 'client-delivery-1', text: envelope } as TimelineInsert, turn.items)).toBe(turn.items[0]);
+      // The same delivery known only by the message it carries (a row under another id) is still this one.
+      expect(echoOf({ id: 'another-row', text: envelope } as TimelineInsert, turn.items)).toBe(turn.items[0]);
+    });
   });
 
   it('logs and exports the serialized cause when a prompt fails', async () => {

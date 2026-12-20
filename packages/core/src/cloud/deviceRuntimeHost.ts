@@ -1,4 +1,5 @@
 import { serverNow } from '../shared/serverClock'
+import { mapWithConcurrency } from '../shared/mapWithConcurrency'
 import { bindBackendProbe, noteBackendAnswer } from './backendReachability'
 import {
   createAgentRuntimeStateReporter,
@@ -61,6 +62,7 @@ import {
 import type { AgentStatusReading } from '../shared/agentStatus'
 import type { AgentRuntimeStateWrite } from './agentRuntimeStateReporter'
 import type { DeviceKind } from './deviceHostInfo'
+import type { PublishedDeviceRows } from './deviceRegistration'
 import { parseAgentPresencePayload } from './agentPresenceProtocol'
 import type { RemovedSessionIdentity } from '../shared/sessionArchival'
 import { isDeviceRemovedError } from './devices'
@@ -255,6 +257,8 @@ export async function stopRuntimeHostWithTimeout(
   }
 }
 
+/** Agents asked in one `get_agent_presence_batch` call. */
+const PRESENCE_BATCH_SIZE = 200
 // @@@1676 — 周期性 orphan 恢复的默认间隔(可注入覆盖,便于测试)。见下方使用处说明。
 const ORPHAN_RECOVERY_INTERVAL_MS = 60_000
 // @@@activity-reconcile — activity 周期对账间隔:响应性(卡死 running 最多存活约一个周期)与写放大
@@ -369,7 +373,7 @@ class DeviceRuntimeLoop {
   private activeTick: Promise<DeviceRuntimeHostTickResult> | null = null
   private activeTickAbortController: AbortController | null = null
   private readonly heartbeatFlights = new Map<string, Promise<void>>()
-  private readonly publishedCapabilities = new Map<string, string>()
+  private readonly publishedDeviceRows: PublishedDeviceRows = new Map()
   private lastHeartbeatAt: number | null = null
   // 心跳诊断(只记日志,不改行为):上一次心跳**成功落库**的时刻,和心跳定时器下一拍该在何时触发。
   // 用来区分「进程卡住(定时器晚到)」「心跳没发出 / 没写成(两次落库间隔过长)」「写被吞(0 行,见 syncDeviceHeartbeat)」。
@@ -546,7 +550,7 @@ class DeviceRuntimeLoop {
       this.lastLeaseRenewAt = null
       this.lastLegacyCleanupAt = null
       this.lastDeviceId = null
-      this.publishedCapabilities.clear()
+      this.publishedDeviceRows.clear()
       // #3961 —— 上一个身份「已发布过什么」不属于下一个人:留着会让新 owner 的第一轮对账把旧账当成现状
       // (该写的不写、不该写的写)。与上面那批 latch 同一处重置。
       this.publishedActivity.clear()
@@ -640,7 +644,7 @@ class DeviceRuntimeLoop {
   private writeHeartbeatSingleFlight(client: DeviceHeartbeatTableClient, heartbeatOptions: DeviceHeartbeatOptions): Promise<void> {
     const active = this.heartbeatFlights.get(heartbeatOptions.userId)
     if (active) return active
-    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedCapabilities).then(this.noteHeartbeatLanded).catch((error: unknown) => {
+    const flight = syncDeviceHeartbeat(client, heartbeatOptions, this.env, this.publishedDeviceRows).then(this.noteHeartbeatLanded).catch((error: unknown) => {
       this.noteDeviceRegistrationFailure(error)
       throw error
     }).finally(() => {
@@ -1338,12 +1342,18 @@ class DeviceRuntimeLoop {
       const owned = await this.localOwnedAgents(auth.userId)
       const pending = new Set(owned.filter(agentCloudIdentityPending).map((agent) => agent.gugu_user_id))
       const agentUserIds = owned.map((agent) => agent.gugu_user_id)
-      for (let i = 0; i < agentUserIds.length; i += 200) {
-        const chunk = agentUserIds.slice(i, i + 200)
+      const chunks: string[][] = []
+      for (let i = 0; i < agentUserIds.length; i += PRESENCE_BATCH_SIZE) chunks.push(agentUserIds.slice(i, i + PRESENCE_BATCH_SIZE))
+      // The batches are read side by side; their rows are applied in order once all have answered (a failed batch
+      // applies none: the reconcile is retried as a whole).
+      const replies = await mapWithConcurrency(chunks, async (chunk) => {
         const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
         if (error) throw new Error(error.message)
-        if (!this.isRunningGeneration(generation)) return false
-        const results = (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+        return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+      })
+      if (!this.isRunningGeneration(generation)) return false
+      for (const [index, chunk] of chunks.entries()) {
+        const results = replies[index]!
         for (const agentUserId of chunk) {
           const row = results[agentUserId]
           if (!row) throw new Error(`presence batch omitted ${agentUserId}`)

@@ -6,9 +6,11 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
+  markInboxRowsRead,
   pullAgentInbox,
   unreadRowFromRpc,
   resetAgentInboxReaderStateForTests,
+  type AgentInboxReaderDeps,
 } from '@gugu/core/local/agent/agentInboxReader'
 
 interface DatabaseClient {
@@ -124,8 +126,12 @@ describe('#6077 chat.message_wakes_agent 真值表(纯谓词,无夹具)', () => 
     ['unaddressed human DM names the peer (gugu-supabase #14)', ['B', 'active', 'all', 'dm', 'H', false, false, null, false, null], true],
     // The backend now treats a person's unaddressed line in a direct chat as addressed to the other member.
     ['无点名 · 私聊里人说的话点名对端', ['B', 'passive', 'all', 'dm', 'H', false, false, null, false, null], true],
-    ['无点名 · 私聊里 agent 说的话谁也不醒', ['B', 'active', 'all', 'dm', 'A', true, false, null, false, null], false],
-    ['无点名 · agent 发的不唤醒人(#1671)', ['B', 'active', 'all', 'group', 'A', true, false, null, false, null], false],
+    // gugu-supabase 20261220120000: one rule for every sender. An agent's unaddressed line reads like a person's; in a group
+    // or topic the write refuses it (recipients_required, systemMessageDelivery6016), so only '{}' or names get stored.
+    ['无点名 · 私聊里 agent 说的话也点名对端', ['B', 'passive', 'all', 'dm', 'A', true, false, null, false, null], true],
+    ['无点名 · agent 发的和人发的同一条规则', ['B', 'active', 'all', 'group', 'A', true, false, null, false, null], true],
+    ['空名单 [] · agent 发的谁也不醒', ['B', 'active', 'all', 'group', 'A', true, false, [], false, null], false],
+    ['空名单 [] · 人发的也谁也不醒', ['B', 'active', 'all', 'group', 'H', false, false, [], false, null], false],
     ['@A · A 是 passive 也醒', ['A', 'passive', 'all', 'group', 'H', false, false, ['A'], false, null], true],
     ['@A · 旁观的 active B 不醒(#6077)', ['B', 'active', 'all', 'group', 'H', false, false, ['A'], false, null], false],
     ['@A · 话题里旁观的 active B 不醒(#6077)', ['B', 'active', 'all', 'topic', 'H', false, false, ['A'], false, null], false],
@@ -328,9 +334,10 @@ describe('#6327 a wall clock that steps backwards cannot split push from pull', 
 describe('#6077 场景(话题里两个 active agent,人只 @A)经真 reader', () => {
   async function readOnce(room: Room, agent: string): Promise<string[]> {
     const seen: string[] = []
-    await pullAgentInbox(agent, {
+    // The host's queue takes each unit at once; taking it settles its rows (markInboxRowsRead).
+    const deps: AgentInboxReaderDeps = {
       accessToken: 'owner-authorized-sql-fixture',
-            fetchUnread: async () => {
+      fetchUnread: async () => {
         await db.query('SET LOCAL role TO authenticated')
         await db.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: room.owner, role: 'authenticated' })])
         try {
@@ -338,12 +345,17 @@ describe('#6077 场景(话题里两个 active agent,人只 @A)经真 reader', ()
           return rows.map(({ row }) => unreadRowFromRpc(row))
         } finally { await db.query('RESET role') }
       },
-      inject: async ({ sourceMessageId: messageId }) => { seen.push(messageId!); return 'accepted' },
+      inject: async (input) => {
+        seen.push(input.sourceMessageId!)
+        await markInboxRowsRead(agent, input.sources ?? [], deps)
+        return 'enqueued'
+      },
       markRead: async ({ chatId, messageId }) => {
         await db.query(`SELECT set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: room.owner })])
         await db.query('SELECT identity.mark_read_on_deliver($1,$2,$3)', [chatId, messageId, agent])
       },
-    })
+    }
+    await pullAgentInbox(agent, deps)
     return seen
   }
   async function exactReads(message: string): Promise<string[]> {

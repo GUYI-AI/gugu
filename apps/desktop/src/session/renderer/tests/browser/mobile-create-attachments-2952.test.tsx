@@ -40,6 +40,9 @@ const fixture = vi.hoisted(() => ({
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
+// The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
+// failed read, which the page says and chooses nothing for.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.offline ? [] : [fixture.device], phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))
@@ -89,7 +92,6 @@ vi.mock('@/lib/voice/voice-models', async original => ({
     dispose: vi.fn(),
   }),
 }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 
 const voicePrompt = '请整理今天的会议纪要'
 const group = { chatId: 'fixture-group', name: '项目群' }
@@ -171,6 +173,8 @@ async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = t
   root = createRoot(host); render(theme, inGroup)
   const surface = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')
   await until('creation surface', () => !!surface()?.querySelector('[data-testid="agent-watch-create-folder"]') && (!needsComposer || !!surface()?.querySelector('[data-phone-attachment]')))
+  // The place is read (the memory, the mounts) before the page names it; until then the trigger holds the unknown slot.
+  await until('place read', () => !surface()?.querySelector('[data-testid="phone-task-target-place"] [data-unknown]'))
   const mounted = surface()!
   if (needsComposer) expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
   expect(mounted.textContent).not.toContain('agentWatch.')
@@ -199,18 +203,15 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  // The target above the input is three chips, each its own choice and each cut short on its own.
-  const chip = (part: string) => surface.querySelector<HTMLElement>(`[data-testid="phone-task-target-${part}"]`)!
-  expect([chip('device').textContent, chip('folder').textContent]).toEqual(['Test device', 'fixture'])
-  for (const part of ['device', 'folder', 'model']) {
-    expect(chip(part).tagName).toBe('BUTTON')
-    expect(getComputedStyle(chip(part).firstElementChild!).textOverflow).toBe('ellipsis')
-  }
-  await until('the model chip is ready', () => !chip('model').hasAttribute('disabled'))
-  await page.elementLocator(chip('model')).click()
-  await expect.element(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '关闭', exact: true }).click()
-  await page.elementLocator(chip('device')).click()
+  // The target above the input is the desktop's one place trigger, 「computer · folder」, cut short as a whole; the model is
+  // chosen with the composer's Agent key (below), as the desktop's with its composer model key, and named in words beside it.
+  const place = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
+  expect(place.tagName).toBe('BUTTON')
+  await until('the place is read', () => place.textContent === 'Test device · fixture')
+  expect(getComputedStyle(place.querySelector('.truncate')!).textOverflow).toBe('ellipsis')
+  const model = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
+  await until('the model is named', () => model.textContent === 'Codex · 默认' && !model.querySelector('[data-unknown]'))
+  await page.elementLocator(place).click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
   pressBack()
   await until('the place picker closed', () => !document.querySelector('[data-testid="phone-task-folder-card"]'))
@@ -225,9 +226,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
 })
 
 it.each([
-  [true, '该智能体的登录已失效，请重新登录。'],
-  [false, '此设备上的引擎尚未登录，请在电脑上登录后重试'],
-] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  [true, 'Codex 在「Test device」上的登录已失效。请在那台电脑上打开咕咕并重新登录，再回来新建。'],
+  [false, 'Codex 在「Test device」上还没登录。请在那台电脑上打开咕咕并登录，再回来新建。'],
+] as const)('says which computer the selected native model signs in on (expired=%s)', async (expired, message) => {
   fixture.models.mockResolvedValue({
     ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
     harnessAuthExpired: expired, selectedCredential: 'uncredentialed',
@@ -311,7 +312,7 @@ it('opening the new task model list refreshes the directory without re-probing t
 it('New task shares the one tray: expressions and attachments take the keyboard\'s place in turn', async () => {
   await mount('light')
   const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
-  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 40], [44, 40]])
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 32], [44, 32]])
   const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   await page.getByTestId('chat-composer-expressions').click()
   await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
@@ -358,7 +359,7 @@ it.each([false, true])('New agent (in a group: %s): Send and Expand do not move 
   await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
   const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
   const before = keys()
-  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 40], [36, 40]])
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 32], [36, 32]])
   let jump = 0
   for (const step of ['expand', 'collapse']) {
     await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
@@ -582,10 +583,13 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
 
 it.each([false, true])('uses one title and keeps the creation and draft icons centered in one row (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
+  // In a group the page is a sheet: measure once it has slid in (mid-slide its offset is fractional).
+  const sheet = surface.closest('.gg-sheet-content')
+  if (sheet) await waitForEntranceSettled(sheet)
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
   const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
   const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
-  expect([folder.height, agent.height]).toEqual([40, 40])
+  expect([folder.height, agent.height]).toEqual([32, 32])
   expect(folder.top).toBe(agent.top)
   const bar = surface.querySelector<HTMLElement>('.gg-phone-create-controls .gg-phone-composer-controls-items')!.getBoundingClientRect()
   expect(folder.left - bar.left).toBeCloseTo(agent.left - folder.right, 1)
@@ -688,7 +692,8 @@ it('a folder the host no longer admits leaves the draft and never requests a ses
 it.each([false, true])('no usable computer or configured phone tells the truth (group=%s)', async inGroup => {
   fixture.empty = true; fixture.offline = true
   const surface = await mount('dark', inGroup, false)
-  expect(surface.querySelector('[contenteditable]')).toBeNull()
+  // The input stays (as on the desktop); nothing stands in for the missing computer, and the page says why.
+  expect(surface.querySelector('[contenteditable]')).not.toBeNull()
   await until('offline language', () => surface.textContent?.includes('没有在线电脑') === true)
   expect(surface.textContent).not.toContain('这台电脑')
   expect(fixture.create).not.toHaveBeenCalled()

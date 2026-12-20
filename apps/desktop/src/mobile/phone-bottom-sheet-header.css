@@ -23,9 +23,12 @@
 .gg-phone-bottom-sheet-title-row[data-leading] {
   grid-template-columns: var(--control-h-touch) minmax(0, 1fr) var(--control-h-touch);
 }
+/* The title's first line is centred on the 44px keys beside it (Close, and a leading Back): one line sits level with
+   them, a longer title wraps on below without moving its first line. */
 .gg-phone-bottom-sheet-title-row > h2 {
   min-inline-size: 0;
   margin: 0;
+  padding-block-start: max(0px, calc((var(--control-h-touch) - var(--lh-prose-phone)) / 2));
   color: var(--fg);
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
@@ -42,3 +45,63 @@
   inline-size: 22px;
   block-size: 22px;
 }
+
+/* @@@phone-drawer - the compact head: 44px, the grip over the title's row, Close a 30px face in its 44px key. */
+.gg-phone-bottom-sheet-header[data-compact] { position: relative; }
+.gg-phone-bottom-sheet-header[data-compact] > .gg-icon-btn.gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  margin-inline: auto;
+  block-size: 16px;
+  min-block-size: 16px;
+  place-items: start center;
+  padding-block-start: 4.5px;
+  background: transparent;
+}
+.gg-phone-bottom-sheet-header[data-compact] > .gg-phone-sheet-drag-handle > span {
+  inline-size: 32px;
+  block-size: 3.5px;
+  background: var(--phone-drawer-grip);
+}
+.gg-phone-bottom-sheet-header[data-compact] > .gg-phone-bottom-sheet-title-row {
+  box-sizing: border-box;
+  block-size: 44px;
+  gap: 0;
+  align-items: center;
+  padding: 6px 0 0 16px;
+}
+.gg-phone-bottom-sheet-header[data-compact] > .gg-phone-bottom-sheet-title-row > h2 {
+  overflow: hidden;
+  padding: 0;
+  font-size: calc(var(--font-phone-drawer-title) * var(--title-scale, 1));
+  line-height: calc(18px * var(--title-scale, 1));
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gg-phone-bottom-sheet-header[data-compact] .gg-phone-bottom-sheet-close[data-slot='icon-button'] {
+  position: relative;
+  isolation: isolate;
+  margin-block-start: -6px;
+  background: transparent;
+}
+.gg-phone-bottom-sheet-header[data-compact] .gg-phone-bottom-sheet-close[data-slot='icon-button']::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 10px auto auto 4px;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: var(--radius-capsule);
+  background: var(--phone-drawer-key);
+  box-shadow: var(--phone-drawer-key-shadow);
+}
+.gg-phone-bottom-sheet-header[data-compact] .gg-phone-bottom-sheet-close[data-slot='icon-button']:active::before { scale: .92; }
+.gg-phone-bottom-sheet-header[data-compact] .gg-phone-bottom-sheet-close[data-slot='icon-button'] > svg {
+  position: relative;
+  inset: 3px auto auto -3px;
+  inline-size: 15px;
+  block-size: 15px;
+}
+.gg-phone-bottom-sheet-header[data-compact] .gg-phone-bottom-sheet-close[data-slot='icon-button'] > svg * { stroke-width: 2.1; }

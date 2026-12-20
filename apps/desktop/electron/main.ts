@@ -83,7 +83,8 @@ import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
 import './egress/install' // load order only: used by ./desktop-ready-stages
 import './shellPath' // load order only: used by ./desktop-ready-stages
-import { bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
+import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
+import { requestRendererAuthRenewal } from './ipc-bridge'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
@@ -280,6 +281,7 @@ import { createDesktopTrayHost } from './desktop-tray-host'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { registerWebImageHost } from './web-image-host'
 import { registerStickerTextIpc } from './sticker-text-ipc'
+import { provideBrowserKeychainHelper } from './sessionpage/host-api/browser-keychain'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
 import { createWechatHandoffHost } from './wechat/handoff-host'
 
@@ -423,6 +425,7 @@ const state = {
   // Starts watching the active account after the session host boots.
   watchOwnerConnections: null as (() => void) | null,
   notifyNativePublicationIdentityChanged: null as (() => void) | null,
+  notifyNativePublicationAuthRefreshed: null as (() => void) | null,
   adoptCloudSessionNames: null as (() => Promise<void>) | null,
   reconcileSessionpagePlatformOnResume: null as (() => Promise<void>) | null,
   sessionpageArchival: undefined as ReturnType<typeof startSessionpageAgentArchivalSync> | undefined,
@@ -458,7 +461,7 @@ const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } 
 const mainAccount = createAccountAuth({
   provider: () => state.authProvider,
   adopt: (created) => { state.authProvider = created },
-  createProvider: () => createPushedRuntimeAuthProvider(() => state.pushedHumanAuth),
+  createProvider: () => createPushedRuntimeAuthProvider(() => state.pushedHumanAuth, { requestRenewal: requestRendererAuthRenewal }),
   pushedAuth: () => state.pushedHumanAuth,
   ...(SERVER_MODE ? { serverAccountId: () => state.serverAuth?.signedInUserId() ?? null } : {}),
 })
@@ -497,6 +500,9 @@ const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
+// The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
+// refresher renews before exp).
+onElectronAccessTokenExpired(requestRendererAuthRenewal)
 // The installation's optional services (official models, hosting, billing): read once, retried until answered.
 const capabilitiesLogger = createLogger('installation-capabilities')
 void app.whenReady().then(() => startInstallationCapabilities(error =>
@@ -652,6 +658,7 @@ installResourceMonitorHost(deviceActionsRuntimeInstance)
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => state.authProvider)
 registerWebImageHost()
 registerStickerTextIpc(() => deviceActionsRuntime().macHelper())
+provideBrowserKeychainHelper(() => deviceActionsRuntime().macHelper())
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
@@ -789,7 +796,8 @@ const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
 })
 
 const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
-  notifyPublication: () => state.notifyNativePublicationIdentityChanged?.(),
+  notifyPublication: (sameAccount) => sameAccount
+    ? state.notifyNativePublicationAuthRefreshed?.() : state.notifyNativePublicationIdentityChanged?.(),
   state,
   markRendererAccountKnown: () => rendererAccountKnown.resolve(),
   resumeClosure: () => resumeAccountClosureV2(),
@@ -1152,9 +1160,7 @@ async function ensureSessionpageSessionReady(
 
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
-  ensureSessionpageSessionReady,
   sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
-  kickInboxForAgent,
   localDeviceId,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   readAuth,

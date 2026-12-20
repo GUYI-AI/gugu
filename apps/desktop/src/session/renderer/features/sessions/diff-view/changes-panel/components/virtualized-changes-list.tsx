@@ -13,6 +13,8 @@ export interface VirtualizedChangesListProps<T extends ChangeRow = GitChange> {
   onPrefetch?: (change: T) => void;
   activePath?: string;
   className?: string;
+  /** Which tree of the session this is (staged, unstaged, edited, a PR's): its folded folders are kept under it. */
+  foldKey?: string;
 }
 
 export function VirtualizedChangesList<T extends ChangeRow>({

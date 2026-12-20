@@ -19,7 +19,7 @@ import { ownMessageId } from '../acp/native-prompt';
 export const JOURNAL_VERSION = 3;
 
 /** Which of an agent message's words a reference takes: its thinking, or its text. */
-export type JournalRefType = 'thinking' | 'text';
+type JournalRefType = 'thinking' | 'text';
 
 /**
  * A reference, as kept on the item shell it stands for (`_meta.guguRef`): `r` the identity key (`tool:<call id>`,
@@ -29,7 +29,7 @@ export type JournalRefType = 'thinking' | 'text';
  * transcript holds fewer of count as missing (D4); `final` nothing more
  * will be filled in for it.
  */
-export type JournalRef = { r: string; t?: JournalRefType; from?: number; to?: number; len?: number; final?: true };
+type JournalRef = { r: string; t?: JournalRefType; from?: number; to?: number; len?: number; final?: true };
 
 export type JournalElement = { o: TranscriptItem } | (JournalRef & { s: TranscriptItem });
 
@@ -75,7 +75,8 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
       continue;
     }
     if (line.k === 'turn' && line.recorded) {
-      yield JSON.stringify(turnLine(line.key, line.at, line.turn, source ? 0 : null));
+      // Written before a line kept its record whole or not: one that refers into it names it, as it was read then.
+      yield JSON.stringify(turnLine(line.key, line.at, line.turn, source && line.turn.items.some((element) => 'r' in element) ? 0 : null));
       continue;
     }
     yield raw;
@@ -86,7 +87,7 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
 export const REF_META = 'guguRef';
 
 /** The reference an item shell stands for, if it is one. */
-export function refOf(item: object): JournalRef | undefined {
+function refOf(item: object): JournalRef | undefined {
   const ref = (item as { _meta?: Record<string, unknown> })._meta?.[REF_META];
   return ref && typeof ref === 'object' && typeof (ref as JournalRef).r === 'string' ? ref as JournalRef : undefined;
 }
@@ -146,9 +147,12 @@ export function hasRefs(turn: TranscriptTurn): boolean {
 /** A turn line's turn: the turn's own fields, its items as elements. */
 export type JournalTurnBody = Omit<TranscriptTurn, 'items'> & { items: JournalElement[] };
 
-/** A turn's line: it names the record `src` when it refers into it, and only then (@@@journal-version). */
+/**
+ * A turn's line: it names the record `src` its runtime was writing when it committed the turn, whether or not it refers
+ * into it (@@@journal-version). A turn written whole stays that record's turn, not one beside it.
+ */
 export function turnLine(key: string, at: number, turn: JournalTurnBody, src: number | null): Extract<JournalV2Line, { k: 'turn' }> {
-  return { k: 'turn', key, at, ...(src !== null && turn.items.some((element) => 'r' in element) ? { src } : {}), turn };
+  return { k: 'turn', key, at, ...(src !== null ? { src } : {}), turn };
 }
 
 /**
@@ -225,7 +229,7 @@ export type TranscriptPlace = {
 };
 
 /** `missing`: the references not found that may still be filled in (not `final`), as `key` or `key/type`. */
-export type ResolvedTurn = { readonly turn: TranscriptTurn; readonly missing: readonly string[] };
+type ResolvedTurn = { readonly turn: TranscriptTurn; readonly missing: readonly string[] };
 
 /** The transcript's items of the turns a journal turn covers, by identity key (`message:` keys also by type). */
 class RecordIndex {
@@ -326,13 +330,13 @@ function messageOf(shell: TranscriptItem, ref: JournalRef, found: readonly Trans
   return whole.length < (ref.len ?? 0) ? { item, short: true, had: whole.length } : { item };
 }
 
-export const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
+const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
 
 /**
  * What the fold saw, said as seen (owner 12-17: a line names no cause, only what was looked for and not found): no
  * transcript file; the file without this item; or the item with fewer words than were drawn.
  */
-export function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPlace, short?: { had: number; drawn: number }): TranscriptSessionNotice {
+function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPlace, short?: { had: number; drawn: number }): TranscriptSessionNotice {
   const path = place.path ?? '';
   const detail = !place.read
     ? `transcript file not found: ${path}`

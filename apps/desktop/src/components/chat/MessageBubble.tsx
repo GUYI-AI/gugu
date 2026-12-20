@@ -25,7 +25,7 @@ import { MemberProfileAvatarButton } from '../MemberProfileAvatarButton'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
-import { MessageSendStatus } from './MessageSendStatus'
+import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
@@ -36,7 +36,7 @@ import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messa
 import { MessageBody } from './MessageBody'
 import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
-import { DirectMessageQuote, MessageQuote } from './MessageQuote'
+import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { MessageActionRow } from './MessageActionBar'
@@ -60,7 +60,7 @@ interface BubbleProps {
   // #1163 perf — 由父层(MessageListRow / thread map)按本消息预算好的发送/已读态(primitive 字符串)。
   // 旧版直接收整个 `memberReadSeqs` map 自己 derive：任一成员已读回执到达就换 map 引用 → 破 memo →
   // 全群可视气泡重渲。上移计算后，只有本消息状态真翻转时该 prop 才变，气泡才重渲。
-  sendState?: MessageSendState; /** Comma-joined agent ids: a primitive keeps this row's memo. */ undeliveredTo?: string
+  sendState?: MessageSendState; /** Comma-joined agent ids: a primitive keeps this row's memo. */ undeliveredTo?: string; /** `<bot id>:<step>` pairs, comma-joined (MessageDeliveryNotice). */ botSteps?: string
   // @@@1345 已读回执做成进度圆环(替文字)：父层预算好的「已读数 / 收件总数」两个 primitive(memo 安全——
   // 传整个 memberReadSeqs map 会破 memo)。环填充比例=read/total；点击展开「谁已读/谁未读」名单(readReceiptHandle)。
   // total===1 → 私聊(满环=已读/空环=未读)；total>1 → 群聊(部分填充)。仅本人已发(非撤回/非发送中)显示。
@@ -104,7 +104,7 @@ const ABOUT_MESSAGE: MessageMenuTarget = { kind: 'message' }
 export const MessageBubble = memo(function MessageBubble({
   msg,
   onReaction,
-  sendState, undeliveredTo,
+  sendState, undeliveredTo, botSteps,
   readReceiptRead,
   readReceiptTotal,
   readReceiptHandle,
@@ -245,22 +245,22 @@ export const MessageBubble = memo(function MessageBubble({
   const { emoji, sticker, bubbleless } = messageExpression(msg, mediaAttachment, !!album, streaming)
   const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev, bubbleless)
 
-  const avatarIsAgent = memberProfile?.type === 'agent' || (!msg.is_mine && isAgent)
+  const avatarIsAgent = memberProfile?.peerControls?.showAgent ?? (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
   // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
-  const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
+  const profile = memberProfile && memberProfile.peerControls?.openProfile !== false && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
   const failure = replyFailureReason(msg)
   if (msg.content_type === 'system' && !failure && !msg.unreadable) return <SystemMessageNotice message={msg} onOpenTopic={onOpenTopicAnchor} />
   const phoneFailed = compactMobile && msg.is_mine && !msg.retracted_at && sendState === 'failed'
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
-  const replyInFooter = compactMobile || !showSender
   const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !parseQuotedContent(msg.content ?? '')?.replyText)
   const timestamp = messageTimestamp(msg, streaming)
-  const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile, phoneChat: compactMobile && !card }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile, phoneChat: compactMobile && !card }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
+  // A reply that is itself retracted or unreadable shows no quote: its placeholder stands alone (owner to decide).
+  const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null
   return (
     <div
       data-kbd-scope=""
@@ -339,7 +339,7 @@ export const MessageBubble = memo(function MessageBubble({
           onReply: () => { onQuote(msg) },
         }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
-            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} phone={phoneFailed} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
+            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} phone={phoneFailed} slot={messageStatusSlot(compactMobile)} />
           )}
 
           {/* @@@1345 逐成员读回执做成进度圆环(替文字)：本人已发消息显示 ○ 环(填充比例=已读%)，
@@ -368,23 +368,25 @@ export const MessageBubble = memo(function MessageBubble({
             ref={bubbleRef}
             data-message-bubble data-message-sticker={sticker || undefined} data-message-bubbleless={bubbleless || undefined} data-phone-chat-bubble={compactMobile || undefined} data-phone-fit-text={fitPhoneText || undefined} data-phone-send-failed={phoneFailed || undefined} data-star-slot={timestamp.star ? '' : undefined}
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
-            style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={replyInFooter && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !bubbleless && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
+            style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-bubble-tail={!card && !bubbleless && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
             onPointerDownCapture={(e) => { press.current = { target: e.target, before: pressedSelection(e.currentTarget) } }}
           >
             {/* 名字只在群里收到的、一组的第一条上(DM 头栏已经说了是谁);Agent 卡 自己写着是谁发的。 */}
-            {showSender && <BubbleSender phoneChat={compactMobile && isGroup} member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyInFooter ? undefined : replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
+            {showSender && <BubbleSender chatId={msg.chat_id} phoneChat={compactMobile && isGroup} member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
+            {replyQuote}
             {placeholder ? (
               // #1323 模块3 — 撤回文字 --faint-fg→--muted-fg(原偏淡)
               <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>{placeholder}</span>
             ) : (
               <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: bubbleless && msg.is_mine ? 'flex-end' : 'flex-start', gap: '4px', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>
-                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
+                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
               </div>
             )}
-            {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={hideTime} star={timestamp.star} />}
+            {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} hideTime={hideTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
+        {msg.is_mine && !msg.retracted_at && sendState && <MessageDeliveryNotice blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} botSteps={botSteps} />}
 
         {/* 表情回应与气泡同侧(#6428):这一层是整列宽,我方气泡行靠 marginLeft:auto 贴右,回应条不跟着贴右就留在整列最左。 */}
         {msg.reactions?.length ? (

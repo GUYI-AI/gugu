@@ -46,7 +46,7 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
-import { Dictation, beginDictation } from './extensions/dictation';
+import { Dictation, beginDictation, hasDictationPreview } from './extensions/dictation';
 import { buildDraftLinkPills, isDraftLinkDisplayEdit, readDraftLinks } from './extensions/link-pills';
 import { PromptLinkResolverContext } from './link-resolver';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
@@ -277,6 +277,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clearOnSubmit = true,
     onMentionInsert,
     onMentionMenuOpenChange,
+    menuAnchorRef,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -340,7 +341,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   openCommand.current.onOpenChange = onCommandMenuOpenChange;
 
   // Separate suggestion state for @ and / so they don't conflict.
-  const [isEmpty, setIsEmpty] = useState(true);
+  const [placeholderShown, setPlaceholderShown] = useState(true);
   const [editorDom, setEditorDom] = useState<HTMLElement | null>(null);
   const [mentionSuggestion, setMentionSuggestion] =
     useState<SuggestionState<MentionItem>>(emptySuggestion());
@@ -545,9 +546,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     editorProps,
     onCreate({ editor: e }) { setEditorDom(e.view.dom); },
     onUnmount: onEditorUnmount,
+    onTransaction({ editor: e }) { setPlaceholderShown(isEmptyPromptDocument(e.state.doc) && !hasDictationPreview(e.state)); },
     onUpdate({ editor: e, transaction }) {
       if (isDraftLinkDisplayEdit(transaction)) return;
-      setIsEmpty(isEmptyPromptDocument(e.state.doc));
       // The person took a picture out of the words (Backspace, cut, select-all + type): the host lets go of it too.
       // The host's own edits (clear after send, restoring a draft, dropping a picture it no longer holds) are not that.
       if (!transaction.getMeta(HOST_EDIT) && onInlineImagesRemovedRef.current) {
@@ -697,6 +698,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
   }), [editor, clearDocument]);
 
+  // A docked menu is laid against its box, read when the menu draws (the composer grows as its draft does).
+  const menuAnchorOf = (caret: DOMRect | null): DOMRect | null => caret && (menuAnchorRef ? menuAnchorRef.current?.getBoundingClientRect() ?? null : caret);
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));
   const commandItems = commandSuggestion.items.filter((item): item is CommandItem => !isSettledCommandEmpty(item));
@@ -776,7 +779,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     <>
       <div className={cx(styles.editorWrapper, className)}>
         <EditorContent editor={editor} className={styles.editorContent} aria-disabled={disabled} />
-        {isEmpty && (
+        {placeholderShown && (
           <span aria-hidden={emptyHint ? undefined : true} data-slot="prompt-editor-placeholder" className={styles.editorPlaceholder}>
             {emptyHint ?? placeholder}
           </span>
@@ -794,7 +797,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             items={mentionPopupItems}
             emptyLabel={mentionProvider?.emptyLabel}
             keepActiveOnChange={mentionSuggestion.refreshed}
-            anchorRect={mentionSuggestion.rect}
+            anchorRect={menuAnchorOf(mentionSuggestion.rect)}
+            docked={!!menuAnchorRef}
             onSelect={(popupItem) => {
               const original = mentionSuggestion.items.find((m) => m.id === popupItem.id);
               if (original) mentionSuggestion.onSelect(original);
@@ -814,7 +818,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             // Where Enter is a new line (a phone), it must not pick what the person never chose.
             autoSelectFirst={enterBehavior === 'submit' && firstCommandNamed}
             keepActiveOnChange={commandSuggestion.refreshed}
-            anchorRect={commandSuggestion.rect}
+            anchorRect={menuAnchorOf(commandSuggestion.rect)}
+            docked={!!menuAnchorRef}
             stacked
             onSelect={(popupItem, key) => {
               const original = commandItems.find((c) => c.id === popupItem.id);

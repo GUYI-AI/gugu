@@ -7,7 +7,7 @@ import { useAuth } from '@/store/auth'
 import { Button } from '@/components/ui/Button'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import { LOCAL_DEVICE_SCOPE, settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
-import { DeviceScopePicker, DeviceScopeStatus } from '@renderer/features/remote-hosts/device-scope-picker'
+import { DeviceScopePicker, DeviceScopeStatus, machineRoster } from '@renderer/features/remote-hosts/device-scope-picker'
 import { importDeviceChoices } from '@renderer/features/session-import/import-device'
 import { agentHomeUpgradeResults } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { currentCategoryResults } from './environment-import-view'
@@ -28,7 +28,8 @@ export const DataImportSection = observer(function DataImportSection({
   const { user } = useAuth()
   const importSettings = useAppSettingsKey('dataImport').settings
   // The machine is the settings' one picker (DeviceScopePicker), as on the model and machine pages.
-  const selectedMachine = settingsDeviceStore.effective((id) => remoteHostsStore.hosts.has(id))
+  // null: another machine is chosen and the machine list is not read yet — nothing below is shown or started.
+  const selectedMachine = settingsDeviceStore.effective(machineRoster)
   const jobs = useSyncExternalStore(importJobs.subscribe, importJobs.getSnapshot)
   const ownerJobs = jobs.filter(({ ownerId }) => ownerId === user?.id)
   const local = selectedMachine === LOCAL_DEVICE_SCOPE
@@ -56,7 +57,7 @@ export const DataImportSection = observer(function DataImportSection({
         }}><RefreshCw size={14} />{t('settings.dataImport.refresh')}</Button>
       </div>
       <div className="gg-settings-page">
-        {user && (local ? (
+        {user && selectedMachine !== null && (local ? (
           <>
             <LocalImportSources modelImports={modelImports} providers={providers} ownerId={user.id} jobs={ownerJobs} results={results} />
             <ImportSyncSettings ownerId={user.id} />

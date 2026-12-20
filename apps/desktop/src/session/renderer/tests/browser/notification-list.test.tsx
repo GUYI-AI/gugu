@@ -10,7 +10,7 @@ import { useQrScan } from '@/layouts/mainLayout/useQrScan'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
-import { entryOf, setRequestNotifications } from '@/lib/notification-center'
+import { addEntry, entryOf, setRequestNotifications } from '@/lib/notification-center'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -39,13 +39,20 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({ SIDEBAR_RAIL_PX: 68, si
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ currentView: 'home' }), isCurrentView: (current: string, view: string) => current === view }))
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }))
 // The unit integration covers the real directory. These layout cases keep all 100 pending tasks stable.
+const tasks = vi.hoisted(() => Array.from({ length: 100 }, (_, index) => ({ conversationId: `task-${index}`, title: `Task ${index}`,
+  status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true, lastInteractedAt: new Date(Date.now() - index * 1000).toISOString() })))
 vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
   markNeedsYouSessionSeen: markSeen,
-  useNeedsYouSessions: () => ({ error: null, fresh: new Set(['host']), rows: Array.from({ length: 100 }, (_, index) => ({
-    deviceId: 'host', machine: 'Host', local: false, phoneHost: false,
-    session: { conversationId: `task-${index}`, title: `Task ${index}`, status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true },
-  })) }),
+  useNeedsYouSessions: () => ({ error: null, hosts: [{ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, journal: true, sessions: tasks }],
+    rows: tasks.map(session => ({ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, session })) }),
 }))
+// The host's journal: each task's wait, once, after the cursor this bell already holds for it (seeded below).
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: {
+  attentionEvents: async (after: number | null) => after !== 0 ? { events: [], cursor: 100, more: false } : { cursor: 100, more: false,
+    events: tasks.map((task, index) => ({ event_id: task.conversationId, seq: index + 1, at: Date.parse(task.lastInteractedAt), session_id: task.conversationId,
+      status: 'needs_user', detail: 'approval', unseen: true, title: task.title, agentUserId: null })) },
+} }) }))
+localStorage.setItem('gugu.notifications.v2:user-1', JSON.stringify({ entries: [], cursors: { host: 0 } }))
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
@@ -72,7 +79,7 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   const header = bell.closest<HTMLElement>('[data-slot="pane-header"]')!
   const headerBox = header.getBoundingClientRect()
   const badgeBox = badge.getBoundingClientRect()
-  expect(badge.textContent).toBe('99+')
+  expectWholeCount(badge)
   expect(bell.getAttribute('aria-pressed')).toBe('false')
   expect([bell.offsetWidth, bell.offsetHeight]).toEqual([44, 44])
   expectBellFace(bell)
@@ -105,6 +112,12 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   expect(scroller.scrollTop).toBe(87)
 })
 
+// textContent reads 「99+」 even when the chip draws 「9…」: a count is whole when nothing in it is cut.
+function expectWholeCount(badge: HTMLElement) {
+  expect(badge.textContent).toBe('99+')
+  for (const node of [badge, ...badge.querySelectorAll<HTMLElement>('*')]) expect(node.scrollWidth).toBeLessThanOrEqual(node.clientWidth)
+}
+
 function expectBellFace(bell: HTMLButtonElement) {
   const face = getComputedStyle(bell, '::before')
   expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
@@ -118,6 +131,12 @@ it('the desktop sidebar\'s foot keeps the bell badge inside the window', async (
   await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
   const badge = harness.container.querySelector<HTMLElement>('[data-testid="notification-count"]')!
   await until('the workspace badge is laid out', () => badge?.getBoundingClientRect().width > 0)
+  expectWholeCount(badge)
+  // Whether 「99+」 fits the 32px bell depends on the font (on a Mac it read 「9…」); the count must not
+  // depend on what it sits on at all.
+  badge.parentElement!.style.width = '12px'
+  expectWholeCount(badge)
+  badge.parentElement!.style.width = ''
   const box = badge.getBoundingClientRect()
   expect(box.left).toBeGreaterThanOrEqual(0)
   expect(box.top).toBeGreaterThanOrEqual(0)
@@ -179,7 +198,8 @@ it('opens the existing requests destination from a group join row and reads only
   expect(openRequests).toHaveBeenCalledTimes(1)
   expect(openRequests).toHaveBeenCalledWith()
   expect(entryOf(key)?.read).toBe(true)
-  expect(entryOf('agent:host/task-1')?.read).toBe(false)
+  // Only that row: another entry nobody opened stays unread (task-1 was opened above, and once read stays read).
+  expect(entryOf('agent:host/task-2')?.read).toBe(false)
 })
 
 
@@ -215,4 +235,28 @@ it('does not replay a notification request route when desktop Contacts is closed
   await userEvent.click(page.getByRole('button', { name: 'Open contacts fixture' }))
   await expect.element(page.getByTestId('contacts-new-friends-nav')).toBeVisible()
   await expect.element(page.getByTestId('new-requests')).not.toBeInTheDocument()
+})
+
+it('keeps the desktop notification panel and its first row in place when all entries become read', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+  const key = 'fixture-read-all'
+  await act(async () => {
+    addEntry({ key, kind: 'event', at: Date.now(), title: 'Upload complete', detail: 'Report saved' })
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  const action = page.getByTestId('notification-mark-all-read')
+  await expect.element(action).toBeVisible()
+  const panel = document.querySelector<HTMLElement>('[data-testid="notification-popover"]')!
+  const row = () => panel.querySelector<HTMLElement>(`[data-notification="${key}"]`)!
+  await until('the newest entry is visible', () => !!row()?.offsetHeight)
+  await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  const layout = () => [panel, row()].map(node => node.getBoundingClientRect().toJSON())
+  const before = layout()
+  await userEvent.click(action)
+  await expect.element(action).not.toBeVisible()
+  expect(entryOf(key)?.read).toBe(true)
+  expect(layout()).toEqual(before)
 })

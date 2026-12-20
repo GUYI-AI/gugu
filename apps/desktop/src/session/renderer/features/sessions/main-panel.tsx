@@ -118,9 +118,11 @@ function CloudWakeErrorScreen({ deviceId, label, failure }: {
     const { text, action } = creditExhaustionPrompt(translate);
     return <SessionErrorScreen title={text} titleColor="text-foreground" detail={undefined} action={action && { label: action.label, run: action.onClick }} />;
   }
+  // A reclaimed cloud computer cannot be woken again, so it gets no retry.
+  const lost = cloudComputerFailureKindOf(failure) === 'computer_lost';
   return <SessionErrorScreen title={translate('remoteHost.status.wakeFailed', { device: label })}
     detail={cloudWakeFailureText(failure, label, translate)}
-    action={{ label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(deviceId) }} />;
+    action={lost ? undefined : { label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(deviceId) }} />;
 }
 
 export const SessionMainPanel = observer(function SessionMainPanel() {

@@ -46,6 +46,7 @@ export function growPhoneEditor(root: HTMLElement, compact: DOMRect, direction: 
   // The messages fade into the page on the same curve, above the dock that the card covers as it grows.
   const messages = root.closest('[data-phone-chat-surface]')?.querySelector('[data-phone-chat-list]');
   const fade = messages ? [messages.animate([{ opacity: 1 }, { opacity: 0 }], timing)] : [];
+  // From where the multiline card holds its keys (phone-chat-draft.css: right 4px, bottom 4px), so they start in place.
   const keys = row ? [tools.animate([{ right: '4px', bottom: '4px' }, { right: row.right, bottom: row.bottom }], timing)] : [];
   return [bar.animate([
     { left: `${compact.left}px`, top: `${compact.top}px`, width: `${compact.width}px`, height: `${compact.height}px`, padding: '0px', borderRadius: '20px' },

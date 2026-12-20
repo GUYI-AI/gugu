@@ -4,10 +4,12 @@
  * announces nothing, so what came while I was away raises nothing.
  */
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
+import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 import { platform } from '../../platform'
+import type { CardListed } from '../../platform/types'
 import { presentChatMessage } from '../chatNotificationPresentation'
 import { rendererLogger } from '../log'
 import { unknownMemberName } from '../memberFallbackName'
@@ -79,4 +81,80 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   // Late pictures refresh the banner that is still up: same message, no new alert, never for another account.
   void presented?.refresh?.then(presentation => at.isCurrent() ? platform.showNotification({ ...payload, presentation }) : undefined)
     .catch(failed('chat notification picture refresh failed'))
+}
+
+/**
+ * @@@card-reads - Android's message card counts announced messages until their conversation is read (here or on another
+ * device). It is told which conversations were read to their end: once the server has answered my whole list, every read
+ * one (the card may still count conversations from before this run), and from then on each one as it goes from unread to
+ * read. When nothing of mine is unread (muted conversations aside) it is told so, once each time it becomes so: the card
+ * then goes, the push service's too (@@@cold-start-card).
+ */
+export function createCardReads(accountId: string): (rows: readonly ChatItem[]) => void {
+  let unread: Set<string> | null = null
+  let none = false
+  return (rows) => {
+    const tell = platform.readChatNotifications
+    if (!tell) return
+    const read: string[] = []
+    const next = new Set<string>()
+    for (const row of rows) {
+      if (row.first_unread) next.add(row.id)
+      else if (unread === null || unread.has(row.id)) read.push(row.id)
+    }
+    unread = next
+    const nothing = !rows.some(row => row.first_unread && !row.is_muted)
+    const said = nothing && !none
+    none = nothing
+    if (read.length || said) void tell(accountId, read, nothing).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not be told of reads'))
+  }
+}
+
+/**
+ * @@@cold-start-card - while the app was not running, the push service showed its own card, with no names or counts. At
+ * the first answer of my list in a run, the conversations that called on me since the list stored at the end of the last
+ * run (my own messages never call on me; muted ones are left out) take that card over, as "new" with no count. `before`:
+ * each stored conversation's latest seq, taken before this run stores anything; null when nothing was stored (then no
+ * conversation is listed: the push card stays until nothing is unread). Once per run and account.
+ */
+export function createCardListing(accountId: string, before: ReadonlyMap<string, number> | null): (rows: readonly ChatItem[], names: CardNames) => void {
+  let done = false
+  return (rows, names) => {
+    const list = platform.listChatNotifications
+    if (done || !list) return
+    done = true
+    if (!before) return
+    const found = listedSince(before, rows, {
+      title: row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), names.peer(row)).title,
+      caller: names.caller,
+      newestMine: names.newestMine,
+    })
+    void list(accountId, found).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not take over the push card'))
+  }
+}
+
+/** What the list already holds, never asked for: a direct conversation's other person, who wrote a room's latest call (null
+ * when this device does not know them; the line then shows the message alone), and whether a row's newest message is mine. */
+type CardNames = { peer: (row: ChatItem) => string | null; caller: (row: ChatItem) => string | null; newestMine: (row: ChatItem) => boolean }
+
+/**
+ * The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. In a room that is its
+ * latest call (naming me, @all, a reply to me). In a direct conversation every message of the other side calls on me and
+ * the row carries no latest call: its newest message, when that is not mine. Sending does not move my read position (a
+ * forward into the conversation, an agent sending as me), so a row can stay unread under a newest message of mine: such a
+ * conversation is not listed.
+ */
+export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], at: Pick<CardNames, 'caller' | 'newestMine'> & { title: (row: ChatItem) => string }): CardListed[] {
+  const found: CardListed[] = []
+  for (const row of rows) {
+    if (row.is_muted || !row.first_unread) continue
+    const since = before.get(row.id) ?? 0, room = isRoomChat(row.kind)
+    if (!room && at.newestMine(row)) continue
+    const latest = room
+      ? row.latest_call && { seq: row.latest_call.seq, body: row.latest_call.preview, at: row.latest_call.created_at }
+      : { seq: row.next_message_seq - 1, body: chatPreviewText(row), at: row.last_message_at ?? '' }
+    if (!latest || latest.seq <= since) continue
+    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: at.title(row), body: latest.body, sentAt: Date.parse(latest.at) || 0, author: room ? at.caller(row) ?? '' : '' })
+  }
+  return found.sort((a, b) => a.sentAt - b.sentAt)
 }

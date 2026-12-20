@@ -1117,7 +1117,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           agentStatus={agentStatus?.[managed.id]}
           permissionsNote={builtIn ? translate('apps.permissionsNoteBuiltIn') : undefined}
           disclosure={builtIn ? undefined : apps.disclosure[managed.id]}
-          givenApi={builtIn ? undefined : api}
+          given={!builtIn}
           docked={apps.dock.includes(managed.id)}
           hiddenTabs={hiddenTabs}
           prompts={enabled && managed.contributes.prompts?.length ? <AppPromptsSection extensionId={managed.id} store={apps} /> : undefined}

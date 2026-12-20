@@ -32,7 +32,7 @@ function chatName(chat: ChatItem | null, getStore: ReadChatStore): DraftLinkName
 function messageName(row: MessageItem | null, chatId: string, getStore: ReadChatStore): string | null {
   if (!row || row.chat_id !== chatId || row.retracted_at) return null
   const identities = getStore().identitiesById
-  return linkPillMessageName(row, (key, words) => i18n.t('messaging:' + key, words), linkPillMessageSender(identities[row.sender_user_id ?? '']))
+  return linkPillMessageName(row, i18n.getFixedT(null, 'messaging'), linkPillMessageSender(identities[row.sender_user_id ?? '']))
 }
 
 function sessionName(sessionId: string, href: string): string | null | undefined {

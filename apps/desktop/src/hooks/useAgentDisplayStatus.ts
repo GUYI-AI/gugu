@@ -7,6 +7,7 @@ import {
   subscribeAgentPresence,
 } from '../lib/agentPresenceStore'
 import { useSelect, type Readable } from '../lib/selectStore'
+import type { AgentStatusLabel } from '@gugu/core/shared/agentStatusPresentation'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 
@@ -45,6 +46,12 @@ export function useAgentDisplayStatus(agentUserId: string | null | undefined) {
     opening,
     openRuntime,
   }
+}
+
+/** What one agent waits for you to do, in its own word (approve, answer, review a plan): the folded status the lists hold
+ * says only that it needs you. null while it waits for nothing. */
+export function useAgentWaitLabel(agentUserId: string): AgentStatusLabel | null {
+  return useSelect(agentPresenceReadable(agentUserId), ({ presentation }) => presentation.tone === 'needs_user' ? presentation.label : null, Object.is)
 }
 
 // @@@batched-presence-hook - One stable subscription per agent ID; aggregated map for surfaces that render N agents.

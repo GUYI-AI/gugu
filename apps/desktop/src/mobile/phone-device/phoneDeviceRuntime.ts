@@ -7,6 +7,7 @@
  * 只在咕咕开着(含「后台守着」)时活着 —— 第一版不接推送(owner 2026-10-15)。被划掉之后心跳停,2 分钟后判离线。
  * 先登记再订频道:频道的放行看「这台设备在不在这个账号名下」,行还没有就会被拒。
  */
+import { subscribeSetWithRemoval } from '@gugu/core/shared/subscribeSet';
 import { redactAll } from '@gugu/session-shared/logger'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
@@ -41,7 +42,7 @@ import { nativePhoneActions, type NativeHealthStatus, type PhoneDeviceInfo } fro
 import { createPhoneDeviceRpcHost } from './phoneDeviceRpcHost'
 import { readPhoneDataStatus } from './phoneDataActions'
 import { phoneDeviceRow } from './phoneDeviceRow'
-import { registerGuguDevice } from '@gugu/core/cloud/deviceRegistration'
+import { publishDeviceRow, type PublishedDeviceRows } from '@gugu/core/cloud/deviceRegistration'
 import { resumePhoneAfterAccountClosure } from './phoneAccountClosureResume'
 import { readPhoneInstallationOf } from './phoneInstallation'
 import { replica } from '@/lib/replica'
@@ -93,8 +94,7 @@ function publish(next: Partial<PhoneDeviceSnapshot>): void {
 }
 
 function subscribePhoneDevice(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return subscribeSetWithRemoval(listeners, listener)
 }
 
 export function usePhoneDevice(): PhoneDeviceSnapshot {
@@ -182,6 +182,7 @@ export function startPhoneDevice(options: {
   let installId: string | null = null
   let info: PhoneDeviceInfo | null = null
   let capability: DeviceActionsCapability | null = null
+  const published: PublishedDeviceRows = new Map()
   let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let releaseNotice: (() => void) | null = null
@@ -276,7 +277,8 @@ export function startPhoneDevice(options: {
     if (!isAlive()) return
     rebuildCapability()
     if (!capability) return
-    const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: capability, nowIso: new Date().toISOString() })
+    const nowIso = new Date().toISOString()
+    const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: capability, nowIso })
     if (embeddedHost) {
       // Node owns registration, heartbeat and RPC while the native host is enabled. Never race its
       // runtime truth with the old WebView's action-only device row.
@@ -296,7 +298,7 @@ export function startPhoneDevice(options: {
       armHostPoll()
       return
     }
-    await registerGuguDevice(identityDb, row, { expectedDeviceId: deviceId }).catch((error: unknown) => {
+    await publishDeviceRow(identityDb, published, row, { nowIso, expectedDeviceId: deviceId }).catch((error: unknown) => {
       if (isAlive()) {
         const message = errorText(error)
         log.warn({ error: message }, 'phone device heartbeat failed')

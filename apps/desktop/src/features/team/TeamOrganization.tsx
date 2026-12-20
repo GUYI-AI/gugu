@@ -22,7 +22,7 @@ import { TeamOrganizationList } from './TeamOrganizationList'
 import { TeamOrganizationSky } from './TeamOrganizationSky'
 
 export type OrganizationView = 'sky' | 'tree'
-export type OrganizationProps = { view: OrganizationView; phone?: boolean; onDrawerChange?: DrawerChange; openMembers: (filter: RosterFilter) => void }
+type OrganizationProps = { view: OrganizationView; phone?: boolean; onDrawerChange?: DrawerChange; openMembers: (filter: RosterFilter) => void }
 
 /** The page's own switch, drawn in its heading on desktop and above the search on the phone. */
 export function OrganizationViewTabs({ view, onChange }: { view: OrganizationView; onChange: (view: OrganizationView) => void }) {

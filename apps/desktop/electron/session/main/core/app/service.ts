@@ -119,6 +119,19 @@ async function resolveOpenablePath(rawPath: string, workspaceRoot?: string): Pro
   return resolveHomeJailedPath(rawPath);
 }
 
+/** The path a request names is not on this computer: the renderer says so in its own words. */
+export class PathNotOnThisComputer extends Error {
+  constructor(readonly path: string) {
+    super(`Not on this computer: ${path}`);
+  }
+}
+
+/** A folder that runs when opened: a macOS app or other bundle (`Contents/Info.plist`), whatever it is named. */
+async function isRunnableBundle(realDirectory: string): Promise<boolean> {
+  if (extname(realDirectory).toLowerCase() === '.app') return true;
+  return stat(join(realDirectory, 'Contents', 'Info.plist')).then(() => true, () => false);
+}
+
 /** 缩略图能画出来的那几种(#5269)。表在这里而不是复用拖放那份:那一份还管 HEIC 转码。 */
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   '.png': 'image/png',
@@ -278,32 +291,17 @@ class AppService implements IInitializable, IDisposable {
   }
 
   /**
-   * Restricted to the user home directory: terminal output drives these reads,
-   * and AI-injected paths must not be a vector for reading e.g. `/etc/passwd`.
-   * Symlinks are resolved before the home-jail check so they can't escape.
-   */
-  async readUserFile(rawPath: string, maxBytes = 1_048_576): Promise<{ content: string }> {
-    const realPath = await resolveHomeJailedPath(rawPath);
-    const stats = await stat(realPath);
-    if (stats.size > maxBytes) {
-      throw new Error(`File too large (${stats.size} bytes, max ${maxBytes})`);
-    }
-    const buffer = await readFile(realPath);
-    return { content: buffer.toString('utf8') };
-  }
-
-  /**
-   * 读一张**图**给渲染层显示(#5269)。与 `readUserFile` 同一道 home jail、同一套符号链接
-   * 先解析后判断 —— 这里只是把「读到的字节按 utf8 拼成字符串」换成「按 data URL 拼」:
-   * 图片是二进制,utf8 那条路会把它读成一堆替换字符。
+   * 读一张**图**给渲染层显示(#5269)。限在用户 home 目录里(符号链接先解析再判断,逃不出去):
+   * 终端输出和 AI 给的路径会驱动这一读,❌ 让它成为读 `/etc/passwd` 一类文件的口子。
    *
    * ⚠️ 只认图片扩展名。它的调用方是消息里的缩略图,给它一个 .env 的路径没有任何意义,
    * 而「能把任意文件读成 base64 递进渲染层」正是这道闸要防的那件事。
    */
   async readUserImageDataUrl(rawPath: string, maxBytes = 8 * 1024 * 1024): Promise<{ dataUrl: string }> {
-    const mimeType = IMAGE_MIME_BY_EXTENSION[extname(rawPath).toLowerCase()];
-    if (!mimeType) throw new Error(`Not an image path: ${rawPath}`);
+    // The kind is the file's that is read: a `.png` link to `~/.ssh/id_rsa` is the key, not an image.
     const realPath = await resolveHomeJailedPath(rawPath);
+    const mimeType = IMAGE_MIME_BY_EXTENSION[extname(realPath).toLowerCase()];
+    if (!mimeType) throw new Error(`Not an image path: ${rawPath}`);
     const stats = await stat(realPath);
     if (stats.size > maxBytes) {
       throw new Error(`Image too large (${stats.size} bytes, max ${maxBytes})`);
@@ -416,10 +414,13 @@ class AppService implements IInitializable, IDisposable {
       // 路径传进来之后就暴露了:owner 点「Finder」,macOS 按 .json 的默认程序开了 Cursor。
       // 目录 → 打开它本身;文件 → 在所在目录里选中它(showItemInFolder,三端都有)。
       // ❌ 别退回「一律 openPath」:那等于把这一项变成「用默认程序打开」,而它的标签写的是 Finder。
-      const isDirectory = await stat(target)
-        .then((info) => info.isDirectory())
-        .catch(() => false);
-      if (isDirectory) {
+      // 一个不在这台电脑上的路径说出来(PathNotOnThisComputer),❌ 交给 showItemInFolder 静默什么都不做。
+      // 一个程序(macOS 的 .app 是能运行的文件夹,经符号链接也算)只选中、❌ 打开:openPath 会运行它。
+      if (!isAbsolute(target)) throw new Error('Path must be absolute');
+      const real = await realpath(target).catch((error: NodeJS.ErrnoException) => {
+        throw error.code === 'ENOENT' || error.code === 'ENOTDIR' ? new PathNotOnThisComputer(target) : error;
+      });
+      if ((await stat(real)).isDirectory() && !(await isRunnableBundle(real))) {
         const errorMessage = await shell.openPath(target);
         if (errorMessage) throw new Error(errorMessage);
         return;

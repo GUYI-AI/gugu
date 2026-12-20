@@ -8,7 +8,7 @@
  * Bridge and dynamic import as in `acp-chat-store.session-absent.test.ts` (it says why).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runInAction } from 'mobx';
+import { reaction, runInAction } from 'mobx';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
@@ -174,6 +174,21 @@ describe('a side chat pages back through its runtime', () => {
 
     expect(await store.loadOlderHistory(), 'at the top: quietly nothing').toEqual([]);
     expect(rt.getHistory).toHaveBeenCalledTimes(2);
+    store.dispose();
+  });
+
+  it('a page the list drew reaches the readers of the finished turns (the edited files)', async () => {
+    const { store } = pagedSideChat(250);
+    const told: string[][] = [];
+    const stop = reaction(() => store.committedTurns, (turns) => { told.push(ids(turns)); });
+    const page = await store.loadOlderHistory();
+    // What the list does with a page it is handed (ChatRoot `doLoadOlder`), then says (use-session-source-message `land`).
+    store.chatState.transcript.history.prepend(page);
+    // The page alone is solid-js state the readers do not hear: before the store was told, the edited files missed it.
+    expect(told).toEqual([]);
+    store.olderTurnsShown();
+    expect(told.at(-1)?.slice(0, page.length)).toEqual(ids(page));
+    stop();
     store.dispose();
   });
 

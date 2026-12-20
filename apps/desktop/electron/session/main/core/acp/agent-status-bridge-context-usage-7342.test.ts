@@ -50,8 +50,8 @@ vi.mock('../sessions/record-context-usage', async (importOriginal) => ({
   applyContextUsageChange: (sessionId: string, change: unknown) => store.writes.push({ sessionId, change }),
 }));
 
-vi.mock('./controller', () => ({
-  initializeAcpRuntimeProcess: async () => ({
+const runtimeProcess = {
+  initialize: async () => ({
     process: {
       onExit: (listener: NonNullable<typeof store.onExit>) => {
         store.onExit = listener;
@@ -60,8 +60,8 @@ vi.mock('./controller', () => ({
     },
     client: { sessions: { state: () => ({ value: {} }) } },
   }),
-  onAcpRuntimeSpawned: () => () => {},
-}));
+  onSpawned: () => () => {},
+};
 
 const SESSION = 'conv-7342';
 function summary(over: Record<string, unknown>) {
@@ -92,7 +92,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function attachedBridge() {
   vi.resetModules();
   const { acpAgentStatusBridge } = await import('./agent-status-bridge');
-  acpAgentStatusBridge.initialize();
+  acpAgentStatusBridge.initialize(runtimeProcess as unknown as Parameters<typeof acpAgentStatusBridge.initialize>[0]);
   await settle();
   await settle();
   const live = replicas.at(-1)!;

@@ -12,7 +12,7 @@
 |---|---|---|
 | 账号、服务端、别的机器 | ① 服务端状态 | **键值** → `replica`。**有序区间 / 流** → 各自的流引擎：消息 = IM 消息存储；会话流、终端输出 = 会话宿主流；消息预览 = 云端预览广播流。**协同文档** → CRDT（hocuspocus）。 |
 | 这台设备的主进程，没有推送竞争 | ② 本机偏好 | `appSettings` 键；渲染层通过 replica 的 device 作用域只读 |
-| 这个界面 | ③ 视图状态 | 视图状态表按账号、会话和面板保存草稿、滚动位置、标签和展开状态。目标是同一项视图状态只用这一张表。编辑器中的文档是草稿的实时内容。 |
+| 这个界面 | ③ 视图状态 | 两样，各一条路：**布局**（什么摆在哪：导航、侧栏、分屏、窗口、页签、侧栏子页、阅读位置、折叠、窗格宽度、模块看哪台机器）只进工作区文档（[workspace.ts](../../apps/desktop/src/lib/workspace/workspace.ts)，每个账号在这台设备上一份，不按大小淘汰，东西没了才删）；**未完成的输入和最近记录**（草稿、最近工具、最近搜索、隐藏的行）进视图状态表，按账号、会话和面板记，有上限。编辑器中的文档是草稿的实时内容。 |
 | 这次交互 | ④ 瞬时状态 | 只一个组件用：`useState`。跨组件用（弹窗栈、提示、上传进度、导航、命令注册、各个 Bridge）：模块级 `createSelectStore` |
 
 **当前实现与目标的差异**
@@ -66,7 +66,7 @@
   - `maxEntries`：这个模型在快照里最多保留几个键，超出时淘汰最旧的。
   - 写快照时任一项超限就不写这一条，控制台打 error（带模型名和大小），诊断计数加一。内存里的读数不受影响，下次启动这一条按「未知」重读。❌ 静默吞掉。
   - 上限写在模型定义里，审代码时直接看得到，测试也能直接验证。
-- **快照块**（localStorage，一个账号一块 JSON，每次整块读写）的总量 = 各模型 `maxBytes × maxEntries` 之和，必须小于 64 KB 的预算。
+- **快照块**（localStorage，一个账号一块 JSON，每次整块读写）：限额只按模型逐个执行（[replica.ts](../../apps/desktop/src/lib/replica.ts) 的 `writeSnapshotEntry`：单条超过 `maxBytes` 就不写，每个模型只留最新的 `maxEntries` 个键）。整块没有总量上限，也没有检查各模型 `maxBytes × maxEntries` 之和；localStorage 拒绝写入整块时，同样打 error、计数（`writeSnapshot`）。
 - **名册、话题、会话行、身份、消息、成员和公告列表**：大小跟着数据走，给不出有意义的上限。它们不进快照，要么按条存进 IndexedDB（IM 库那一层，豁免 I5），要么不持久化。
 - **现有的定法：**
   - `devices`、`sshMachineAddresses`：persist，每条 8 KB，`maxEntries: 1`。设备页是这次闪换最早的例子之一，不能退回去。超限就退回「未知」并报出来。
@@ -75,7 +75,7 @@
   - `platformCatalog`：快照只存启用的模型（读它的三处都先滤掉没启用的；11-22 实测目录 44 行里只有 18 行启用）。启用的那些字段第一帧的模型选择器都要画（倍率、推理档、上下文），一行约 360 B、最大 400 B，12 KB 放得下约 30 个（现在 18 个，6.4 KB）。
   - `usageDevices`：值里只留设备 id（用量页的设备筛选只用它），约 50 B 一台，2 KB 放得下约 38 台（含已移除的）。
   - `installedFonts`：不进快照。列表随这台机器的字体长（Mac 上几百个），第一帧也用不着：字体选择器不靠列表就能写出选中的那个字体名，列表只给展开的下拉用，而每次打开都会重读。
-  - `usageDays`、`creditDays`：不进快照。读数固定取最近 371 天（`HEATMAP_DAYS`），行数有上限，但一个活跃账号一年的行有几十 KB（`usageDays` 一天一个引擎一行，每行带 24 小时分布），单条就超过整块 64 KB 的预算；键里又带着当天日期，隔天就换键。首开画占位：热力图的占位是它自己的格子（53 周，版面与数据无关），不跳。
+  - `usageDays`、`creditDays`：不进快照。读数固定取最近 371 天（`HEATMAP_DAYS`），行数有上限，但一个活跃账号一年的行有几十 KB（`usageDays` 一天一个引擎一行，每行带 24 小时分布），整条放进快照太大；键里又带着当天日期，隔天就换键。首开画占位：热力图的占位是它自己的格子（53 周，版面与数据无关），不跳。
 
 **写入分两类，都使用叠层（I4）。失败时的处理由写入类型决定。**
 
@@ -124,7 +124,7 @@
 | 助理面板缓存、助理工作记录、`myAssistant`、`cloudComputerStore`、App 市场的 kept-shelf 和 `installedExtensionsStore` | 信号 / 宿主 | 并进 replica，kept-shelf 改成持久化条目（PR 3） |
 | `forwardedSourceCache`、`sharedPackages`、`remote-forward-cache`、`running-sessions` | 按所属域 | 随所属的域并进。前三个在 PR 3 并进；`running-sessions` 是会话宿主流（会话域），留到 PR 5 |
 | 附件字节、二维码、缩略图 | — | 保留：内容不可变，是内容缓存，不是副本 |
-| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）、窗格宽度（`lib/platform/paneWidth.ts`）已迁入 |
+| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）已迁入；窗格宽度（`lib/platform/paneWidth.ts`）等布局在工作区文档里（`lib/workspace`） |
 | 现存的 localStorage 设备偏好（例如语言、主题） | — | 属于 ②。桌面：迁进 `appSettings` 的键，迁完删掉 localStorage 那份，首帧值由 preload 同步交出（PR 3）。web 和手机没有主进程，localStorage 就是它们的设备存储（§5），照旧放在那里；两种后端在 `lib/devicePreferences.ts` 后面，每个壳只用一种 |
 
 ## 4. 名字
@@ -154,7 +154,7 @@
 | Replicache、Zero、Linear、Electric、PowerSync、RxDB | 都是异步存储：要么先返回未知，要么拦住首帧 | 它们解决的是整库同步、离线写和冲突合并。账号数据不能整体下载，服务端还要按 RLS 做投影；在首帧这件事上，它们并不比我们强 |
 | 主进程 SQLite 加 preload 同步注入 | 对真值在主进程的数据来说很自然，现在已经这样做了（系统语言、app 设置、视图状态） | 账号数据的真值不在主进程；网页和手机两个壳没有主进程，手机上也没有同步的 IPC。localStorage 是三个壳上唯一都能同步读的存储，Chromium 第一次访问时会一次性同步取回整个 origin 的键值 |
 
-**选择：** TanStack 式的按键副本，推送和顺序用 Linear 式的修订日志。归一化只做到「一个实体一个键」；消息这类流形状交给存储引擎处理。只有两种情况才需要换快照背后的存储：快照超出预算，或者手机上 WebView 回收 localStorage 在真机上造成了可见的问题。到那时只换快照读写那两个函数，模型定义和界面都不用改。
+**选择：** TanStack 式的按键副本，推送和顺序用 Linear 式的修订日志。归一化只做到「一个实体一个键」；消息这类流形状交给存储引擎处理。只有两种情况才需要换快照背后的存储：localStorage 拒绝写入快照块（配额不够，见第 2 节的持久化），或者手机上 WebView 回收 localStorage 在真机上造成了可见的问题。到那时只换快照读写那两个函数，模型定义和界面都不用改。
 
 ## 6. 订阅原语
 

@@ -26,7 +26,11 @@ export type ThreadWelcomeCopy =
   | { emptyCaption: string };
 
 type ThreadWelcomeProps = ThreadWelcomeCopy & {
-  suggestions?: ThreadSuggestion[];
+  /**
+   * undefined: not known yet (the prompt library is still being read). The welcome waits in its place, invisible, and
+   * is drawn whole once they are known — ❌ drawn without them first, then pushed when the chips arrive.
+   */
+  suggestions: ThreadSuggestion[] | undefined;
   /** 点击建议芯片。宿主负责真的把它提交出去 —— 这里不做占位按钮。 */
   onSelectSuggestion?: (suggestion: ThreadSuggestion) => void;
   /** 建议区的无障碍名字(宿主提供已翻译文案)。 */
@@ -43,7 +47,8 @@ export const ThreadWelcome: FC<ThreadWelcomeProps> = ({
 }) => (
   <div
     data-slot="aui-thread-welcome"
-    className={cn('flex flex-col items-center gap-4 px-4 text-center', className)}
+    className={cn('flex flex-col items-center gap-4 px-4 text-center', suggestions === undefined && 'invisible', className)}
+    aria-hidden={suggestions === undefined || undefined}
   >
     {'emptyCaption' in copy ? <PaneEmptyState caption={copy.emptyCaption} /> : (
       <>

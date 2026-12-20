@@ -93,11 +93,12 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncSettledTurn: () => undefined,
     syncRuntime: () => undefined,
     catchUp: async () => undefined,
     questionOpen: () => false,
     cancelSettlement: () => undefined,
     releaseSettlement: () => undefined,
-    dispose: () => {},
+    dispose: async () => {},
   };
 }

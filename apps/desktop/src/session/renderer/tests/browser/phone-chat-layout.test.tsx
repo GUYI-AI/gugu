@@ -38,8 +38,12 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
+import '../../../../../../../tests/support/forget-workspace'
 
-const topicOriginFixture = vi.hoisted(() => ({ enabled: false }))
+const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
+// The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
+// failed read, which the page says and chooses nothing for.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/lib/messageIngest', async original => {
   const existing = await original<typeof import('@/lib/messageIngest')>()
   return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
@@ -55,7 +59,7 @@ vi.mock('@/lib/identityReadAdapter', async original => {
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
-    ? message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' }) : null,
+    ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
@@ -111,6 +115,7 @@ afterEach(() => {
   settings.settings = null
   settings.write.mockReset()
   topicOriginFixture.enabled = false
+  topicOriginFixture.arrives = null
   f18.enabled = false
   f18.title = ''
   f18.options.mockReset()
@@ -150,7 +155,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
   onCloseApps: () => void
 }) {
   const receiptHandle = Popover.createHandle<string>()
-  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
+  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} opening={1} messages={[]} mobile={mobile} currentUserId="user-1"
     memberProfiles={shownRoster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
     groupCollabSnapshot={kind === 'dm' ? null : shownRoster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
@@ -160,7 +165,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
     : view === 'receipt' || view === 'allReadReceipt' ? <>
       <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28, alignSelf: 'start', height: 20 }}>已读 14</button>} />
       <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: view === 'allReadReceipt' ? [] : receiptMembers(2, 14) })}
-        testId="message-read-receipt-panel" />
+        profileOf={() => null} testId="message-read-receipt-panel" />
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
       chat({ id: 'target-b', name: '样例讨论', kind: 'group' }),
@@ -358,8 +363,8 @@ it.each([
   else expect(desktop.host.textContent).not.toMatch(/来自|From |Not the peer name/)
   harness.cleanup()
   const phone = await mount('topic', 'empty', true, locale, 'light', false, source)
-  const heading = phone.host.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
-  expect(heading.querySelector('[data-phone-header-source]')).toBeNull()
+  const heading = phone.host.querySelector<HTMLElement>('[data-phone-topic-title]')!
+  expect(heading.querySelector('[data-phone-header-source]')?.textContent ?? '').toBe(name)
   await userEvent.click(heading)
   const card = document.querySelector('.gg-room-card')!
   if (name) expect(card.textContent).toContain(name)
@@ -445,7 +450,18 @@ it.each([
   expect(sheet.element().getAttribute('data-sheet-fullscreen')).toBe('true')
   await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent(title)
   await expect.element(sheet.getByTestId('agent-watch-create-folder')).toBeEnabled()
-  expect(sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')).toContain('gugu')
+  // The place is read (the memory, the mounts) before the folder key names it.
+  await until('the folder key names the group folder', () => sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')?.includes('gugu') === true)
+  // owner 12-19: the group is named on its own row above the place, the desktop's one row, so the place and the model
+  // keep half the caption each (❌ a 「Post to」 squeezed into the caption beside them).
+  const destination = sheet.getByTestId('phone-group-agent-destination').element()
+  const caption = sheet.getByTestId('phone-task-target-caption').element()
+  expect(caption.contains(destination)).toBe(false)
+  expect(destination.getBoundingClientRect().bottom).toBeLessThanOrEqual(caption.getBoundingClientRect().top)
+  // The model's words keep about half the caption (191 of 388 px on a 412 phone; ❌ 69 px, 「Codex · G…」, beside a 「Post to」).
+  await until('the model is named beside the place', () => caption.querySelector('[data-testid="phone-task-target-model"]') !== null)
+  const model = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
+  expect(model.getBoundingClientRect().width).toBeGreaterThanOrEqual(caption.getBoundingClientRect().width * 0.45)
   await until('the online group computer is read through the real create page', () => f18.options.mock.calls.length > 0)
   expect(f18.options).toHaveBeenCalledWith(f18.hostId)
   await until('the selected online harness lists its models', () => f18.models.mock.calls.length > 0)
@@ -528,68 +544,53 @@ it('Lane B F27: truncates long topic names and keeps the member and leave paths 
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
 })
 
-it('Lane B U20/U21: signed topic heading and creation target at 348px', async () => {
+it('owner 12-19: a topic has a drawer head, its name over its group, with creation in its ⋯', async () => {
   f18.enabled = true
   f18.title = '设计组'
   f18.options.mockResolvedValue({ projects: [], lastUsed: null, harnesses: [] })
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, laneBViewport, '安卓体验')
   const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
-  const chip = header.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
-  const back = header.querySelector<HTMLElement>('.gg-icon-btn')!
-  const create = page.getByRole('button', { name: '新建智能体', exact: true })
-  const more = header.querySelector<HTMLElement>('.gg-pane-actions > .gg-icon-btn:last-child')!
-  const [headY, chipRect] = [header.getBoundingClientRect().y, chip.getBoundingClientRect()]
-  expect([header.offsetHeight, chipRect.x, chipRect.y - headY, chipRect.width, chipRect.height]).toEqual([52, 115, 8, 118, 36])
-  const chipStyle = getComputedStyle(chip)
-  expect([chipStyle.paddingTop, chipStyle.paddingRight, chipStyle.paddingBottom, chipStyle.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
-  expect(chip.textContent).toContain('安卓体验')
-  expect(chip.textContent).not.toMatch(/设计组|#/)
-  const label = chip.querySelector<HTMLElement>('.truncate')!
-  expect([getComputedStyle(label).fontSize, getComputedStyle(label).fontWeight]).toEqual(['15px', '600'])
-  expect(chip.querySelector('[data-phone-topic-avatar] [data-group-face]')).toBeTruthy()
-  const badge = chip.querySelector<HTMLElement>('[data-phone-topic-avatar]')!.getBoundingClientRect()
-  expect([badge.width, badge.height, badge.y + badge.height / 2 - headY]).toEqual([24, 24, 26])
-  for (const [element, x] of [[back, 8], [create.element(), 252], [more, 296]] as const) {
-    const box = element.getBoundingClientRect()
-    expect([box.x, box.y - headY, box.width, box.height]).toEqual([x, 4, 44, 44])
-    expect(box.y + box.height / 2 - headY).toBe(26)
-    const face = getComputedStyle(element, '::before')
-    expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
-    const glyph = element.querySelector('svg')!.getBoundingClientRect()
-    expect([glyph.width, glyph.height]).toEqual([20, 20])
-    expect(element.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
+  const top = header.getBoundingClientRect().y
+  const name = header.querySelector<HTMLElement>('.gg-phone-topic-head-name > .truncate')!, source = header.querySelector<HTMLElement>('[data-phone-header-source]')!
+  expect([name.textContent, source.textContent]).toEqual(['安卓体验', '设计组'])
+  const look = (element: HTMLElement) => { const style = getComputedStyle(element); return [style.fontSize, style.lineHeight, style.fontWeight] }
+  expect([look(name), look(source)]).toEqual([['13px', '17px', '600'], ['10.5px', '13px', '400']])
+  expect([name.getBoundingClientRect().y - top, source.getBoundingClientRect().y - top, source.getBoundingClientRect().x]).toEqual([11, 29, 16])
+  const face = source.firstElementChild!.getBoundingClientRect()
+  expect([face.width, face.height]).toEqual([12, 12])
+  const [more, close, ...others] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
+  expect(others).toEqual([])
+  for (const [key, x, faceLeft] of [[more, 260, '10px'], [close, 304, '4px']] as const) {
+    const box = key.getBoundingClientRect(), drawn = getComputedStyle(key, '::before')
+    expect([box.x, box.y - top, box.width, box.height]).toEqual([x, 1, 44, 44])
+    expect([drawn.width, drawn.height, drawn.top, drawn.left]).toEqual(['30px', '30px', '9px', faceLeft])
+    expect(key.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
   }
-  await captureLaneB('U20-U21-topic-header')
-  await create.click()
+  await page.elementLocator(more).click()
+  await page.getByRole('menuitem', { name: '新建智能体', exact: true }).click()
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent('设计组')
   expect(f18.create).not.toHaveBeenCalled()
 })
 
-it.each([
-  ['验收：消息菜单', false],
-  ['验收：长按这条消息看菜单。', true],
-] as const)('Lane B U20: expands the topic capsule without hiding adjacent controls (%s)', async (title, truncated) => {
-  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, laneBViewport, title)
+it('owner 12-19: a long topic name and a long group name end before the keys', async () => {
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false,
+    chat({ id: 'group', kind: 'group', name: '华东大区春季渠道运营与供应链协同总群（含仓配与客服）' }), laneBViewport, '关于三季度华东仓冷链运力调度异常复盘与备选承运商确认')
   const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
-  const chip = header.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
-  const label = chip.querySelector<HTMLElement>('.truncate')!
-  const box = chip.getBoundingClientRect()
-  const [back, create, more] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
-  expect(box.width).toBeGreaterThan(118)
-  if (truncated) expect(box.width).toBe(188)
-  else expect(box.width).toBeLessThan(188)
-  expect(box.height).toBe(36)
-  expect(label.scrollWidth > label.clientWidth).toBe(truncated)
-  expect(back.getBoundingClientRect().right).toBeLessThanOrEqual(box.left)
-  expect(box.right).toBeLessThanOrEqual(create.getBoundingClientRect().left)
-  expect([create.getBoundingClientRect().left, more.getBoundingClientRect().left]).toEqual([252, 296])
-  if (truncated) await captureLaneB('U20-long-topic-header')
+  const keys = header.querySelector('.gg-phone-topic-actions')!.getBoundingClientRect()
+  for (const line of header.querySelectorAll<HTMLElement>('[data-phone-topic-title] .truncate')) {
+    expect(line.scrollWidth, line.textContent!).toBeGreaterThan(line.clientWidth)
+    expect(line.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
+  }
+  expect(header.querySelector('[data-chevron]')!.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
+  expect(header.offsetHeight).toBe(47)
 })
 
 it('Lane B U21: does not create in a topic without an active group source', async () => {
-  await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
-  await expect.element(page.getByRole('button', { name: '新建智能体', exact: true })).not.toBeInTheDocument()
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
+  await page.elementLocator(host.querySelector('[data-phone-topic-header] .gg-icon-btn')!).click()
+  await expect.element(page.getByTestId(ids.chatHeaderSearchButton)).toBeVisible()
+  expect(page.getByRole('menuitem', { name: '新建智能体', exact: true }).query()).toBeNull()
 })
 
 it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', async () => {
@@ -695,11 +696,66 @@ it('Lane B F26: an empty phone topic shows its attributed source without adding 
   topicOriginFixture.enabled = true
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
   const origin = page.getByTestId('phone-topic-origin')
-  await expect.element(origin).toHaveTextContent('原消息 · 来源作者')
-  await expect.element(origin).toHaveTextContent('来源原文')
+  // One grey line, "sender：text", 28 high; the whole line is the button back to the original message.
+  await expect.element(origin).toHaveTextContent('来源作者：来源原文')
+  expect(origin.element().getBoundingClientRect().height).toBe(28)
+  const open = origin.element().querySelector('button')!
+  expect(open.title).toBe('跳到原消息')
+  expect(getComputedStyle(open.querySelector('.gg-one-line-quote-text')!).whiteSpace).toBe('nowrap')
   expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
-  expect(origin.element().querySelector('button')).toBeNull()
   await captureLaneB('F26-source')
+})
+
+it('a phone topic with replies draws its original message as the first item of the list, scrolling with it', async () => {
+  topicOriginFixture.enabled = true
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
+  const flow = host.querySelector('[data-message-list-flow]')!
+  // It is a row of the list, not a card pinned over it: before the first message, inside the same scroller.
+  expect(origin.parentElement).toBe(flow)
+  expect(origin.compareDocumentPosition(flow.querySelector('[data-msg-id="text-0"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // In the message flow, in normal flow: the list's own scrolling carries it away; nothing holds it on screen.
+  expect(flow.parentElement!.getAttribute('data-testid')).toBe(ids.chatMessageList)
+  expect(getComputedStyle(origin).position).toBe('static')
+  await captureLaneB('topic-origin-in-list')
+})
+
+// The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
+// settled. It is the topic's first item: a reader at the very start of the topic is shown it coming in above them.
+async function lateTopicOrigin(top: number) {
+  topicOriginFixture.enabled = true
+  let arrive!: () => void
+  topicOriginFixture.arrives = new Promise(resolve => { arrive = resolve })
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 150 })
+  const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
+  // Short enough a page that the topic scrolls, and the reader is further from its end than the list's 80 px of "at the
+  // end", where it follows new content down.
+  expect(scroller.scrollHeight - scroller.clientHeight - top).toBeGreaterThan(80)
+  // The list settles its landing over a few frames: place the reader once it holds.
+  await until(`the reader is ${top} px into the topic`, () => {
+    if (scroller.scrollTop !== top) scroller.scrollTop = top
+    return scroller.scrollTop === top
+  })
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(scroller.scrollTop).toBe(top)
+  const reading = host.querySelector<HTMLElement>('[data-msg-id="text-5"]')!
+  const before = reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  arrive()
+  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+  await new Promise(requestAnimationFrame)
+  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
+  expect(origin.getBoundingClientRect().height).toBeGreaterThan(0)
+  return { scroller, origin, moved: reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - before }
+}
+
+it('a phone topic\'s original message arriving late shows above a reader at the start of the topic', async () => {
+  const { scroller, origin } = await lateTopicOrigin(0)
+  expect(scroller.scrollTop).toBe(0)
+  const view = scroller.getBoundingClientRect(), card = origin.getBoundingClientRect()
+  expect(card.top).toBeGreaterThanOrEqual(view.top)
+  expect(card.top).toBeLessThan(view.bottom)
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
@@ -775,7 +831,11 @@ it('Lane B F32: selects several recipients and opens the real forwarding confirm
   const picker = sheet.element().querySelector('.gg-phone-forward-picker')!
   expect(picker).not.toBeNull()
   expect(picker.querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
-  expect(picker.querySelector('.gg-phone-forward-search > .gg-icon-btn')).not.toBeNull()
+  const field = picker.querySelector<HTMLElement>('[data-slot="search-field"]')!
+  const fieldBox = field.getBoundingClientRect()
+  const pickerBox = picker.getBoundingClientRect()
+  expect(pickerBox.right - fieldBox.right).toBeCloseTo(fieldBox.left - pickerBox.left, 0)
+  expect(field.querySelector('button')).toBeNull()
   await expect.element(sheet.getByRole('option', { name: /转发的样例话题/ })).toBeVisible()
   const topicRow = sheet.element().querySelector('[data-pick-row="target-topic"]')!
   expect(topicRow.querySelector('.gg-list-row-subtitle')?.textContent).toBe('设计组')

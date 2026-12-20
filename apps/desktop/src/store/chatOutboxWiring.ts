@@ -254,7 +254,7 @@ function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArg
     return { item_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId, ...send }
   }
   return { source_message_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId,
-    to_user_ids: record.payload.toUserIds ?? [], ...send }
+    to_user_ids: record.payload.toUserIds ?? undefined, ...send }
 }
 
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
@@ -654,7 +654,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       const record = outboxRecordForMessage({ id, chat_id: input.sourceChatId, sender_user_id: senderUserId,
         content: input.name || i18n.t('history.createTopic', { ns: 'messaging' }), content_type: 'system' } as MessageItem,
         { kind: 'topic', input: { ...input, topicId: id } })
-      record.dependsOn = input.sourceMessageId
+      record.dependsOn = input.sourceMessageId ?? undefined
       topicResults.set(id, undefined)
       try {
         await outbox.enqueue(record)

@@ -56,6 +56,8 @@ export type ServerSshInstallFailureReason =
   | 'diskFull'
   | 'noPermission'
   | 'noExec'
+  /** 下载站给的 server 包连的是另一个后端(自建后端的桌面没有指到自己的 server 包);重试不会变。 */
+  | 'otherBackend'
   | 'desktopDownloadFailed'
   | 'uploadFailed'
   | 'installFailed'

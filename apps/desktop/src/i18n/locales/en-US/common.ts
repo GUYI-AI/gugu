@@ -39,7 +39,8 @@ export default {
       "provision_incomplete": "Setup did not finish. Try again.",
       "wake_incomplete": "Preparation did not finish. Try again later.",
       "sleep_incomplete": "The operation did not finish. Try again later.",
-      "close_incomplete": "Closing did not finish. Try again."
+      "close_incomplete": "Closing did not finish. Try again.",
+      "computer_lost": "The cloud provider reclaimed your Gugu, and its data cannot be recovered."
     }
   },
   "machineNotice": {

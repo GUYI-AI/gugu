@@ -37,10 +37,11 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import { PhoneLayer } from '@/mobile/PhoneLayer'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
-import { useAppActive, useReportChatOnScreen } from '@/lib/onScreenChat'
+import { useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
-import { ChatAreaPanel } from '../components/ChatAreaPanel'
+import { ActiveChatArea } from '../components/ActiveChatArea'
+import { PhoneChatLayers } from '../mobile/chat/PhoneChatLayers'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -73,12 +74,14 @@ import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
+import { AppGivenSlotHost } from '../components/appBundle/AppGivenSlotHost'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
 import { machineShellIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
@@ -130,12 +133,6 @@ interface MainLayoutProps {
 const ignoreShellCommit = () => {}
 
 // ── InnerLayout ────────────────────────────────────────────────────────────────
-
-/** The chat page counts as hidden while the window is not in front: only this reads window activity, not the shell. */
-function ActiveChatArea({ hidden, ...props }: ComponentProps<typeof ChatAreaPanel>) {
-  const active = useAppActive()
-  return <ChatAreaPanel {...props} hidden={hidden || !active} />
-}
 
 type TranslateShell = TFunction<'main'>
 type ShellToast = ReturnType<typeof useToast>['toast']
@@ -359,8 +356,10 @@ function useShellLinkRoutes({
 
 function useShellNotificationsAndGroupCreation({
   mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry,
-  readChats, t,
+  readChats, t, selectTab,
 }: {
+  /** Shows a top-level tab on its root page. */
+  selectTab: (tab: SidebarTab) => void
   mobile: boolean
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
@@ -384,8 +383,15 @@ function useShellNotificationsAndGroupCreation({
     window.addEventListener(UI_EVENTS.notificationClicked, handler)
     return () => window.removeEventListener(UI_EVENTS.notificationClicked, handler)
   }, [openNotification])
+  // Android's message card holding several conversations opens the unread list: the chat list, only its unread rows.
+  const openUnreadList = useCallback(() => {
+    selectTab('chats')
+    showOnlyUnreadChats()
+  }, [selectTab])
+  const openUnreadListRef = useRef(openUnreadList)
+  openUnreadListRef.current = openUnreadList
   // Keep the first native listener alive: the plugin delivers the retained cold-start tap only once.
-  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId }) => openNotificationRef.current(chatId)), [])
+  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId, unread }) => unread ? openUnreadListRef.current() : openNotificationRef.current(chatId)), [])
 
 
   // On phones the visible group handles the creation event in its own sheet.
@@ -849,7 +855,7 @@ function renderPagerPages(view: ShellView) {
 function renderShellChatPage({
   chatsAreBlocks, phoneChatPage, mobile, phoneChatShown, showCreateSurface, phoneLayerOpen,
   screenTab, shellTab, activeChatId, leavePhoneChat, shownChatId, chatOpenNonce,
-  handleOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
+  handleOpenProfileChat, slotOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
 }: ShellView) {
   return (
     !chatsAreBlocks && <PhoneChatPage ref={phoneChatPage} mobile={mobile}
@@ -859,10 +865,14 @@ function renderShellChatPage({
       enabled={mobile && !phoneLayerOpen && !showCreateSurface && !shellTab.peekChat()}
       place={activeChatId} onBack={leavePhoneChat}>
       <div className="flex min-h-0 min-w-0 flex-[1_1_auto]" style={showCreateSurface ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
-        <ActiveChatArea imPage chatId={activeChatId} navigationTarget
-          hidden={showCreateSurface || shownChatId !== activeChatId} mobile={mobile} openNonce={chatOpenNonce}
-          onBack={mobile ? pressBack : undefined} onOpenUserChat={handleOpenProfileChat}
-          onOpenSessionpageAgentFile={!mobile && sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />
+        {mobile
+          ? <PhoneChatLayers imPage chatId={activeChatId} onScreen={shownChatId !== null && !phoneLayerOpen}
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onBack={pressBack} onOpenUserChat={slotOpenProfileChat} />
+          : <ActiveChatArea imPage chatId={activeChatId} navigationTarget
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onOpenUserChat={handleOpenProfileChat}
+            onOpenSessionpageAgentFile={sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />}
       </div>
     </PhoneChatPage>
   )
@@ -1449,7 +1459,7 @@ function InnerLayout({
     }
   }, [mobile, activeTab])
 
-  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t })
+  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t, selectTab })
   useEffect(() => bindShellAppEvents({
     activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
     readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId: () => user.id,
@@ -1534,6 +1544,8 @@ export function MainLayout({
         {/* gugu-dev#181 会话页侧栏「对话」那一格(lib/shellSlots.ts 的 chat-list)和两枚页签上的未读数。
             在 InnerLayout 外面:切 tab 时 InnerLayout 整个重画,这张表不跟着重画。 */}
         {!mobile && platform.capabilities.sessionHost && <ChatListSlotHost />}
+        {/* An App's 「谁可以使用」, drawn into the slot its page leaves, wherever that page is (lib/shellSlots.ts app-given:). */}
+        <AppGivenSlotHost />
       </DevicesProvider>
     </ContactsProvider>
     </ShellTabContext.Provider>

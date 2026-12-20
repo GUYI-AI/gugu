@@ -108,6 +108,7 @@ import { usePhoneComposer } from './use-phone-composer';
 import { usePhoneCardMotion } from './use-phone-card-motion';
 import './phone-composer.css';
 
+import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
 import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
 import './phone-chat-draft.css';
 import { PhoneEditorKey } from './phone-editor-key';
@@ -330,6 +331,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const queue = useComposerQueueEditing(props, editorRef, queuedPrompts);
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
+  const waitingForVoice = props.voice?.pending && !props.voice.recording;
   const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit, hasAttachmentExtra: !!props.attachmentExtra,
     phoneActions, phoneSubmitting, phoneCommittedText: phoneEditor.hasText, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
@@ -368,7 +370,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   return {
     mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
-    canSubmit, showStop, showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
+    canSubmit, showStop, showPhoneAttach: !waitingForVoice && showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
   };
 }
@@ -710,7 +712,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
   } = props;
   const {
     canSubmit, disabled, isWorking, inlineImages, receiveEditor, receiveInput,
-    handlePastedText, handleSubmit,
+    handlePastedText, handleSubmit, phoneCapsule, rootRef,
   } = state;
   const { queueEdit } = state.queue;
   const { viewInlineImage, removeInlineImages } = state.files;
@@ -729,6 +731,8 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       hostDropTypes={onDataDropped ? dataDropTypes : undefined}
       onSubmit={shouldHandleSubmitAttempt ? handleSubmit : undefined}
       onMentionInsert={onMentionInsert}
+      // On a phone the menus sit right over the composer, as wide as it, never under the keyboard or its own row.
+      menuAnchorRef={phoneCapsule ? rootRef : undefined}
       mentionProvider={mentionProvider}
       renderMentionIcon={renderMentionIcon}
       queryMentions={queryMentions}
@@ -1124,6 +1128,12 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   const { showStop } = state;
   if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
   if (!showSubmitButton) return null;
+  if (props.voice?.pending && !props.voice.recording) return (
+    <Button variant="primary" size="base" icon className={cx(styles.sendButtonRound, styles.sendButtonInk)}
+      data-composer-action="send" data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
+      <LoadingIndicator size="inline" />
+    </Button>
+  );
   return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions ? PhoneChatArrowUp : ArrowUp);
 }
 
@@ -1149,8 +1159,6 @@ function renderComposerStopAction(props: ChatComposerProps, state: ComposerInter
       tone="destructive"
       size="base"
       icon
-      // ❌ 停止键不套 sendButtonInk:停止是 destructive,红色是它在说
-      //    "这会中断正在跑的东西",不该被换成与正文同色的墨点。
       className={styles.sendButtonRound}
       data-composer-action="stop"
       data-phone-send={phoneCapsule || undefined}
@@ -1182,6 +1190,7 @@ function renderComposerSendAction(state: ComposerInteraction, translate: Transla
       size="base"
       icon
       className={cx(styles.sendButtonRound, styles.sendButtonInk)}
+      data-composer-action="send"
       data-phone-send={phoneCapsule || undefined}
       onPointerDown={mobile ? (event) => event.preventDefault() : undefined}
       onClick={() => handleSubmit(editorRef.current?.getText() ?? '')}

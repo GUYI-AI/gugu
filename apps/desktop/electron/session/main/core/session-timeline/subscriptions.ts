@@ -11,7 +11,7 @@ import {
   sessionChangedChannel,
   sessionLifeViewChannel,
 } from '@shared/core/sessions/sessionEvents';
-import { readSessionRow, recordReadable } from './session-rows';
+import { opensOnJournal, readSessionRow, recordReadable } from './session-rows';
 import { stopRecordWait, waitForRecord } from './record-arrival';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { acquireForReader, entries, evict, fail, onRecordSourceFailed, release, standInOutdated, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
@@ -67,7 +67,7 @@ export async function subscribe(
   input: SessionpageSessionSubscribeRequest,
   emit: (event: SessionpageSessionEvent) => void,
   status?: (event: import('@gugu/session-core/session-record/contract').SessionpageRecordStatusEvent) => void
-): Promise<SessionTimelineResult<{ subscriptionId: string }>> {
+): Promise<SessionTimelineResult<{ subscriptionId: string; current: boolean }>> {
   const subscriptionId = input.subscriptionId?.trim();
   if (!subscriptionId) return fail('invalid_subscription', 'subscriptionId 是必填的');
 
@@ -188,7 +188,7 @@ export async function subscribe(
   };
   const standInMoved = (entry: TimelineEntry) => {
     const row = entry.standIn ? readSessionRow(input.conversationId) : null;
-    return !!row && standInOutdated(entry, row);
+    return !!row && (opensOnJournal(row) || standInOutdated(entry, row));
   };
   stopFollow = tapMainEvents((channel, data) => {
     if (!attached) return;
@@ -202,10 +202,12 @@ export async function subscribe(
     if (channel !== sessionChangedChannel.name) return;
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
+    // Its timeline was closed under it (`closeEntry`): the next one is opened.
+    if (attached.entry.disposed) return follow();
     const next = changes?.providerSessionId;
-    const moved = changes?.nativeRecordPath === true || (attached.entry.standIn
-      ? recordReadable(input.conversationId)
-      : next !== undefined && next !== attached.entry.providerSessionId);
+    const { standIn, row } = attached.entry;
+    const moved = standIn ? changes?.nativeRecordPath === true || recordReadable(input.conversationId)
+      : !!row && (changes?.nativeRecordPath === true || (next !== undefined && next !== row.providerSessionId));
     if (moved) follow();
   });
 
@@ -218,7 +220,11 @@ export async function subscribe(
   }
   // A life change between reading the stand-in and attaching it found nothing attached to follow: read it once now.
   if (attached && standInMoved(attached.entry)) follow();
-  return { ok: true, value: { subscriptionId } };
+  // A reset can still be reading its snapshot when the subscription is acknowledged. Only a matching
+  // cursor tells the reader it can display the copy it brought without waiting for the first push.
+  const head = attached?.entry.timeline.getCursor();
+  const current = !!head && input.cursor?.epoch === head.epoch && input.cursor.seq === head.seq;
+  return { ok: true, value: { subscriptionId, current } };
 }
 
 export function unsubscribe(subscriptionId: string): void {

@@ -101,21 +101,23 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
 afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.efforts=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
-// Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 300 wide,
-// its bottom 6 px above that control.
-async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
+// Topics and agents open the room's bottom drawer (PhoneRoomMenu), the shared menu: as wide as the page and flush
+// with its bottom, whichever control opened it.
+async function expectRoomDrawer(trigger: 'phone-room-topics' | 'phone-room-agents') {
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
  // Before the starting style is removed, Chromium can report no animations but still scale the card to .96.
  await waitForEntranceSettled(panel)
  expect(panel.getAttribute('role')).toBe('menu')
- expect(panel.getBoundingClientRect().width).toBe(300)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
+ expect(button.getAttribute('aria-expanded')).toBe('true')
+ const box=panel.getBoundingClientRect()
+ expect([box.left,box.right]).toEqual([0,window.innerWidth])
+ expect(box.bottom).toBeCloseTo(window.innerHeight,0)
 }
 it('a group-entered task lists the same resident sessions and preserves the group entry when switching',async()=>{
  await mount('room-task','chat:room');await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toHaveTextContent('群里的验收任务')
- await expectAnchoredCard('phone-room-agents')
+ await expectRoomDrawer('phone-room-agents')
  expect(document.querySelectorAll('[data-testid="phone-sidebar-agent"]')).toHaveLength(1)
  const opened: unknown[]=[];const capture=(event:Event)=>opened.push((event as CustomEvent).detail);window.addEventListener(APP_SHOW_SESSION_EVENT,capture)
  try { await page.getByTestId('phone-sidebar-agent').click();expect(opened).toEqual([expect.objectContaining({innerSidebarEntry:'chat:room',session:expect.objectContaining({conversationId:'room-task'})})]) } finally {window.removeEventListener(APP_SHOW_SESSION_EVENT,capture)}
@@ -125,7 +127,7 @@ it('a standalone Agent has a Topics entry and lists only its children',async()=>
  expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toHaveTextContent('排版子智能体');expect(document.querySelectorAll('[data-testid="phone-sidebar-agent"]')).toHaveLength(1)
 })
-it('an existing room task opens the Topics card above its control and dispatches the actual topic id',async()=>{
+it('an existing room task opens the Topics drawer and dispatches the actual topic id',async()=>{
  const topic:TopicSummary={chat_id:'long-room-topic',name:'这是一个必须在菜单里完整显示而不是铺到输入框菜单栏里的话题名称',source_message_id:'topic-anchor',creator_user_id:'owner',last_message_at:null,message_count:3,participant_count:2,is_participant:true}
  actions.topics=[topic]
  await mount('room-task','chat:room',true,390,'dark',[chat({id:topic.chat_id,kind:'topic',source_chat_id:'room',name:topic.name,is_pinned:true})])
@@ -145,13 +147,15 @@ it('an existing room task opens the Topics card above its control and dispatches
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(document.querySelector(`[data-testid="phone-room-controls-sheet"] [data-topic-id="${topic.chat_id}"]`)?.textContent).toContain(topic.name)
  },{timeout:10000})
- await expectAnchoredCard('phone-room-topics')
+ await expectRoomDrawer('phone-room-topics')
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
- // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button.
+ // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button: the only
+ // buttons are the shared sheet header's grip and Close.
  const row=panel.querySelector<HTMLElement>(`[data-topic-id="${topic.chat_id}"]`)!
  expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right)
  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(48)
- expect(panel.querySelector('input, button')).toBeNull()
+ expect(panel.querySelector('input')).toBeNull()
+ expect([...panel.querySelectorAll('button')].map(button=>button.getAttribute('aria-label'))).toEqual(['关闭面板', '关闭'])
  const opened: LinkNavigation['target'][]=[]
  const capture=(event:Event)=>{
   event.preventDefault()
@@ -209,7 +213,7 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
   expect([style.paddingLeft,style.paddingRight]).toEqual(['0px','0px'])
   const gap = (items.getBoundingClientRect().width - buttons.length * 44) / (buttons.length + 1)
   expect(box.left - items.getBoundingClientRect().left).toBeCloseTo(gap * (index + 1) + index * 44, 1)
-  expect([box.width,box.height]).toEqual([44,40])
+  expect([box.width,box.height]).toEqual([44,32])
   const icon=icons[0]!.getBoundingClientRect()
   expect(icon.left + icon.width / 2).toBeCloseTo(box.left + box.width / 2, 1)
  }
@@ -269,7 +273,7 @@ it.each(['room-task', 'solo'])('%s: the shared row stays visible below the draft
  expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
  editor.focus()
  expect(row.hidden).toBe(false)
- expect(row.getBoundingClientRect().height).toBe(40)
+ expect(row.getBoundingClientRect().height).toBe(32)
  expect(input.getBoundingClientRect().top).toBe(top)
  editor.blur()
  await until('existing controls return',()=>!row.hasAttribute('hidden'))

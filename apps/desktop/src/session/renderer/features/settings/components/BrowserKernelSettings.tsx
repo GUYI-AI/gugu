@@ -3,7 +3,6 @@ import { SettingsRow, SettingsNote } from '@/components/settings/SettingsPrimiti
 import { Button } from '@renderer/lib/ui/button';
 import { Popover as PopoverParts } from '@/components/ui/Popover';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@renderer/lib/ui/popover';
-import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { BrowserKernelAction, BrowserKernelStatus } from '@shared/browser-kernel';
 
@@ -15,7 +14,7 @@ const KERNEL_ERRORS = {
   failed: 'browserSettings.kernelInstallFailed',
 } as const;
 
-export function browserKernelSize(bytes: number): string {
+function browserKernelSize(bytes: number): string {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(bytes / 1_000_000)} MB`;
 }
 
@@ -37,39 +36,25 @@ export function BrowserKernelSettings({ status, action, openComputerUse, onError
   const { translate } = useSessionMessages();
   const [consent, setConsent] = useState(false);
   const [saving, setSaving] = useState(false);
-  // A computer Chrome for Testing has no build for never shows the choice.
-  if (status.provider === 'ready' && !status.supported && !status.installation && !status.needsRepair) return null;
+  if (status.provider === 'ready' && !status.supported && !status.installation && !status.needsRepair) {
+    return <SettingsNote tone="danger">{translate('browserSettings.kernelUnsupported')}</SettingsNote>;
+  }
   const pending = status.phase !== 'idle';
   const perform = (value: BrowserKernelAction) => {
     setConsent(false);
     setSaving(true);
     void action(value).catch(onError).finally(() => setSaving(false));
   };
-  const standalone = <ToggleGroupItem value="standalone" disabled={saving || pending || status.needsRepair}>
-    {translate('browserSettings.kernelStandalone')}
-  </ToggleGroupItem>;
-
   return <>
-    <SettingsRow title={translate('browserSettings.kernel')} control={
-      <Popover open={consent} onOpenChange={open => setConsent(open && !pending && !status.installation)}>
-        <ToggleGroup value={[status.selected]} size="sm" spacing={1}
-          aria-label={translate('browserSettings.kernel')} className="border-0 bg-background-secondary p-1"
-          onValueChange={([value]) => {
-            if (value === 'builtin') perform('builtin');
-            else if (value === 'standalone') {
-              if (status.installation) perform({ type: 'use-installed', version: status.installation.version });
-              else setConsent(true);
-            }
-          }}>
-          <ToggleGroupItem value="builtin" disabled={saving || status.phase === 'cancelling'}>
-            {translate('browserSettings.kernelBuiltin')}
-          </ToggleGroupItem>
-          {status.installation ? standalone : <PopoverTrigger render={standalone} />}
-        </ToggleGroup>
+    {!pending && !status.installation && !status.needsRepair && <SettingsRow title={translate('browserSettings.kernelStandaloneRow')} control={
+      <Popover open={consent} onOpenChange={setConsent}>
+        <PopoverTrigger render={<Button size="sm" disabled={saving} />}>
+          {translate('browserSettings.kernelStandalone')}
+        </PopoverTrigger>
         <KernelQuestion status={status} saving={saving} dismiss={() => setConsent(false)}
-          download={() => { if (status.asset) perform({ type: 'download-and-switch', pin: status.asset.pin }); }} openComputerUse={() => { setConsent(false); openComputerUse(); }} />
+          download={() => { if (status.asset) perform({ type: 'download', pin: status.asset.pin }); }} openComputerUse={() => { setConsent(false); openComputerUse(); }} />
       </Popover>
-    } />
+    } />}
     {(pending || status.installation || status.error) && <StandaloneRow status={status} saving={saving} perform={perform} />}
     {status.error && status.installation && <SettingsNote tone="danger">{translate(KERNEL_ERRORS[status.error])}</SettingsNote>}
   </>;
@@ -90,7 +75,7 @@ function KernelQuestion({ status, saving, dismiss, download, openComputerUse }: 
     <div className="mt-1 flex justify-end gap-2">
       <Button variant="outline" size="sm" onClick={dismiss}>{translate('browserSettings.kernelLater')}</Button>
       {ready
-        ? <Button size="sm" disabled={saving} onClick={download}>{translate('browserSettings.kernelDownloadAndSwitch')}</Button>
+        ? <Button size="sm" disabled={saving} onClick={download}>{translate('browserSettings.kernelDownload')}</Button>
         : <Button size="sm" onClick={openComputerUse}>{translate('browserSettings.kernelOpenComputerUse')}</Button>}
     </div>
   </PopoverContent>;

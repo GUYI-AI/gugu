@@ -2447,8 +2447,7 @@ export class SessionCell {
   }
 
   private createSubmittedPromptMessage(prompt: QueuedPrompt, messageId: string, steered: boolean): SubmittedPromptMessage {
-    // Waiting behind an earlier turn is not this turn's time: its clock starts when that one ended.
-    const sentAt = prompt.sentAt === undefined ? undefined : Math.max(prompt.sentAt, this.transcript.history.at(-1)?.endedAt ?? 0);
+    const { sentAt } = prompt;
     return {
       kind: 'message',
       role: 'user',

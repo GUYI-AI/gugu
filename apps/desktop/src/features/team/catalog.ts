@@ -228,7 +228,7 @@ const zh = {
   inviteStorageUnavailable: '无法读写邀请记录，请恢复后重试。',
   copyInvitationCompact: '复制链接',
   memberMustConfirmEmail: '由该成员在当前团队账号中确认，新邮箱验证后才生效。', confirmEmail: '确认换邮箱', confirmEmailHint: '管理员发起了换邮箱，请验证新邮箱 {{email}}。', confirmEmailDone: '邮箱已更新，请使用新邮箱重新登录。',
-  acceptInvitation: '加入团队', invitationHint: '验证受邀邮箱后加入{{team}}', invitationInvalid: '邀请无效或已过期，请联系管理员。',
+  acceptInvitation: '加入团队', invitationHint: '验证受邀邮箱后加入{{team}}', invitationInvalid: '邀请无效或已过期，请联系管理员。', teamUnavailable: '这个咕咕服务没有团队功能。',
   invitationSwitchHint: '当前账号已登录。切换账号后，请重新打开邀请链接，验证受邀邮箱后加入。',
   finishCurrentLogin: '团队邀请已收到。请先完成或取消当前登录。',
   sendVerification: '发送验证', emailVerificationSent: '验证已发送至新邮箱，验证完成后生效。',
@@ -243,6 +243,7 @@ const zh = {
   capBulkHint: '对已选 {{count}} 位成员设置相同月上限。', capInvalid: '请输入不小于 0 的积分上限', capSaved: '成员上限已更新。',
   forbidden: '此操作仅管理员可用。', unavailable: '团队服务暂时不可用，请稍后重试。', invalidResponse: '团队数据未能读取，请重试。',
   invalidCode: '验证码不正确，请重新输入。', expiredVerification: '验证已过期，请重新发送验证码。', rateLimited: '操作太频繁，请稍后重试。',
+  noTeamMembership: '这个邮箱尚未加入任何团队。你可以创建团队，或请团队管理员邀请你加入。',
   memberDisabled: '团队账号已停用，请联系管理员。', signInRequired: '请重新登录团队账号。', regionMismatch: '请在所属区域登录团队账号。',
   conflict: '数据已更新，请刷新后重试。', duplicate: '相同操作的内容已改变，请重新确认。', notFound: '没有找到该记录。',
   
@@ -486,7 +487,7 @@ const en: Record<keyof typeof zh, string> = {
   inviteStorageUnavailable: 'Invitation records are unavailable. Restore access and try again.',
   copyInvitationCompact: 'Copy link',
   memberMustConfirmEmail: 'The member must confirm from their current team account and verify the new email.', confirmEmail: 'Confirm email change', confirmEmailHint: 'An administrator requested a change. Verify the new email {{email}}.', confirmEmailDone: 'Email updated. Sign in again using the new email.',
-  acceptInvitation: 'Join team', invitationHint: 'Verify the invited email to join {{team}}', invitationInvalid: 'This invitation is invalid or expired. Contact an administrator.',
+  acceptInvitation: 'Join team', invitationHint: 'Verify the invited email to join {{team}}', invitationInvalid: 'This invitation is invalid or expired. Contact an administrator.', teamUnavailable: 'This Gugu service has no team features.',
   invitationSwitchHint: 'An account is signed in. After switching accounts, reopen the invitation link and verify the invited email.',
   finishCurrentLogin: 'Team invitation received. Finish or cancel the current sign-in first.',
   sendVerification: 'Send verification', emailVerificationSent: 'Verification sent to the new email. The change takes effect after verification.',
@@ -501,6 +502,7 @@ const en: Record<keyof typeof zh, string> = {
   capBulkHint: 'Set the same monthly cap for {{count}} selected members.', capInvalid: 'Enter a credit cap of zero or more', capSaved: 'Member caps updated.',
   forbidden: 'Only administrators can do this.', unavailable: 'Team service is temporarily unavailable. Try again later.', invalidResponse: 'Could not read team data. Retry.',
   invalidCode: 'Incorrect verification code. Try again.', expiredVerification: 'Verification expired. Request a new code.', rateLimited: 'Too many attempts. Try again later.',
+  noTeamMembership: 'This email isn’t part of any team. You can create a team or ask a team administrator for an invitation.',
   memberDisabled: 'This team account is disabled. Contact an administrator.', signInRequired: 'Sign in to the team again.', regionMismatch: 'Use the sign-in for your team’s region.',
   conflict: 'The data changed. Refresh and try again.', duplicate: 'The operation changed. Review it again.', notFound: 'Record not found.',
   

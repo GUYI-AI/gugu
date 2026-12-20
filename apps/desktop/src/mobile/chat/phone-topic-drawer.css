@@ -1,0 +1,204 @@
+/* @@@phone-topic-drawer - a topic over the conversation it came from (PhoneChatLayers.tsx); its colours, type sizes and
+   times are with the phone's other drawers in tokens.css @@@phone-drawer. */
+.gg-phone-chat-stack {
+  --phone-topic-behind-scale: .925;
+  --phone-topic-behind-radius: 16px;
+  /* Its head goes down with the status bar it stood under: what shows above the drawer is plain page. */
+  --phone-topic-behind-drop: max(env(safe-area-inset-top), 12px);
+  /* How much of it shows above the drawer. */
+  --phone-topic-peek: 10px;
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.gg-phone-chat-stack[data-topic] { background: var(--phone-topic-stage); }
+/* @@@moved-not-redrawn - everything that changes while the drawer moves is a box moved, scaled or faded, which the browser does
+   without the page. A colour, a corner or a rim that changes by itself is drawn again by the main thread at every step.
+   The status bar is the shell's, above this page: the stage's colour comes in over the shell's own. */
+[data-phone-shell]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: env(safe-area-inset-top);
+  background: var(--phone-topic-stage);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--phone-topic-slide);
+}
+[data-phone-shell][data-phone-topic-stage]::before { opacity: 1; }
+
+.gg-phone-topic-behind, .gg-phone-topic-behind-page {
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.gg-phone-topic-behind {
+  position: relative;
+  transform-origin: top center;
+  transition: scale var(--phone-topic-slide);
+}
+.gg-phone-topic-behind-page { transition: translate var(--phone-topic-slide); }
+/* 1px more than the box: its rim is around it. */
+.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind { overflow: clip; overflow-clip-margin: 1px; background: var(--bg); }
+/* Its composer has the page's own bottom edge under it, not the keyboard's (@@@behind-the-keyboard). */
+.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { --phone-keyboard-inset: 0px; }
+.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind { scale: var(--phone-topic-behind-scale); }
+.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { translate: 0 var(--phone-topic-behind-drop); }
+/* @@@fixed-origin - what it has fixed to the screen (its details page, RightPanel) is fixed to the box that is drawn back, and
+   starts where that does. Said to that page alone: a variable on the box would have the whole conversation styled again. */
+.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind [data-phone-side-page] { inset-block-start: 0 !important; }
+/* Its two round corners, grown from the corner itself (@@@moved-not-redrawn): each is the curve with its rim, and the stage
+   over the page outside it. 1px more than the page, as the rim is. */
+.gg-phone-topic-behind-corner {
+  position: absolute;
+  inset: -1px auto auto -1px;
+  inline-size: calc(var(--phone-topic-behind-radius) + 1px);
+  block-size: calc(var(--phone-topic-behind-radius) + 1px);
+  overflow: clip;
+  transform-origin: 1px 1px;
+  scale: 0;
+  pointer-events: none;
+  transition: scale var(--phone-topic-slide);
+}
+.gg-phone-topic-behind-corner::before {
+  content: '';
+  position: absolute;
+  inset: 1px -2px -2px 1px;
+  border-top-left-radius: var(--phone-topic-behind-radius);
+  box-shadow: 0 0 0 .75px var(--phone-topic-behind-rim), inset 0 1px 0 var(--phone-topic-behind-rim), 0 0 0 var(--phone-topic-behind-radius) var(--phone-topic-stage);
+}
+.gg-phone-topic-behind-corner + .gg-phone-topic-behind-corner { inset: -1px -1px auto auto; transform-origin: calc(100% - 1px) 1px; }
+.gg-phone-topic-behind-corner + .gg-phone-topic-behind-corner::before { inset: 1px 1px -2px -2px; border-top-left-radius: 0; border-top-right-radius: var(--phone-topic-behind-radius); }
+.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-corner { scale: 1; }
+.gg-phone-topic-behind-shade {
+  position: absolute;
+  inset: 0;
+  box-shadow: 0 0 0 .75px var(--phone-topic-behind-rim);
+  /* The line along its top is between the corners: they have their own. */
+  background: linear-gradient(var(--phone-topic-behind-rim), var(--phone-topic-behind-rim)) top / calc(100% - 2 * var(--phone-topic-behind-radius)) 1px no-repeat,
+    linear-gradient(var(--phone-topic-behind-sheen), transparent) top / 100% 36px no-repeat, var(--phone-topic-behind-shade);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--phone-topic-slide);
+}
+.gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-shade { opacity: 1; pointer-events: auto; }
+
+.gg-phone-topic-over { display: contents; }
+/* What shows above the drawer goes back to it when pressed, the status bar over it too. This page ends under that bar:
+   there the drawer's shadow is drawn here, as far as it reaches. */
+.gg-phone-topic-gap { position: absolute; inset: 0 0 auto; block-size: var(--phone-topic-peek); transition: opacity var(--phone-topic-slide); }
+.gg-phone-topic-gap::before { content: ''; position: fixed; inset: 0 0 auto; block-size: env(safe-area-inset-top); }
+[data-phone-topic-stage] .gg-phone-topic-gap::before {
+  background: linear-gradient(to top, var(--phone-topic-stage-fall), transparent 22px);
+  mask-image: linear-gradient(90deg, transparent -21px, currentColor 32px calc(100% - 32px), transparent calc(100% + 21px));
+}
+.gg-phone-chat-stack:is([data-topic='down'], [data-below]) .gg-phone-topic-gap { opacity: 0; pointer-events: none; }
+
+/* Its messages start below the screen, where the browser would leave them out (@@@chat-offscreen-rows): they would come up empty. */
+.gg-phone-topic-drawer[data-rising] .gg-msg-row > [data-row-body] { content-visibility: visible; }
+/* At rest it has no transform of any kind: its details and folder pages are fixed to the screen, not to it. */
+.gg-phone-topic-drawer {
+  --ta-panel-bg: var(--card);
+  position: absolute;
+  inset: var(--phone-topic-peek) 0 0;
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--phone-drawer-radius) var(--phone-drawer-radius) 0 0;
+  background: var(--card);
+  box-shadow: var(--phone-drawer-shadow);
+  transition: translate var(--phone-topic-slide);
+}
+/* What its conversation paints in the page's colour blends into the drawer (its details and folder pages are pages still). */
+.gg-phone-topic-drawer :is(.gg-phone-chat-dock, [data-phone-chat-list]) { --bg: var(--card); }
+.gg-phone-chat-stack:is([data-topic='down'], [data-below]) .gg-phone-topic-drawer { translate: 0 104%; }
+.gg-phone-chat-stack[data-below] :is(.gg-phone-topic-gap, .gg-phone-topic-drawer),
+.gg-phone-chat-stack:is([data-pulling], [data-still]) :is(.gg-phone-topic-gap, .gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner, .gg-phone-topic-behind-shade) { transition: none; }
+
+/* Its head: the topic's name over the conversation it came from, ⋯ and ✕ as 30px faces in their 44px keys. */
+.gg-phone-topic-head {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 46px;
+  padding: 11px 0 4px 16px;
+  border-block-end: .5px solid var(--border);
+  touch-action: none;
+}
+.gg-phone-topic-head::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0 auto;
+  margin-inline: auto;
+  inline-size: 32px;
+  block-size: 3.5px;
+  border-radius: var(--radius-capsule);
+  background: var(--phone-drawer-grip);
+}
+.gg-phone-topic-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-inline-size: 0;
+  padding: 0 6px 0 0;
+  color: var(--fg);
+  text-align: start;
+}
+.gg-phone-topic-head-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  font-size: calc(var(--font-phone-drawer-title) * var(--title-scale, 1));
+  line-height: calc(17px * var(--title-scale, 1));
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+.gg-phone-topic-head-name > svg { flex: none; inline-size: 13.5px; block-size: 13.5px; color: var(--muted-fg); }
+.gg-phone-topic-head-name > svg * { stroke-width: 2.1; }
+.gg-phone-topic-head-name > svg[data-chevron] { inline-size: 11.5px; block-size: 11.5px; margin-inline-start: -1px; opacity: .76; }
+.gg-phone-topic-source {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  color: var(--muted-fg);
+  font-size: calc(var(--font-phone-drawer-fine) * var(--text-scale, 1));
+  line-height: calc(13px * var(--text-scale, 1));
+  font-weight: 400;
+}
+.gg-phone-topic-actions { display: flex; flex: none; align-items: center; align-self: stretch; margin-block: -11px -4px; }
+.gg-phone-topic-actions > .gg-icon-btn[data-slot='icon-button'] {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  background: transparent;
+  color: var(--fg);
+}
+.gg-phone-topic-actions > .gg-icon-btn[data-slot='icon-button']::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 9px auto auto 10px;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: var(--radius-capsule);
+  background: var(--phone-drawer-key);
+  box-shadow: var(--phone-drawer-key-shadow);
+}
+.gg-phone-topic-actions > .gg-icon-btn[data-slot='icon-button']:active::before { scale: .93; }
+.gg-phone-topic-actions > .gg-icon-btn[data-slot='icon-button'] > svg { position: relative; inset: 2px auto auto 3px; inline-size: 16px; block-size: 16px; }
+.gg-phone-topic-actions > .gg-icon-btn[data-phone-topic-close][data-slot='icon-button']::before { inset-inline-start: 4px; }
+.gg-phone-topic-actions > .gg-icon-btn[data-phone-topic-close][data-slot='icon-button'] > svg { inset-inline-start: -3px; inline-size: 15px; block-size: 15px; }
+.gg-phone-topic-actions > .gg-icon-btn[data-phone-topic-close][data-slot='icon-button'] > svg * { stroke-width: 2.1; }
+/* Three dots, not three rings: at 16px the shared glyph's outline leaves a hole in each. */
+.gg-phone-topic-actions > .gg-icon-btn:not([data-phone-topic-close]) > svg > circle { r: 1.25px; fill: currentColor; }

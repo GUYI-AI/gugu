@@ -6,7 +6,7 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
 import { fileHandlers, openFileWith } from './file-handlers';
-import { appService } from './service';
+import { appService, PathNotOnThisComputer } from './service';
 
 export const appController = createRPCController({
   openExternal: async (url: string) => {
@@ -47,18 +47,7 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  readUserFile: async (path: string) => {
-    try {
-      const result = await appService.readUserFile(path);
-      return { success: true as const, ...result };
-    } catch (error) {
-      return {
-        success: false as const,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  },
-  /** 消息里那枚缩略图的字节:按绝对路径读一张图,走与 readUserFile 同一道 home jail(#5269)。 */
+  /** 消息里那枚缩略图的字节:按绝对路径读一张图,走 home jail(#5269)。 */
   readUserImageDataUrl: async (path: string) => {
     try {
       const result = await appService.readUserImageDataUrl(path);
@@ -99,9 +88,10 @@ export const appController = createRPCController({
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);
-      return { success: true };
+      return { success: true as const };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
+      // `missing`: the path is not on this computer — the renderer says that, not the system's words.
+      return { success: false as const, error: error instanceof Error ? error.message : String(error), missing: error instanceof PathNotOnThisComputer };
     }
   },
   fileHandlers: (args: { path: string }) => fileHandlers(args.path).catch((error: unknown) => {

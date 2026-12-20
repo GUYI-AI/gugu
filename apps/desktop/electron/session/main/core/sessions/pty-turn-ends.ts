@@ -3,6 +3,7 @@ import { db } from '@main/db/client';
 import { kv, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import type { HostTurnEnd, HostTurnEnds } from '@gugu/session-core/session-record/host-turn-end';
+import { summaryRuntime } from './session-row-readers';
 
 const prefix = 'pty-engine-ends:';
 type Record = { providerSessionId: string; ends: HostTurnEnd[] };
@@ -19,7 +20,7 @@ export function readPtyTurnEnds(sessionId: string, providerSessionId: string): r
 export function recordPtyEngineEnd(sessionId: string, cutoff: number, observedOnly = false, turnStartedAt?: number): void {
   const row = db.select({ runtime: sessions.runtime, providerSessionId: sessions.providerSessionId })
     .from(sessions).where(eq(sessions.id, sessionId)).get();
-  if (!row || row.runtime === 'acp' || !row.providerSessionId) return;
+  if (!row || summaryRuntime(row.runtime) === 'acp' || !row.providerSessionId) return;
   const ends = readPtyTurnEnds(sessionId, row.providerSessionId);
   // Reopening an already ended turn is not a new death; a later unclosed turn still needs its own observation.
   if (observedOnly && turnStartedAt !== undefined && ends.some(end => end.cutoff >= turnStartedAt)) return;

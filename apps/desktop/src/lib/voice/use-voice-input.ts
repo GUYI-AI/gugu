@@ -8,7 +8,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
-import { openVoiceJournal } from './voice-journal'
+import { segmentTranscriber } from './segment-transcription'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import type { VoiceAccess } from './voice-access'
@@ -18,9 +18,23 @@ import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
 import { getLocaleSnapshot, i18n } from '@/i18n'
 import { openCreditSettings } from '@/lib/billing/settingsDestination'
+import { rendererLogger } from '@/lib/log'
+
+const log = rendererLogger('voice/input')
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
-interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
+interface Run {
+  abort: AbortController
+  draft: Draft
+  access: VoiceAccess
+  userId?: string
+  client?: RealtimeTranscription
+  microphone?: MicrophoneCapture
+  finishing?: Promise<boolean>
+  failed: boolean
+  stopped?: boolean
+  editable?: boolean
+}
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
 const LEVELS = 600
@@ -31,24 +45,59 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
   const [denied, setDenied] = useState(false)
   const [levels, setLevels] = useState<readonly number[]>([])
   const current = useRef<Run | null>(null)
+  const retry = useRef<symbol | undefined>(undefined)
   const shown = useContext(SurfaceShownContext)
+  const available = useRef(enabled && shown)
+  available.current = enabled && shown
   const cancel = useCallback((restore = true) => {
     const run = current.current
     current.current = null
+    if (retry.current) dismissNotice('voice-input')
+    retry.current = undefined
     if (run) {
       run.abort.abort(); run.client?.dispose(); run.access.dispose()
       if (restore) run.draft.restore()
-      else run.draft.partial('')
+      else run.draft.partial([])
     }
     setState(IDLE); setBusy(false); setLevels([])
   }, [])
   const failed = useCallback((kind: VoiceFailure, reason?: string) => {
     const run = current.current
     if (!run) return
+    if (kind === 'incomplete') {
+      run.draft.retain?.()
+      if (!available.current || document.hidden) { cancel(false); return }
+      run.finishing = undefined
+      setBusy(false); setLevels([]); setState(IDLE)
+      const attempt = retry.current = Symbol()
+      const again = () => {
+        const client = current.current?.client
+        if (retry.current !== attempt || !client?.incomplete) return
+        retry.current = undefined
+        setBusy(true)
+        dismissNotice('voice-input')
+        void client.retry()
+      }
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.incomplete'),
+        action: { label: () => translate('common.retry'), onClick: again } })
+      return
+    }
     if (kind === 'offline-timeout') { if (!run.microphone) run.abort.abort() }
-    else { run.failed = true; cancel(false) }
-    // The service has no voice route here: retrying cannot help, so say only that.
-    if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
+    else {
+      if (reason !== 'signed_out') run.draft.retain?.()
+      run.failed = true
+      cancel(false)
+    }
+    // The voice service itself has no upstream credit: a retry now cannot help. The code goes to the log, not the
+    // notice; the draft is kept above.
+    if (reason === 'insufficient_quota' || reason === 'credit_balance_exhausted') {
+      log.warn({ reason }, 'voice service refused: upstream has no credit')
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.serviceUnavailable'),
+        description: () => translate('voice.serviceUnavailableDescription') })
+      return
+    }
+    // The service offers no transcription here: retrying cannot help, so say only that.
+    if (reason === 'model_unavailable' || reason === 'not_offered') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
     if (kind === 'device-free-credits-full') {
       notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
         description: () => i18n.t('usage.na.deviceFull', { ns: 'settings' }),
@@ -67,8 +116,40 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
       description: () => translate(descriptionKey) })
   }, [cancel])
+  const finish = useCallback((send = false): Promise<boolean> => {
+    const run = current.current
+    if (!run) return Promise.resolve(false)
+    // An explicit Send after Stop submits exactly the visible draft. No late
+    // response may then insert words into this or the next message.
+    if (send && run.editable) { cancel(false); return Promise.resolve(true) }
+    if (run.finishing) return run.finishing
+    if (run.client?.incomplete) {
+      run.client.acceptPreview()
+      dismissNotice('voice-input')
+      return Promise.resolve(true)
+    }
+    if (!send) {
+      run.stopped = true
+      if (run.draft.retain?.()) run.editable = true
+    }
+    setBusy(!run.editable)
+    run.finishing = (async () => {
+      try {
+        await run.microphone?.stop()
+        run.microphone = undefined
+        if (current.current !== run) return false
+        await run.client?.finish(send ? 'send' : 'stop')
+        if (current.current !== run || run.client?.incomplete) return false
+        run.access.dispose()
+        current.current = null; setState(IDLE); setBusy(false); setLevels([])
+        return !run.failed
+      } catch { if (current.current === run) failed('transcription'); return false }
+    })()
+    return run.finishing
+  }, [cancel, failed])
   const start = useCallback(async () => {
-    if (!enabled || current.current) return
+    if (current.current?.editable || current.current?.client?.incomplete) cancel(false)
+    if (!available.current || document.hidden || current.current) return
     const draft = editor.current?.beginDictation(placement)
     if (!draft) return
     const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
@@ -78,18 +159,30 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {
       const choice = readDevicePreferences().voiceInputLanguage
-      const converter = transcriptConverter(transcriptScript(choice, getLocaleSnapshot().resolvedLocale))
-      const journal = await openVoiceJournal(crypto.randomUUID())
-      const convert = await converter
-      if (current.current !== run) { await journal.clear(); return }
-      const client = new RealtimeTranscription({ connect: () => run.access.connect(), language: transcriptionLanguage(choice), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(convert(text))), partial: text => draft.partial(convert(text)), failure: runFailed,
+      const locale = getLocaleSnapshot().resolvedLocale
+      const convert = await transcriptConverter(transcriptScript(choice, locale))
+      if (current.current !== run) return
+      const language = transcriptionLanguage(choice, locale)
+      const client = new RealtimeTranscription({
+        connect: () => run.access.connect(), language, files: segmentTranscriber(run.userId, language),
+        autoStop: () => { if (current.current === run) void finish() },
+        append: segments => flushSync(() => draft.append(segments.map(convert))),
+        partial: segments => {
+          draft.partial(segments.map(convert))
+          // A short utterance may get its first word after Stop.
+          if (run.stopped && segments.some(Boolean) && draft.retain?.()) {
+            run.editable = true
+            setBusy(false)
+          }
+        }, failure: runFailed,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return
+          retry.current = undefined
           run.access.dispose(); current.current = null; setState(IDLE); setBusy(false); setLevels([])
         } })
       run.client = client
-      // Start local capture even when the network is unavailable; PCM is journaled before it is sent.
+      // The worklet and connection start together. Only this run retains the PCM.
       void client.start()
       if (current.current !== run) return
       run.microphone = await captureMicrophone(run.abort.signal, (pcm, level) => {
@@ -111,24 +204,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
           void platform.openSystemPermissionSettings('microphone')
         } } : undefined })
     }
-  }, [createAccess, editor, enabled, cancel, failed, placement])
-  const finish = useCallback((): Promise<boolean> => {
-    const run = current.current
-    if (!run) return Promise.resolve(false)
-    if (run.finishing) return run.finishing
-    setBusy(true)
-    run.finishing = (async () => {
-      try {
-        await run.microphone?.stop()
-        await run.client?.finish()
-        if (current.current !== run) return false
-        run.access.dispose()
-        current.current = null; setState(IDLE); setBusy(false); setLevels([])
-        return !run.failed
-      } catch { failed('transcription'); return false }
-    })()
-    return run.finishing
-  }, [failed])
+  }, [createAccess, editor, cancel, failed, finish, placement])
   useEffect(() => {
     const online = () => current.current?.client?.reconnectNow()
     const unsubscribe = observeRendererSession(({ session }) => {
@@ -138,8 +214,21 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     const stopBack = link.onBack(online)
     return () => { stopBack(); unsubscribe(); cancel(false) }
   }, [cancel, failed])
-  useEffect(() => { if ((!enabled || !shown) && current.current) void finish() }, [enabled, shown, finish])
-  const voice: ComposerVoice = { ...state, busy: busy || state.pending && !state.recording, denied, levels, start: () => { void start() }, cancel: () => cancel(),
+  useEffect(() => {
+    const hidden = () => {
+      const run = current.current
+      if (!run || (enabled && shown && !document.hidden)) return
+      if (!run.microphone || run.client?.incomplete || run.finishing) {
+        run.draft.retain?.()
+        cancel(false)
+      } else void finish()
+    }
+    hidden()
+    document.addEventListener('visibilitychange', hidden)
+    return () => document.removeEventListener('visibilitychange', hidden)
+  }, [enabled, shown, finish, cancel])
+  const pending = state.pending && !current.current?.editable
+  const voice: ComposerVoice = { ...state, pending, busy: busy || pending && !state.recording, denied, levels, start: () => { void start() }, cancel: () => cancel(),
     stop: () => { void finish() }, send: () => {} }
   return { voice, finish, active: () => current.current !== null }
 }

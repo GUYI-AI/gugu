@@ -18,6 +18,7 @@ import { isDeliveryRejectedBeforeAdmission } from './delivery-rejection';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
 import { clearDeliveryLive, untilDeliveryLive } from './session-delivery-live';
 import { getSessionMessageRouter } from './session-message-router';
+import { withDeferredMessagesBeforeAdmission } from './session-deferred-messages';
 import { sessionService } from './session-service';
 import type { LegAdapter, PendingRow } from './session-life-adapter';
 
@@ -133,8 +134,18 @@ async function dispatchPty(sessionId: string, spawned: Spawned, row: Row, pendin
       receipt = await router(sessionId, message);
     } else {
       const mount = resolveSession(spawned.projectId, sessionId);
-      if (!mount?.sessions.sendMessage) throw new Error(`session ${sessionId} has no local-session message adapter`);
-      receipt = await mount.sessions.sendMessage(row, message);
+      const sessions = mount?.sessions;
+      if (!sessions?.sendMessage) throw new Error(`session ${sessionId} has no local-session message adapter`);
+      const send = sessions.sendMessage.bind(sessions);
+      // What waits for this terminal's next turn goes ahead of the row, as the router's injection does for its harnesses.
+      let taken: typeof receipt = { status: 'not-ready' };
+      await withDeferredMessagesBeforeAdmission(sessionId, message.text, async (text) => {
+        taken = await send(row, { ...message, text });
+        return taken.status === 'accepted'
+          ? { declined: false, requestId: taken.nativeReceiptId ?? taken.messageId }
+          : { declined: true, requestId: '' };
+      });
+      receipt = taken;
     }
   } catch (error) {
     // Only a refusal before the provider took a byte fails the row; anything else is an unknown outcome (Life's fault).

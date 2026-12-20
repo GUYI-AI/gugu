@@ -9,7 +9,7 @@ import { MemberProfileRoot, MemberProfilePopover } from '@/components/MemberProf
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
@@ -40,18 +40,20 @@ async function mount(members: MemberProfileCardModel[] = agents) {
 }
 afterEach(() => { harness?.cleanup(); harness = null; picked.mockClear(); opened.mockClear(); document.documentElement.removeAttribute('data-phone-shell') })
 
-const menu = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
-const search = () => menu().querySelector<HTMLInputElement>('.gg-menu-search input')
+const menu = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"] .gg-phone-room-menu-list')!
+const search = () => document.querySelector<HTMLInputElement>('[data-testid="phone-room-controls-sheet"] .gg-menu-search input')
 
 it('keeps topic search first and in place while the rows scroll, preserving duplicate-name selection IDs', async () => {
   await mount(); await page.getByTestId('phone-room-topics').click()
   await until('the menu with its search', () => !!document.querySelector('[data-testid="phone-room-controls-sheet"] .gg-menu-search'))
-  const field = menu().querySelector<HTMLElement>('.gg-menu-search')!
-  expect(menu().firstElementChild).toBe(field)
-  expect(getComputedStyle(field).position).toBe('sticky')
+  // The search stands over the list; only the rows scroll under it.
+  const field = search()!.closest<HTMLElement>('.gg-menu-search')!
+  expect(field.nextElementSibling).toBe(menu())
+  await waitForEntranceSettled(document.querySelector('[data-testid="phone-room-controls-sheet"]')!)
+  const stands = field.getBoundingClientRect().top
   menu().scrollTop = 400; await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   expect(menu().scrollTop).toBeGreaterThan(0)
-  expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(menu().getBoundingClientRect().top - 1)
+  expect(field.getBoundingClientRect().top).toBe(stands)
   await page.elementLocator(search()!).fill('没有这个话题')
   await expect.element(page.getByText('无结果', { exact: true })).toBeVisible()
   await page.elementLocator(search()!).fill('同名')

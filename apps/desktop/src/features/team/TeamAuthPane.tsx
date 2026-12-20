@@ -69,7 +69,10 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneS
     if (!alive.current) return
     if (cause instanceof TeamApiError && cause.code === 'context_required' && cause.teams?.length) {
       setChoices(cause.teams); setStep('choice')
-    } else setError(teamErrorCopy(cause, t))
+    } else {
+      if (cause instanceof TeamApiError && cause.code === 'no_team_membership') reset()
+      setError(teamErrorCopy(cause, t))
+    }
     if (cause instanceof TeamApiError && cause.retry_after_seconds) { setRetryAt(Date.now() + cause.retry_after_seconds * 1000); setNow(Date.now()) }
     if (cause instanceof TeamApiError && ['verification_expired', 'verification_required', 'invalid_code'].includes(cause.code)) {
       receipt.current = null

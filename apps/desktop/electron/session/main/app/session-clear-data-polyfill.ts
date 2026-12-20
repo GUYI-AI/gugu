@@ -3,7 +3,7 @@ import type { Session } from 'electron';
 type ClearableSession = Pick<Session, 'clearCache' | 'clearStorageData'> & { clearData?: unknown };
 
 /**
- * ELECTRON-28 API GAP SHIM。会话页后端的 browser-webcontents-registry 调 `Session.clearData(...)`(Electron 37 才有),
+ * ELECTRON-28 API GAP SHIM。会话页后端的 browser-partition-cleanup 调 `Session.clearData(...)`(Electron 37 才有),
  * 宿主的 Electron 28 没有 → 用 clearStorageData + clearCache 拼一个尽力而为的版本。返回 true = 装了 polyfill。
  *
  * 装在 Session 的**原型**上(与原生 API 同一处);但没有 Electron 的宿主(咕咕 server / 网页版无头宿主)里

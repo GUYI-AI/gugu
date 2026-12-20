@@ -60,7 +60,7 @@ export async function withinCredentialDeadline<T>(pending: Promise<T>, timeoutMs
  * any of them; upstream, every carrier the harness used is replaced by the ticket and the others stay absent — the gateway
  * sees exactly the header shape it would have seen from the harness directly (none used: Bearer). The secret never escapes.
  */
-export const RELAY_CREDENTIAL_CARRIERS = ['authorization', 'x-api-key', 'x-goog-api-key'] as const
+const RELAY_CREDENTIAL_CARRIERS = ['authorization', 'x-api-key', 'x-goog-api-key'] as const
 
 /** The relay credential a harness presented, from whichever carrier it used (Bearer prefix stripped). */
 export function presentedRelayCredentials(headers: IncomingHttpHeaders): string[] {

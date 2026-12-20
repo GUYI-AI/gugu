@@ -6,7 +6,7 @@ import { subscribeRosterChanges } from '../../lib/rosterChanges'
 import { appSurfaceStore } from '../../session/renderer/features/apps/app-surface-store'
 import { PHONE_HOST, useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import {
-  APP_SESSION_FRAME_NAME, APP_SHOW_SESSION_EVENT,
+  APP_SHOW_SESSION_EVENT,
   type AppOpenWithDetail, type AppShowMessageDetail, type AppShowSessionDetail,
 } from '../../session/shared/extensions/app-runtime-protocol'
 import type { ExtensionCapability } from '../../session/shared/extensions/manifest'
@@ -224,8 +224,6 @@ export function PhoneAppFrame({
         key={documentKey}
         ref={frameRef}
         title={appId}
-        // Tells the page's runtime it is in a session: its program calls go to that computer (framed-host.ts).
-        {...(session ? { name: APP_SESSION_FRAME_NAME } : {})}
         // Its own origin (appOrigin.ts), never this page's: storage of its own, and still no way to this page or its
         // credentials — it reaches gugu through its host alone. No popups or top navigation. Forms submit as on the desktop: the
         // page's own submit handler runs, and a form that would go somewhere is stopped by the App's CSP (`form-action 'none'`).

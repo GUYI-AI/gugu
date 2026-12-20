@@ -3,7 +3,7 @@ import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { REMOTE_WORKSPACE_CHUNK_BYTES, WORKSPACE_CONFLICT_CODE } from '@gugu/session-core/session-record/contract';
 import { AppFileError } from '@shared/extensions/app-files-core';
-import { placeKey, workspaceSession, type AppFileEntry, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
+import { placeKey, type AppFileEntry, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import {
   createWorkspaceUploads, fileRuntime, inWorkspace, log, MACHINE_FILE_STREAM, readWorkspaceChunk, resolveWorkspace,
@@ -292,14 +292,11 @@ export async function writeWorkingCopyChunk(place: WorkspacePlace, chunk: Worksp
 }
 
 /**
- * `files.onChanged({ workspace, folder? }, fn)`: what changed in the working copy — below `folder` when one is named —
- * by its path there. A session's working copy on another machine is heard through the window that holds the session.
+ * `files.onChanged({ workspace, folder? }, fn)` on this computer: what changed in the working copy — below `folder` when
+ * one is named — by its path there. One on another machine is heard through the window (`watchAppFolder`).
  */
 export async function watchWorkingCopy(place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
-  const session = workspaceSession(place);
-  const { sessionMachine } = await import('./app-programs-elsewhere');
-  const { localRootOf, hearElsewhere } = await import('./app-workspace-location');
-  if (session && await sessionMachine(session).catch(() => null)) return hearElsewhere(session, { folder: folder ?? '' }, hear);
+  const { localRootOf } = await import('./app-workspace-location');
   const { workspaceRoot: root } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);
   const named = folderPath(root, folder) ?? root;

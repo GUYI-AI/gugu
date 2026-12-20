@@ -10,7 +10,7 @@ export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';
-export { journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
+export { journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
 export { ReadBounds } from './sources/tail-reader';
 export { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV3Lines, turnLine, type JournalSource, type JournalTurnBody, type JournalV2Line } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';
@@ -21,7 +21,7 @@ export {
   type SessionTimelineDeps,
   type TurnFeed,
 } from './timeline';
-export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
+export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
 export { learnable } from './host-prompts';
 
 export {
@@ -54,6 +54,7 @@ export { permissionToPendingRequest } from './live-requests';
 
 export {
   SessionRecordNotFoundError,
+  type JournalSegment,
   type RecordSourceWarn,
   type SessionRecordSourceOptions
 } from './sources/shared';

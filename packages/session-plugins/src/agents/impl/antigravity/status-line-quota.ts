@@ -61,14 +61,14 @@ const STATUS_LINE_COMMAND = process.platform === 'win32'
  * (https://antigravity.google/docs/cli/commands/usage: "Gemini models … and Claude and GPT models … share a weekly
  * limit and a five-hour limit").
  */
-export const ANTIGRAVITY_QUOTA_BUCKETS: Record<string, { group: string; windowMinutes: number }> = {
+const ANTIGRAVITY_QUOTA_BUCKETS: Record<string, { group: string; windowMinutes: number }> = {
   'gemini-5h': { group: 'Gemini models', windowMinutes: 300 },
   'gemini-weekly': { group: 'Gemini models', windowMinutes: 10_080 },
   '3p-5h': { group: 'Claude and GPT models', windowMinutes: 300 },
   '3p-weekly': { group: 'Claude and GPT models', windowMinutes: 10_080 },
 };
 
-export type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown };
+type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown };
 
 export async function readAntigravityStatusLineQuota(
   ctx: AgentAuthContext, signIn: AgentAuthStatus, timeoutMs = TIMEOUT_MS,

@@ -1,19 +1,8 @@
 /** How long a window Chrome already opened waits for the Gugu tab that will show it. */
-export const POPUP_CLAIM_MS = 5_000;
+const POPUP_CLAIM_MS = 5_000;
 /** How long Gugu remembers a window that closed itself before its tab opened. */
-export const POPUP_CLOSED_MS = 10_000;
+const POPUP_CLOSED_MS = 10_000;
 
-/** The tab was opened for a window the page had already closed: there is nothing to show and the address must not load again. */
-export class SessionPopupClosed extends Error {
-  constructor(readonly url: string) { super(`The window opened for ${url} closed before its tab opened`); }
-}
-
-/** A newly created page closed during attachment, before its desktop tab had a page to show. */
-export class SessionPageClosedDuringOpen extends Error {
-  override name = 'SessionPageClosedDuringOpen';
-
-  constructor(cause?: unknown) { super('The page closed before its tab opened', { cause }); }
-}
 
 /**
  * Windows a page opened (window.open, target=_blank) that Chrome has already created. Gugu shows each one as a new tab:

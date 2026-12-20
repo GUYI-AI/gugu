@@ -76,7 +76,7 @@ function around(rect: DOMRect, pad = PAD) {
  * `reach`:点击能落到的那一块比亮着的大(群引导在弹窗里那两步:亮的是群名框 / 底部按钮,整张弹窗照常能点),遮罩只画不拦,
  * 拦点击的是 `reach` 外面那一圈透明的。起群名时照亮整张弹窗，气泡仍用原来的锚点。
  */
-export function Spotlight({ anchor, rect, reach, ringOnly }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; ringOnly?: boolean }) {
+function Spotlight({ anchor, rect, reach, ringOnly }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; ringOnly?: boolean }) {
   useLayoutEffect(() => watchPopupAboveTour(anchor), [anchor])
   const lit = around(rect)
   const swallow = (event: React.SyntheticEvent) => { event.preventDefault(); event.stopPropagation() }

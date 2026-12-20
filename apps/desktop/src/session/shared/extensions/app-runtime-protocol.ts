@@ -26,7 +26,7 @@ export const APP_RUNTIME_PREFIX = '/_gugu/';
  * Kept in a JSON file because the build (vite.config.mts) reads it too.
  */
 export const APP_RUNTIME_VERSION: string = runtimeVersion.version;
-export const APP_RUNTIME_BASE = `${APP_RUNTIME_PREFIX}${APP_RUNTIME_VERSION}/`;
+const APP_RUNTIME_BASE = `${APP_RUNTIME_PREFIX}${APP_RUNTIME_VERSION}/`;
 /** The classic script that builds `window.gugu`. */
 export const APP_RUNTIME_ENTRY = `${APP_RUNTIME_BASE}gugu.js`;
 /** Lazily imported by the entry: open files (Yjs + provider) and the editor. */
@@ -1103,8 +1103,3 @@ export function personId(id: string): string {
   return id.startsWith('user:') ? id : `user:${id}`;
 }
 
-/**
- * The name the phone gives the frame of an App drawn in a session's tab (`<iframe name>`; the page reads it as `window.name`
- * before its own code runs). Only that frame offers `callProgram` / `onProgramNotification`: a chat's panel has no computer.
- */
-export const APP_SESSION_FRAME_NAME = 'gugu:session';

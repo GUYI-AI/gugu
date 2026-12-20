@@ -59,7 +59,7 @@ export const subscriptionUsage = replica({ name: 'subscriptionUsage', ...usageMo
  * and shown, with the time it was read, while the next one is on its way. It names the account its figures belong to:
  * `useSubscriptionUsage` shows a kept one only under that same account.
  */
-export const antigravitySubscriptionUsage = replica({
+const antigravitySubscriptionUsage = replica({
   name: 'antigravitySubscriptionUsage',
   ...usageModel,
   read: async (_device: string, machine: Machine, providerId: string, connectionId: string | null) => {

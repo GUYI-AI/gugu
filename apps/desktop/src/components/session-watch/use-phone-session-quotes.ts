@@ -32,6 +32,8 @@ export function usePhoneSessionQuotes(input: {
     get chatState() { return { uri: sessionId, transcript: { state: { committedTurns: latest.current.timeline.turns, activeTurnSnapshot: null } } } },
     get canLoadOlderHistory() { return latest.current.timeline.hasOlder },
     historyManagedByHost: true,
+    // No revision chain: the phone's transcript readers follow the timeline itself, and the host draws its pages.
+    olderTurnsShown: () => undefined,
     loadOlderHistory: async (until?: string) => {
       const before = new Set(latest.current.timeline.turns.map(turn => turn.id))
       await latest.current.onLoadOlder(until)

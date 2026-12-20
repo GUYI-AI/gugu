@@ -2,16 +2,20 @@ package app.gugu.chat;
 
 import android.content.Context;
 import android.content.Intent;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONException;
 
 /**
- * #3416 The bridge for chat notifications drawn as conversations (see ChatConversationNotifications). The renderer
- * sends one message with its conversation and author already resolved from the identity directory; names and faces
- * are never part of what a push provider is sent.
+ * #3416 The bridge for the message card (see ChatConversationNotifications). The renderer sends one message with its
+ * conversation and author already resolved from the identity directory, and says which conversations were read; names
+ * and faces are never part of what a push provider is sent.
  */
 @CapacitorPlugin(name = "GuguChatNotifications")
 public final class GuguChatNotificationsPlugin extends Plugin {
@@ -19,6 +23,7 @@ public final class GuguChatNotificationsPlugin extends Plugin {
 
     @PluginMethod public void show(PluginCall call) {
         ChatConversationNotification notification;
+        ChatInbox.Labels labels;
         try {
             JSObject conversation = call.getObject("conversation", new JSObject());
             JSObject author = call.getObject("author", new JSObject());
@@ -28,6 +33,7 @@ public final class GuguChatNotificationsPlugin extends Plugin {
                 call.getString("body", ""), author.getString("id"), author.getString("name", ""),
                 conversation.getString("avatar"), author.getString("avatar"),
                 Boolean.TRUE.equals(call.getBoolean("update", false)), Boolean.TRUE.equals(call.getBoolean("silent", false)));
+            labels = labels(call);
         } catch (IllegalArgumentException invalid) {
             call.reject("Invalid chat notification");
             return;
@@ -37,8 +43,60 @@ public final class GuguChatNotificationsPlugin extends Plugin {
             call.reject("Notification channel is required");
             return;
         }
-        boolean displayed = ChatConversationNotifications.show(getContext(), notification, channelId);
+        boolean displayed = ChatConversationNotifications.show(getContext(), notification, channelId, labels);
         call.resolve(new JSObject().put("displayed", displayed));
+    }
+
+    /** Conversations read up to their end: they leave the message card's count. */
+    @PluginMethod public void read(PluginCall call) {
+        String accountId = call.getString("accountId");
+        JSArray chats = call.getArray("chatIds", new JSArray());
+        List<String> chatIds = new ArrayList<>();
+        try {
+            if (accountId == null || accountId.isEmpty() || accountId.length() > ChatConversationNotification.MAX_ID_CHARS) throw new JSONException("accountId");
+            for (int i = 0; i < chats.length(); i++) {
+                String chatId = chats.getString(i);
+                if (chatId.isEmpty() || chatId.length() > ChatConversationNotification.MAX_ID_CHARS) throw new JSONException("chatId");
+                chatIds.add(chatId);
+            }
+        } catch (JSONException invalid) {
+            call.reject("Invalid chat notification read");
+            return;
+        }
+        ChatConversationNotifications.read(getContext(), accountId, chatIds, Boolean.TRUE.equals(call.getBoolean("nothingUnread", false)));
+        call.resolve();
+    }
+
+    /** A cold start: the conversations found new since the app last ran, oldest first (see ChatConversationNotifications.listed). */
+    @PluginMethod public void listed(PluginCall call) {
+        String accountId = call.getString("accountId");
+        String channelId = call.getString("channelId");
+        JSArray chats = call.getArray("conversations", new JSArray());
+        List<ChatInbox.Listed> found = new ArrayList<>();
+        ChatInbox.Labels labels;
+        try {
+            if (accountId == null || accountId.isEmpty() || accountId.length() > ChatConversationNotification.MAX_ID_CHARS) throw new JSONException("accountId");
+            if (channelId == null || channelId.isEmpty()) throw new JSONException("channelId");
+            for (int i = 0; i < chats.length(); i++) {
+                org.json.JSONObject c = chats.getJSONObject(i);
+                // Bounded and checked as a message's own conversation is: the same parse, without a message.
+                ChatConversationNotification n = ChatConversationNotification.parse(accountId, c.getString("id"), "listed",
+                    c.optLong("sentAt", 0L), c.getString("kind"), c.getString("name"), c.optString("body", ""), null, c.optString("author", ""), null, null, false, true);
+                found.add(new ChatInbox.Listed(n.chatId, n.title, n.group, n.shortcutId(), n.authorName, n.body, n.sentAt));
+            }
+            labels = labels(call);
+        } catch (JSONException | IllegalArgumentException invalid) {
+            call.reject("Invalid chat notification listing");
+            return;
+        }
+        ChatConversationNotifications.listed(getContext(), accountId, found, channelId, labels);
+        call.resolve();
+    }
+
+    private static ChatInbox.Labels labels(PluginCall call) {
+        JSObject words = call.getObject("labels", new JSObject());
+        return ChatInbox.Labels.parse(words.getString("messagesOne"), words.getString("messagesOther"), words.getString("conversationsOne"),
+            words.getString("conversationsOther"), words.getString("authorSaid"), words.getString("unsureOne"), words.getString("unsureOther"));
     }
 
     /** Sign-out: everything this device holds for the account. Called with the push revocation, in the same order. */
@@ -50,11 +108,15 @@ public final class GuguChatNotificationsPlugin extends Plugin {
         if (intent == null || !ChatConversationNotifications.ACTION_OPEN.equals(intent.getAction())) return;
         String chatId = intent.getStringExtra(ChatConversationNotifications.EXTRA_CHAT_ID);
         String accountId = intent.getStringExtra(ChatConversationNotifications.EXTRA_ACCOUNT_ID);
+        boolean unread = intent.getBooleanExtra(ChatConversationNotifications.EXTRA_UNREAD, false);
         intent.removeExtra(ChatConversationNotifications.EXTRA_CHAT_ID);
         intent.removeExtra(ChatConversationNotifications.EXTRA_ACCOUNT_ID);
+        intent.removeExtra(ChatConversationNotifications.EXTRA_UNREAD);
         intent.setAction(Intent.ACTION_MAIN);
-        if (chatId == null || chatId.isEmpty() || chatId.length() > ChatConversationNotification.MAX_ID_CHARS) return;
-        JSObject data = new JSObject().put("chatId", chatId);
+        JSObject data;
+        if (unread) data = new JSObject().put("unread", true);
+        else if (chatId == null || chatId.isEmpty() || chatId.length() > ChatConversationNotification.MAX_ID_CHARS) return;
+        else data = new JSObject().put("chatId", chatId);
         if (accountId != null && accountId.length() <= ChatConversationNotification.MAX_ID_CHARS) data.put("accountId", accountId);
         // Kept until the renderer first listens: a tap that cold-starts the app is not lost.
         notifyListeners("opened", data, true);

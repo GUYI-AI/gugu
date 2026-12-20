@@ -19,7 +19,10 @@ export type FoldMessage =
   | { id: number; open: FoldRequest }
   /** The session's v1 journal converted and checked (`journal-convert.ts`), in the index lane; answered with its verdict. */
   | { id: number; convert: FoldRequest; conversion: Conversion }
-  | { feed: number; close: true }
+  /** Answered once the feed is closed and, when it was the live fold's last, the fold wrote all it will (`fold-worker.ts`). */
+  | { id: number; feed: number; close: true }
+  /** The session's archive (its checkpoint's folder) removed as one of its folds; answered once it is gone (`fold-worker.ts`). */
+  | { id: number; drop: string }
   | { feed: number; hostEnds: readonly HostTurnEnd[] }
   /** The runtime's turn as `learnable` gives it: the record's copies of its prompts are named by it. */
   | { feed: number; learn: TranscriptTurn }
@@ -68,4 +71,6 @@ export type FeedPush = {
   journalKeys?: readonly string[];
   /** The journal turns held for what the record does not hold of them, as they are now (`TurnFold.missingRefs`). */
   missing: readonly JournalMissing[];
+  /** The journal lines drawn without some of what they refer to, as they are now (`TurnFold.partialLines`). */
+  partial: readonly string[];
 };

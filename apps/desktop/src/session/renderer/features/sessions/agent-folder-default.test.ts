@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentFolderPlaces, defaultFolder, usableFirst } from './agent-folder-default';
+import { agentFolderPlaces, agentHasFolder, defaultFolder, usableFirst } from './agent-folder-default';
 import { hostAcceptsWork } from '@shared/remote-hosts';
 import { machineAcceptsWork } from '@renderer/features/remote-hosts/machine-choice';
 
@@ -84,5 +84,45 @@ describe('which computers can be chosen for new work', () => {
     [{ isLocal: true, isOnline: false }, true],
   ])('a machine-picker row %o: %s', (machine, expected) => {
     expect(machineAcceptsWork(machine)).toBe(expected);
+  });
+});
+
+describe('whether a new Agent gets a folder (the starters follow it; desktop and phone)', () => {
+  const read = { picked: undefined, defaultPlace: local, mounts: [local], thisComputer: 'desktop', rosterRead: true };
+
+  it('is the default once the mounts and computers are read', () => {
+    expect(agentHasFolder(read)).toBe(true);
+    expect(agentHasFolder({ ...read, defaultPlace: undefined })).toBe(false);
+    expect(agentHasFolder({ ...read, mounts: [], defaultPlace: undefined, rosterRead: false })).toBe(false);
+  });
+
+  it('is not known while the mounts are not read', () => {
+    expect(agentHasFolder({ ...read, mounts: undefined, defaultPlace: undefined })).toBeUndefined();
+  });
+
+  it('is not known while this computer is not known', () => {
+    expect(agentHasFolder({ ...read, thisComputer: undefined })).toBeUndefined();
+  });
+
+  it("waits for the roster only for another computer's mount", () => {
+    expect(agentHasFolder({ ...read, mounts: [local, remote], defaultPlace: undefined, rosterRead: false })).toBeUndefined();
+    expect(agentHasFolder({ ...read, rosterRead: false })).toBe(true);
+    // A phone is no computer of its own: every mount is another computer's.
+    expect(agentHasFolder({ ...read, mounts: [remote], defaultPlace: undefined, thisComputer: null, rosterRead: false })).toBeUndefined();
+    expect(agentHasFolder({ ...read, mounts: [remote], defaultPlace: remote, thisComputer: null })).toBe(true);
+  });
+
+  it('follows what was picked, whatever is still being read', () => {
+    expect(agentHasFolder({ picked: true, defaultPlace: undefined, mounts: undefined, thisComputer: undefined, rosterRead: false })).toBe(true);
+    expect(agentHasFolder({ ...read, picked: false })).toBe(false);
+  });
+
+  it('does not wait for the folder memory: it ranks the mounts, never adds one', () => {
+    const owned = { remembered: undefined, owned: () => true, first: 'desktop' };
+    const mounts = [{ ...local, createdAt: '2026-12-01' }, { ...remote, createdAt: '2026-12-02' }];
+    const before = agentFolderPlaces(mounts, owned);
+    const after = agentFolderPlaces(mounts, { ...owned, remembered: remote });
+    expect(after).toHaveLength(before.length);
+    expect(Boolean(defaultFolder(before, undefined, () => true))).toBe(Boolean(defaultFolder(after, remote, () => true)));
   });
 });

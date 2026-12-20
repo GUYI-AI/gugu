@@ -13,7 +13,7 @@ const STATUSES: readonly DeviceClaimStatus[] = ['granted', 'already_claimed', 'd
 /** 这两种之后这个账号在本机不必再问;device_full / not_confirmed 下次启动再问一次(便宜,且状态可能变)。 */
 const SETTLED: readonly DeviceClaimStatus[] = ['granted', 'already_claimed']
 
-export function isDeviceClaimStatus(value: unknown): value is DeviceClaimStatus {
+function isDeviceClaimStatus(value: unknown): value is DeviceClaimStatus {
   return STATUSES.includes(value as DeviceClaimStatus)
 }
 

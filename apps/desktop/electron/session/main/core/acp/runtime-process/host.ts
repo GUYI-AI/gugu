@@ -30,7 +30,7 @@ import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } fro
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
-import { announceHeldTurns, commitLeftRunningTurns, revertJournal } from '@main/core/sessions/session-journal';
+import { commitLeftRunningTurns, keepLeftHeldTurnsWhole, revertJournal } from '@main/core/sessions/session-journal';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -267,8 +267,8 @@ const acpWorker = lazyWorker(
       // holds. A failure here never reaches the runtime: a lost side effect must not stop the session.
       const runningTurns = await watchRunningTurns(handle.client);
       handle.scope.add(() => runningTurns.dispose());
-      // Turns an ended host held for what their record may lack (`@@@journal-fill`).
-      void announceHeldTurns().catch((error: unknown) => log.error('Held journal turns were not listed', { error: String(error) }));
+      // Turns an ended host held for what their record may lack: kept whole (`@@@held-turn-copy`).
+      void keepLeftHeldTurnsWhole().catch((error: unknown) => log.error('Held journal turns of an ended host were not kept', { error: String(error) }));
       handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));

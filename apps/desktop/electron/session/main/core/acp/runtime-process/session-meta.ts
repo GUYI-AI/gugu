@@ -1,8 +1,5 @@
+import { isImportRecord as isRecord } from '../../../lib/import-record';
 import type { EmdashPlatformInjection } from '../emdash-platform-injector';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 /**
  * 平台注入信封落到 ACP start input 的**哪一格**,以及怎么与能力注入那份合并。

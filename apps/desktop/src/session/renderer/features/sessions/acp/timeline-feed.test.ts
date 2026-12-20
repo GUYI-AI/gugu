@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const events = vi.hoisted(() => new Map<string, (event: unknown) => void>());
 const host = vi.hoisted(() => ({ snapshot: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({
   rpcOn: () => ({ sessionTimeline: {
     sessionSnapshot: host.snapshot, sessionSubscribe: host.subscribe, sessionUnsubscribe: host.unsubscribe,
     sessionAfter: vi.fn(), sessionOlder: vi.fn(),
   } }),
-  onMachineEvent: () => () => undefined,
+  onMachineEvent: (_machine: string, channel: { name: string }, receive: (event: unknown) => void) => {
+    events.set(channel.name, receive);
+    return () => events.delete(channel.name);
+  },
 }));
 // The line to that machine as machine-clients tells it: a handoff (`switching`) reads as open, and the window it ends
 // on counts as a reconnect.
@@ -30,6 +34,10 @@ vi.mock('@renderer/lib/machine-clients', () => {
     },
   };
 });
+const { syncingCachedTimeline } = await import('@/components/session-watch/session-stream');
+const { sessionStreams, writeCachedTimeline } = await import('@/components/session-watch/timeline-cache');
+const { emptyAgentWatchTimeline } = await import('@/components/session-watch/agent-watch-store');
+const { sessionpageSessionTimelineChannel } = await import('@/session/shared/core/session-timeline/sessionTimelineEvents');
 const { TimelineFeed } = await import('./timeline-feed');
 
 function setLink(state: string) {
@@ -38,10 +46,64 @@ function setLink(state: string) {
 }
 
 describe('the history of a session on another machine', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    host.unsubscribe.mockResolvedValue(undefined);
+  });
+
+  function cached(sessionId: string, current: boolean) {
+    const cursor = { epoch: 'old', seq: 1 };
+    writeCachedTimeline({ deviceId: 'machine', sessionId }, { ...emptyAgentWatchTimeline(), cursor, turns: [{ id: 'saved', seq: 0, initiator: 'user', items: [] }] });
+    let channel = '';
+    host.subscribe.mockImplementation(async ({ subscriptionId }: { subscriptionId: string }) => {
+      channel = `${sessionpageSessionTimelineChannel.name}.${subscriptionId}`;
+      return { ok: true, value: { subscriptionId, current } };
+    });
+    const changed = vi.fn();
+    const feed = new TimelineFeed(sessionId, 'machine', changed, vi.fn());
+    const reset = () => events.get(channel)!({ result: { ok: false, reset: 'epoch_changed', snapshot: {
+      cursor: { epoch: 'new', seq: 0 }, turns: [], settlements: [], hasOlder: false,
+    } } });
+    const syncing = () => syncingCachedTimeline({ deviceId: 'machine', sessionId }, sessionStreams.get());
+    return { feed, changed, reset, syncing };
+  }
+
+  it('shows the cached turn immediately and keeps syncing through an acknowledgement ahead of its reset', async () => {
+    const { feed, changed, reset, syncing } = cached('reset', false);
+    const opening = feed.open();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(feed.state.turns[0]?.id).toBe('saved');
+    await opening;
+    await vi.waitFor(() => expect(Object.values(sessionStreams.get()).some(s => s?.link === 'ok')).toBe(true));
+    expect(syncing()).toBe(true);
+    reset();
+    expect(feed.state.cursor?.epoch).toBe('new');
+    expect(syncing()).toBe(false);
+    feed.close();
+  });
+
+  it('stops syncing on confirmation without a push and on disconnect without an answer', async () => {
+    const same = cached('same', true);
+    await same.feed.open();
+    await vi.waitFor(() => expect(same.syncing()).toBe(false));
+    expect(same.feed.state.turns[0]?.id).toBe('saved');
+    same.feed.close();
+
+    const slow = cached('slow', false);
+    host.subscribe.mockReturnValueOnce(new Promise(() => {}));
+    await slow.feed.open();
+    expect(slow.feed.state.turns[0]?.id).toBe('saved');
+    expect(slow.syncing()).toBe(true);
+    setLink('closed');
+    expect(slow.syncing()).toBe(false);
+    expect(slow.feed.state.turns[0]?.id).toBe('saved');
+    slow.feed.close();
+    setLink('open');
+  });
+
   it('subscribes again on the window a handoff ends on: the machine dropped the old window\'s subscription', async () => {
     host.snapshot.mockResolvedValue({ ok: true, value: { cursor: { epoch: 'e1', seq: 1 }, turns: [], settlements: [], hasOlder: false } });
-    host.subscribe.mockImplementation(async (input: { subscriptionId: string }) => ({ ok: true, value: { subscriptionId: input.subscriptionId } }));
-    host.unsubscribe.mockResolvedValue(undefined);
+    host.subscribe.mockImplementation(async (input: { subscriptionId: string }) => ({ ok: true, value: { subscriptionId: input.subscriptionId, current: true } }));
     const feed = new TimelineFeed('S', 'machine', vi.fn(), vi.fn());
     await feed.open();
     expect(host.subscribe).toHaveBeenCalledTimes(1);

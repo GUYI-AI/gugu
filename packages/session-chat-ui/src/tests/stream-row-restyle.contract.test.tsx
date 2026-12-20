@@ -31,7 +31,7 @@ function liveTurn(paragraphs: number, marker: string): TranscriptTurn {
 
 /** Every element from the reply's marker text up to the host, with its inline custom properties. */
 function ancestorsOf(host: HTMLElement, marker: string): Map<Element, string> {
-  // The deepest element holding the whole marker: a streaming fade may split its text across word spans.
+  // The deepest element holding the whole marker: the paragraph it is written in.
   const walker = document.createTreeWalker(host, NodeFilter.SHOW_ELEMENT);
   let deepest: Element | null = null;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent?.includes(marker)) deepest = node as Element;

@@ -6,7 +6,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
-    "description": "Import your rules, skills, MCP servers, and model configurations"
+    "description": "Import rules, skills, MCP servers, and model configurations from this computer"
   },
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
@@ -465,15 +465,6 @@ export default {
       "questionSet": "{{n}} questions",
       "answeredBy": "Already answered on {{by}}",
       "answeredByUnknown": "Already answered elsewhere",
-      "handled": "Handled",
-      "recovered": "Recovered",
-      "handledBy": "Handled on {{by}}",
-      "handledAllowed": "Allowed",
-      "handledAllowedBy": "Allowed on {{by}}",
-      "handledDeclined": "Declined",
-      "handledDeclinedBy": "Declined on {{by}}",
-      "handledAnswered": "Answered",
-      "handledAnsweredBy": "Answered on {{by}}",
       "writeOwn": "Custom answer",
       "submit": "Submit",
       "decline": "Decline",
@@ -718,6 +709,9 @@ export default {
       "notificationsChat": "Chat message notifications",
       "notificationsChatAria": "Enable chat message notifications",
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
+      "notificationsErrorGroup": "{{count}} agents hit an error",
+      "notificationsErrorGroupMore": "{{names}} and {{count}} more",
+      "notificationsRepeated": "{{count}} times",
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Things waiting on you and recent alerts show up here." },
       "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
@@ -753,7 +747,7 @@ export default {
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
-      "helpImproveDescription": "When something goes wrong, automatically send an error summary (error type, code location, version, system). Your chats and files are never included.",
+      "helpImproveDescription": "When something goes wrong, automatically send an error summary (error type, code location, version, system, time of the error). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
       "trayBadge": "Tray badge",
       "trayBadgeAria": "Show the unread count on the tray icon",
@@ -905,7 +899,7 @@ export default {
   },
   "shell": {
     "contactsMenu": "Contacts",
-    "pinnedApps": "Apps",
+    "usageMenu": "Usage",
     "titlebar": {
       "menubar": "Application menu",
       "goBack": "Back",

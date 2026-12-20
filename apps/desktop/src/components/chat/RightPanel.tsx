@@ -20,6 +20,7 @@ export function RightPanel({ children, scroll = false, testId, onClose }: { chil
   return (
     <motion.div
       data-testid={testId}
+      data-phone-side-page=""
       initial={{ x: '100%' }}
       animate={{ x: 0 }}
       exit={{ x: '100%' }}

@@ -25,19 +25,24 @@ export type ChatFindStatus = { currentIndex: number; total: number };
 type Part = { text: string; gates: readonly FoldGate[] };
 type Entry = { unit: RenderUnit; order: number; parts: Part[]; userCard: boolean };
 type Match = { entry: Entry; part: number; start: number };
-type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff'>;
+type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff'> & {
+  /** A settled text's reader words: every row of the transcript, whether its blocks are kept or not. */
+  plainText(id: string, markdown: string): string;
+};
 type Payload = Pick<ChatToolCall, 'id' | 'status' | 'request' | 'result' | 'error'>;
 const EMPTY: ChatFindStatus = { currentIndex: 0, total: 0 };
 const NONE: readonly FoldGate[] = [];
 /** A jump waits at most this many frames for its row to mount and settle. */
 const MAX_FRAMES = 90;
+/** A search reads rows for at most this long before it lets the page handle input and paint. */
+const SLICE_MS = 8;
 const behind = (outer: readonly FoldGate[], id: string): readonly FoldGate[] => [...outer, { id, stored: true }];
 const part = (text: string | null | undefined, gates = NONE): Part[] => (text ? [{ text, gates }] : []);
 const nonWs = (text: string): number => text.replace(/\s/gu, '').length;
 
 /** The text each row paints, from the same functions its renderer uses, tagged with the folds hiding it. */
 function unitParts(unit: RenderUnit, caches: Caches): Part[] {
-  const md = (id: string, text: string) => blocksPlainText(caches.parseBlocks(id, text));
+  const md = (id: string, text: string) => caches.plainText(id, text);
   const payload = (item: Payload, outer: readonly FoldGate[]): Part[] => {
     const gates = behind(outer, item.id);
     const result = toolDisclosedResult(item);
@@ -92,8 +97,8 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       return part(md(compaction.id, compaction.summary), behind(NONE, `${compaction.id}:conversation-text`));
     }
     case 'message': {
-      const msg = unit.data as ChatMessage;
-      return part(blocksPlainText(messageBlocks(presentedMessage(msg), caches)));
+      const msg = presentedMessage(unit.data as ChatMessage);
+      return part(msg.streaming ? blocksPlainText(messageBlocks(msg, caches)) : md(msg.id, msg.text));
     }
     case 'thinking': {
       const thinking = unit.data as ChatThinking;
@@ -140,6 +145,8 @@ export function createChatFind(deps: {
   let frame = 0;
   let identityFrame = 0;
   let observer: MutationObserver | null = null;
+  /** Counts searches started: a search that is no longer the latest stops at its next slice. */
+  let searches = 0;
 
   const rowOf = (itemId: string) =>
     deps.parent.querySelector<HTMLElement>(`[data-chat-canvas] [data-item-id="${CSS.escape(itemId)}"]`);
@@ -170,21 +177,45 @@ export function createChatFind(deps: {
     return { units: [...head, ...tail], caches };
   };
 
-  const search = () => {
-    const { units, caches } = allUnits();
+  /** Resolves on the next task, after the input and paint queued meanwhile (a timer chain would be clamped to 4 ms). */
+  const nextTask = () => new Promise<void>((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+    channel.port2.postMessage(null);
+  });
+
+  // A query reads every row, most of them off screen; a row not read before is parsed, ~20 ms for a long reply.
+  // It reads in slices of SLICE_MS and yields between them, so typing and painting go on; a newer search ends it (null).
+  const search = async () => {
+    const run = ++searches;
+    const state = deps.state();
+    const { units, caches: shown } = allUnits();
+    // It keeps their reader text in the parse budget, never their blocks.
+    const reader = state.parseCaches.readerTexts();
+    const caches: Caches = { ...shown, parseBlocks: state.parseCaches.readBlocks, plainText: reader.text };
     const needle = query.toLowerCase();
     const found: Match[] = [];
-    units.forEach((unit, order) => {
-      const msg = unit.data as ChatMessage;
-      const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
-      const entry = { unit, order, parts: unitParts(unit, caches), userCard };
-      entry.parts.forEach((p, part) => {
-        const hay = p.text.toLowerCase();
-        for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
-          found.push({ entry, part, start: at });
+    try {
+      let slice = performance.now();
+      for (const [order, unit] of units.entries()) {
+        if (performance.now() - slice > SLICE_MS) {
+          await nextTask();
+          if (run !== searches || deps.state() !== state) return null;
+          slice = performance.now();
         }
-      });
-    });
+        const msg = unit.data as ChatMessage;
+        const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
+        const entry = { unit, order, parts: unitParts(unit, caches), userCard };
+        entry.parts.forEach((p, part) => {
+          const hay = p.text.toLowerCase();
+          for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
+            found.push({ entry, part, start: at });
+          }
+        });
+      }
+    } finally {
+      reader.done();
+    }
     return { units, found };
   };
 
@@ -253,12 +284,16 @@ export function createChatFind(deps: {
     return { currentIndex: index + 1, total: matches.length };
   };
 
-  const find = (next: string): ChatFindStatus => {
+  /** null: a newer find, step or clear took over before this search finished. */
+  const find = async (next: string): Promise<ChatFindStatus | null> => {
     query = next.trim() ? next : '';
     matches = [];
     // Clearing (also on every model swap) must not measure the DOM.
-    if (!query) return go(-1);
-    const { units, found } = search();
+    if (!query) { searches++; return go(-1); }
+    cancelAnimationFrame(frame);
+    const result = await search();
+    if (!result) return null;
+    const { units, found } = result;
     matches = found;
     // Start at the first match at or below the top row on screen.
     const view = band();
@@ -301,9 +336,11 @@ export function createChatFind(deps: {
       });
       return true;
     },
-    step(direction: 'next' | 'prev'): ChatFindStatus {
+    async step(direction: 'next' | 'prev'): Promise<ChatFindStatus | null> {
       const was = matches[current];
-      matches = query ? search().found : [];
+      const result = query ? await search() : { found: [] };
+      if (!result) return null;
+      matches = result.found;
       const n = matches.length;
       // The same match again (the transcript may have grown or been paged in around it), else start over.
       const same = (m: Match) =>

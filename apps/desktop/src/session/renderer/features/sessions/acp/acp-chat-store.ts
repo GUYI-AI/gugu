@@ -1,4 +1,5 @@
 import { projectSenderSessionInputs } from '@/lib/pendingSessionInput';
+import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
@@ -9,7 +10,7 @@ import type {
   PendingPrompt,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-import { connectSession, createChatState, pendingPromptLanded, pinTopMode, runningBackgroundTaskIds } from '@gugu/session-chat-ui/headless';
+import { connectSession, createChatState, inputTakenOver, pinTopMode, runningBackgroundTaskIds, type ScrollMode } from '@gugu/session-chat-ui/headless';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
@@ -46,13 +47,14 @@ import { sendThroughCustody } from './queue-native-input';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { SessionInput } from '@/lib/sessionInput';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
-import { loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
+import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries';
+import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts';
 import { batch } from 'solid-js';
 import { AcpLiveSession, asValueSource } from '@renderer/lib/acp/acp-live-session';
 import { attachAcpSessionWhenReady } from '@renderer/lib/acp/acp-session-attachment';
 import { getAcpRuntimeClient } from '@renderer/lib/acp/runtime-client';
 import { watchRunningSession, type RunningSessionWatch } from '@renderer/lib/acp/running-sessions';
-import { machineLinkHandingOff, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
+import { machineClient, machineLinkHandingOff, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
@@ -243,9 +245,6 @@ export class AcpChatStore {
   private _bootstrapped = false;
   /** Waiting for the host to prepare a session this page created (@@@creation-before-the-host); its stop. */
   private _awaitingRegistration: (() => void) | null = null;
-  private _incomingHistoryResolved = new Set<string>();
-  private _incomingHistoryReading = false;
-  private _incomingHistoryRequest = 0;
   /** 转录已放掉(`releaseTranscript`),下一次上屏时重读。 @internal Also read by acp-chat-store-history.ts. */
   _transcriptReleased = false;
   /**
@@ -343,6 +342,7 @@ export class AcpChatStore {
     if (runtimeView && sourceMachine) machineRegistry.register(sourceMachine, [runtimeView.id]);
     this.chatContext = getSharedChatContext();
     this.chatState = createChatState(this.chatContext, { uri: runtimeSessionId });
+    if (!runtimeView) this._keepReadingPosition(sessionId);
     const historyChanged = () => {
       this._seedFromTimeline();
       const settlements = this._history!.state.settlements;
@@ -410,7 +410,10 @@ export class AcpChatStore {
       commands: computed,
       permissionQueue: computed,
       queuedPrompts: computed,
-      affordances: computed,
+      // A new object on every transcript sync (`transcriptRevision`): compared by value, or the composer redraws with every
+      // streamed chunk of the agent's reply.
+      affordances: computed.struct,
+      committedTurns: computed,
       bootstrap: action,
       releaseTranscript: action,
       isEmpty: computed,
@@ -650,6 +653,16 @@ export class AcpChatStore {
    */
   get runningBackgroundTaskIds(): readonly string[] | null {
     return this.session ? this._runtimeBackgroundTaskIds : [];
+  }
+
+  /**
+   * The finished turns, for a mobx reader: a new array only when one of them changed (`_seedFromTimeline` seeds only then),
+   * so a streamed reply, which syncs the transcript per chunk, does not reach it. The array is solid-js state: read through
+   * `transcriptRevision`, the dependency its writers bump.
+   */
+  get committedTurns(): readonly TranscriptTurn[] {
+    void this.transcriptRevision;
+    return this.chatState.transcript.state.committedTurns;
   }
 
   /** 没挂着活会话 = 一个都不在跑。 */
@@ -908,18 +921,11 @@ export class AcpChatStore {
     const turns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     const projections = new Set(this.failedRowIds.map(failedTurnId));
     const nativeTurns = turns.filter(turn => !projections.has(turn.id));
-    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.fromSender), projectionView, nativeTurns, starting, this.canLoadOlderHistory)
+    // A host that draws its held messages in the timeline is their one writer (`hostEmitsInserts`): the page draws only
+    // the sender's own copies. Otherwise the page draws the host's rows while it holds them.
+    const hostRows = this._hostEmitsInserts() ? [] : hostRowPrompts(projectionView, nativeTurns, starting, this.canLoadOlderHistory)
       .filter(input => !asTurns.has(input.id));
-    const unresolved = projected.filter(input => {
-      if (input.delivery?.state !== 'unknown' || this._incomingHistoryResolved.has(input.id)) return false;
-      if (session.state.pendingMessages.some(previous => previous.id === input.id) || pendingPromptLanded(input, turns)) {
-        this._incomingHistoryResolved.add(input.id);
-        return false;
-      }
-      return true;
-    });
-    if (!this.historyLoading && unresolved.length && !this._incomingHistoryReading) void this._resolveIncomingHistory(unresolved);
-    const incoming = [...projected.filter(input => !unresolved.some(held => held.id === input.id)), ...projectSenderSessionInputs(sender, projectionView?.pending.items ?? [], nativeTurns, session.state.pendingPrompt?.id ?? null)];
+    const incoming = [...hostRows, ...projectSenderSessionInputs(sender, projectionView?.pending.items ?? [], nativeTurns, session.state.pendingPrompt?.id ?? null)];
     if (!isDeepEqual(session.state.pendingMessages, incoming)) runInAction(() => {
       session.setPendingMessages(incoming);
       this._syncMessageCount();
@@ -939,7 +945,7 @@ export class AcpChatStore {
     if ((!stoppedOnHost || newOrdinaryInput) && (prior?.delivery || ordinarySender.some(row => row.queued === false))) {
       const transcript = this.chatState.transcript.state;
       const pending = projectSessionPendingInput(prior, sender, view?.pending.items ?? [],
-        [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])]);
+        [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts());
       runInAction(() => {
         // Once the host holds it, its row draws it, not this copy.
         this.transcriptPendingId = pending?.id ?? ordinarySender.find(row => row.queued === false && !view?.pending.items.some(host => host.messageId === row.id))?.id ?? null;
@@ -960,8 +966,9 @@ export class AcpChatStore {
     drawn: string | null,
   ): void {
     const shown = session.state.pendingPrompt;
-    // The host holds it: its row draws it from here (`projectSessionPendingDeliveries`), whoever drew it before.
-    if (shown && view?.pending.items.some(item => item.messageId === shown.id)) { session.setPendingPrompt(null); this._syncMessageCount(); }
+    // The host holds it: its row draws it from here (`hostRowPrompts`), whoever drew it before. A host that draws it in its
+    // timeline does so later, by another channel: the copy stays until the timeline takes it over (`_seedFromTimeline`).
+    if (shown && !this._hostEmitsInserts() && view?.pending.items.some(item => item.messageId === shown.id)) { session.setPendingPrompt(null); this._syncMessageCount(); }
     else if (drawn && shown?.id === drawn) {
       // Not held yet: its turn is on its way to this page, and takes it over when it lands (no empty frame between).
       const next = { ...shown, starting: this._nextTurnStart, held: false };
@@ -981,28 +988,6 @@ export class AcpChatStore {
   /** A row came on screen from behind a fold of a turn another machine sent folded: read that turn whole (`folded-pages`). */
   fillHeldTurn(itemId: string): void {
     this._history?.fillHeld(itemId);
-  }
-
-  /** Only unresolved legacy receipts read older pages. The ordinary first-page path never waits for this work. */
-  private async _resolveIncomingHistory(inputs: readonly PendingPrompt[]): Promise<void> {
-    this._incomingHistoryReading = true;
-    const request = ++this._incomingHistoryRequest;
-    const alive = () => !this._disposed && request === this._incomingHistoryRequest;
-    try {
-      const history = this._history;
-      if (!history) return;
-      // The pages read land in the timeline itself, so they are drawn as any older page is.
-      await loadPendingDeliveryHistory(this.chatState.transcript.state.committedTurns, history.hasOlder, inputs,
-        async () => ({ turns: await history.older(), hasOlder: history.hasOlder }), alive);
-    } catch (error) {
-      if (alive()) this._toastError('acpFailure.refreshHistory', error);
-    } finally {
-      if (alive()) {
-        for (const input of inputs) this._incomingHistoryResolved.add(input.id);
-        this._incomingHistoryReading = false;
-        this._drawLifeHead(sessionLifeView(this.runtimeSessionId));
-      }
-    }
   }
 
   /**
@@ -1048,8 +1033,16 @@ export class AcpChatStore {
     if (appended) this._syncMessageCount();
   }
 
+  /** Whether this session's host draws the messages it holds in its timeline (`hostEmitsInserts`). A side chat has no timeline. */
+  private _hostEmitsInserts(): boolean {
+    if (this.isTransient) return false;
+    const machine = machineRegistry.machineOf(this.runtimeSessionId);
+    return hostEmitsInserts('acp', machine === null ? { local: true } : { appVersion: machineClient(machine)?.hello()?.appVersion ?? null });
+  }
+
   private _queuedTurnRows(view: LifeView | null) {
-    const failed = view && !view.awaitsPerson && lifeHoldIsFailure(view.hold)
+    // A host that draws its held messages draws these in the timeline too, as failed (`lifeInserts`).
+    const failed = view && !view.awaitsPerson && lifeHoldIsFailure(view.hold) && !this._hostEmitsInserts()
       ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
     const wanted = failed.map(row => ({ rowId: row.messageId, turnId: failedTurnId(row.messageId), outcome: { kind: 'error', reason: 'send_failed' } as const }));
     return { failed, wanted };
@@ -1480,9 +1473,6 @@ export class AcpChatStore {
    * 库页之间会断档(中间又聊了几轮),游标重置后再往上翻又和旧页重叠 —— 同一批回合出现两遍。
    */
   private _resetHistoryState(): void {
-    this._incomingHistoryRequest++;
-    this._incomingHistoryReading = false;
-    this._incomingHistoryResolved.clear();
     this._historyGeneration += 1;
     this._runtimeTurns = [];
     this._runtimeCursor = null;
@@ -2264,6 +2254,28 @@ export class AcpChatStore {
     }
   }
 
+  /**
+   * Where the reader left the transcript is in the session's workspace node (`reading`): read before the history opens,
+   * so `_openHistory` brings them back to that row after a restart, and written as it changes. The release reset
+   * (`_transcriptReleased`) is not a reader's position and is not written.
+   */
+  private _keepReadingPosition(sessionId: string): void {
+    const node: ['sessions', string] = ['sessions', sessionId];
+    const saved = readWorkspace<ScrollMode>(node, 'reading');
+    if (saved) this.chatState.scroll.set(saved);
+    const scroll = this.chatState.scroll;
+    const set = scroll.set;
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    scroll.set = (mode) => {
+      set(mode);
+      if (this._transcriptReleased || pending) return;
+      pending = setTimeout(() => {
+        pending = null;
+        if (!this._disposed) writeWorkspace(node, 'reading', scroll.get().kind === 'tail' ? undefined : scroll.get());
+      }, 250);
+    };
+  }
+
   private _bindTerminalOutputs(session: AcpLiveSession): () => void {
     return bindSessionTerminalOutputs(session, terminals => this.chatState.session.setTerminals(terminals));
   }
@@ -2324,7 +2336,7 @@ export class AcpChatStore {
       }
       const pending = this.chatState.session.state.pendingPrompt;
       const drawn = view.activeTurn ? [...view.turns, view.activeTurn] : view.turns;
-      if (pending && ((!pending.delivery && view.activeTurn !== null) || pendingPromptLanded(pending, drawn))) {
+      if (pending && ((!pending.delivery && view.activeTurn !== null) || inputTakenOver(pending.id, drawn))) {
         this.chatState.session.setPendingPrompt(null);
       }
       this._syncMessageCount();
@@ -2377,6 +2389,8 @@ export class AcpChatStore {
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
   loadOlderHistory(until?: string): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, until); }
+  /** The list drew a page it was handed (`historyManagedByHost` false): the finished turns changed, and their readers hear it. */
+  olderTurnsShown(): void { runInAction(() => this._syncMessageCount()); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 
@@ -2530,7 +2544,7 @@ export class AcpChatStore {
     }
     // Do not clear a prompt that was admitted after this reconciliation started.
     if (this.chatState.session.state.pendingPrompt === retainedPending
-      && (!retainedPending?.delivery || pendingPromptLanded(retainedPending, this._composedHistory()))) {
+      && (!retainedPending?.delivery || inputTakenOver(retainedPending.id, this._composedHistory()))) {
       this.chatState.session.setPendingPrompt(null);
     }
   }

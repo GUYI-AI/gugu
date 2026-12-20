@@ -135,8 +135,8 @@ export type SegmentItem = ChatItem | SyntheticItem;
  * state changes the number of units emitted (e.g. expanded plan emits
  * per-entry units; collapsed emits just a preview unit).
  *
- * `caches.parseBlocks` is WeakMap-memoized; re-segmenting committed items is
- * cheap even if called on every tick.
+ * `caches.parseBlocks` keeps the blocks of the rows last on screen; segmenting parses only the streaming rows, so
+ * re-segmenting committed items is cheap even if called on every tick.
  */
 export type SegmentCtx = {
   /** Live row presentation. A settled group receives separate, materialized structural inputs. */

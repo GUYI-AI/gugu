@@ -24,6 +24,7 @@ function setup() {
     releaseDataDir: action('data-dir'),
     automationsService: { stop: action('automations') },
     stopAllAppPrograms: action('extension-programs'),
+    disposeBrowserPages: action('browser-pages'),
     agentHookService: { dispose: action('agent-hooks') },
     agentStatusWriter: { dispose: action('agent-status') },
     stopResourceSampler: action('resource-sampler'),
@@ -67,7 +68,7 @@ describe('embedded session host shutdown', () => {
     f.gate.resolve()
     await first
     expect(f.order.slice(7)).toEqual([
-      'automations', 'extension-programs', 'agent-hooks', 'agent-status', 'resource-sampler', 'pr-sync', 'acp-status',
+      'automations', 'extension-programs', 'browser-pages', 'agent-hooks', 'agent-status', 'resource-sampler', 'pr-sync', 'acp-status',
       'project-release', 'project-dispose', 'runtime-manager', 'acp-runtime', 'agent-config-runtime', 'scope', 'pty',
       'activity', 'view-state', 'index', 'database', 'logs', 'logs',
     ])
@@ -75,14 +76,16 @@ describe('embedded session host shutdown', () => {
 
   it('continues closing later resources when several phases fail and aggregates their errors', async () => {
     const f = setup()
+    const browser = new Error('browser')
     const hooks = new Error('hooks')
     const database = new Error('database')
+    f.disposeBrowserPages.mockImplementationOnce(() => { throw browser })
     f.agentHookService.dispose.mockImplementationOnce(() => { throw hooks })
     f.closeDatabase.mockImplementationOnce(() => { throw database })
     f.gate.resolve()
-    await expect(f.dispose()).rejects.toMatchObject({ message: 'session main cleanup failed', errors: [hooks, database] })
+    await expect(f.dispose()).rejects.toMatchObject({ message: 'session main cleanup failed', errors: [browser, hooks, database] })
     expect(f.runtimeManager.dispose).toHaveBeenCalledOnce()
     expect(f.flushLogWrites).toHaveBeenCalledTimes(2)
-    expect(f.log.error).toHaveBeenCalledTimes(2)
+    expect(f.log.error).toHaveBeenCalledTimes(3)
   })
 })

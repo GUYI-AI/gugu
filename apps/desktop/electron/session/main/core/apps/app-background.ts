@@ -71,7 +71,7 @@ function startAppBackground(manifest: ExtensionManifest, bundle: AppBundle): voi
     webPreferences: {
       partition: appPartition(manifest.id),
       preload: preloadPath,
-      // Its `gugu` is the background page's: no tab, no gesture (`VerbFacts.only`).
+      // Its `gugu` is the background page's: no tab, no gesture (`VerbFacts.hosts`).
       additionalArguments: [BACKGROUND_PAGE_ARG],
       nodeIntegration: false,
       contextIsolation: true,

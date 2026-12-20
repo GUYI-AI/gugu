@@ -6,7 +6,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
-    "description": "导入你的规则、技能、MCP 服务器和模型配置"
+    "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
   },
   "usagePopover": {
     "readFailed": "无法读取用量，请重试。",
@@ -448,15 +448,6 @@ export default {
       "questionSet": "{{n}} 个问题",
       "answeredBy": "已在{{by}}回答",
       "answeredByUnknown": "已在其他端回答",
-      "handled": "已处理",
-      "recovered": "已恢复",
-      "handledBy": "已在{{by}}处理",
-      "handledAllowed": "已同意",
-      "handledAllowedBy": "已在{{by}}同意",
-      "handledDeclined": "已拒绝",
-      "handledDeclinedBy": "已在{{by}}拒绝",
-      "handledAnswered": "已回答",
-      "handledAnsweredBy": "已在{{by}}回答",
       "writeOwn": "自定义回答",
       "submit": "提交",
       "decline": "不回答",
@@ -701,6 +692,9 @@ export default {
       "notificationsChat": "聊天消息通知",
       "notificationsChatAria": "开启聊天消息通知",
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
+      "notificationsErrorGroup": "{{count}} 个智能体出错了",
+      "notificationsErrorGroupMore": "{{names}} 等另外 {{count}} 个",
+      "notificationsRepeated": "{{count}} 次",
       "notificationsEmpty": { "title": "暂无通知", "hint": "等你处理的事和最近的提醒会显示在这里。" },
       "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
@@ -736,7 +730,7 @@ export default {
       "terminal": "允许以终端（TUI）模式启动智能体",
       "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
-      "helpImproveDescription": "出错时自动发送错误摘要（错误类型、代码位置、版本、系统），不含对话和文件内容。",
+      "helpImproveDescription": "出错时自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
       "trayBadge": "托盘角标",
       "trayBadgeAria": "在托盘图标上显示未读数",
@@ -885,7 +879,7 @@ export default {
   },
   "shell": {
     "contactsMenu": "联系人",
-    "pinnedApps": "应用",
+    "usageMenu": "用量",
     "titlebar": {
       "menubar": "应用菜单",
       "goBack": "后退",

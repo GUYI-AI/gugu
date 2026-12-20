@@ -222,10 +222,11 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
     }
   }
 
-  /** The link to a local account process: its attach socket, greeted with a link frame as the `link` command does. */
+  /** The link to a local account process: its attach socket, greeted with a link frame as the `link` command does, as the window. */
   function localPipe(socketPath: string): LinkPipe {
     const socket = (options.connectLocal ?? ((at: string) => net.connect(at)))(socketPath)
-    socket.write(encodeJsonFrame(FRAME.link, { v: ATTACH_PROTOCOL_VERSION }))
+    // It is this window's own account process: the hello says so, and the account process asks it back (window-calls.ts).
+    socket.write(encodeJsonFrame(FRAME.link, { v: ATTACH_PROTOCOL_VERSION, window: true }))
     return {
       write: (bytes) => { socket.write(bytes) },
       close: () => { socket.destroy() },

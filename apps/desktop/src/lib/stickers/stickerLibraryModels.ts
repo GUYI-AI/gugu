@@ -10,7 +10,7 @@ export const STICKER_MAX_TAGS = 8
 export const STICKER_MAX_TAG_LENGTH = 24
 export const STICKER_MAX_QUERY = 80
 
-export type StickerLibraryView = 'all' | 'favorite' | 'recent'
+type StickerLibraryView = 'all' | 'favorite' | 'recent'
 export type StickerLibraryFilter = { view: StickerLibraryView; collectionId: string | null; query: string }
 export type StickerLibraryCursor = { beforeAt: string; beforeId: string }
 export type StickerMeta = { name: string; tags: string[]; collectionId: string | null; favorite: boolean }

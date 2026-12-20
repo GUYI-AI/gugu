@@ -492,6 +492,11 @@ export const chatService = {
   },
 
   // Related identities join directly; everyone else receives a consent invitation.
+  /** gugu-dev#2745 The viewer's own bot, removed from its group, comes back as it was created: 只收 @ 和回复. */
+  async addBackGroupBot(chatId: string, botId: string) {
+    return (await currentGroupAdmin()).addAgent(chatId, botId, { listenMode: 'passive' })
+  },
+
   async inviteGroupMember(chatId: string, userId: string) {
     const admin = await currentGroupAdmin()
     const group = await admin.info(chatId)

@@ -104,7 +104,7 @@ export function DepartmentMoveSheet({ target, unit, onClose }: { target: Departm
 
 const LEADERS_READ = 50
 /** Everyone in the department and under it, or nobody: searched, or scrolled to, the next ones read as the end comes near. */
-export function DepartmentLeaderList({ target, unit, change, onDone }: {
+function DepartmentLeaderList({ target, unit, change, onDone }: {
   target: DepartmentTarget; unit: Department; change: ReturnType<typeof useDepartmentChange>; onDone: () => void
 }) {
   const { t } = useTranslation('team'), { context } = target, { busy, error, setLeader } = change

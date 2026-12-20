@@ -1,0 +1,87 @@
+/* OneLineQuote: one line, "sender: text", ellipsized; `reply` grey with an arrow, `bar` outlined with a bar (both 28px),
+   `inline` the tinted line at the top of a bubble. */
+.gg-one-line-quote {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding-inline: 10px 4px;
+  border-radius: 14px;
+  background: var(--muted);
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+}
+.gg-one-line-quote-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+button.gg-one-line-quote-open { cursor: pointer; }
+.gg-one-line-quote-open > svg { flex: none; width: 14px; height: 14px; }
+/* @@@quote-name-cap - "sender: words" in one line: the name stops at 40% of it and the words take the rest, each cut
+   with an ellipsis; the colon after the name stays. */
+.gg-one-line-quote-text { display: flex; flex: 1; min-width: 0; white-space: nowrap; }
+.gg-one-line-quote-sender { display: flex; flex: none; max-width: 40%; min-width: 0; color: var(--text-on-bubble-muted); white-space: pre; }
+.gg-one-line-quote-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gg-one-line-quote-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The message a draft replies to: an outlined line, a 2px bar before the sender, the sender in bold. */
+.gg-one-line-quote[data-variant='bar'] {
+  padding-inline: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+}
+.gg-one-line-quote-bar { flex: none; width: 2px; height: 14px; border-radius: 1px; background: var(--fg); }
+.gg-one-line-quote[data-variant='bar'] .gg-one-line-quote-sender { color: var(--fg); font-weight: 600; }
+/* The message a bubble replies to, at the top of that bubble: the quote bar the length of the line, a tint over the bubble.
+   An agent session bubble measures this line before it is painted (@@@conversation-quote-line, session-chat-ui
+   conversation-quote-line.ts copies its height, padding, bar and 40% sender cap): a change here changes that copy. */
+.gg-one-line-quote[data-variant='inline'] {
+  width: 100%;
+  height: auto;
+  margin-block-end: 2px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--fg) 5%, transparent);
+  color: var(--muted-fg);
+  line-height: var(--lh-caption);
+}
+/* @@@bubble-quote-width - In a chat bubble the line is as wide as its words, up to the bubble, and the bubble is as wide
+   as the reply, not the quote. The box around the line counts for at most min(15rem, half the list) when the bubble
+   fits its content: its 100% min-width is cyclic then and counts as nothing. Laid out, that min-width fills the
+   bubble, so a long quote is cut where the reply ends, and a one-word reply under it keeps a readable line. */
+.gg-bubble-quote { width: fit-content; max-width: min(15rem, 50cqw); min-width: 100%; margin-block-end: 2px; }
+.gg-bubble-quote > .gg-one-line-quote[data-variant='inline'] { width: fit-content; max-width: 100%; margin-block-end: 0; }
+/* The quote's words take the bubble's time colour: quieter ink on the reader's own bubble, the phone's one grey on every bubble. */
+.gg-one-line-quote[data-variant='inline'][data-mine] { background: color-mix(in oklab, var(--fg) 7%, transparent); color: var(--text-on-bubble-muted); }
+[data-phone-chat-bubble] .gg-one-line-quote[data-variant='inline'] { color: var(--muted-fg); }
+.gg-one-line-quote[data-variant='inline'] .gg-one-line-quote-bar { align-self: stretch; height: auto; background: var(--bubble-quote-bar-other); }
+.gg-one-line-quote[data-variant='inline'][data-mine] .gg-one-line-quote-bar { background: var(--bubble-quote-bar-mine); }
+.gg-one-line-quote[data-variant='inline'] .gg-one-line-quote-sender {
+  /* A bubble is only as wide as it needs: 40% of the bubble at its widest, not of a short line, or a short quote cuts the name. */
+  max-width: calc(0.4 * (100cqw - var(--gg-msg-actions-w, 0px)));
+  color: var(--fg);
+  font-weight: 600;
+}
+/* A quoted picture in a `bar` line, between the bar and the sender. */
+.gg-one-line-quote-thumb { flex: none; width: 20px; height: 20px; overflow: hidden; border-radius: 4px; background: var(--muted); }
+.gg-one-line-quote-thumb > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* @@@composer-context-row - the lines above a composer (ComposerContextRow). On desktop each is as wide as its words,
+   up to 560 and never wider than the input, so the name's 40% is of that widest line, not of a short one; they float
+   over the message list, which has no background of its own there (owner 10-25), so each line carries its own. */
+.gg-composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 6px; container-type: inline-size; }
+.gg-composer-context > .gg-one-line-quote { max-width: min(560px, 100%); background: var(--card); box-shadow: var(--shadow-lift); }
+.gg-composer-context > .gg-one-line-quote .gg-one-line-quote-sender { max-width: calc(0.4 * min(560px, 100cqw)); }
+.gg-composer-context[data-phone] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-block-end: 4px; }
+.gg-composer-context[data-phone] > .gg-one-line-quote { max-width: none; background: transparent; box-shadow: none; }
+.gg-composer-context[data-phone] > .gg-one-line-quote .gg-one-line-quote-sender { max-width: 40%; }

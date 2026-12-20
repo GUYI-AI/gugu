@@ -284,6 +284,7 @@ export default {
     "groupCountSummary_one": "共 {{count}} 个群聊",
     "groupCountSummary_other": "共 {{count}} 个群聊",
     "groupSectionTitle": "群聊",
+    "externalSectionTitle": "外部接入",
     "localDeviceSectionTitle": "本机",
     "devicesHeading": "设备",
     "deviceOffline": "离线",

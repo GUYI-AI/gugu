@@ -16,7 +16,7 @@
 // The timeline's reducer writes with Immer patches: session-core registers the plugin for its own tests here.
 import '../../../../session-core/vitest.setup';
 import type { TranscriptTurn } from '@session-chat/model';
-import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows, type HeldDeliveryCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
 import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { flattenTier } from '@session-chat/state/flatten';
 import { saidMarker } from '@session-chat/state/rv-marker';
@@ -29,7 +29,7 @@ import { createSessionTimeline } from '../../../../session-core/src/session-reco
 import { drawnWith, InsertPlaces } from '../../../../session-core/src/session-record/inserts';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
 import { handFedSource, timelineOptions } from '../../../../session-core/tooling/render-verify/hand-fed';
-import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/agents/pendingSessionDeliveries';
+import { hostRowPrompts } from '../../../../../apps/desktop/src/lib/agents/pendingSessionDeliveries';
 import { lifeInserts, type LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 
 // ── The page's rows (flattenTier with one row per item, as folded-page.test.ts lays a conversation out) ────────────
@@ -145,7 +145,7 @@ export class World {
   /** The host gave a receipt for my message once (R): without one there is no 'waiting' (§二). */
   receipted = false;
   previous: PendingPrompt[] = [];
-  readonly cache: PendingMessageProjectionCache = new WeakMap();
+  readonly cache: HeldDeliveryCache = new WeakMap();
   words = 0;
   readonly sentAt = Date.parse('2026-12-08T00:00:05Z');
   /** The approval the agent waits on (P), until I answer it (Q). */
@@ -331,9 +331,9 @@ export class World {
   /** What the session page's host hands the page now: the timeline's turns, the runtime's running turn, the host's rows
    * as its projection draws them, and my message while it is on its way (the sender's own copy). */
   async snapshot(): Promise<{ turns: TranscriptTurn[]; running: string | null; pending: PendingPrompt[]; sending: PendingPrompt | null }> {
-    if (this.reopened) return { turns: this.reopened, running: null, pending: projectSessionPendingDeliveries([], this.hostView(), this.reopened), sending: null };
+    if (this.reopened) return { turns: this.reopened, running: null, pending: hostRowPrompts(this.hostView(), this.reopened), sending: null };
     const turns = await this.timelineTurns();
-    this.previous = projectSessionPendingDeliveries(this.previous, this.hostView(), turns);
+    this.previous = hostRowPrompts(this.hostView(), turns);
     const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' },
       ...(this.variant.picture ? { attachments: PICTURE } : {}) } as PendingPrompt : null;
     return { turns, running: this.parser.activeTurn?.id ?? null, pending: this.previous, sending };
@@ -347,7 +347,7 @@ export class World {
     const entry = { key: `gugu:${turn.id}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? this.clock, committed: drawn, src: 0 } as RecordEntry;
     this.journaled.push(entry);
     this.journal.push([entry] as never);
-    this.places.ended();
+    this.places.ended(turn as never);
   }
   /** The timeline's turns as its host feeds it: the inserts where they stand (live-feed.ts `syncInserts`), then the read. */
   async timelineTurns(): Promise<TranscriptTurn[]> {
@@ -377,7 +377,7 @@ export class World {
   async cold(): Promise<Seen[]> {
     const turns = await this.recordTurns();
     const { settled, active } = splitActiveTurn(turns, null);
-    const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, projectSessionPendingDeliveries([], this.hostView(), turns), new WeakMap()));
+    const projected = withContinuedActiveTurn(withPageRows(withHeldDeliveries(settled, active), hostRowPrompts(this.hostView(), turns)));
     const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
     return alpha([...flattenTier(projected.committed, ctx(false), segmenters), ...(tail ? flattenTier([tail], ctx(false), segmenters) : [])]);
   }
@@ -386,8 +386,8 @@ export class World {
 /** The chain ChatRoot runs on what its host hands it: the record's turns, the running one, my message on its way, the
  * host's rows. The store world (render-verify store layer) draws the session store's state through it too. */
 export function pageOf(committed: TranscriptTurn[], active: TranscriptTurn | null, sending: PendingPrompt | null, incoming: readonly PendingPrompt[],
-  cache: PendingMessageProjectionCache = new WeakMap(), asking = false): Seen[] {
-  const projected = withContinuedActiveTurn(projectPendingMessages(committed, active, incoming, cache));
+  cache: HeldDeliveryCache = new WeakMap(), asking = false): Seen[] {
+  const projected = withContinuedActiveTurn(withPageRows(withHeldDeliveries(committed, active, undefined, cache), incoming));
   const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, committed);
   const pending = new Set(asking ? ['t2'] : []);
   return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);

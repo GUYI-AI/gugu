@@ -1,8 +1,4 @@
-import type { WebContents } from 'electron';
 import { assertCredentialWebsite } from '../../foundation/credential-website';
-
-/** Its own isolated world in the Agent's page: the page's scripts never see this code or its arguments. */
-const FILL_WORLD = 998;
 
 /** What the page calls each input, and which ones hide what is typed: for the person's card, never trusted. */
 export type AgentPageReview = Readonly<{ documentId: string; frameId: string; passwordInputs: readonly boolean[]; labels: readonly string[] }>;
@@ -50,7 +46,10 @@ function pageScript(op: 'review' | 'fill' | 'present', selectors: string[], valu
  * the button, reads the result) with its own browser tools. Nothing is submitted here.
  */
 export class AgentPageFill {
-  constructor(private readonly contents: WebContents, private readonly origin: string) {
+  constructor(private readonly contents: {
+    isDestroyed(): boolean; getURL(): string; readonly documentId: string;
+    evaluateIsolated(world: string, expression: string): Promise<unknown>;
+  }, private readonly origin: string) {
     assertCredentialWebsite(origin, origin);
   }
   /** The page is still on the website and its main document. */
@@ -58,11 +57,11 @@ export class AgentPageFill {
     if (this.contents.isDestroyed()) throw new Error('the browser tab was closed');
     assertCredentialWebsite(this.contents.getURL(), this.origin);
   }
-  private frameId(): string { return `${this.contents.mainFrame.processId}:${this.contents.mainFrame.routingId}`; }
+  private frameId(): string { return this.contents.documentId; }
   private async run<T>(op: 'review' | 'fill' | 'present', selectors: string[], values?: string[], documentId?: string): Promise<T | null> {
     this.assertPage();
     const code = `(${pageScript.toString()})(${JSON.stringify(op)}, ${JSON.stringify(selectors)}, ${values ? JSON.stringify(values) : 'undefined'}, ${documentId ? JSON.stringify(documentId) : 'undefined'})`;
-    return await this.contents.executeJavaScriptInIsolatedWorld(FILL_WORLD, [{ code }]) as T | null;
+    return await this.contents.evaluateIsolated('gugu:reviewed-form', code) as T | null;
   }
 
   async review(fills: readonly string[]): Promise<AgentPageReview> {

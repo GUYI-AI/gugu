@@ -16,9 +16,7 @@ import { resolveSessionpageAgentCard } from './sessionpage/sessionpage-agent-car
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mapping'
 import { retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage/sessionpage-birth-group-join'
-import { clearPlatformIssueBackoff } from './sessionpage/sessionpage-platform-model'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
-import { guguAgentUserIdForSession } from './sessionpage/sessionpage-session-agent'
 import { makeIdentityClient } from './supabase'
 
 // The session-page channels main.ts registers at load time, moved out of main.ts unchanged. main.ts calls each
@@ -136,13 +134,8 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
 /** What the session-page agent channels and the agent status feed use from main.ts. */
 interface SessionpageAgentIpcDeps {
   loadEmdashBridge: () => EmdashBridgeModule | null
-  ensureSessionpageSessionReady: (
-    sessionId: string,
-    trigger: string,
-  ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
   /** Getter: a main.ts `let`, assigned after registration. */
   sessionpagePlatformRecovery: () => SessionpagePlatformRecoveryCoordinator | null
-  kickInboxForAgent: (agentUserId: string, trigger: string) => void
   localDeviceId: () => Promise<string | null>
   /** Getter: a main.ts `let`, assigned when the device runtime host starts. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
@@ -153,13 +146,11 @@ interface SessionpageAgentIpcDeps {
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
 }
 
-/** Session readiness, platform recovery retry, the agent status feed and opening an agent's file. */
+/** The agent status feed and opening an agent's file. */
 export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDeps): void {
   const {
     loadEmdashBridge,
-    ensureSessionpageSessionReady,
     sessionpagePlatformRecovery,
-    kickInboxForAgent,
     localDeviceId,
     deviceRuntimeHost,
     readAuth,
@@ -193,26 +184,6 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
         projectionError: error instanceof Error ? error.message : String(error),
       }
     }
-  })
-
-  ipcMain.handle('sessionpage:ensure-session-ready', async (_event, agentUserId: unknown) => {
-    const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-    return target ? ensureSessionpageSessionReady(target.sessionId, 'chat-send') : { status: 'ready' as const }
-  })
-
-  ipcMain.handle('sessionpage:retry-platform-recovery', async (_event, sessionId: unknown) => {
-    if (typeof sessionId !== 'string' || !sessionId.trim()) {
-      throw new Error('session id is required for platform recovery retry')
-    }
-    const normalized = sessionId.trim()
-    clearPlatformIssueBackoff(normalized)
-    const result = await (sessionpagePlatformRecovery()?.retry(normalized)
-      ?? Promise.resolve({ status: 'failed' as const, error: 'platform recovery coordinator is unavailable' }))
-    if (result.status === 'ready') {
-      const agentUserId = await guguAgentUserIdForSession(normalized, process.env)
-      if (agentUserId) kickInboxForAgent(agentUserId, 'platform-recovery-retry')
-    }
-    return result
   })
 
   // (重)连接时的那一次对账:这台机器上每个 agent 此刻的条目。之后渲染层只吃 `agent-status-feed`。

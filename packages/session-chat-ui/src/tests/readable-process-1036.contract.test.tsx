@@ -40,6 +40,26 @@ function textBounds(host: HTMLElement) {
 }
 
 describe('readable process rows at real split-column widths (#1036)', () => {
+  it.each([false, true])('measures the same sending stage that is visible and accessible (conversation %s)', async agentConversation => {
+    const agent = 'Ada Lovelace';
+    const text = `Sending to ${agent} · starting engine`;
+    for (const width of [198, 430]) {
+      const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation } } });
+      const result = await renderAndMeasureUnit(turnProcessUnitDef, {
+        kind: 'turn-process', id: 'delivery', turnId: 't', live: true, empty: true, placeholder: true, sending: true, starting: 'starting:engine',
+      }, ctx, host => {
+        const label = host.querySelector(agentConversation ? '[data-conversation-process]' : '[role="status"]');
+        expect(label?.textContent).toBe(text);
+        expect(label?.getAttribute('aria-label')).toBe(text);
+        expect(host.textContent).toBe(text);
+        return textBounds(host);
+      }, { conversationAgentName: () => agent });
+      expect(result.inspected.hidden).toBeLessThanOrEqual(1);
+      expect(result.dom).toBe(result.computed);
+      expect(result.spill).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('keeps the translated process summary within its offscreen measurement without a middle-dot join', async () => {
     for (const width of [198, 430]) for (const chinese of [false, true]) for (const live of [false, true]) {
       const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation: true } } });
@@ -65,7 +85,7 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     it(`shows the complete process summary at ${width}px`, async () => {
       const result = await renderAndMeasureUnit(toolRunUnitDef, {
         kind: 'tool-run', id: 'summary', turnId: 't', stepCount: 8,
-        label: 'Thought 1 time, read 3 files, ran 3 shell commands, called 1 MCP tool',
+        label: '1 thought · 3 files read · 3 commands · 1 MCP tool',
       }, makeContractCtx({ width }), textBounds);
       expect(result.inspected.hidden).toBeLessThanOrEqual(1);
       expect(result.dom).toBe(result.computed);

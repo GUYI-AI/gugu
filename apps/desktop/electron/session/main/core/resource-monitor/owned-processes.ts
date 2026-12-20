@@ -1,23 +1,14 @@
-import { execFile } from '@gugu/core/local/childProcess';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
-import { enginePidDir, parseEnginePidfile, shouldReapEngineGroup } from '../../../../foundation/enginePidReap';
+import { enginePidDir, listLiveProcesses, parseEnginePidfile, shouldReapEngineGroup } from '../../../../foundation/enginePidReap';
 import type { ResourceProcess, ResourceProcessRoot } from './process-accounting';
 
-function output(file: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => execFile(file, args, { maxBuffer: 20 * 1024 * 1024, timeout: 10_000 }, (error, stdout) => error ? reject(error) : resolve(String(stdout))));
-}
-
 export async function listResourceProcesses(): Promise<ResourceProcess[]> {
+  // The resource sampler has never collected on Windows; sharing the process reader keeps that boundary unchanged.
   if (process.platform === 'win32') {
     throw new Error('Windows process-tree collection needs a native implementation');
   }
-  const text = await output('ps', ['-axo', 'pid=,ppid=,command=']);
-  return text.split('\n').flatMap(line => {
-    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
-    if (!match) return [];
-    return [{ pid: Number(match[1]), ppid: Number(match[2]), name: basename(match[3].split(/\s+/)[0]), command: match[3] }];
-  });
+  return (await listLiveProcesses()).map(({ pid, ppid, command }) => ({ pid, ppid, name: basename(command.split(/\s+/)[0] ?? ''), command }));
 }
 
 /** Include reparented engines only with this main owner and the recorded unique endpoint. Read-only. */

@@ -12,7 +12,7 @@ import { invokeAccountToolsTicket, invokeToolModelCatalog } from '../model-acces
  * the service ended it. The service binds it to the login (the access token's auth session) and revokes it at logout,
  * so a ticket held from an earlier login, even of the same person, is never used again.
  */
-export type AccountToolsTicket = {
+type AccountToolsTicket = {
   /** The ticket id: model-access calls that act on this ticket's gateway token (a video job) name it as session_id. */
   id: string
   /** The login it was issued to: the access token's auth session id. */

@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   getTerminalsForSession: vi.fn(),
   terminalRelease: vi.fn(),
   viewModels: [] as MockViewModel[],
-  viewStateRead: vi.fn(),
+  workspaceRead: vi.fn(),
   workspaceActivate: vi.fn(),
   workspaceAcquire: vi.fn(),
   workspaceRelease: vi.fn(),
@@ -81,10 +81,8 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionGitWorktreeStore: mocks.getSessionGitWorktreeStore,
 }));
 
-vi.mock('@renderer/lib/stores/view-state-cache', () => ({
-  viewStateCache: {
-    read: mocks.viewStateRead,
-  },
+vi.mock('@/lib/workspace/workspace', () => ({
+  readWorkspace: mocks.workspaceRead,
 }));
 
 vi.mock('@renderer/lib/pty/pty-session', () => ({ PtySession: class {} }));
@@ -178,7 +176,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     mocks.createAndProvisionSession.mockResolvedValue({ stage: 'provision', result: {
       success: true, data: preparedWorkspace,
     } });
-    mocks.viewStateRead.mockReturnValue(undefined);
+    mocks.workspaceRead.mockReturnValue(undefined);
   });
 
   it('reloads only provisioned sessions when the project’s pull-request sync finishes', async () => {
@@ -481,7 +479,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const store = createUnprovisionedSession(session);
     manager.sessions.set(session.id, store);
     const snapshot = { sidebarTab: 'conversations' };
-    mocks.viewStateRead.mockReturnValue(snapshot);
+    mocks.workspaceRead.mockReturnValue(snapshot);
 
     await manager.provisionSession(session.id);
 
@@ -496,19 +494,19 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
-  // #6799 聚合键 session:<id> 从没写过时,页签布局(session:<id>:tabs)照样要恢复;有聚合键时只走 restoreSnapshot,
+  // #6799 会话节点的 view 从没写过时,页签布局(会话节点的 tabs)照样要恢复;有 view 时只走 restoreSnapshot,
   // ❌ 两条都走(会恢复两遍)。
   it('restores the tab layout on provision even when no aggregate snapshot was ever saved', async () => {
     const manager = makeSessionManager();
     const session = makeSession();
     const store = createUnprovisionedSession(session);
     manager.sessions.set(session.id, store);
-    mocks.viewStateRead.mockReturnValue(undefined);
+    mocks.workspaceRead.mockReturnValue(undefined);
 
     await manager.provisionSession(session.id);
 
     expect(store.state).toBe('provisioned');
-    // 页签布局 session:<id>:tabs 一直在渲染侧缓存里(首帧就有,挂起也不清),由 restoreTabs 同步读。
+    // 页签布局(会话节点的 tabs)一直在渲染侧缓存里(首帧就有,挂起也不清),由 restoreTabs 同步读。
     const viewModel = mocks.viewModels[0];
     expect(viewModel.restoreTabs).toHaveBeenCalledOnce();
     expect(viewModel.restoreSnapshot).not.toHaveBeenCalled();

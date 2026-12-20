@@ -1,3 +1,4 @@
+import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 type DeviceHide = { accountId: string; messageId: string }
 type Listener = (chatId: string, seq: number | undefined, local?: DeviceHide) => void
 const listeners = new Set<Listener>()
@@ -14,8 +15,7 @@ const listeners = new Set<Listener>()
  * A thread reply of a conversation not open is on neither: it is read when shown again.
  */
 export function subscribeMessageGone(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => { listeners.delete(listener) }
+  return subscribeSet(listeners, listener);
 }
 
 export function announceMessageGone(chatId: string, seq: number | undefined, local?: DeviceHide): void {

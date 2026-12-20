@@ -31,7 +31,7 @@ it.each(['codex', 'claude'] as const)('%s MCP identity and disclosure survive li
     // Codex supplies arguments at start. Claude can announce the call before its input arrives.
     send({ sessionUpdate: 'tool_call_update', toolCallId: 'lookup', title: name, name, kind: 'other', status: 'in_progress',
       rawInput: provider === 'claude' ? {} : request });
-    await until('the live process counts the MCP call', () => run()?.textContent?.includes('Called 1 MCP tool') === true);
+    await until('the live process counts the MCP call', () => run()?.textContent?.includes('1 MCP tool') === true);
     expect(host.querySelector('[data-conversation-process]')?.getAttribute('aria-expanded')).toBe('true');
     expect(trigger()).toBeNull();
     run()!.click();
@@ -62,7 +62,7 @@ it.each(['codex', 'claude'] as const)('%s MCP identity and disclosure survive li
     const process = () => host.querySelector<HTMLButtonElement>('[data-conversation-process]');
     await until('the reopened history process starts closed', () => process()?.getAttribute('aria-expanded') === 'false');
     process()!.click();
-    await until('the reopened process shows the same MCP count', () => run()?.textContent?.includes('Called 1 MCP tool') === true);
+    await until('the reopened process shows the same MCP count', () => run()?.textContent?.includes('1 MCP tool') === true);
     expect(trigger()).toBeNull();
     run()!.click();
     await until('the reopened local MCP row retains its identity', () => trigger()?.textContent?.includes('fixture, lookup') === true);

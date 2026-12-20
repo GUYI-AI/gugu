@@ -2,6 +2,8 @@
 // @@@team-publish — a team session broadcasts through team_publish_realtime on the topic itself; a personal one sends on
 // the socket as before. Callers keep the channel object they made.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+const offered = vi.hoisted(() => ({ teamOrg: true }))
+vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: async (name: string) => name === 'team_org' && offered.teamOrg }))
 import { withTeamPublish } from '../../../apps/desktop/shared/team-realtime'
 
 type Wrapped = { channel: (topic: string) => { send: (message: unknown) => Promise<unknown>; on: () => unknown } }
@@ -27,6 +29,7 @@ function rawClient() {
 
 describe('team publish adapter', () => {
   beforeEach(() => {
+    offered.teamOrg = true
     process.env.GUGU_SUPABASE_URL = 'http://127.0.0.1:1'
     process.env.GUGU_SUPABASE_ANON_KEY = 'anon'
   })
@@ -51,6 +54,7 @@ describe('team publish adapter', () => {
     expect(made[0]!.send).not.toHaveBeenCalled()
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:1/rest/v1/rpc/team_publish_realtime')
+    expect(new Headers(init.headers).get('content-profile')).toBe('cloud_team_api')
     expect(JSON.parse(String(init.body))).toEqual({ p_topic: 'device-rpc:d-1', p_payload: { a: 1 }, p_event: 'broadcast' })
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TEAM}`)
   })
@@ -63,6 +67,14 @@ describe('team publish adapter', () => {
     const unknown = wrap(rawClient().client, async () => token({ app_metadata: { gugu_account_kind: 'other' } }), fetcher)
     fetcher.mockClear()
     await expect(unknown.channel('t').send({ type: 'broadcast', event: 'e', payload: null })).rejects.toThrow('refused')
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('an installation without team organization refuses a team publication before any request', async () => {
+    offered.teamOrg = false
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }))
+    const team = wrap(rawClient().client, async () => TEAM, fetcher)
+    await expect(team.channel('t').send({ type: 'broadcast', event: 'e', payload: null })).rejects.toMatchObject({ code: 'team_unavailable' })
     expect(fetcher).not.toHaveBeenCalled()
   })
 })

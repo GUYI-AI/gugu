@@ -1,3 +1,4 @@
+import { useConversationPeer } from '@/lib/messages/conversationPeer'
 import { useMemo } from 'react'
 import type { AgentDisplayStatus, ChatItem, GroupCollabSnapshot, MessageItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
@@ -12,22 +13,25 @@ import { useStructurallyShared } from './useStructurallyShared'
  * 每条新消息/每次会话行补丁都会重拼这张表;内容没变就沿用旧引用,否则每条可见气泡的 memo 都被打穿。
  */
 export function useMessageMemberProfiles({ chat, userId, roster, agentStatuses, identitiesById, messages }: {
-  chat: Pick<ChatItem, 'kind' | 'peer_user_id'> | null | undefined
+  chat: Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'> | null | undefined
   userId: string | null | undefined
   roster: GroupCollabSnapshot | null
   agentStatuses: Record<string, AgentDisplayStatus>
   identitiesById: Readonly<Record<string, Identity>>
   messages: readonly MessageItem[]
 }): Record<string, MemberProfileCardModel> {
+  const peer = useConversationPeer(chat, identitiesById)
   return useStructurallyShared(useMemo((): Record<string, MemberProfileCardModel> => {
     if (chat && isRoomChat(chat.kind)) return buildMemberProfileMap(roster, identitiesById, agentStatuses, messages) // 退群成员的消息、@ 过的已退群成员也要有名字 (#5610/#2383)
     if (!chat || !userId) return {}
     const profiles: Record<string, MemberProfileCardModel> = {}
     const ownIdentity = identitiesById[userId]
     if (ownIdentity) profiles[userId] = toIdentityProfile(ownIdentity)
-    const peerIdentity = identitiesById[chat.peer_user_id ?? '']
-    const peerProfile = chat.peer_user_id && peerIdentity ? toIdentityProfile(peerIdentity, 'member', 'direct') : null
-    if (peerProfile) profiles[peerProfile.id] = peerProfile
+    if (chat.peer_user_id && peer.identity) {
+      const profile = toIdentityProfile(peer.identity, 'member', 'direct')
+      if (peer.controls) profile.peerControls = peer.controls
+      profiles[profile.id] = profile
+    }
     return profiles
-  }, [agentStatuses, chat, identitiesById, messages, roster, userId]))
+  }, [agentStatuses, chat, identitiesById, messages, roster, peer, userId]))
 }

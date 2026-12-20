@@ -1,5 +1,4 @@
 import { app, session as electronSession } from 'electron'
-import { eq } from 'drizzle-orm'
 import { withDatabaseActivity } from '@main/db/maintenance-activity'
 import { setHostIpc, type HostIpc } from '@main/lib/host-ipc'
 import { setWorkspaceRestorer } from '@main/core/projects/utils'
@@ -23,8 +22,7 @@ import { installClearDataPolyfill } from '@main/app/session-clear-data-polyfill'
 import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
 import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspace-manager'
-import { db } from '@main/db/client'
-import { sessions } from '@main/db/schema'
+import { sessionRuntime } from '@main/core/sessions/session-row-readers'
 import { sessionLife } from '@main/core/sessions/session-life'
 import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
 import { log } from '@main/lib/logger'
@@ -36,7 +34,7 @@ export type SessionHostBootOptions = {
 }
 
 /**
- * ELECTRON-28 API GAP SHIM. The session backend's browser-webcontents-registry calls `Session.clearData(...)` — an
+ * ELECTRON-28 API GAP SHIM. The session backend's browser-partition-cleanup calls `Session.clearData(...)` — an
  * API added in Electron 37. On the host's Electron 28 it is `undefined`, so the in-app browser's "clear
  * browsing data" path would throw at runtime. We feature-detect it once and, if absent, install a
  * best-effort polyfill on the Session PROTOTYPE mapping `clearData` onto the Electron-28 primitives
@@ -112,13 +110,8 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // 由组合根接线(与 setEmdashPlatform* 那批同形):session-main 的中心件不该静态引 ACP host 的模块级 scope。
   // ⚠️ worker 没起就什么都不做:那意味着一条 ACP 会话都不存在,把它叫醒等于收尾自己制造出要收的东西。
   setSessionAcpSessionStopper(async ({ sessionId }, mode) => {
-    const [row] = await db
-      .select({ runtime: sessions.runtime })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId))
-      .limit(1)
     // Archive already went through session-life (archiveOneLocked) before the workspace is torn down.
-    if (row?.runtime !== 'acp' || mode === 'archive') return
+    if (sessionRuntime(sessionId) !== 'acp' || mode === 'archive') return
     await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' })
   })
 

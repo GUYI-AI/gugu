@@ -39,7 +39,7 @@ export function reloadReasonCodeFor(target: RestartTarget): SessionReloadReasonC
 
 /** 确认框的措辞档 —— 组件按它选标题,调用方不写文案。 */
 export function confirmReasonFor(target: RestartTarget): SessionReloadReason {
-  return target.dimension === 'permission' ? 'permission-switch' : 'model-switch';
+  return reloadReasonCodeFor(target);
 }
 
 /**

@@ -5,6 +5,8 @@ import type { Roster } from '../../../../apps/desktop/src/lib/sync/listAnswers'
 import { bindRoomsFor, bindTestRosters } from '../../../support/rosterCells'
 import { readComposer } from '../../../support/composerEditor'
 import { act, createElement } from 'react'
+import { SupportContext } from '@/features/support/supportContext'
+import type { CustomerSupport } from '@/features/support/customerSupport'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import type { Device, MessageItem } from '@gugu/core/shared/types/chat'
@@ -62,6 +64,8 @@ const topicServiceMock = vi.hoisted(() => ({
   undoAgentFloodAdjustment: vi.fn(async () => 0),
 }))
 vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: topicServiceMock }))
+// The composer previews who a draft would notify (preview_message_notifications); this test is about agent placement.
+vi.mock('../../../../apps/desktop/src/components/chat/useComposerNotification', () => ({ useComposerNotification: () => ({ preview: null, status: null }) }))
 
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
@@ -96,8 +100,8 @@ let withdrawOpener = () => {}
 
 // Who sits in a room: the agents of the case, or me alone.
 const rostersRead = vi.fn((chatId: string): Roster => ({ chat_id: chatId, v: 1, seats: groupMock.agents.length
-  ? groupMock.agents.map(agent => ({ user_id: (agent as { id: string }).id, role: 'member', type: 'agent', listen_mode: null }))
-  : [{ user_id: 'user-1', role: 'member', type: 'human', listen_mode: null }] }))
+  ? groupMock.agents.map(agent => ({ user_id: (agent as { id: string }).id, role: 'member', type: 'agent', listen_mode: null, joined_seq: 0, last_read_seq: 0 }))
+  : [{ user_id: 'user-1', role: 'member', type: 'human', listen_mode: null, joined_seq: 0, last_read_seq: 0 }] }))
 let unbindRooms = () => {}
 beforeEach(async () => {
   unbindRooms = bindTestRosters('user-1', rostersRead, true)
@@ -328,7 +332,10 @@ describe('ChatAreaPanel agent activity placement', () => {
   })
 })
 
-async function renderChatArea(chatState: {
+async function renderChatArea({ support = null, ...chatState }: {
+  support?: CustomerSupport | null
+  memberReadSeqs?: Record<string, number>
+  retrySend?: ChatContextValue['retrySend']
   activeChat: ReturnType<typeof chat>
   messages: MessageItem[]
   messagesError?: Error | null
@@ -350,7 +357,7 @@ async function renderChatArea(chatState: {
     createElement(
       DevicesContext.Provider,
       { value: devicesStore(devices) },
-      createNode(ChatAreaPanel, { mobile: chatState.mobile }),
+      createElement(SupportContext.Provider, { value: support }, createNode(ChatAreaPanel, { mobile: chatState.mobile })),
     ),
     {
       chat: {
@@ -363,6 +370,38 @@ async function renderChatArea(chatState: {
     },
   )
 }
+
+describe('direct message controls', () => {
+  const activeChat = chat({ peer_user_id: 'agent-1' })
+  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [] }
+  const message = mineMessage({ wakes: ['agent-1'] })
+
+  it.each([
+    { title: 'the verified service', access: support, visible: false },
+    { title: 'an ordinary DM', access: { ...support, chatId: 'another' }, visible: true },
+    { title: 'a customer outside the trial', access: null, visible: true },
+  ])('shows receipts and topic creation according to the peer for $title', async ({ access, visible }) => {
+    await renderChatArea({ activeChat, support: access, peerType: 'agent', memberReadSeqs: { 'agent-1': 0 }, messages: [message] })
+    expect(!!harness.container.querySelector('[data-testid="message-read-receipt"]')).toBe(visible)
+    const target = harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.messageBubbleActionTarget}"]`)!
+    await fireContextMenu(target)
+    const actions = Array.from(document.body.querySelectorAll('[role="menuitem"]'), item => item.textContent?.trim())
+    expect(actions.length).toBeGreaterThan(0)
+    expect(actions.includes('开话题')).toBe(visible)
+  })
+
+  it('keeps sending and retry available in a service DM', async () => {
+    const retrySend = vi.fn()
+    await renderChatArea({ activeChat, support, retrySend, peerType: 'agent', messages: [
+      mineMessage({ id: 'failed', seq: -1, local_send_state: 'failed', local_send_retryable: true }),
+      mineMessage({ id: 'sending', seq: -1, local_send_state: 'sending' }),
+    ] })
+    expect(harness.container.querySelector('[data-send-state="sending"]')).not.toBeNull()
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="message-send-failed"]')!)
+    await clickElement(document.querySelector<HTMLElement>('[data-testid="message-send-retry"]')!)
+    expect(retrySend).toHaveBeenCalledExactlyOnceWith('failed')
+  })
+})
 
 function mineMessage(overrides: Partial<MessageItem>): MessageItem {
   return messageItem({

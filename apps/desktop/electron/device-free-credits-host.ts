@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import { resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
+import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from '../shared/device-free-credits'
 import { fileDeviceClaimStore } from './device-free-credits'
@@ -12,6 +13,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
   const deviceClaimStore = () => fileDeviceClaimStore(join(app.getPath('userData'), 'device-free-credits.json'))
   async function claimFreeCreditsForOwner(provider: RuntimeAuthProvider, ownerUserId: string): Promise<void> {
     const log = createLogger('billing/device-claim')
+    // Asked early only to skip reading auth where billing is absent; the gate is billingSchema in the claim below.
     // Claimed again on the next start when the installation cannot be read now.
     if (!await capabilityOffered('billing').catch((error) => { log.warn({ err: error }, 'capabilities() unreadable; claim deferred'); return false })) return
     const auth = await provider.getAuth().catch(() => null)
@@ -19,7 +21,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
     const status = await claimDeviceFreeCredits({
       machineId: resolveMachineHardwareId,
       claim: async (accessToken, deviceHash) => {
-        const { data, error } = await makeIdentityClient(accessToken).schema('billing')
+        const { data, error } = await (await billingSchema(makeIdentityClient(accessToken)))
           .rpc('claim_device_free_credits', { p_device_hash: deviceHash })
         if (error) throw new Error(error.message)
         return data

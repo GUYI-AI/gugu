@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import type { WebContents } from 'electron'
 import { browserWebContentsRegistry as browsers } from '../sessionpage/host-api/password-vault'
 import { log } from '../sessionpage/host-api/password-vault-log'
 import { anySignal } from '@gugu/core/shared/anySignal'
@@ -27,7 +26,7 @@ type Execution = ReturnType<typeof createCredentialExecution>
 type FillKeep = 'waiting' | 'kept' | 'dropped'
 type Attempt = { binding: CredentialUseBinding; execution: Execution; running?: Promise<void>; view: PasswordApproval; result: string; plan: VaultFillPlan
   /** The Agent's own tab, its inputs (CSS selectors, in the order of the values) and what the review found there. */
-  contents: WebContents; page: AgentPageFill; fills: string[]; review: AgentPageReview
+  contents: ReturnType<typeof browsers.browsersOfSession>[number]['webContents']; page: AgentPageFill; fills: string[]; review: AgentPageReview
   /** A password input among the targets: a login, which went through when the page no longer asks for a password. */
   login: boolean
   /** Who 「始终允许」 lets use it without asking (the caller's Agent), when that may be given. */
@@ -190,7 +189,7 @@ export class BetaPasswordLogin {
           ...(plain[index] ? { plain: true } : {}) })), ...(remember ? { remember } : {}) } }
       this.attempts.set(view.requestId, attempt)
       registered = attempt
-      if (!granted) await openPasswordRequest(attempt.view)
+      if (!granted) await openPasswordRequest(attempt.view, () => this.decide(view.requestId, 'reject'))
       assertCurrent()
       const expired = setTimeout(() => {
         if (attempt?.execution.status().status === 'expired') {

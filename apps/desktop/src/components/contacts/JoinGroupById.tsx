@@ -176,7 +176,7 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
         {/* ❌ 不放头像:Avatar 的 variant='group' 在既无群头像、又无成员头像时是**刻意的空态**
             (群不是一张脸,不给它生成),渲染出来就是个像「图挂了」的空框。lookup_public_group
             两样都不返回 ⇒ 这里必然踩中那个空态。邀请链接那条路的确认卡同样不放头像,跟它一致。 */}
-        <div data-testid="join-group-result" className="gg-list-row gg-row">
+        <div data-testid="join-group-result" className="gg-list-row gg-row" data-static="">
           <ListRowContent title={groupName} subtitle={t('joinGroup.summary', { number: group.public_id, count: group.member_count })} />
           {right}
         </div>

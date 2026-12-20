@@ -133,7 +133,9 @@ const STRINGS = {
     saveHeld: '{name} 在连不上的时候被别处改过，这次没有自动保存。两边的改动都合在这里，看过后再保存。',
     machineUnreachable: '此刻连不上「{machine}」。',
     notNow: '咕咕暂时没能完成这一步，请稍后再试。',
+    noLiveDocuments: '这套咕咕没有运行文档服务，文档在这里打不开。',
     machineOutdated: '「{machine}」上的咕咕版本太旧，升级后才能用。',
+    folderNotLive: '「{machine}」上的咕咕版本太旧，升级后才能实时看到这里的变化。',
     tooLarge: '这个文件有 {size}，打开可能很慢。',
     grewTooLarge: '这个文件在外面变大了（{size}），这里没有读进来；现在保存会盖掉外面的内容。',
     openAnyway: '仍然打开',
@@ -400,7 +402,9 @@ const STRINGS = {
     saveHeld: '{name} changed elsewhere while it could not be reached, so it was not saved automatically. Both changes are merged here: look them over, then save.',
     machineUnreachable: "{machine} can't be reached right now.",
     notNow: "Gugu couldn't take this step just now. Try again in a moment.",
+    noLiveDocuments: "This Gugu installation doesn't run the document service, so documents can't be opened here.",
     machineOutdated: 'Gugu on {machine} is too old. Update it to use this file.',
+    folderNotLive: 'Gugu on {machine} is too old to show changes here as they happen. Update it to see them live.',
     tooLarge: 'This file is {size}: opening it may be slow.',
     grewTooLarge: 'This file grew to {size} outside and was not read in. Saving now writes over what is there.',
     openAnyway: 'Open anyway',
@@ -604,6 +608,7 @@ const state = {
   current: null, // { entry, file, view, unbind, offs: [] }
   openingImage: null,
   opening: null,
+  notNow: null, // the handed file's id when it did not open for a moment (`notNowFailure`): opened again as the page comes on screen
   cm: null,
   md: null,
   picks: [], // the selection: { text, lines: [first, last] | null } per range (several, with Ctrl / Cmd in the source)
@@ -684,7 +689,7 @@ function copyOf(ctx = state.ctx) {
   if (ctx?.workspace) return ctx.workspace
   const folders = chatFolders(ctx)
   const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
-  return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
+  return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, liveChanges: picked.thisMachine === true || picked.liveChanges !== false, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
 const rootsOf = (ctx) => [ctx?.chat ? 'chat' : null, (ctx?.workspace || chatFolders(ctx).length) && (ctx.capabilities ?? []).some((c) => c.startsWith('files:')) ? 'workspace' : null].filter(Boolean)
@@ -747,12 +752,12 @@ function markdownSupport(cm) {
 // ─── context ────────────────────────────────────────────────────────────────
 
 // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's folders
-// listed here (the file panel's own pushes) — every call names its place. A folder on another machine is read when entered.
+// listed here (the file panel's own pushes) — every call names its place, on whichever machine it is.
 function watchHere(ctx, roots) {
   state.unwatch?.()
   const copy = copyOf(ctx)
   const watching = canRead() && !ctx.file
-    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && copy.thisMachine !== false && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
+    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
     : []
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
@@ -793,7 +798,9 @@ async function applyContext(ctx) {
   const inGroup = roots.length > 0
   // A page the host opened for one file (F3: its own page, bound to that file for life) shows that file only.
   document.body.classList.toggle('no-list', !inGroup || !canRead() || !!ctx.file)
-  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file) {
+  // Its machine updated to tell this one its changes (or no longer does): heard anew, the folders listed read again.
+  const liveTurned = copyOf(previous)?.liveChanges !== copyOf(ctx)?.liveChanges
+  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
     // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's
     // folders listed here (the file panel's own pushes) — every call names its place.
     watchHere(ctx, roots)
@@ -812,6 +819,7 @@ async function applyContext(ctx) {
       forgetListed()
     }
     if (stays) renderList()
+    if (stays && liveTurned && inWorkspace()) for (const folder of new Set([...state.listed, state.folder ?? ''])) void listFolder(folder, true)
     if (!stays && inGroup && canRead() && !ctx.file) {
       state.showAppData = false
       await refreshList(!restored)
@@ -832,7 +840,12 @@ async function applyContext(ctx) {
     moveToTab(state.current, ctx.tabId)
     if (state.current.source) showSourceState(state.current)
   }
-  if (ctx.file && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
+  // It opens when it is handed, not at every context change (layout and visibility reports are ones too): a file that
+  // did not open stays so until its Retry, its machine coming back (`offerRetry`), or it is handed again — reopening it at
+  // each report was a storm of opens. One gugu could not take just now opens again once each time the page comes on screen.
+  const cameOnScreen = !!ctx.layout?.visible && !previous?.layout?.visible
+  const openNow = ctx.file && (previous?.file?.id !== ctx.file.id || (cameOnScreen && state.notNow === ctx.file.id))
+  if (openNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
     leaveCurrent()
     document.body.classList.remove('show-doc')
@@ -1077,6 +1090,8 @@ async function listFolder(folder, again = false) {
       : copy.machine && error.code === 'unavailable' ? fmt(state.t.folderMachineOffline, { machine: copy.machine })
         : copy.machine && error.code === 'not-found' && !folder ? fmt(state.t.folderGone, { machine: copy.machine })
           : failureText(error)
+    // The folder on screen says why it cannot be read now (its machine out of reach, say), not what it held before.
+    if (folder === (state.folder ?? '')) state.entries = state.entries.filter((entry) => (entry.parentId ?? null) !== (folder || null))
     return showList()
   }
   if (!inWorkspace() || copyOf()?.id !== workspace) return
@@ -1612,6 +1627,11 @@ function sortMenu() {
 // folder always says which folder it is (its path when this machine can tell, else the machine); a chat's folder has nothing
 // to say at its top. Up goes on past a working copy's top, through its machine's folders, only read (`@@@above-the-copy`).
 function renderCrumbs() {
+  // Its machine's gugu is too old to tell this one what changes there: listed as ever, read again when entered — said on
+  // its own line, which stays in view where the path's own notes give way.
+  const live = inWorkspace() ? copyOf() : null
+  $('list-note').hidden = live?.liveChanges !== false
+  $('list-note').textContent = live?.liveChanges === false ? fmt(state.t.folderNotLive, { machine: live.machine }) : ''
   const nav = $('crumbs')
   const t = state.t
   holdBack(backStepWanted())
@@ -3207,6 +3227,7 @@ const PARKED_CLEAN_FILES = 16
 /** The file the host handed this page (ctx.file): every file opens through the host (真源 §2.6). */
 async function openHanded(maxBytes) {
   stopRetry()
+  state.notNow = null
   const handed = state.ctx.file
   const token = { id: handed.id }
   state.opening = token
@@ -3264,7 +3285,8 @@ async function openHanded(maxBytes) {
   } catch (error) {
     if (state.opening !== token) return
     showDocMessage(error.code === 'denied' ? state.t.denied : failureText(error))
-    if (error.code !== 'denied') offerRetry(handed, maxBytes)
+    if (error.code !== 'denied' && !noLiveDocuments(error)) offerRetry(handed, maxBytes)
+    if (notNowFailure(error)) state.notNow = handed.id
   } finally {
     if (state.opening === token) state.opening = null
   }
@@ -4665,10 +4687,15 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
+// Only that one, with nothing more said (no machine, no reason such as `transfer-full`), is tried again by itself.
+const notNowFailure = (error) => error.code === 'unavailable' && !error.detail
+// `no-live-documents`: this installation runs no document service, the same answer every time — said so, with no Retry.
+const noLiveDocuments = (error) => error.code === 'unavailable' && error.detail?.reason === 'no-live-documents'
 // A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
 const ruleSays = (error) => error.detail?.reason === 'folder-rule'
   ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
-const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
+const failureText = (error) => machineSays(error) ?? ruleSays(error)
+  ?? (noLiveDocuments(error) ? state.t.noLiveDocuments : error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
 // What the App says. Something that just happened (saved, copied, refused, failed) is a card floating over the bottom
 // of the page, with the host's mark for its kind: a person closes it, and one that is not a failure leaves by itself

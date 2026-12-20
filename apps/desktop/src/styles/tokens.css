@@ -207,6 +207,50 @@
 
 .gg-sheet-backdrop[data-sheet-mobile='true'] { --bg-overlay-modal: var(--bg-overlay-phone-sheet); }
 
+/* @@@phone-drawer - the phone's compact bottom drawer (the Topics and Agents lists, and a topic over its chat): every
+   value that is its own, for both themes. Its type sizes are off the product's 12/14/16 ladder on purpose, as approved in
+   its design; check-ui-visual-spec exempts exactly these names (❌ use them anywhere else). Text sizes are multiplied by
+   --text-scale / --title-scale where they are read. */
+:root {
+  --font-phone-drawer-title: 13px;
+  --font-phone-drawer-field: 13.5px;  /* the search field, the headline of an empty list */
+  --font-phone-drawer-action: 12.5px; /* Retry */
+  --font-phone-drawer-status: 11.5px; /* an agent's status words */
+  --font-phone-drawer-fine: 10.5px;   /* a row's @count, the chat a topic belongs to */
+  --phone-drawer-radius: 24px;
+  --phone-drawer-motion: cubic-bezier(.32, .72, 0, 1);
+  --phone-drawer-slide: 340ms var(--phone-drawer-motion);
+  --phone-drawer-fade: 280ms var(--phone-drawer-motion);
+  --phone-topic-slide: 380ms var(--phone-drawer-motion);
+  --phone-drawer-grip: rgb(255 255 255 / 25%);
+  --phone-drawer-field: rgb(255 255 255 / 6.5%);
+  --phone-drawer-shade: rgb(0 0 0 / 44%);
+  --phone-drawer-shadow: 0 -1px 0 rgb(255 255 255 / 18%), 0 -16px 40px rgb(0 0 0 / 78%);
+  --phone-drawer-status: var(--live-light);
+  --phone-drawer-key: rgb(42 42 45 / 84%);
+  --phone-drawer-key-shadow: 0 0 0 .5px rgb(255 255 255 / 16%), 0 6px 20px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  /* Behind a topic's drawer: the stage, and the conversation it came from, drawn back on it. */
+  --phone-topic-stage: #000;
+  --phone-topic-stage-fall: transparent;
+  --phone-topic-behind-rim: rgb(255 255 255 / 22%);
+  --phone-topic-behind-shade: rgb(0 0 0 / 36%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 5%);
+}
+:root[data-theme='light'] {
+  --phone-drawer-grip: rgb(10 10 10 / 18%);
+  --phone-drawer-field: rgb(10 10 10 / 5%);
+  --phone-drawer-shade: rgb(15 23 42 / 22%);
+  --phone-drawer-shadow: 0 -.5px 0 rgb(0 0 0 / 8%), 0 -10px 30px rgb(15 23 42 / 12%);
+  --phone-drawer-status: #2563eb; /* 5.2:1 on white: --live-light is 3.7:1, too faint for words this small */
+  --phone-drawer-key: rgb(255 255 255 / 92%);
+  --phone-drawer-key-shadow: 0 0 0 .5px rgb(0 0 0 / 11%), 0 3px 10px rgb(0 0 0 / 6%), inset 0 1px 0 rgb(255 255 255 / 72%);
+  --phone-topic-stage: #dcdfe5;
+  --phone-topic-stage-fall: rgb(15 23 42 / 7%);
+  --phone-topic-behind-rim: rgb(0 0 0 / 11%);
+  --phone-topic-behind-shade: rgb(15 23 42 / 8%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 35%);
+}
+
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this
    room. 0 everywhere else — the window's own buttons are in the title-bar row (Windows / Linux) or are the traffic lights. */
 :root {
@@ -1075,6 +1119,10 @@ button, [role="button"] {
   :is(.gg-focus-ring-ink, .gg-focus-ring-ink *):focus-visible:not([data-pointer-focus]) { outline-color: var(--fg); }
   /* 指针模态下浏览器自带的 :focus-visible 轮廓也不要。 */
   [data-pointer-focus]:focus-visible { outline: none; }
+  /* @@@tab-panel-exit — Base UI keeps the tab panel being left mounted, and shown, until its exit transition ends:
+     for one frame both panels stack, and a popover holding them (the composer's emoji & stickers) jumps up by a
+     panel's height and back on every switch (owner msg:704aec8d). A tab panel has no exit motion: it goes at once. */
+  [role='tabpanel'][data-ending-style] { display: none; }
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']), textarea, [contenteditable]):focus-visible:not([data-pointer-focus]) { outline: none; }
 }
 
@@ -2086,6 +2134,7 @@ body.barcode-scanner-active #root {
   user-select: none;
   position: relative;
 }
+.gg-list-row[data-static] { cursor: default; } /* 行本身不是入口(按钮在行里,或者这一行没有可打开的东西):不给手形。❌ 工具类 cursor-default:这条规则不分层,压过 @layer utilities,写了也还是手形。 */
 .gg-list-row[data-mobile] { padding: 8px; gap: 16px; } /* 手机:列表容器 8 + 行 8 = 头像左边 16;头像到文字 16(v7.12,owner 10-26) */
 /* #7333 导航行(侧栏、设置左栏):胶囊。普通列表行(联系人、成员)不挂这个变体,保持控件档圆角。 */
 .gg-list-row[data-variant='nav'] { border-radius: var(--radius-capsule); padding-inline: var(--spacing-md); }
@@ -2305,8 +2354,8 @@ body.barcode-scanner-active #root {
 .gg-chip[data-tone='ok'] { background: var(--ok-tint); color: var(--ok-fg); }
 .gg-chip[data-tone='warn'] { background: var(--warn-tint); color: var(--warn-fg); }
 .gg-chip[data-appearance='plain'] { background: transparent; }
-/* 计数徽标:同一 chip 的圆形变体(未读数) */
-.gg-chip[data-shape='count'] { min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
+/* 计数徽标:同一 chip 的圆形变体(未读数)。数是整的:❌ 跟着 chip 收窄、按容器宽截断 —— 铃铛 32px 宽,「99+」被夹成「9…」。 */
+.gg-chip[data-shape='count'] { flex: none; max-width: none; min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
 /* 小灰点:同一 chip 的无数字变体 —— 有新消息、没有叫到你(#2548)。装饰色 --faint-fg:非文字的指示 ≥3:1(WCAG 1.4.11)。
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */

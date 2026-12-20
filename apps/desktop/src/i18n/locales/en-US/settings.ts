@@ -244,7 +244,8 @@ export default {
       "unknown": "The current credit version or account balance could not be confirmed.",
       "account-changed": "The signed-in account changed. Refresh to read its credits.",
       "not-installed": "This environment does not have the new credit read interface installed.",
-      "inconsistent": "Credit version information is missing or inconsistent. Refresh and try again."
+      "inconsistent": "Credit version information is missing or inconsistent. Refresh and try again.",
+      "not-offered": "This server does not offer credits or billing."
     },
     "activityError": "Could not load usage activity: {{error}}",
     "modelUsage": "Model usage"
@@ -791,6 +792,7 @@ export default {
         "diskFull": "Not enough space in the home folder; 700 MB needed.",
         "noPermission": "No write access to the home folder. Use another user or ask an admin.",
         "noExec": "The home folder's disk is mounted noexec. Ask an admin, or use another machine.",
+        "otherBackend": "The download site offers Gugu server for a different backend, so it could not sign in to yours. A self-hosted backend needs its own server packages; see the self-hosting guide.",
         "desktopDownloadFailed": "Could not download Gugu server. Check this computer's network.",
         "uploadFailed": "Could not send it to the device. Try again.",
         "installFailed": "Installation did not finish. Try again.",
@@ -1082,6 +1084,7 @@ export default {
     "submitted": "Report submitted. Thank you for your report.",
     "submitting": "Submitting...",
     "thanks": {
+      "reply": "Smart Support will reply in Messages.",
       "done": "Done",
       "title": "Thank you for the report"
     },

@@ -1,3 +1,4 @@
+import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
@@ -116,7 +117,7 @@ function ResultRow({
         : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" onClick={onOpen}>{agent ? t('friendSearch.requestToJoin') : t('friendSearch.add')}</Button>
   return (
     <div data-testid="friend-search-result" data-user-id={user.id} className={cn('rounded-[var(--radius-surface)]', open && 'shadow-[inset_0_0_0_1px_var(--border-color)] pb-3')}>
-      <div className="gg-list-row gg-row" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
+      <div className="gg-list-row gg-row" data-static="" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
         <ListRowContent
           leading={<Avatar name={user.display_name} avatarUrl={user.avatar} seed={user.id} size="sm" isAgent={agent} />}
           title={<Highlighted name={user.display_name} text={text} />}
@@ -233,7 +234,8 @@ export function AddFriendSearch({
   const sentIds = new Set(sentRequests.map((r) => r.receiver_id))
   const mine = friends.state === 'value' ? new Set(friends.value) : null
   const statusOf = (u: ContactUser): Status => mine?.has(u.id) || u.owner_user_id === me?.id ? 'friend' : sentIds.has(u.id) ? 'sent' : null
-  const results = answer ?? previous ?? []
+  const visible = useContactVisibility()
+  const results = (answer ?? previous ?? []).filter(person => visible(person.id))
   const people = results.filter((u) => u.type !== 'agent')
   const agents = results.filter((u) => u.type === 'agent')
   const ordered = [...people, ...agents]
@@ -346,7 +348,7 @@ export function AddFriendSearch({
           <section className="mt-8" data-testid="friend-search-waiting">
             <SectionLabel>{t('friendSearch.waitingForReply', { count: waiting.length })}</SectionLabel>
             {waiting.map((request) => (
-              <div key={request.id} className="gg-list-row gg-row">
+              <div key={request.id} className="gg-list-row gg-row" data-static="">
                 <ListRowContent
                   leading={<Avatar name={request.receiver!.display_name} avatarUrl={request.receiver!.avatar} seed={request.receiver_id} size="sm" isAgent={request.receiver!.type === 'agent'} />}
                   title={request.receiver!.display_name}
@@ -367,7 +369,7 @@ export function AddFriendSearch({
     )
   } else if (!answer && !previous) {
     body = slow ? <AwaitingNetwork><SkeletonRows /></AwaitingNetwork> : null
-  } else if (answer && answer.length === 0) {
+  } else if (answer && results.length === 0) {
     body = (
       <div className="mt-10" data-testid="friend-search-empty">
         <PaneEmptyState

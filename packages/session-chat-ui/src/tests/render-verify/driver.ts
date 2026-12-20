@@ -16,7 +16,7 @@ import { batch } from 'solid-js';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
 import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { applyTranscriptSnapshot, planHistorySync } from '../../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
-import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/pendingSessionDeliveries';
+import { hostRowPrompts } from '../../../../../apps/desktop/src/lib/pendingSessionDeliveries';
 import { projectPhonePendingInputs } from '../../../../../apps/desktop/src/components/session-watch/phone-pending-inputs';
 import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { untilStable } from '../../../../../tests/support/awaitCondition';
@@ -368,7 +368,7 @@ export const TIMINGS: Timing[] = [
 
 /**
  * A folded record as host updates under one timing. Each input is in the host's queue from the step before the record
- * has it (a person's delivery as a pending message through `projectSessionPendingDeliveries`, typed words as the pending
+ * has it (a person's delivery as a pending message through `hostRowPrompts`, a host that does not draw it in its timeline, typed words as the pending
  * prompt through `projectPhonePendingInputs`: the host's own projectors) until its receipt clears, `receiptLag` steps after the record has it. What must
  * show is counted from the raw lines (`expected`), never from the folded turns, and from the moment it is queued.
  */
@@ -416,8 +416,8 @@ export function recordScenario(folded: Folded, timing: Timing): Scenario {
           text: a.text, preview: a.text.slice(0, 80), kind, state: a.state, failure: null, sentAt: Date.parse('2026-12-05T00:00:00Z') + a.line * 100 + a.part });
         const life: LifeView = { sessionId: folded.name, version: i + 1, kind: 'ready', stage: null, hold: null, failure: null,
           lastExit: null, nativeSession: null, pending: { count: deliveries.length, items: deliveries.map((a) => row(a, 'session-direct')) } } as LifeView;
-        projected = projectSessionPendingDeliveries(projected, life, turns);
-        prompts = projectPhonePendingInputs(prompts, [], typed.map((a) => row(a, 'ordinary')), turns);
+        projected = hostRowPrompts(life, turns);
+        prompts = projectPhonePendingInputs(prompts, [], typed.map((a) => row(a, 'ordinary')), turns, false);
         const [prompt = null, ...more] = prompts;
         feed!(turns, prompt, [...projected, ...more]);
       },

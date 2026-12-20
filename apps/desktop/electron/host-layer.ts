@@ -5,8 +5,8 @@ import { openWindowLayer, WINDOW_LAYER_RANK, type WindowLayerContent } from './w
 const layers = new WeakMap<BrowserWindow, { webContents: WindowLayerContent['webContents']; show: (shown: boolean) => void }>()
 
 /**
- * @@@host-layer — 宿主画、却要浮在原生网页视图(内置浏览器的 WebContentsView)之上的浮层画在这一层。网页不收起、
- * 不换截图,所以没有「换」的那一下(Windows 上换截图会露出一两帧占位底色,见 browser-page-occlusion.ts 那条路)。
+ * @@@host-layer — 宿主画、却要浮在原生页面视图(App 的页)之上的浮层画在这一层。浏览器页签是独立 Chrome 的画面、
+ * 本来就画在界面里,不需要它。页面不收起、不换截图,所以没有「换」的那一下(Windows 上换截图会露出一两帧占位底色,见 browser-page-occlusion.ts 那条路)。
  *
  * 契约(界面那边的入口是 src/components/HostLayer.tsx 的 useHostLayer,两边只此一处):
  * - 谁开:主窗界面一起来就 window.open 开一层(名字见 @shared/aux-window),之后一直复用;一扇窗只一层,

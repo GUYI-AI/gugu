@@ -51,6 +51,7 @@ function sample(role: 'superadmin' | 'admin' | 'member' | 'personal', hidden = f
     expect(request.origin).toBe('http://127.0.0.1:14929')
     expect(headers.get('authorization')).toBe('Bearer fake-scoped-test-token')
     const edge = request.pathname === '/functions/v1/team-billing'
+    expect(headers.get('content-profile')).toBe(edge ? null : 'cloud_team_api')
     const action = edge ? request.searchParams.get('action') : request.pathname.split('/').at(-1)
     captured.push(String(action))
     const sent = init?.body ? JSON.parse(String(init.body)) : {}

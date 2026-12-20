@@ -1,21 +1,15 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
-import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput'
 import type { HostPendingRow, SessionInput } from '@/lib/sessionInput'
 
-/** A phone can discover another client's already-sent input in the host queue before seeing its native echo. */
+/** This sender's own inputs, each until its host holds it (`projectSessionPendingInput`). Another client's input is drawn
+ * from its host's row: by the timeline on a host that draws them (`hostEmitsInserts`), else by `hostRowPrompts`. */
 export function projectPhonePendingInputs(previous: readonly PendingPrompt[], sender: readonly SessionInput[],
-  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
-  const ordinary = host.filter(input => input.kind === 'ordinary' && !readDeliveryEnvelope(input.text))
-  const ids = new Set([...previous.map(input => input.id), ...sender.filter(input => input.queued === false).map(input => input.id),
-    ...ordinary.map(input => input.messageId)])
+  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean): PendingPrompt[] {
+  const ids = new Set([...previous.map(input => input.id), ...sender.filter(input => input.queued === false).map(input => input.id)])
   return [...ids].flatMap(id => {
-    const receipt = ordinary.find(input => input.messageId === id)
-    const prior: PendingPrompt | null = previous.find(input => input.id === id) ?? (receipt ? { id, text: receipt.text, held: true, ...(receipt.sentAt !== undefined ? { sentAt: receipt.sentAt } : {}),
-      delivery: { state: 'sending' as const } } : null)
-    if (turns.some(turn => turn.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === id))) return []
-    const prompt = projectSessionPendingInput(prior, sender.filter(input => input.id === id), host, turns)
+    const prompt = projectSessionPendingInput(previous.find(input => input.id === id) ?? null, sender.filter(input => input.id === id), host, turns, emitsInserts)
     return prompt ? [prompt] : []
   })
 }

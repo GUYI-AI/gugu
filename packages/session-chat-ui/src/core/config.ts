@@ -193,7 +193,7 @@ function familyCss(config: ChatConfig, family: 'sans' | 'mono'): string {
 }
 
 /** Build a CSS font shorthand string (style? weight size family). */
-export function fontShorthand(role: TypeRole, familyCssStr: string): string {
+function fontShorthand(role: TypeRole, familyCssStr: string): string {
   const stylePrefix = role.style ? `${role.style} ` : '';
   return `${stylePrefix}${role.weight} ${role.size}px ${familyCssStr}`;
 }

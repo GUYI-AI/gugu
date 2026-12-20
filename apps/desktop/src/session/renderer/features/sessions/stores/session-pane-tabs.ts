@@ -63,7 +63,10 @@ export async function wakeBrowserPage({ scope, scopeId, browserId }: ComputerPan
   if (!page) return;
   const identity = { browserId: page.browserId, partition: page.partition };
   const conversation = scope === 'session' ? { kind: scope, sessionId: scopeId } : { kind: scope, chatId: scopeId };
-  if ((await rpc.browser.registerSession({ ...identity, conversation })).success) await rpc.browser.ensureAgentPage({ ...identity, url: page.currentUrl });
+  const registration = await rpc.browser.registerSession({ ...identity, conversation });
+  if (!registration.success) throw new Error(registration.error);
+  const opened = await rpc.browser.ensureAgentPage({ ...identity, url: page.currentUrl });
+  if (!opened.success) throw new Error(opened.error);
 }
 
 /** Existing pane state only: no open/restore and no side effects when the requested session is not resident. */

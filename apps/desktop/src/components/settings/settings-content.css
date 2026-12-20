@@ -347,6 +347,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   margin-block-start: calc((var(--lh-prose-phone) - var(--control-h-touch)) / 2);
   border-radius: 50%;
 }
+/* k-64 lifts Close onto the title line instead, so the title stays at the top of its short row. */
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-phone-bottom-sheet-title-row > h2 { padding-block-start: 0; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description-label { --feedback-label-gap: 1px; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label {
   --feedback-label-gap: 0px;
