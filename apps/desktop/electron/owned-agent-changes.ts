@@ -41,11 +41,9 @@ export function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn, topic
   }, createChannel(), {
     label,
     createChannel,
+    onJoined: changed,
     onStatus: (status, error) => {
-      if (!active) return
-      const name = subscribeStatusName(status)
-      if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) changed()
-      else if (isSubscribeFailure(status)) warn(`${said} subscribe failed: ${name}${error ? ` ${error.message}` : ''}`)
+      if (active && isSubscribeFailure(status)) warn(`${said} subscribe failed: ${subscribeStatusName(status)}${error ? ` ${error.message}` : ''}`)
     },
     reconnectOnStatus: isSubscribeFailure,
   }).then(unsubscribe => () => { active = false; unsubscribe() })
