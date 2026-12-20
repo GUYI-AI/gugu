@@ -64,6 +64,11 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
     finally { jobs.delete(pending) }
   }
 
+  /** `owner` is the account now: another account's open value is disposed, its account is not closed (it may come back). */
+  async release(owner: string | null): Promise<void> {
+    if (this.current && this.current.ownerId !== owner) await this.dispose(this.current)
+  }
+
   async close(ownerId: string): Promise<void> {
     this.closedOwners.add(ownerId)
     if (this.current?.ownerId === ownerId) await this.dispose(this.current)

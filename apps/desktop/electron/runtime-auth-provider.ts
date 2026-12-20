@@ -94,7 +94,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
 interface DesktopAccountChangeEffects {
   /** `sameAccount`: a new token for the account already signed in, which is not a change of identity. */
   notifyPublication: (sameAccount: boolean) => void
-  state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null }>
+  state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner' | 'passwordVaultOwnerChanged'> | null }>
   markRendererAccountKnown: () => void
   resumeClosure: () => void
   wakeQuestions: () => Promise<unknown>
@@ -131,6 +131,9 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     void effects.state.emdashBridgeModule?.setSessionNameOwner(effects.accountId())
       .then(() => effects.adoptCloudSessionNames())
       .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
+    // The vault of an account that left is locked now, not on its next use (the window may show it again before then).
+    void effects.state.emdashBridgeModule?.passwordVaultOwnerChanged(effects.accountId())
+      .catch(error => createLogger('password-vault').warn({ error: String(error) }, 'Password vault lock on account change failed'))
     void effects.notifyNativeFiles(effects.accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
     void effects.refreshRealtimeAuth().catch((error: unknown) => {
       createLogger('device-runtime/auth').warn({ error: String(error) }, 'Realtime account auth update failed')

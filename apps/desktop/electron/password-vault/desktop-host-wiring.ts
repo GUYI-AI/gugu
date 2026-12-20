@@ -10,7 +10,8 @@ import { createPasswordBetaPolicyReader } from './beta-policy-reader'
 import { bindPasswordBetaAgent } from './beta-runtime-port'
 import { callWindow } from '../server/window-calls'
 import { deviceKind } from '../../shared/device-kind'
-import { PASSWORD_ACCOUNT_NOT_SHOWN, PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from './server-delivery'
+import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from './server-delivery'
+import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
 
 type EmdashBridge = typeof import('../sessionpage/emdash-main-bridge')
 type NativeHost = Parameters<EmdashBridge['installPasswordBetaHost']>[0]
@@ -50,9 +51,9 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       call: thisWindow
         ? async (_deviceId, payload) => {
           try {
-            return await callWindow(PASSWORD_WINDOW_CALL, { account: await ownerId(), payload }) as { result?: unknown; error?: unknown }
+            return await callWindow(PASSWORD_WINDOW_CALL, payload) as { result?: unknown; error?: unknown }
           } catch (error) {
-            if ((error as { code?: unknown })?.code === PASSWORD_ACCOUNT_NOT_SHOWN) throw new PasswordAccountNotShownError()
+            if ((error as { code?: unknown })?.code === WINDOW_ACCOUNT_NOT_SHOWN) throw new PasswordAccountNotShownError()
             throw error
           }
         }

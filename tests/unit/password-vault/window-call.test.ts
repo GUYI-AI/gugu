@@ -18,13 +18,15 @@ vi.mock('../../../apps/desktop/electron/permissions/password-beta-access', () =>
 vi.mock('../../../apps/desktop/electron/session/main/core/sessions/password-beta-presentation', () => ({
   passwordGrantCandidates: () => [], passwordGrantSubjects: () => [], passwordRequestPresentation: () => ({}),
 }))
-import { answerPasswordWindowCall, closePasswordVaultForAccountClosure, installPasswordBetaHost } from '../../../apps/desktop/electron/password-vault/beta-host'
+import { answerPasswordWindowCall, installPasswordBetaHost, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
 
 // With accounts in their own processes each account's process asks the window of this computer for its Agents'
 // passwords (server-delivery.ts PASSWORD_WINDOW_CALL). The window answers only for the account it shows.
-const shown = randomUUID(), other = randomUUID()
+const a = randomUUID(), b = randomUUID()
+let shown = a
 const caller: RemoteCaller = { deviceId: randomUUID(), sessionId: randomUUID(), agentId: randomUUID(), agentName: 'Agent', sessionTitle: 'Login' }
 beforeEach(async () => {
+  shown = a
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'password-window-call-'))
   vi.stubEnv('GUGU_HOME', h.root)
   const key = randomBytes(32)
@@ -35,17 +37,39 @@ beforeEach(async () => {
     changes: async () => () => {}, atMachine: () => () => {}, rpc: async () => ({ initialized: false }) })
 })
 afterEach(async () => {
-  await closePasswordVaultForAccountClosure(shown)
+  await passwordVaultOwnerChanged(null)
   await rm(h.root, { force: true, recursive: true }); vi.unstubAllEnvs()
 })
 
 describe('the window answers its account processes\' password requests', () => {
   it('refuses another account than the one it shows before any vault is opened, and answers the shown one', async () => {
-    await expect(answerPasswordWindowCall({ account: other, payload: { op: 'list', caller } })).rejects.toBeInstanceOf(PasswordAccountNotShownError)
-    await expect(answerPasswordWindowCall({ payload: { op: 'list', caller } })).rejects.toBeInstanceOf(PasswordAccountNotShownError)
-    for (const owner of [shown, other]) await expect(lstat(join(privatePasswordVaultDirectory(), owner))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(answerPasswordWindowCall({ op: 'list', caller }, b)).rejects.toBeInstanceOf(PasswordAccountNotShownError)
+    for (const owner of [a, b]) await expect(lstat(join(privatePasswordVaultDirectory(), owner))).rejects.toMatchObject({ code: 'ENOENT' })
 
-    await expect(answerPasswordWindowCall({ account: shown, payload: { op: 'list', caller } })).resolves.toEqual({ result: [] })
-    await expect(lstat(join(privatePasswordVaultDirectory(), shown))).resolves.toBeTruthy()
+    await expect(answerPasswordWindowCall({ op: 'list', caller }, a)).resolves.toEqual({ result: [] })
+    await expect(lstat(join(privatePasswordVaultDirectory(), a))).resolves.toBeTruthy()
+  })
+})
+
+describe('switching the shown account locks the vault of the one that left', () => {
+  // The open vault holds its key in memory (service.ts state 'unlocked'); a disposed one is gone with its key.
+  const open = async () => { await answerPasswordWindowCall({ op: 'list', caller }, shown) }
+  it('A open, switch to B: A is disposed at once, before any use of B; back to A: A opens anew', async () => {
+    const vaults: object[] = []
+    const { LocalPasswordVault } = await import('../../../apps/desktop/electron/password-vault/service')
+    const dispose = vi.spyOn(LocalPasswordVault.prototype, 'dispose')
+    const list = vi.spyOn(LocalPasswordVault.prototype, 'list').mockImplementation(async function (this: object) { vaults.push(this); return [] })
+    await open()
+    shown = b; await passwordVaultOwnerChanged(b)
+    expect(dispose.mock.instances).toEqual([vaults[0]])
+    shown = a; await passwordVaultOwnerChanged(a)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    await open()
+    expect(vaults).toHaveLength(2)
+    expect(vaults[1]).not.toBe(vaults[0])
+    // A renewal of the shown account's sign-in changes nothing.
+    await passwordVaultOwnerChanged(a)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    list.mockRestore(); dispose.mockRestore()
   })
 })
