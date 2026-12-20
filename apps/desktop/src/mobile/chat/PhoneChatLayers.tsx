@@ -6,6 +6,7 @@ import { ActiveChatArea } from '@/components/ActiveChatArea'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { topicsOfChat } from '@/hooks/useTopics'
 import { useMobxReading } from '@/lib/mobxReadable'
+import { agentConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { SurfaceShown } from '@/lib/retainedSurface'
 import { useActiveChatIdentity, useChatStoreSelect } from '@/store/chatContext'
 import { focusedChatTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
@@ -34,7 +35,7 @@ type PanelProps = Omit<ComponentProps<typeof ActiveChatArea>, 'chatId' | 'mobile
  * under it is mounted right after. `onScreen`: this page is what the phone shows, nothing over it.
  */
 export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelProps & { chatId: string | null; onScreen: boolean }) {
-  const { base, topic } = usePhoneChatLayers(chatId)
+  const { base, topic, baseElsewhere } = usePhoneChatLayers(chatId)
   const open = topic !== null
   // @@@covered-after - the one that goes under learns it once the drawer has begun to move: told in the same frame, a whole
   // conversation is drawn again before anything on the screen answers the tap.
@@ -55,14 +56,15 @@ export function PhoneChatLayers({ chatId, onScreen, onBack, ...panel }: PanelPro
   const behind = topic === null || later === base ? base : null
   const drawn = topic ?? now.leaving
   const pageOver = useMobxReading(() => topic !== null && ['panel', 'info'].includes(focusedChatTab(topic)?.kind ?? ''), [topic])
-  return <TopicStack chatId={chatId} open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} stageShown={onScreen && !pageOver}
+  return <TopicStack chatId={chatId} open={open} covers={covers} covered={covered} rises={now.rises} leaving={now.leaving !== null} onGone={gone} onClose={close} closesInPlace={base !== null} backCloses={base !== null && !baseElsewhere} stageShown={onScreen && !pageOver}
     base={open && behind === null ? null : <ChatPanel {...panel} mobile chatId={behind} covered={covers} navigationTarget={!covers} onBack={onBack} />}>
     {drawn && <ChatPanel {...panel} mobile chatId={drawn} covered={covered} navigationTarget={!covered} onBack={close} />}
   </TopicStack>
 }
 
-/** The conversation at the bottom of the page, and the topic in the drawer over it. */
-function usePhoneChatLayers(chatId: string | null): { base: string | null; topic: string | null } {
+/** The conversation at the bottom of the page, and the topic in the drawer over it. `baseElsewhere`: a private chat with an
+ * agent of mine is opened as that agent's own page, not here. */
+function usePhoneChatLayers(chatId: string | null): { base: string | null; topic: string | null; baseElsewhere: boolean } {
   const chat = useActiveChatIdentity()
   const under = useRef<string | null>(null)
   let source: string | null | undefined
@@ -73,7 +75,9 @@ function usePhoneChatLayers(chatId: string | null): { base: string | null; topic
   const listed = useChatStoreSelect((store) => !!source && store.chats.some((row) => row.id === source))
   const base = source === undefined ? chatId : listed ? source : null
   useLayoutEffect(() => { under.current = base })
-  return { base, topic: source === undefined ? null : chatId }
+  useOwnedAgentEntries()
+  const agent = useChatStoreSelect((store) => { const row = source ? store.chats.find((one) => one.id === source) : undefined; return agentConversationOf(row?.kind, row?.peer_user_id) })
+  return { base, topic: source === undefined ? null : chatId, baseElsewhere: agent !== null }
 }
 
 /**
@@ -138,13 +142,15 @@ function afterFrame(done: () => void) {
 /** What `follow` writes on the boxes it moves. */
 const PULLED = ['scale', 'translate', 'opacity']
 
-function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, stageShown, base, children }: {
+function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onClose, closesInPlace, backCloses, stageShown, base, children }: {
   chatId: string | null; open: boolean
   /** The conversation behind is out of reach; so is the topic, on its way down (@@@covered-after). */
   covers: boolean; covered: boolean
   rises: boolean; leaving: boolean; onGone: () => void; onClose: () => void
   /** The conversation behind is there to close onto; without it, closing leaves the page. */
   closesInPlace: boolean
+  /** And closing shows it, so back does that first. */
+  backCloses: boolean
   stageShown: boolean; base: ReactNode; children: ReactNode
 }) {
   const { t } = useTranslation('mobileRoomControls')
@@ -190,13 +196,13 @@ function TopicStack({ chatId, open, covers, covered, rises, leaving, onGone, onC
     follow: (dx) => dragHandlers.current.back.follow(dx),
     close: () => dragHandlers.current.back.close(),
   }), [])
-  // Back goes down to the conversation behind, as ✕ does; with none there it leaves the page (@@@phone-back-layer).
+  // Back goes down to the conversation behind, as ✕ does; with none to show there it leaves the page (@@@phone-back-layer).
   const backOver = useContext(PhoneBackLayerContext)
   useLayoutEffect(() => {
-    if (!backOver || !open || !closesInPlace) return
+    if (!backOver || !open || !backCloses) return
     backOver.current = back
     return () => { backOver.current = null }
-  }, [backOver, open, closesInPlace, back])
+  }, [backOver, open, backCloses, back])
 
   // The drawer rises from below the page; or it is simply there, with the page, and nothing moves. What the attribute says
   // is nothing to the styles: it is another one for another page, so React writes it again after it was taken off here.

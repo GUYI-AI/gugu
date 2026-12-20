@@ -5,6 +5,7 @@ import { Capacitor } from '@capacitor/core'
 import '@/i18n/registerMainCatalog'
 import { i18n, LocalizationProvider, setLocalePreference } from '@/i18n'
 import { focusComposer, registerComposerFocusTarget } from '@/lib/focusComposer'
+import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 import { pressBack } from '@/components/ui/sheetStack'
 import { PhoneChatLayers } from '@/mobile/chat/PhoneChatLayers'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
@@ -457,6 +458,17 @@ describe('back over an open topic', () => {
     gesture('started'); gesture('progressed', 0.5)
     expect(new DOMMatrix(getComputedStyle(chatPageBox()).transform).e).toBeCloseTo(0.5 * 347, 1)
     expect(drawer()!.style.translate).toBe('')
+    expect(back()).toBe(true)
+    await until('the page is left', () => leave.mock.calls.length > 0)
+    expect(opened.chatIds).toEqual([])
+  })
+
+  it('with a private chat with an agent of mine behind it, which is a page of its own, the page goes too', async () => {
+    onTestFinished(installOwnedAgentEntry({ open: () => true, owns: id => id === 'lin' }))
+    const { back, leave } = await mountPhone('t3')
+    await still()
+    gesture('started'); gesture('progressed', 0.5)
+    expect(new DOMMatrix(getComputedStyle(chatPageBox()).transform).e).toBeCloseTo(0.5 * 347, 1)
     expect(back()).toBe(true)
     await until('the page is left', () => leave.mock.calls.length > 0)
     expect(opened.chatIds).toEqual([])

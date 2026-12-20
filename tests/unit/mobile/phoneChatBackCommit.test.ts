@@ -101,3 +101,13 @@ it('holds what is open over the page with reduced motion too, without moving it'
   back('started'); back('progressed', 0.5); back('cancelled')
   expect(over.follow.mock.calls).toEqual([[0], [0], [null]])
 })
+
+it('puts back what it holds when a sheet that came meanwhile takes the completed back', async () => {
+  const { over, back } = overPage()
+  back('started'); back('progressed', 0.5)
+  const sheet = Symbol('a sheet'); sheetStack.push(sheet)
+  onTestFinished(() => { if (sheetStack.includes(sheet)) sheetStack.splice(sheetStack.indexOf(sheet), 1) })
+  window.dispatchEvent(new CustomEvent('gugu:native-back'))
+  await Promise.resolve()
+  expect([over.follow.mock.calls, over.close.mock.calls.length]).toEqual([[[0], [200], [null]], 0])
+})

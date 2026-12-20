@@ -10,7 +10,7 @@ export type PhoneChatMotionState = {
   /** Open over the page: back is its own (@@@phone-back-layer). */
   over: PhoneBackLayer | null
 }
-const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress'
+const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress', NATIVE_BACK_EVENT = 'gugu:native-back'
 
 /** One interaction drives the existing page and its actual root underneath (the list pages and their tab bar); no copied chat tree. */
 export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLElement[], dim: HTMLElement,
@@ -123,6 +123,8 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     // Either system edge pulls the page the way it came in: back always leaves to the right, as the button does.
     pull(wide * Math.max(0, Math.min(1, data.progress)))
   }
+  /** The gesture was completed, and the shell gave that back to something that came over the page meanwhile (a sheet). */
+  const nativeBack = () => queueMicrotask(() => { if (nativeGesture && !finishing) letGo() })
   const startTouch = (event: TouchEvent) => {
     if (finishing || !(over() || canBack()) || event.touches.length !== 1) return
     const point = event.touches[0], x = point.clientX - page.getBoundingClientRect().left
@@ -161,6 +163,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
   const cancelTouch = () => { if (touch?.moved) letGo(); touch = null }
   const hidden = () => { if (document.visibilityState === 'hidden') reset() }
   window.addEventListener(NATIVE_BACK_PROGRESS_EVENT, nativeProgress)
+  window.addEventListener(NATIVE_BACK_EVENT, nativeBack)
   window.addEventListener('resize', reset)
   document.addEventListener('visibilitychange', hidden)
   if (ios) {
@@ -184,6 +187,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
     destroy() {
       reset()
       window.removeEventListener(NATIVE_BACK_PROGRESS_EVENT, nativeProgress)
+      window.removeEventListener(NATIVE_BACK_EVENT, nativeBack)
       window.removeEventListener('resize', reset)
       document.removeEventListener('visibilitychange', hidden)
       page.removeEventListener('touchstart', startTouch); page.removeEventListener('touchmove', moveTouch)

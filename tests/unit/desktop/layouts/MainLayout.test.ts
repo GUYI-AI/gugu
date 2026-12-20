@@ -786,7 +786,10 @@ describe('MainLayout', () => {
     publishChatSummaries(chats as never)
     // jsdom moves nothing: what waits for the drawer's move goes on at once.
     Element.prototype.getAnimations = () => []
-    onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations') })
+    // Nor does the page: how long its slide takes is the machine's, not what is asked here.
+    const media = window.matchMedia
+    window.matchMedia = query => ({ ...media?.(query), media: query, matches: query.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {} }) as MediaQueryList
+    onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations'); window.matchMedia = media })
     const draw = () => harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
     const screen = async () => {
