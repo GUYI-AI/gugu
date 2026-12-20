@@ -81,19 +81,20 @@ it('counts a part on a part as its row', () => {
   expect(sameAsKept(caches, `${row(0)}:batch-1:plan`, third(0), nested)).toBe(true);
 });
 
-it('keeps the reader text find reads only until the bar closes', () => {
+it('keeps the reader text find reads in the budget: read again without parsing, until it is the oldest past the cap', () => {
   const caches = conversation();
-  const read = () => caches.readerText(row(0), 'A **far** reply.');
+  const read = (i: number, markdown = 'A **far** reply.') => caches.readerText(row(i), markdown);
   const from = parses.n;
-  expect(read()).toBe('A far reply.');
-  read();
+  expect(read(0)).toBe('A far reply.');
+  read(0);
   expect(parses.n - from).toBe(1);
-  caches.dropReaderTexts();
-  read();
-  expect(parses.n - from).toBe(2);
+  // Past the cap the oldest reader text goes, like a row off screen.
+  [1, 2, 3].forEach(i => read(i, third(i)));
+  read(0);
+  expect(parses.n - from).toBe(5);
   caches.clearAll();
-  read();
-  expect(parses.n - from).toBe(3);
+  read(0);
+  expect(parses.n - from).toBe(6);
 });
 
 it('reads a row without keeping it', () => {

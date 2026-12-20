@@ -173,16 +173,11 @@ export function createChatFind(deps: {
     return { units: [...head, ...tail], caches };
   };
 
-  /** The conversation the open bar's queries read (and keep the reader text of). */
-  let read: ChatState | null = null;
   const search = () => {
     const { units, caches: shown } = allUnits();
-    // A query reads every row, most of them off screen: it keeps their reader text while the bar is open, never their
-    // blocks. Dropped when the bar closes (`clear`).
-    const state = deps.state();
-    if (read && read !== state) read.parseCaches.dropReaderTexts();
-    read = state;
-    const caches: Caches = { ...shown, parseBlocks: state.parseCaches.readBlocks, plainText: state.parseCaches.readerText };
+    // A query reads every row, most of them off screen: it keeps their reader text in the parse budget, never their blocks.
+    const parse = deps.state().parseCaches;
+    const caches: Caches = { ...shown, parseBlocks: parse.readBlocks, plainText: parse.readerText };
     const needle = query.toLowerCase();
     const found: Match[] = [];
     units.forEach((unit, order) => {
@@ -323,6 +318,6 @@ export function createChatFind(deps: {
       if (at === -1) return go(n === 0 ? -1 : direction === 'next' ? 0 : n - 1);
       return go((at + (direction === 'next' ? 1 : n - 1)) % n);
     },
-    clear: () => { cancelAnimationFrame(identityFrame); void find(''); read?.parseCaches.dropReaderTexts(); read = null; },
+    clear: () => { cancelAnimationFrame(identityFrame); void find(''); },
   };
 }
