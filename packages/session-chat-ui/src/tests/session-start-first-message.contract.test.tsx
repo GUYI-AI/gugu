@@ -10,9 +10,8 @@ import { page } from 'vitest/browser'
 import { until, untilStable } from '../../../../tests/support/awaitCondition'
 
 /**
- * 新建会话带着第一条消息(behavior session-page「打开速度」):那条消息发出那一刻就在屏上,下面就是
- * 这一轮在跑的样子 —— 与之后每条消息发出时相同。会话还在建立这件事对用户不存在:❌ 骨架屏(#7298 撤回),
- * ❌「正在打开引擎会话」一类的状态行。没能跑起来时那句话留着、不再显示在跑,要人做的事(登录)在它下面。
+ * 新会话的第一条消息发出后立即显示。收件人和启动步骤共用一行，直到开轮才开始计时。
+ * 启动失败时保留原消息并显示处理入口。
  *
  * 宿主那一侧(store 何时挂乐观行、何时留屏)见 acp-chat-store.first-prompt.test.ts;这里钉的是画出来的样子。
  */

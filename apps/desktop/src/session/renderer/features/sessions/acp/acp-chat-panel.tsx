@@ -309,7 +309,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    * 所以写的是视图那一格 `session.setCondition`,不是 `transcript`。
    */
   // 会话还在起这件事 ❌ 不进这一格(behavior session-page「打开速度」):首条消息下方显示投递状态,开轮后才计时。
-  // 「正在打开引擎会话」一类的启动步骤对用户不存在。要人做的事(登录、会员)照常在下面说。
+  // 当前启动步骤也写在同一条投递状态里。要人做的事(登录、会员)照常在下面说。
   // 「重来」在途:按钮停下,❌ 连点各投一遍首轮。
   const [restarting, setRestarting] = useState(false);
   const birthGroup = useBirthGroupJoin(store?.sessionId);
