@@ -1,7 +1,7 @@
 // gugu-dev#2745 The group bot tool: the agent manages its owner's group bots as its owner, with the owner's JWT and no
 // p_as_user_id, through the same database functions as the app. create and rotate write the token to a 0600 file under
 // the app's data directory and return its path; the token is never in a result, and nothing logs it.
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -119,7 +119,7 @@ describe('group_bot', () => {
         name: 'create: its name.',
         origin: 'create: where it runs.',
       })
-      expect(definition.description).toBe("Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; keep it out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
+      expect(definition.description).toBe("Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
     } finally {
       await client.close()
       await server.close()
@@ -169,7 +169,19 @@ describe('group_bot', () => {
     const homeless = { ...CONTEXT, guguHome: '' }
     await expect(h.call('create', { chat_id: GROUP, name: 'Muse' }, homeless)).rejects.toThrow(/no app data directory/)
     await expect(h.call('rotate', { bot: `user:${BOT}` }, homeless)).rejects.toThrow(/no app data directory/)
+    await expect(h.call('delete', { bot: `user:${BOT}` }, homeless)).rejects.toThrow(/no app data directory/)
     expect(h.calls).toEqual([])
+  })
+
+  it('delete removes the token file, and succeeds when there is none', async () => {
+    const h = harness()
+    const tokenFile = join(guguHome, 'bots', `${BOT}.token`)
+    await h.call('create', { chat_id: GROUP, name: 'Muse' })
+    expect(existsSync(tokenFile)).toBe(true)
+    expect(await h.call('delete', { bot: `user:${BOT}` })).toEqual({ ok: true })
+    expect(existsSync(tokenFile)).toBe(false)
+    expect(await h.call('delete', { bot: `user:${BOT}` })).toEqual({ ok: true })
+    expect(h.calls.map(([name]) => name)).toEqual(['create_group_bot', 'remove_owned_agent', 'remove_owned_agent'])
   })
 
   it('disable, enable and delete name only the bot; gugu:<number> resolves to its user id', async () => {

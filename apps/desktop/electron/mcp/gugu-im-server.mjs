@@ -13,7 +13,7 @@ import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
@@ -2505,7 +2505,7 @@ const botAction = z.enum(Object.keys(botActions))
 // gugu-dev#2745 群机器人,以主人的身份管(主人的 JWT,不带 p_as_user_id):跟界面走同一组数据库函数,权限全由数据库判。
 // 加回群、移出、收到什么交给 group_add_agent / group_remove_member / group_set_role。
 // @@@bot-token-file - 密钥从不进工具结果(结果会进模型上下文、进会话记录):create / rotate 把它写进应用自己的数据目录
-// <GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// <GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
 // Checked before the RPC: a token made where it cannot be kept would be lost.
 function botTokenDirectory(deps) {
   const home = String(deps.context.guguHome ?? '').trim()
@@ -2557,8 +2557,12 @@ async function handleGroupBot({ action, ...fields }, deps) {
     if (!UUID_RE.test(botId)) throw new Error(`group_bot rotate: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
     return JSON.stringify({ token_file: await writeBotToken(dir, botId, await bots.rotate(botId)) })
   }
-  if (action === 'delete') await permanentlyRemove({ agentId: botId, client: identity })
-  else await bots.setDisabled(botId, action === 'disable')
+  if (action === 'delete') {
+    const dir = botTokenDirectory(deps)
+    if (!UUID_RE.test(botId)) throw new Error(`group_bot delete: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
+    await permanentlyRemove({ agentId: botId, client: identity })
+    await rm(join(dir, `${botId}.token`), { force: true })
+  } else await bots.setDisabled(botId, action === 'disable')
   return JSON.stringify({ ok: true })
 }
 
@@ -3966,7 +3970,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'group_bot', writer: true,
-    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; keep it out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
+    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
     schema: botFields.partial().extend({ action: botAction.describe('list | create | rotate | disable | enable | delete') }),
     handler: handleGroupBot,
   },
