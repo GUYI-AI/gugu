@@ -34,6 +34,18 @@ describe('session_pending store', () => {
   });
   afterEach(() => { fixture.close(); mocks.db = undefined; });
 
+  it('reads the leg of the session for eager rows: a terminal steers a human DM in, a chat-UI session holds it; no leg throws', () => {
+    const dm = { agentUserId: 'agent', row: { id: 'dm-1', chatId: 'dm', seq: 1, chatKind: 'dm', senderUserId: 'owner', senderType: 'human' } as never };
+    const { seq } = enqueuePending({ sessionId: 's', text: 'hi', kind: 'inbox-batch', sources: [dm] });
+    // A row from before the runtime column is a terminal (pty).
+    expect(lifeStore.pending('s').eager).toEqual([seq]);
+    fixture.db.update(sessions).set({ runtime: 'acp' }).where(eq(sessions.id, 's')).run();
+    expect(lifeStore.pending('s').eager).toEqual([]);
+    fixture.db.update(sessions).set({ runtime: 'other' }).where(eq(sessions.id, 's')).run();
+    expect(() => lifeStore.pending('s')).toThrow(/has no leg/);
+    expect(() => lifeStore.pending('missing')).toThrow(/has no leg/);
+  });
+
   it('inserts once; the same message id returns the existing row without a second body', () => {
     const first = enqueuePending({ sessionId: 's', messageId: 'm1', text: 'hello', kind: 'ordinary' });
     expect(first).toMatchObject({ inserted: true, state: 'queued' });
