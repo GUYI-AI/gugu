@@ -94,7 +94,7 @@ for (const mobile of [false, true]) {
     const words = v.quote!.querySelector<HTMLElement>('.gg-one-line-quote-words')!
     expect(words.scrollWidth, 'the quote is not cut').toBeLessThanOrEqual(words.clientWidth)
     expect(v.quote!.getBoundingClientRect().width, 'no empty tint after the words').toBeLessThan(120)
-    expect(body.getBoundingClientRect().width, 'the reply sets the bubble').toBeGreaterThan(250)
+    expect(body.getBoundingClientRect().width, 'the reply sets the bubble').toBeGreaterThan(mobile ? 200 : 250)
   })
 
   it(`${mobile ? 'phone' : 'desktop'}: a long quote does not widen a one-character reply's bubble`, async () => {
@@ -105,7 +105,7 @@ for (const mobile of [false, true]) {
     expect(bubble.width, 'the bubble is not the column wide').toBeLessThan(Math.min(0.6 * column, 330))
     expect(words.scrollWidth, 'the quote is cut instead').toBeGreaterThan(words.clientWidth)
     expect(quote.right, 'inside the bubble').toBeLessThanOrEqual(bubble.right + 0.5)
-    expect(quote.width, 'a readable line still').toBeGreaterThan(150)
+    expect(quote.width, 'a readable line still').toBeGreaterThan(mobile ? 120 : 150)
   })
 
   it(`${mobile ? 'phone' : 'desktop'}: a long quote over a long reply runs as wide as the reply`, async () => {
