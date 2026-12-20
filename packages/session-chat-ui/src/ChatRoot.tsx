@@ -1157,11 +1157,16 @@ export function ChatRoot(props: ChatRootProps) {
     return sizedRows(virt, start, visEnd);
   }
 
-  /** The parse cache keeps what was on screen most recently: tell it which rows are on screen when that changes. */
-  let seen: { from: number; to: number; units: unknown; state: unknown } = { from: -1, to: -1, units: null, state: null };
+  /**
+   * The parse cache keeps what was on screen most recently: tell it which rows are on screen when that changes, and
+   * that none are when this view shows another conversation or goes.
+   */
+  let seen: { from: number; to: number; units: unknown; state: ChatState | null } = { from: -1, to: -1, units: null, state: null };
+  onCleanup(() => seen.state?.parseCaches.seeRows(new Set()));
   function seeRows(): void {
     const us = units(), current = state(), from = lastVisibleStart, to = Math.min(us.length - 1, lastVisibleEnd);
     if (seen.from === from && seen.to === to && seen.units === us && seen.state === current) return;
+    if (seen.state && seen.state !== current) seen.state.parseCaches.seeRows(new Set());
     seen = { from, to, units: us, state: current };
     const ids = new Set<string>();
     for (let i = from; i <= to; i++) {

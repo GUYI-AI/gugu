@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { PARSE_CACHE_CHARS, createParseCaches } from '@session-chat/core/caches';
+import { PARSE_CACHE_CHARS, createParseCaches, type ParseBudget } from '@session-chat/core/caches';
 import { blocksPlainText } from './markdown/plain-text';
 import { expect, it } from 'vitest';
 
@@ -8,9 +8,11 @@ const row = (i: number) => `c1:source:t${i}:message:m${i}`;
 /** A reply of a third of the cap and a bit: three of them do not fit. */
 const third = (i: number) => `Reply ${i}. ${'word '.repeat(Math.ceil(PARSE_CACHE_CHARS / 15))}`;
 const sameAsKept = (caches: ReturnType<typeof createParseCaches>, id: string, text: string, kept: unknown) => caches.parseBlocks(id, text) === kept;
+/** A conversation's caches on a budget of the test's own (the app's is shared by every conversation). */
+const conversation = (budget: ParseBudget = { kept: new Set(), chars: 0 }) => createParseCaches(undefined, undefined, undefined, budget);
 
 it('keeps the rows scrolled back and forth: they come back without parsing again', () => {
-  const caches = createParseCaches();
+  const caches = conversation();
   const blocks = Array.from({ length: 10 }, (_, i) => caches.parseBlocks(row(i), `message ${i}`));
   const plan = caches.parseBlocks(`${row(0)}:plan`, 'its plan');
   const part = caches.parseBlocks(`${row(9)}:batch-1`, 'one message of a batch');
@@ -23,7 +25,7 @@ it('keeps the rows scrolled back and forth: they come back without parsing again
 });
 
 it('past the cap drops the rows off screen the longest, never the ones on screen', () => {
-  const caches = createParseCaches();
+  const caches = conversation();
   const first = caches.parseBlocks(row(0), third(0));
   const second = caches.parseBlocks(row(1), third(1));
   // The first row is on screen: it is the most recent, the second the oldest.
@@ -40,7 +42,7 @@ it('past the cap drops the rows off screen the longest, never the ones on screen
 });
 
 it('keeps every row on screen even when they hold more than the cap together', () => {
-  const caches = createParseCaches();
+  const caches = conversation();
   caches.seeRows(new Set([0, 1, 2, 3].map(row)));
   const kept = [0, 1, 2, 3].map(i => caches.parseBlocks(row(i), third(i)));
   kept.forEach((blocks, i) => expect(sameAsKept(caches, row(i), third(i), blocks)).toBe(true));
@@ -51,8 +53,21 @@ it('keeps every row on screen even when they hold more than the cap together', (
   expect(sameAsKept(caches, row(3), third(3), kept[3])).toBe(true);
 });
 
+it('keeps one queue for every conversation: the cap holds for all of them together', () => {
+  const budget: ParseBudget = { kept: new Set(), chars: 0 };
+  const left = conversation(budget), shown = conversation(budget);
+  const old = left.parseBlocks(row(0), third(0));
+  left.seeRows(new Set());
+  const kept = [1, 2].map(i => shown.parseBlocks(row(i), third(i)));
+  shown.seeRows(new Set([row(1), row(2)]));
+  // The conversation left behind gave its row up; the one on screen keeps both.
+  expect(sameAsKept(left, row(0), third(0), old)).toBe(false);
+  kept.forEach((blocks, i) => expect(sameAsKept(shown, row(i + 1), third(i + 1), blocks)).toBe(true));
+  expect(budget.chars).toBeLessThanOrEqual(PARSE_CACHE_CHARS + third(0).length);
+});
+
 it('reads a row without keeping it', () => {
-  const caches = createParseCaches();
+  const caches = conversation();
   const read = caches.readBlocks('m0', 'a row read by find');
   expect(caches.readBlocks('m0', 'a row read by find')).not.toBe(read);
   expect(caches.readBlocks('m0', 'a row read by find')).toEqual(read);
