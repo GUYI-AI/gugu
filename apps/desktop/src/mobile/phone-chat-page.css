@@ -12,6 +12,12 @@
   pointer-events: none;
 }
 .gg-phone-chat-dim { display: none; position: absolute; inset: 0; background: var(--bg-overlay-modal); pointer-events: none; }
+/* @@@page-slides - while it slides (phoneChatMotion), the page, the list under it and the shade between them are moved and
+   faded as layers of their own: without one, each step has the whole conversation painted again. */
+:is(.gg-phone-chat-page, [data-mobile-tab-pager], [data-phone-tabbar])[data-sliding] { will-change: transform; }
+.gg-phone-chat-dim[data-sliding] { will-change: opacity; }
+/* @@@fixed-origin - a page from the chat's right slot (rightPanelMobilePage) is then fixed to the sliding page. */
+.gg-phone-chat-page[data-sliding] [data-phone-side-page] { inset-block-start: calc(env(safe-area-inset-top) - var(--phone-page-top)) !important; }
 .gg-shell-chat-list { display: contents; }
 .gg-shell-chat-list[data-mobile], .gg-shell-chat-list:not([data-active]) { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .gg-shell-chat-list[data-mobile] { flex-direction: column; }

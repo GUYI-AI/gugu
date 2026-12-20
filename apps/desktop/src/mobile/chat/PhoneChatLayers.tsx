@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { memo, useCallback, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { holdAnimations } from '@gugu/session-shared/animation-visibility'
 import { ActiveChatArea } from '@/components/ActiveChatArea'
@@ -9,6 +9,7 @@ import { useMobxReading } from '@/lib/mobxReadable'
 import { SurfaceShown } from '@/lib/retainedSurface'
 import { useActiveChatIdentity, useChatStoreSelect } from '@/store/chatContext'
 import { focusedChatTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { PhoneBackLayerContext, type PhoneBackLayer } from '../phoneBackLayer'
 import { usePhoneDrawerDrag } from '../usePhoneDrawerDrag'
 import { PhoneViewportContext } from '../usePhoneViewport'
 import { PhoneTopicHeadDragContext, type PhoneTopicHeadDrag } from './phoneTopicHeadDrag'
@@ -126,6 +127,14 @@ function coverConversation(box: HTMLElement, conversation: HTMLElement) {
   }
 }
 
+/** Runs `done` once the frame being made is out: what it starts moving is then on its way, whatever `done` keeps the page busy
+ * with. */
+function afterFrame(done: () => void) {
+  let out: ReturnType<typeof setTimeout> | undefined
+  const frame = requestAnimationFrame(() => { out = setTimeout(done) })
+  return () => { cancelAnimationFrame(frame); clearTimeout(out) }
+}
+
 /** What `follow` writes on the boxes it moves. */
 const PULLED = ['scale', 'translate', 'opacity']
 
@@ -157,14 +166,33 @@ function TopicStack({ open, covers, covered, rises, leaving, onGone, onClose, cl
     for (const box of [shade, gap]) box.current!.style.opacity = String(1 - whole)
   }, [])
   const settle = useCallback(() => { drawer.current?.style.removeProperty('translate'); follow(null, 0) }, [follow])
-  const leave = useCallback(() => { if (!closesInPlace) settle(); onClose() }, [closesInPlace, settle, onClose])
+  // Let go to close, it goes down from there; the page is another conversation's after its first step (a whole one is drawn
+  // again: in the same frame, the drawer would stand still under the finger that let it go).
+  const stopClose = useRef<() => void>(undefined)
+  const leave = useCallback(() => {
+    if (!closesInPlace) { settle(); onClose(); return }
+    stopClose.current?.()
+    stopClose.current = afterFrame(onClose)
+  }, [closesInPlace, settle, onClose])
+  useEffect(() => () => stopClose.current?.(), [])
   const drag = usePhoneDrawerDrag({ drawer, follow, onClose: leave, closeAt: PULL_CLOSE, stretch: 0.14 })
   const dragHandlers = useRef(drag)
   dragHandlers.current = drag
   const headDrag = useMemo<PhoneTopicHeadDrag>(() => ({
-    onPointerDown: (event) => dragHandlers.current.onPointerDown(event),
-    onClickCapture: (event) => dragHandlers.current.onClickCapture(event),
+    onPointerDown: (event) => dragHandlers.current.head.onPointerDown(event),
+    onClickCapture: (event) => dragHandlers.current.head.onClickCapture(event),
   }), [])
+  const back = useMemo<PhoneBackLayer>(() => ({
+    follow: (dx) => dragHandlers.current.back.follow(dx),
+    close: () => dragHandlers.current.back.close(),
+  }), [])
+  // Back goes down to the conversation behind, as ✕ does; with none there it leaves the page (@@@phone-back-layer).
+  const backOver = useContext(PhoneBackLayerContext)
+  useLayoutEffect(() => {
+    if (!backOver || !open || !closesInPlace) return
+    backOver.current = back
+    return () => { backOver.current = null }
+  }, [backOver, open, closesInPlace, back])
 
   // The drawer rises from below the page; or it is simply there, with the page, and nothing moves. What the attribute says
   // is nothing to the styles: it is another one for another page, so React writes it again after it was taken off here.

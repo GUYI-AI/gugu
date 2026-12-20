@@ -2,7 +2,8 @@ import { Capacitor } from '@capacitor/core'
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown } from '../lib/retainedSurface'
-import { installPhoneChatMotion, type PhoneChatMotionState } from './phoneChatMotion'
+import { installPhoneChatMotion } from './phoneChatMotion'
+import { PhoneBackLayerContext, type PhoneBackLayer } from './phoneBackLayer'
 import './phone-chat-page.css'
 
 /** Takes no room and makes no stacking context: its fixed children are placed and stacked as if portaled to the app. */
@@ -17,8 +18,9 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
 }) {
   const page = useRef<HTMLDivElement>(null), dim = useRef<HTMLDivElement>(null)
   const visible = mobile ? shown : desktopShown
-  const state = useRef<PhoneChatMotionState>({ shown: visible, enabled, place, onBack })
-  state.current = { shown: visible, enabled, place, onBack }
+  const over = useRef<PhoneBackLayer>(null)
+  const state = useRef({ shown: visible, covered, enabled, place, onBack })
+  state.current = { shown: visible, covered, enabled, place, onBack }
   const motion = useRef<ReturnType<typeof installPhoneChatMotion> | null>(null)
   const wasShown = useRef(shown)
   const [layers, setLayers] = useState<HTMLDivElement | null>(null)
@@ -29,7 +31,7 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
     if (!mobile || !element || !shade || !root?.querySelector('[data-mobile-tab-pager]')) return
     // The list layer under the page: the pager and its tab bar (mounted while the page is shown; the bar is inert under it).
     const underlay = () => [...root.querySelectorAll<HTMLElement>(':scope > [data-mobile-tab-pager], :scope > [data-phone-tabbar]')]
-    const controller = installPhoneChatMotion(element, underlay, shade, () => state.current, Capacitor.getPlatform() === 'ios')
+    const controller = installPhoneChatMotion(element, underlay, shade, () => ({ ...state.current, over: over.current }), Capacitor.getPlatform() === 'ios')
     motion.current = controller
     return () => { controller.destroy(); motion.current = null }
   }, [mobile])
@@ -44,7 +46,7 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
       inert={!visible || (mobile && covered)}
       style={visible ? undefined : RETAINED_SURFACE_HIDDEN_STYLE}>
       <SurfaceShown shown={visible && !(mobile && covered)}>
-        {mobile ? <UiPortalContainerProvider value={layers}>{children}</UiPortalContainerProvider> : children}
+        {mobile ? <PhoneBackLayerContext value={over}><UiPortalContainerProvider value={layers}>{children}</UiPortalContainerProvider></PhoneBackLayerContext> : children}
       </SurfaceShown>
     </div>
     {/* @@@page-layers - On a phone the page is retained when left, not unmounted: what it opens (cards, menus, sheets) is

@@ -10,6 +10,7 @@ vi.mock('framer-motion', () => ({
     return { stop: spring.stop }
   },
 }))
+const { sheetStack } = await import('../../../apps/desktop/src/components/ui/sheetStack')
 const { installPhoneChatMotion } = await import('../../../apps/desktop/src/mobile/phoneChatMotion')
 
 vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
@@ -23,12 +24,46 @@ it('back leaves the chat the frame its page is out of sight, not when the spring
   Object.defineProperty(page, 'offsetWidth', { value: 400 })
   document.body.append(page, underlay, dim)
   const onBack = vi.fn()
-  const controller = installPhoneChatMotion(page, () => [underlay], dim, () => ({ shown: true, enabled: true, place: 'chat-1', onBack }), false)
+  const controller = installPhoneChatMotion(page, () => [underlay], dim, () => ({ shown: true, covered: false, enabled: true, place: 'chat-1', onBack, over: null }), false)
   expect(controller.back()).toBe(true)
   spring.onUpdate(250)
   spring.onUpdate(398.9)
   expect(onBack).not.toHaveBeenCalled()
   spring.onUpdate(399.2)
   expect(onBack).toHaveBeenCalledOnce()
+  controller.destroy()
+})
+
+// owner 12-20: one back, one owner. What is open over the page and closes onto it goes first, also where the page itself
+// has nowhere to slide (`enabled`: another conversation under this one); a sheet over both goes before it.
+it('gives a back to what is open over the page, from its first step to its end', () => {
+  const page = document.createElement('div'), underlay = document.createElement('div'), dim = document.createElement('div')
+  Object.defineProperty(page, 'offsetWidth', { value: 400 })
+  document.body.append(page, underlay, dim)
+  const onBack = vi.fn(), over = { follow: vi.fn(), close: vi.fn() }
+  let state = { shown: true, covered: false, enabled: false, place: 'topic', onBack, over: over as typeof over | null }
+  const controller = installPhoneChatMotion(page, () => [underlay], dim, () => state, false)
+  const back = (phase: string, progress = 0) => window.dispatchEvent(new CustomEvent('gugu:native-back-progress', { detail: { phase, progress } }))
+  const told = () => [over.follow.mock.calls.splice(0).map(([dx]) => dx), over.close.mock.calls.splice(0).length]
+  back('started'); back('progressed', 0.25); back('cancelled')
+  expect(told()).toEqual([[0, 100, null], 0])
+  back('started'); back('progressed', 0.5)
+  expect(controller.back()).toBe(true)
+  expect(told(), 'it goes on from where the finger left it').toEqual([[0, 200], 1])
+  expect(controller.back(), 'the back key').toBe(true)
+  expect(told()).toEqual([[], 1])
+  expect([page.getAttribute('style'), page.hasAttribute('data-sliding'), onBack.mock.calls.length]).toEqual([null, false, 0])
+
+  state = { ...state, covered: true }
+  back('started'); back('progressed', 0.5)
+  expect([controller.back(), told()]).toEqual([false, [[], 0]])
+  state = { ...state, covered: false }
+  sheetStack.push(Symbol('a sheet'))
+  back('started'); back('progressed', 0.5)
+  expect([controller.back(), told()]).toEqual([false, [[], 0]])
+  sheetStack.pop()
+  state = { ...state, enabled: true, over: null }
+  back('started'); back('progressed', 0.5)
+  expect(page.style.transform).toBe('translateX(200px)')
   controller.destroy()
 })

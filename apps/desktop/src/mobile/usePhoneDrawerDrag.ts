@@ -1,5 +1,6 @@
 import { useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 import { GestureVelocity } from './gestureVelocity'
+import type { PhoneBackLayer } from './phoneBackLayer'
 
 /** A release faster than this (px/s) closes a drawer that was pulled only a little way. */
 const DRAWER_FLICK = 450
@@ -22,32 +23,52 @@ interface PhoneDrawerDrag {
 /**
  * @@@phone-drawer-drag - the head of a phone drawer is where a finger pulls it down (tokens.css @@@phone-drawer). The
  * drawer follows the finger wherever it moves until it lifts; far or fast enough down it goes on from there and closes,
- * else it settles back. A pull that began on a key of the head is not also that key's tap. Spread on the head, whose CSS
- * has `touch-action: none`.
+ * else it settles back. A pull that began on a key of the head is not also that key's tap. `head` is spread on the head,
+ * whose CSS has `touch-action: none`. The back gesture (`back`, phoneBackLayer) takes it down the same way; while it has
+ * the drawer, a finger on the head moves nothing.
  */
 export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, stretch }: PhoneDrawerDrag) {
   const pulled = useRef(false)
   const pointer = useRef<number | null>(null)
+  const byBack = useRef(false)
+  const height = useRef(0)
+  const pull = (box: HTMLElement, dy: number) => {
+    box.setAttribute('data-dragging', '')
+    box.style.translate = `0 ${dy}px`
+    shade?.current?.style.setProperty('opacity', String(1 - Math.min(1, Math.max(0, dy / height.current))))
+    follow?.(dy, height.current)
+  }
+  const letGo = (box: HTMLElement, closes: boolean) => {
+    box.removeAttribute('data-dragging')
+    shade?.current?.style.removeProperty('opacity')
+    if (closes) {
+      // Down from where the finger left it, the way its closing style goes.
+      box.style.translate = '0 104%'
+      follow?.(height.current, height.current)
+      onClose()
+    } else {
+      box.style.removeProperty('translate')
+      follow?.(null, height.current)
+    }
+  }
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     const box = drawer.current
     if (!box || pointer.current !== null) return
-    const id = event.pointerId, from = event.clientY, height = box.offsetHeight
+    const id = event.pointerId, from = event.clientY
     const velocity = new GestureVelocity()
     let dy = 0
     pointer.current = id
     pulled.current = false
+    height.current = box.offsetHeight
     velocity.add(event.clientX, event.clientY, event.timeStamp)
     const move = (next: globalThis.PointerEvent) => {
-      if (next.pointerId !== id) return
+      if (next.pointerId !== id || byBack.current) return
       velocity.add(next.clientX, next.clientY, next.timeStamp)
       const raw = next.clientY - from
       if (!pulled.current && Math.abs(raw) <= 5) return
       pulled.current = true
-      box.setAttribute('data-dragging', '')
       dy = raw < 0 ? raw * stretch : raw
-      box.style.translate = `0 ${dy}px`
-      shade?.current?.style.setProperty('opacity', String(1 - Math.min(1, Math.max(0, dy / height))))
-      follow?.(dy, height)
+      pull(box, dy)
     }
     const end = (next: globalThis.PointerEvent) => {
       if (next.pointerId !== id) return
@@ -55,18 +76,9 @@ export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, st
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
+      if (byBack.current || !pulled.current) return
       velocity.add(next.clientX, next.clientY, next.timeStamp)
-      box.removeAttribute('data-dragging')
-      shade?.current?.style.removeProperty('opacity')
-      if (next.type === 'pointerup' && (dy >= closeAt || (dy > 20 && velocity.read().y > DRAWER_FLICK))) {
-        // Down from where the finger left it, the way its closing style goes.
-        box.style.translate = '0 104%'
-        follow?.(height, height)
-        onClose()
-      } else {
-        box.style.removeProperty('translate')
-        if (pulled.current) follow?.(null, height)
-      }
+      letGo(box, next.type === 'pointerup' && (dy >= closeAt || (dy > 20 && velocity.read().y > DRAWER_FLICK)))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)
@@ -78,5 +90,26 @@ export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, st
     event.preventDefault()
     event.stopPropagation()
   }
-  return { onPointerDown, onClickCapture }
+  const back: PhoneBackLayer = {
+    follow(dx) {
+      const box = drawer.current
+      if (!box) return
+      if (dx === null) {
+        if (byBack.current) letGo(box, false)
+        byBack.current = false
+        return
+      }
+      if (!byBack.current) height.current = box.offsetHeight
+      byBack.current = true
+      pull(box, dx)
+    },
+    close() {
+      const box = drawer.current
+      byBack.current = false
+      if (!box) return onClose()
+      height.current = box.offsetHeight
+      letGo(box, true)
+    },
+  }
+  return { head: { onPointerDown, onClickCapture }, back }
 }
