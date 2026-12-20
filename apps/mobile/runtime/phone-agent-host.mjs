@@ -595,8 +595,9 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       const confirmation = host.actions?.confirmationForMessage(agent, row)
       await host.admit({ id: phoneInboxJobId(store, agentUserId, input.sourceMessageId), agentUserId, prompt: input.text, ...(confirmation ? { kind: 'confirmation', ...confirmation } : {}), route: { kind: 'chat', chatId: row.chatId, sourceMessageId: row.id, senderUserId: row.senderUserId, whisper: row.isWhisper } })
       // The job store is this phone's queue: the job (one per source message) is admitted once, however often a pull
-      // hands it over, and its rows are read once it is. A failed read receipt is retried by the next pull.
-      void markInboxRowsRead(agentUserId, input.sources ?? [], deps).catch((error) => host.warn(`inbox read receipt failed: ${error.message}`))
+      // hands it over, and its rows are read once it is. A failed read receipt leaves them unread for the next pull,
+      // which finds the same job and only retries the receipt; the delivery itself did not fail.
+      await markInboxRowsRead(agentUserId, input.sources ?? [], deps).catch((error) => host.warn(`inbox read receipt failed: ${error.message}`))
       return 'enqueued'
     },
   }
