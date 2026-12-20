@@ -1,6 +1,7 @@
 // gugu-dev#2745 The group bot tool: the agent manages its owner's group bots as its owner, with the owner's JWT and no
-// p_as_user_id, through the same database functions as the app. create and rotate return the token; nothing logs it.
-import { mkdtempSync, rmSync } from 'node:fs'
+// p_as_user_id, through the same database functions as the app. create and rotate write the token to a 0600 file under
+// the app's data directory and return its path; the token is never in a result, and nothing logs it.
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -43,9 +44,13 @@ function harness(answers: Record<string, unknown> = {}) {
     if (answer instanceof Error) throw answer
     return answer
   })
-  const call = async (action: string, args: Record<string, unknown> = {}) =>
-    JSON.parse(String(await callToolImpl(CONTEXT, 'group_bot', { action, ...args }, { restRpc })))
-  return { calls, call, restRpc }
+  const results: string[] = []
+  const call = async (action: string, args: Record<string, unknown> = {}, context: object = CONTEXT) => {
+    const result = String(await callToolImpl(context, 'group_bot', { action, ...args }, { restRpc }))
+    results.push(result)
+    return JSON.parse(result)
+  }
+  return { calls, call, restRpc, results }
 }
 
 function captureLogs() {
@@ -114,7 +119,7 @@ describe('group_bot', () => {
         name: 'create: its name.',
         origin: 'create: where it runs.',
       })
-      expect(definition.description).toBe("Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate return the token once; keep it out of chats. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
+      expect(definition.description).toBe("Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; keep it out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.")
     } finally {
       await client.close()
       await server.close()
@@ -134,18 +139,37 @@ describe('group_bot', () => {
     ])
   })
 
-  it('create and rotate return the token, as the owner, and nothing logs it', async () => {
+  it('create and rotate write the token to a 0600 file under the app data directory and return only its path', async () => {
     const written = captureLogs()
     const h = harness()
-    expect(await h.call('create', { chat_id: GROUP, name: 'Muse', origin: 'Hermes' })).toEqual({ bot: `user:${BOT}`, token: TOKEN })
-    expect(await h.call('create', { chat_id: GROUP, name: 'Muse' })).toEqual({ bot: `user:${BOT}`, token: TOKEN })
-    expect(await h.call('rotate', { bot: `user:${BOT}` })).toEqual({ token: ROTATED })
+    const tokenFile = join(guguHome, 'bots', `${BOT}.token`)
+    expect(await h.call('create', { chat_id: GROUP, name: 'Muse', origin: 'Hermes' })).toEqual({ bot: `user:${BOT}`, token_file: tokenFile })
+    expect(readFileSync(tokenFile, 'utf8')).toBe(TOKEN)
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
+    expect(statSync(join(guguHome, 'bots')).mode & 0o777).toBe(0o700)
+    expect(await h.call('create', { chat_id: GROUP, name: 'Muse' })).toEqual({ bot: `user:${BOT}`, token_file: tokenFile })
+    expect(await h.call('rotate', { bot: `user:${BOT}` })).toEqual({ token_file: tokenFile })
+    expect(readFileSync(tokenFile, 'utf8')).toBe(ROTATED)
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
     expect(h.calls).toEqual([
       ['create_group_bot', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: 'Hermes' }, 'identity'],
       ['create_group_bot', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: null }, 'identity'],
       ['rotate_bot_token', { p_agent_user_id: BOT }, 'identity'],
     ])
+    for (const result of h.results) {
+      expect(result).not.toContain(TOKEN)
+      expect(result).not.toContain(ROTATED)
+      expect(result).not.toMatch(/\d+:[A-Za-z0-9_-]{30,}/)
+    }
     expect(written.filter((line) => line.includes(TOKEN) || line.includes(ROTATED))).toEqual([])
+  })
+
+  it('without an app data directory, create and rotate refuse before any RPC, so no token is made and lost', async () => {
+    const h = harness()
+    const homeless = { ...CONTEXT, guguHome: '' }
+    await expect(h.call('create', { chat_id: GROUP, name: 'Muse' }, homeless)).rejects.toThrow(/no app data directory/)
+    await expect(h.call('rotate', { bot: `user:${BOT}` }, homeless)).rejects.toThrow(/no app data directory/)
+    expect(h.calls).toEqual([])
   })
 
   it('disable, enable and delete name only the bot; gugu:<number> resolves to its user id', async () => {
