@@ -26,7 +26,7 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
  */
 
-type Seal = {
+export type Seal = {
   available(): boolean
   encrypt(plain: string): Buffer
   decrypt(sealed: Buffer): string
@@ -110,7 +110,7 @@ type RunIntent = {
 }
 type EndIntent = { kind: 'end'; done: Promise<void>; settled: boolean }
 
-function checkedAccountId(accountId: string): string {
+export function checkedAccountId(accountId: string): string {
   if (!/^[A-Za-z0-9-]{1,64}$/.test(accountId)) throw new Error(`not an account id: ${accountId}`)
   return accountId
 }

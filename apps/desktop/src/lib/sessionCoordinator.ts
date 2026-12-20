@@ -37,6 +37,8 @@ export interface SessionCoordinatorDeps {
   prepareSignOut?: () => Promise<void>
   /** Accounts in their own processes (desktop): main decides a sign-out first (`commit`: false when it has none to decide). */
   decidedSignOut?: DecidedSignOut
+  /** Accounts in their own processes (desktop): the sign-in the window keeps for another signed-in account; null when none. */
+  openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
   prepareIdentityMigration?: (ownerId: string) => Promise<void>
   finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
@@ -255,6 +257,24 @@ export class SessionCoordinator {
     if (!this.active || attempt !== this.interactiveAttempt) return Promise.resolve()
     this.interactiveAttempt += 1
     return this.acceptSession('SIGNED_IN', session, true)
+  }
+
+  /**
+   * Show another account signed in on this computer (accounts in their own processes, design §1): the window hands over the
+   * sign-in it keeps for it (account-process/page-sign-ins.ts), and the page takes it as it takes a sign-in — a new
+   * identity, no reload. The account shown before stays signed in: its sign-in stays kept in the window and its process
+   * runs on. ❌ logout(): that signs it out. 'needs-sign-in': the window keeps none for it, or it no longer renews
+   * (signed out elsewhere, its password changed) — the person signs in to it again.
+   */
+  async switchAccount(accountId: string): Promise<'switched' | 'needs-sign-in'> {
+    if (!this.deps.openPageSignIn) throw new Error('Only a window whose accounts run in their own processes switches accounts')
+    const attempt = this.beginInteractiveLogin()
+    const kept = await this.deps.openPageSignIn(accountId)
+    if (!kept) return 'needs-sign-in'
+    const { data, error } = await this.deps.restoreSession(kept)
+    if (error || !data.session || data.session.user.id !== accountId) return 'needs-sign-in'
+    await this.acceptInteractiveSession(attempt, data.session)
+    return 'switched'
   }
 
   /** An in-place identity switch keeps the human owner while changing every
@@ -896,6 +916,7 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
+  ...(platform.openPageSignIn ? { openPageSignIn: platform.openPageSignIn } : {}),
   prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),

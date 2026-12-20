@@ -19,7 +19,7 @@ async function register(leave: Leave | null, clear: (reason: unknown) => Promise
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
     identityMigrationPause: {} as never, accountId: () => signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave },
+    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave }, pageSignIns: null,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
   })
   return { handle: handlers.get('account-sign-out:commit')!, forgetAccount }

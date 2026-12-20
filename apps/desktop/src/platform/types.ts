@@ -241,6 +241,10 @@ export interface AppPlatform {
    * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
    */
   commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
+  /** Accounts in their own processes: every account signed in on this computer, the one shown included. */
+  listPageSignIns?: () => Promise<{ accountId: string; email: string | null }[]>
+  /** Accounts in their own processes: the sign-in the window keeps for that account, for a switch to it; null when it has none. */
+  openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

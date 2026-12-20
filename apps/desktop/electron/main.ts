@@ -68,7 +68,8 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
-import { createDesktopAccountProcessHost } from './account-process/account-process-host'
+import { createDesktopAccountProcessHost, keychainSeal } from './account-process/account-process-host'
+import { createPageSignIns } from './account-process/page-sign-ins'
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -494,6 +495,8 @@ const accountProcessHost = createDesktopAccountProcessHost({
   },
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
+// Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
+const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'), keychainSeal)
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
@@ -917,6 +920,7 @@ registerAccountSessionIpcHandlers({
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,
+  pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
 })
