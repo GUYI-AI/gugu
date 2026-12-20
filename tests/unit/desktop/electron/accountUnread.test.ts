@@ -67,7 +67,8 @@ describe('account unread (the account process badge)', () => {
     const f = follow(server)
     f.unread.joined()
     await settle()
-    expect(f.reads).toEqual([null])
+    // The whole list, then the group its head channel was joined for.
+    expect(f.reads).toEqual([null, ['g1']])
     expect(f.reports).toEqual([pageCount(server, {})])
     expect(f.reports.at(-1)).toBe(2)
   })
