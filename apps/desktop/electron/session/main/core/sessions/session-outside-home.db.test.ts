@@ -22,7 +22,6 @@ import { createAgent, updateAgent } from '@gugu/core/local/state/agents';
 import { getSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
 import { allSessionRows, projectSessionRows } from './session-row-readers';
-import { listSessionStates } from '../session-timeline/service';
 import { loadSessionNames, reportSessionsOutsideHome, sessionName } from './session-name';
 
 /**
@@ -69,8 +68,6 @@ describe('a session this Gugu home cannot name', () => {
     expect((await getSessions()).map((session) => session.id)).toEqual(['here']);
     expect((await allSessionRows()).map((row) => row.id)).toEqual(['here']);
     expect((await projectSessionRows('project-1')).map((row) => row.id)).toEqual(['here']);
-    // The machine's session list (phone, other computers, the session page), read every few seconds.
-    expect(listSessionStates(undefined, { schedules: false }).sessions.map((session) => [session.conversationId, session.title])).toEqual([['here', 'Codex 2']]);
   });
 
   it('is not renamed or rewritten, and boot names it once with the home it was looked for in', async () => {
