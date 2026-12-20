@@ -10,6 +10,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type net from 'node:net'
+import { createServer } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   encodeFrame,
@@ -20,7 +21,9 @@ import {
   LINK_PROTOCOL_MISMATCH_MARK,
   LINK_READY_MARK,
   parseLinkHello,
+  ptyAttachSocketPath,
 } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-protocol'
+import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
 import { linkRefusal, parseLinkArgs, pollServer, readLinkAck, runLink } from '../../../../apps/desktop/electron/server/link-cli'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import {
@@ -117,6 +120,52 @@ describe('那台机器上:gugu-server link', () => {
     await flush()
     expect(Buffer.concat(toServer).equals(request)).toBe(true)
     socket.emit('close')
+    expect(await done).toBe(0)
+  })
+
+  // Only the window of this computer may say `window` in its hello (device-session-host.ts refuses another computer what
+  // belongs to the screen showing the page). Another computer reaches the account through this command, which greets the
+  // account process with a hello of its own: a hello the far side sends first is never the one the account process reads.
+  it('greets the account process with its own hello: a `window` hello from the far side never marks the link as the window', async () => {
+    const asked: Array<true | null> = []
+    const link = createDeviceLinkHost({
+      userId: () => ACCOUNT,
+      createHandlers: () => ({ handlers: { 'demo.asker': (_payload, ctx) => { asked.push(ctx.window ?? null); return { result: { asked: true } } } }, dispose: () => undefined }),
+    })
+    const socketPath = ptyAttachSocketPath(dir)
+    fs.mkdirSync(path.dirname(socketPath), { recursive: true })
+    const accepted: net.Socket[] = []
+    const server = createServer((socket) => { accepted.push(socket); serveAttachConnection(socket, { warn: () => undefined, link }) })
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve))
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const replies: unknown[] = []
+    const decoder = new FrameDecoder()
+    let ready = false
+    let pending = Buffer.alloc(0)
+    stdout.on('data', (chunk: Buffer) => {
+      if (!ready) {
+        pending = Buffer.concat([pending, chunk])
+        const after = afterReadyMark(pending)
+        if (!after) return
+        ready = true
+        chunk = after
+      }
+      for (const frame of decoder.push(chunk)) if (frame.type === FRAME.message) replies.push(JSON.parse(frame.payload.toString('utf8')))
+    })
+    // The far side speaks first: a hello claiming the window, then a request.
+    stdin.write(encodeJsonFrame(FRAME.link, { v: 1, window: true }))
+    stdin.write(encodeJsonFrame(FRAME.message, asBroadcast({ type: 'demo.asker', request_id: 'r-forged', user_id: ACCOUNT, payload: null })))
+    const done = runLink(['--account', ACCOUNT], { stdin, stdout, stderr: new PassThrough() }, { account: () => account(dir) })
+    try {
+      await vi.waitFor(() => expect(replies).toHaveLength(1), { timeout: 3000 })
+      expect(replies[0]).toMatchObject({ payload: { type: 'demo.asker:reply', request_id: 'r-forged', result: { asked: true } } })
+      expect(asked).toEqual([null])
+    } finally {
+      stdin.end()
+      for (const socket of accepted) socket.destroy()
+      server.close()
+    }
     expect(await done).toBe(0)
   })
 
