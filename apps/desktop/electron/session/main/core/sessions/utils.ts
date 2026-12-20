@@ -102,8 +102,11 @@ export function mapSessionRowToLifecycle(
   const config = row.config;
   const acp = config?.type === 'acp' ? config : undefined;
   const agentStatus = parseAgentStatus(row.agentStatus);
+  // Its name when this home has one; none is made up for a row it cannot name (@@@session-outside-home).
+  const title = knownSessionName(row);
   return {
     id: row.id,
+    ...(title === undefined ? {} : { title }),
     createdAt: row.createdAt,
     projectId: row.projectId,
     ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),

@@ -175,7 +175,7 @@ function firstTurnReportedByStart(providerId: string, isResuming: boolean, first
   return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
 }
 
-function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
+function isSessionAppPageFirstTurn(session: LifecycleSession, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
     && !session.taskChatId
@@ -192,7 +192,7 @@ type SessionpageOverride = Awaited<ReturnType<NonNullable<ReturnType<typeof getE
 type PtySize = { cols: number; rows: number };
 
 type LocalStart = {
-  session: Session;
+  session: LifecycleSession;
   plugin: SessionPlugin;
   ptySessionId: string;
   spawnSize: PtySize;
@@ -284,7 +284,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async sendMessage(
-    session: Session,
+    session: LifecycleSession,
     message: SessionMessage,
     beforeAdmission?: () => void,
     engineInput?: EngineInput,
@@ -352,7 +352,7 @@ export class LocalSessionProvider implements SessionProvider {
     return run;
   }
 
-  private async unmintedForkSource(session: Session): Promise<string | undefined> {
+  private async unmintedForkSource(session: LifecycleSession): Promise<string | undefined> {
     if (getPlugin(session.providerId).capabilities.sessions.childId !== 'provider-minted') return undefined;
     if ((session.providerSessionId ?? session.id) !== session.id) return undefined;
     const intent = await readProviderContinuationIntent(this.sessionPath, session.id);
@@ -1373,7 +1373,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async registerSessionpageLocalSessionDelivery(
-    session: Session,
+    session: LifecycleSession,
     ptySessionId: string,
     pty: Pty,
     admission: LocalSessionAdmission,

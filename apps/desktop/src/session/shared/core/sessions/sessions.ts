@@ -301,11 +301,11 @@ export type Session = {
 };
 
 /**
- * A session as lifecycle reads it (start, stop, reload, delivery by id): complete but for its name. A bound session's
- * name lives on its identity's roster record, which this Gugu home may not have, so lifecycle never needs one
- * (@@@session-outside-home, session-row-readers.ts).
+ * A session as lifecycle reads it (start, stop, reload, delivery by id): complete, with its name when this Gugu home
+ * has one. A bound session's name lives on its identity's roster record, which this home may not have, so lifecycle
+ * never requires one and never makes one up (@@@session-outside-home, session-row-readers.ts).
  */
-export type LifecycleSession = Omit<Session, 'title'>;
+export type LifecycleSession = Omit<Session, 'title'> & { title?: string };
 
 /** 一次归档动作收走了哪些行(点名的那一条 + 勾了范围时连带的 spawn 子树),撤销时按这份清单原样放回。 */
 export type ArchivedSessionRef = {

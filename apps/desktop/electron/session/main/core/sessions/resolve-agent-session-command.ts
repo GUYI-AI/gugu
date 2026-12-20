@@ -32,7 +32,7 @@ export function resolveAgentSessionCommandArgs(
 }
 
 export function resolveForkResumeCommandArgs(
-  session: Session,
+  session: LifecycleSession,
   sourceProviderSessionId?: string,
 ): { cliSessionId: string; isResuming: true } {
   const resolved = resolveAgentSessionCommandArgs(session, true);
