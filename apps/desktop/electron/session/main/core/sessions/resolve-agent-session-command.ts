@@ -1,5 +1,5 @@
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import type { Session } from '@shared/core/sessions/sessions';
+import type { LifecycleSession } from '@shared/core/sessions/sessions';
 
 const FORK_SESSION_ID_MISSING_MESSAGE =
   'fork session exited without reporting a new resumable session id';
@@ -18,7 +18,7 @@ const FORK_SESSION_ID_MISSING_MESSAGE =
  * 会按 cwd 猜一条,猜中与猜不中都不是用户点的那条。
  */
 export function resolveAgentSessionCommandArgs(
-  session: Session,
+  session: LifecycleSession,
   isResuming: boolean,
   options: { requireProviderSessionId?: boolean } = {}
 ): { cliSessionId: string; isResuming: boolean } {

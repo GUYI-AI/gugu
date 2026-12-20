@@ -360,7 +360,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async startSessionOnce(
-    session: Session,
+    session: LifecycleSession,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,

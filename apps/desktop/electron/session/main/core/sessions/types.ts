@@ -1,4 +1,4 @@
-import { type LifecycleSession, type Session, type SessionMessage } from '@shared/core/sessions/sessions';
+import { type LifecycleSession, type SessionMessage } from '@shared/core/sessions/sessions';
 
 export type SessionKey = { projectId: string; sessionId: string };
 
