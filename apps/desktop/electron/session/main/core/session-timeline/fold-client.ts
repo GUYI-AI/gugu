@@ -35,7 +35,7 @@ export type FoldClient = {
    * or the process did; the feed is stale from then on, and its reader opens the session again.
    */
   open(request: FoldRequest, options: { hostEnds?: HostTurnEnds; failed(error: Error): void }): Promise<FoldFeed>;
-  /** The session's archive, the folder of `checkpoint`, removed by the process between the session's folds. */
+  /** The session's archive, the folder of `checkpoint`, removed by the process between the session's folds; it alone removes it. */
   drop(checkpoint: string): Promise<void>;
   /** The session's v1 journal converted and checked in the fold process (`journal-convert.ts`): the verdict. */
   convert(request: FoldRequest, conversion: Conversion): Promise<ConversionVerdict>;
@@ -179,11 +179,8 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       return feed;
     },
     async drop(checkpoint) {
-      // No process: no fold writes it.
-      if (!running) return;
-      await ask((id) => ({ id, drop: checkpoint }), null).catch((error: unknown) => {
-        if (!(error instanceof FoldProcessError)) throw error;
-      });
+      // Started if it is not running: only it removes a session's archive, in the session's queue.
+      await ask((id) => ({ id, drop: checkpoint }), null);
     },
     async dispose() {
       const own = running;

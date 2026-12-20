@@ -46,6 +46,8 @@ type Live = {
   stop: () => void;
 };
 const sessions = new Map<string, Live | Promise<Live>>();
+/** Live folds closing, by key, until all they were writing is written: a drop of the archive waits for them (`dropArchive`). */
+const closing = new Map<string, Promise<void>>();
 const feeds = new Map<number, Live>();
 let nextFeed = 0;
 
@@ -193,13 +195,20 @@ async function close(feed: number): Promise<void> {
 }
 
 /** The live fold closed, with every feed still reading it; settles once all it was writing (`write` chains on) is written. */
-async function closeLive(live: Live): Promise<void> {
+function closeLive(live: Live): Promise<void> {
   sessions.delete(live.key);
   for (const feed of live.feeds.keys()) feeds.delete(feed);
   if (live.timer) clearTimeout(live.timer);
   live.stop();
-  await live.opened.write().catch(() => {});
-  await live.opened.fold.dispose();
+  const closed = (async () => {
+    await live.opened.write().catch(() => {});
+    await live.opened.fold.dispose();
+  })();
+  // A last feed's close is not one of the session's jobs: a drop that comes meanwhile finds no live fold, only this.
+  const all = Promise.all([closing.get(live.key), closed]).then(() => {});
+  closing.set(live.key, all);
+  void all.then(() => { if (closing.get(live.key) === all) closing.delete(live.key); });
+  return closed;
 }
 
 /**
@@ -215,6 +224,7 @@ async function dropArchive(id: number, checkpoint: string): Promise<void> {
       await closeLive(live);
       for (const feed of readers) send({ feed, failed: { name: 'Error', message: 'the session\'s archive was removed' } });
     }
+    await closing.get(checkpoint);
     await rm(dirname(checkpoint), { recursive: true, force: true });
     send({ id, result: null });
   } catch (error) {

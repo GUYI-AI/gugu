@@ -7,7 +7,7 @@ import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
-import { dropTimelineArchive, retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
+import { retireFlatArchive, retireFlatArchiveAgain, timelineArchiveFile, timelineTurnsDir } from './archive-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
 import type { Conversion, ConversionVerdict } from './journal-convert';
@@ -99,13 +99,19 @@ let foldClient: FoldClient | null = null;
 const client = () => foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), (message, detail) => log.info(message, detail));
 
 /**
- * The session's archive removed by the fold process, between the session's folds (`fold-worker.ts`): a fold running or
- * asked before writes nothing into it after. Then here as well, with the flat one an older build wrote.
+ * The session's archive removed by the fold process alone, between the session's folds (`fold-worker.ts`): a fold
+ * running or asked before writes nothing into it after, and one asked after keeps what it writes. ❌ Removed here too:
+ * this process is not in the session's queue, and would remove what the next fold of the session wrote meanwhile.
+ * Then the flat one an older build wrote, which no fold writes.
  */
 export async function dropFoldedArchive(sessionId: string): Promise<void> {
   const checkpoint = timelineArchiveFile(sessionId);
-  if (checkpoint && foldClient) await foldClient.drop(checkpoint);
-  await dropTimelineArchive(sessionId);
+  if (checkpoint) {
+    await client().drop(checkpoint).catch((error: unknown) => {
+      log.warn('A session\'s timeline checkpoint folder could not be removed: it stays on disk', { sessionId, error: String(error) });
+    });
+  }
+  await retireFlatArchiveAgain(sessionId);
 }
 
 /** What the fold process folds a session from; null when there is no place for its checkpoint. */
