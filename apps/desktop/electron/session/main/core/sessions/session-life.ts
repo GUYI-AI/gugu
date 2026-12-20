@@ -18,6 +18,7 @@ import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
+import { assertSessionInHome } from './session-name';
 
 export interface LifeStore {
   /** resumes: a start would continue the engine's own session (it has a native session id, or forks one), not open a new one. */
@@ -451,6 +452,8 @@ export class SessionLife {
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
+    // A queued row wakes the session into identity just as a start does: refused before it is queued (@@@session-outside-home).
+    assertSessionInHome(input.sessionId);
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
@@ -525,6 +528,8 @@ export class SessionLife {
     if (this.account === null) throw new Error('Sign in before starting this session');
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
+    // Never a start for a session whose identity is in another Gugu home: it would provision a second one (@@@session-outside-home).
+    assertSessionInHome(sessionId);
     // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
     const { life } = this.entry(sessionId);
     if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'

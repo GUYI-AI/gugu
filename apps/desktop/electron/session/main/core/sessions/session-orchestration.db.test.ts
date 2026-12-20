@@ -2905,6 +2905,45 @@ describe('session orchestration', () => {
     }
   });
 
+  // @@@session-outside-home - a bound session whose roster record is in another Gugu home: this home cannot name it.
+  // 12-20 lifecycle run (gugu#6055 a22ea4ba): a delivery to it was queued and retried for ever at provisioning, get and
+  // stop threw "has no name" (stop after it had stopped). Refused by code before anything is queued; stop still stops.
+  describe('a session this Gugu home cannot name', () => {
+    function insertOrphan(id = 'orphan'): void {
+      fixture.sqlite.prepare(
+        `INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, parent_session_id, spawned_by_session_id, config)
+         VALUES (?, 'project-1', 'workspace-1', 'codex', 'acp', 'caller', 'caller', '{"version":"1","type":"acp"}')`,
+      ).run(id);
+      mount(id);
+    }
+
+    it('a message to it is refused with session_outside_home, and nothing is queued, started or provisioned', async () => {
+      insertOrphan();
+      const asked: Array<string | undefined> = [];
+      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'dup', chatId: 'dm', admission: Promise.resolve() }; });
+      const sent = await runSessionAction(context, { action: 'message', session_ids: ['orphan'], text: 'hello?' }) as { recipients: Array<{ to: string; status: string; error?: { code?: string; message: string } }> };
+      expect(sent.recipients).toEqual([expect.objectContaining({ to: 'session:orphan', status: 'failed', error: expect.objectContaining({ code: 'session_outside_home' }) })]);
+      expect(sent.recipients[0]!.error!.message).toContain('its agent identity is in another Gugu home');
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expectNothingStarted();
+      expect(asked).toEqual([]);
+    });
+
+    it('get is refused with session_outside_home', async () => {
+      insertOrphan();
+      await expect(runSessionAction(context, { action: 'get', session_id: 'orphan' }))
+        .rejects.toMatchObject({ code: 'session_outside_home', message: expect.stringContaining('its agent identity is in another Gugu home') });
+    });
+
+    it('stop stops it, and its result carries its state and no name', async () => {
+      insertOrphan();
+      const receipt = await runSessionAction(context, { action: 'stop', session_id: 'orphan' });
+      expect(receipt).toMatchObject({ session_id: 'orphan', transport: 'acp' });
+      expect(receipt).not.toHaveProperty('title');
+      expect(Object.keys(receipt as object).sort()).toEqual(['detail', 'runtime', 'session_id', 'status', 'transport']);
+    });
+  });
+
   it('reports a target removed while its terminal stop was in flight', async () => {
     insertPtyChild('removed');
     mocks.lifeInterrupt.mockImplementationOnce(async () => {

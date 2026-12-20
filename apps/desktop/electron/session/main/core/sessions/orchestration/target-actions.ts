@@ -21,10 +21,11 @@ import {
   sessionMetadata,
   sessionModel,
   sessionPreview,
+  sessionState,
   snapshot,
 } from './rows';
 import { stopSessionTransport } from '../session-transport-stop';
-import { sessionName } from '@main/core/sessions/session-name';
+import { SessionOutsideHomeError, sessionName } from '@main/core/sessions/session-name';
 
 /** The parent relation defines children, including a parent on another device. */
 // Owner 10-08: sessions merely dispatched by this agent do not belong to its child tree. Report the spawner as provenance only.
@@ -76,7 +77,7 @@ export async function readSessionDetails(sessionIds: unknown, signal?: AbortSign
       // One session by id: one this home cannot name fails as its own item, the batch goes on (@@@session-outside-home).
       let title: string;
       try { title = sessionName(row); }
-      catch (error) { result[i] = { session_id: id, preview: { error: { code: 'session_has_no_name', message: error instanceof Error ? error.message : String(error) } } }; continue; }
+      catch (error) { if (!(error instanceof SessionOutsideHomeError)) throw error; result[i] = { session_id: id, preview: { error: { code: error.code, message: error.message } } }; continue; }
       const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null, reported.get(id) ?? null), title);
       if (row.archivedAt) { result[i] = value; continue; }
       try { result[i] = { ...value, preview: await sessionPreview(id) }; }
@@ -87,7 +88,11 @@ export async function readSessionDetails(sessionIds: unknown, signal?: AbortSign
   return result;
 }
 
-async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Promise<SessionSnapshot> {
+/**
+ * Stop always stops, a session this Gugu home cannot name included (@@@session-outside-home: it may still run after its
+ * roster record was removed by another process). Its result is the session's state after the stop, and no name.
+ */
+async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Promise<ReturnType<typeof sessionState>> {
   signal?.throwIfAborted();
   await stopSessionTransport(target);
   const { withdrawAll } = await import('../../asks');
@@ -99,7 +104,7 @@ async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Prom
   const refreshed = fresh.find((row) => row.id === target.id);
   signal?.throwIfAborted();
   if (!refreshed) throw new Error('session disappeared after stop');
-  return snapshot(refreshed, summaries, await sessionModel(refreshed), sessionName(refreshed));
+  return sessionState(refreshed, summaries);
 }
 
 export async function runTargetAction(
@@ -127,10 +132,12 @@ export async function runTargetAction(
       return { session_id: target.id, parent_session_id, ...(not_reached.length > 0 ? { not_reached } : {}) };
     }
     case 'get': {
+      // One session by id: refused with session_outside_home when this home cannot name it (@@@session-outside-home).
+      const title = sessionName(target);
       const summaries = await readAcpSessionSummaries();
       signal?.throwIfAborted();
       const model = await sessionModel(target);
-      return { ...snapshot(target, summaries, model, sessionName(target)), ...await chatSeatOf(target), preview: await sessionPreview(target.id),
+      return { ...snapshot(target, summaries, model, title), ...await chatSeatOf(target), preview: await sessionPreview(target.id),
         ...selfExecutionFields(local, target, model, executionSelf) };
     }
     case 'stop':
