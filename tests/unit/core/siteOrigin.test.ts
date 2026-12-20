@@ -11,7 +11,8 @@ const build = (origin: string | undefined) => {
   if (origin === undefined) vi.unstubAllGlobals()
   else vi.stubGlobal('__GUGU_SITE_ORIGIN__', origin)
 }
-const TOKEN = '0123456789abcdef0123456789abcdef'
+// A group join token is 32 hex digits; any value of that shape will do.
+const JOIN = 'a'.repeat(32)
 const ATTEMPT = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 afterEach(() => vi.unstubAllGlobals())
 
@@ -27,9 +28,9 @@ describe('one site origin for every site link', () => {
   it('moves every link to the site the build names', async () => {
     build('https://chat.example.org')
     expect(sitePage('zh/terms.html')).toBe('https://chat.example.org/zh/terms.html')
-    const invite = createGuguQrUrl(createGroupInviteQrPayload(7, TOKEN))
+    const invite = createGuguQrUrl(createGroupInviteQrPayload(7, JOIN))
     expect(invite.startsWith('https://chat.example.org/j/?7.')).toBe(true)
-    expect(parseGuguQrPayload(invite)).toEqual(createGroupInviteQrPayload(7, TOKEN))
+    expect(parseGuguQrPayload(invite)).toEqual(createGroupInviteQrPayload(7, JOIN))
     const referral = await createReferralLinkForApp('ABCDEF123456')
     expect(referral).toBe('https://chat.example.org/j/?r=ABCDEF123456')
     expect(parseReferralLink(referral)).toBe('ABCDEF123456')
@@ -49,9 +50,9 @@ describe('one site origin for every site link', () => {
     const contact = createGuguQrUrl(createContactQrPayload(42))
     expect(contact).toBe('gugu://open/j/?42')
     expect(parseGuguQrPayload(contact)).toEqual(createContactQrPayload(42))
-    const invite = createGuguQrUrl(createGroupInviteQrPayload(7, TOKEN))
+    const invite = createGuguQrUrl(createGroupInviteQrPayload(7, JOIN))
     expect(invite.startsWith('gugu://open/j/?7.')).toBe(true)
-    expect(parseGuguQrPayload(invite)).toEqual(createGroupInviteQrPayload(7, TOKEN))
+    expect(parseGuguQrPayload(invite)).toEqual(createGroupInviteQrPayload(7, JOIN))
     await expect(createReferralLinkForApp('ABCDEF123456')).rejects.toThrow('no website')
     expect(parseReferralLink(`${OFFICIAL_SITE_ORIGIN}/j/?r=ABCDEF123456`)).toBeNull()
     expect(oauthHandoffUrl()).toBeNull()
