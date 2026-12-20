@@ -34,16 +34,6 @@ const EMPTY: ChatFindStatus = { currentIndex: 0, total: 0 };
 const NONE: readonly FoldGate[] = [];
 /** A jump waits at most this many frames for its row to mount and settle. */
 const MAX_FRAMES = 90;
-/**
- * A query reads every row, most of them off screen: what it keeps of them is their words, never their blocks (the parse
- * cache holds what was on screen). Kept for the conversation's life, so the next query does not parse again.
- */
-const conversationWords = new WeakMap<ChatState, Map<string, { markdown: string; text: string }>>();
-const wordsOf = (state: ChatState) => {
-  let words = conversationWords.get(state);
-  if (!words) conversationWords.set(state, words = new Map());
-  return words;
-};
 const behind = (outer: readonly FoldGate[], id: string): readonly FoldGate[] => [...outer, { id, stored: true }];
 const part = (text: string | null | undefined, gates = NONE): Part[] => (text ? [{ text, gates }] : []);
 const nonWs = (text: string): number => text.replace(/\s/gu, '').length;
@@ -183,21 +173,16 @@ export function createChatFind(deps: {
     return { units: [...head, ...tail], caches };
   };
 
+  /** The conversation the open bar's queries read (and keep the reader text of). */
+  let read: ChatState | null = null;
   const search = () => {
     const { units, caches: shown } = allUnits();
-    const parse = deps.state().parseCaches;
-    const words = wordsOf(deps.state());
-    const caches: Caches = {
-      ...shown,
-      parseBlocks: parse.readBlocks,
-      plainText: (id, markdown) => {
-        const kept = words.get(id);
-        if (kept?.markdown === markdown) return kept.text;
-        const text = blocksPlainText(parse.readBlocks(id, markdown));
-        words.set(id, { markdown, text });
-        return text;
-      },
-    };
+    // A query reads every row, most of them off screen: it keeps their reader text while the bar is open, never their
+    // blocks. Dropped when the bar closes (`clear`).
+    const state = deps.state();
+    if (read && read !== state) read.parseCaches.dropReaderTexts();
+    read = state;
+    const caches: Caches = { ...shown, parseBlocks: state.parseCaches.readBlocks, plainText: state.parseCaches.readerText };
     const needle = query.toLowerCase();
     const found: Match[] = [];
     units.forEach((unit, order) => {
@@ -338,6 +323,6 @@ export function createChatFind(deps: {
       if (at === -1) return go(n === 0 ? -1 : direction === 'next' ? 0 : n - 1);
       return go((at + (direction === 'next' ? 1 : n - 1)) % n);
     },
-    clear: () => { cancelAnimationFrame(identityFrame); void find(''); },
+    clear: () => { cancelAnimationFrame(identityFrame); void find(''); read?.parseCaches.dropReaderTexts(); read = null; },
   };
 }

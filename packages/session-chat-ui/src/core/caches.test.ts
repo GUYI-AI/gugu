@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { PARSE_CACHE_CHARS, createParseCaches, type ParseBudget } from '@session-chat/core/caches';
 import { blocksPlainText } from './markdown/plain-text';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+
+/** Every parse of a markdown text, counted. */
+const parses = vi.hoisted(() => ({ n: 0 }));
+vi.mock('./markdown/parse', async (original) => {
+  const parse = await original<typeof import('./markdown/parse')>();
+  return { ...parse, parseMarkdownToBlocks: (...args: Parameters<typeof parse.parseMarkdownToBlocks>) => (parses.n++, parse.parseMarkdownToBlocks(...args)) };
+});
 
 // An agent conversation's row ids carry the conversation and the turn they come from: every row shares their prefix.
 const row = (i: number) => `c1:source:t${i}:message:m${i}`;
@@ -64,6 +71,29 @@ it('keeps one queue for every conversation: the cap holds for all of them togeth
   expect(sameAsKept(left, row(0), third(0), old)).toBe(false);
   kept.forEach((blocks, i) => expect(sameAsKept(shown, row(i + 1), third(i + 1), blocks)).toBe(true));
   expect(budget.chars).toBeLessThanOrEqual(PARSE_CACHE_CHARS + third(0).length);
+});
+
+it('counts a part on a part as its row', () => {
+  const caches = conversation();
+  caches.seeRows(new Set([row(0)]));
+  const nested = caches.parseBlocks(`${row(0)}:batch-1:plan`, third(0));
+  [1, 2].forEach(i => caches.parseBlocks(row(i), third(i)));
+  expect(sameAsKept(caches, `${row(0)}:batch-1:plan`, third(0), nested)).toBe(true);
+});
+
+it('keeps the reader text find reads only until the bar closes', () => {
+  const caches = conversation();
+  const read = () => caches.readerText(row(0), 'A **far** reply.');
+  const from = parses.n;
+  expect(read()).toBe('A far reply.');
+  read();
+  expect(parses.n - from).toBe(1);
+  caches.dropReaderTexts();
+  read();
+  expect(parses.n - from).toBe(2);
+  caches.clearAll();
+  read();
+  expect(parses.n - from).toBe(3);
 });
 
 it('reads a row without keeping it', () => {

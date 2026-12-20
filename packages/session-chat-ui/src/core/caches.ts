@@ -39,6 +39,7 @@ import {
   type HighlightResult,
 } from './highlight/highlighter';
 import type { Block } from './markdown/document';
+import { blocksPlainText } from './markdown/plain-text';
 import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
 import { parseMarkdownToBlocks } from './markdown/parse';
@@ -226,6 +227,12 @@ export type ParseCaches = {
   parseBlocks(id: string, markdown: string): Block[];
   /** The kept blocks when they are current, else a parse that is not kept: for reading every row (find). */
   readBlocks(id: string, markdown: string): Block[];
+  /**
+   * A row's reader text, for find: read every row without keeping its blocks, and keep only its text until the find
+   * bar closes (`dropReaderTexts`) or the caches are cleared.
+   */
+  readerText(id: string, markdown: string): string;
+  dropReaderTexts(): void;
   /** The rows on screen now (their item ids; none when the view leaves): the most recently seen, never dropped while they are on screen. */
   seeRows(onScreen: ReadonlySet<string>): void;
   /**
@@ -390,8 +397,11 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
  * forth without parsing again.
  */
 export const PARSE_CACHE_CHARS = 4 * 1024 * 1024;
-/** What a key adds to its row's item id: one delivered message of a batch (`DeliveryCard`), or a part with blocks of its own (plan, its entries, its body). */
-const ROW_PART = /:(?:batch-\d+|plan|body|e\d+)$/;
+/**
+ * What a key adds to its row's item id: one delivered message of a batch (`DeliveryCard`), or a part with blocks of its
+ * own (plan, its entries, its body). A part may sit on a part (`<id>:batch-1:plan`): all of them come off.
+ */
+const ROW_PART = /(?::(?:batch-\d+|plan|body|e\d+))+$/;
 
 type KeptParse = { text: string; files: string; blocks: Block[]; key: string; cache: { blocks: Map<string, KeptParse>; onScreen: ReadonlySet<string> } };
 /** Every conversation's kept parses in one queue, in the order their rows were last on screen (or parsed), the oldest first. */
@@ -448,6 +458,11 @@ export function createParseCaches(
   // Streaming records live only while their message belongs to the active turn.
   const streamCache = new Map<string, StreamingRecord>();
   const processScrollPositions = new Map<string, { top: number; atEnd: boolean }>();
+  const readerTexts = new Map<string, { markdown: string; text: string }>();
+  const readBlocks = (id: string, markdown: string) => {
+    const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
+    return current(id, markdown, files)?.blocks ?? parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
+  };
 
   return {
     processScrollPositions,
@@ -472,9 +487,18 @@ export function createParseCaches(
       return blocks;
     },
 
-    readBlocks(id, markdown) {
-      const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
-      return current(id, markdown, files)?.blocks ?? parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
+    readBlocks,
+
+    readerText(id, markdown) {
+      const kept = readerTexts.get(id);
+      if (kept?.markdown === markdown) return kept.text;
+      const text = blocksPlainText(readBlocks(id, markdown));
+      readerTexts.set(id, { markdown, text });
+      return text;
+    },
+
+    dropReaderTexts() {
+      readerTexts.clear();
     },
 
     seeRows(rows) {
@@ -536,6 +560,7 @@ export function createParseCaches(
     clearAll() {
       for (const parse of [...blockCache.values()]) forget(parse);
       cache.onScreen = new Set();
+      readerTexts.clear();
       streamCache.clear();
       processScrollPositions.clear();
     },
