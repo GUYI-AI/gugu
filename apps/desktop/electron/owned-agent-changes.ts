@@ -43,10 +43,8 @@ export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn,
   const client: ClientSubscriptions = subscriptions.get(supabase) ?? { live: new Map(), leaving: new Map() }
   subscriptions.set(supabase, client)
   let subscription = client.live.get(topic)
-  if (subscription) {
-    subscription.listeners.add(listener)
-    if (subscription.joined) changed()
-  } else {
+  if (subscription) subscription.listeners.add(listener)
+  else {
     const created: TopicSubscription = { listeners: new Set([listener]), joined: false, subscribed: undefined! }
     const createChannel = () => {
       const channel = supabase.channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } }) as TChannel & OwnerBroadcastChannel
@@ -81,6 +79,8 @@ export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn,
   }
   const held = subscription
   try { await held.subscribed } catch (error) { held.listeners.delete(listener); throw error }
+  // Joined before this event subscribed: its read, after the call returns as a join's would (callers keep what it returns first).
+  if (held.joined) changed()
   return () => {
     active = false
     if (!held.listeners.delete(listener) || held.listeners.size) return

@@ -138,6 +138,19 @@ describe('two events on one owner topic', () => {
     expect([vault.mock.calls.length, connections.mock.calls.length]).toEqual([2, 2])
   })
 
+  test('the read of one that subscribes after the join comes after its subscribe call returns, as a join does', async () => {
+    const { supabase, made } = realtimeJs()
+    await on(supabase, 'vault', vi.fn())
+    made[0]!.status?.('SUBSCRIBED')
+    // The owner connections keep what the call returns before they accept a read (connection-runtime `watching`).
+    let kept = false
+    const seen: boolean[] = []
+    const pending = on(supabase, 'connection_changed', () => { seen.push(kept) })
+    kept = true
+    await pending
+    expect(seen).toEqual([true])
+  })
+
   test('the topic is left only when its last event stops', async () => {
     const { supabase, made, send } = realtimeJs()
     const vault = vi.fn(), connections = vi.fn()
