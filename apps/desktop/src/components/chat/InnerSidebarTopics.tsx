@@ -1,5 +1,6 @@
 import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { GrowingList, scrollingAncestor, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
@@ -81,20 +82,33 @@ function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSumm
   return { needle, rows, unjoined, calling, active }
 }
 
-function useActiveTopicViewport(active: string | null, all: boolean) {
-  const list = useRef<HTMLDivElement>(null)
-  // Navigation may reveal an offscreen topic. List updates and manual scrolling leave the viewport alone.
+// One topic row (SidebarMenuRow, h-8) before the window measures it.
+const topicRowEstimate = () => 32
+
+/**
+ * @@@topic-rows-window - the rows mount only around the visible part of their scroller (@@@growing-list): the topic
+ * viewport for level one, the column's own scroller when All spreads them out. Opening a group with 1000 topics mounts
+ * as many rows as opening one with 5. Navigation may reveal an offscreen topic (by index: its row may not be mounted);
+ * list updates and manual scrolling leave the viewport alone.
+ */
+function useTopicRowsWindow(active: string | null, activeIndex: number, all: boolean) {
+  const [list, setList] = useState<HTMLDivElement | null>(null)
+  const [scroller, setScroller] = useState<HTMLElement | null>(null)
+  const lineWindow = useRef<GrowingListWindow | null>(null)
   useLayoutEffect(() => {
-    if (!active || all) return
-    const viewport = list.current?.closest<HTMLElement>('[data-topic-viewport]')
-    const row = list.current?.querySelector('[aria-current="page"]')?.closest('[role="listitem"]')
-    if (!viewport || !row) return
-    const item = row.getBoundingClientRect()
-    const frame = viewport.getBoundingClientRect()
-    if (item.top < frame.top) viewport.scrollTop += item.top - frame.top
-    else if (item.bottom > frame.bottom) viewport.scrollTop += item.bottom - frame.bottom
-  }, [active, all])
-  return list
+    if (!list) return
+    const found = scrollingAncestor(list)
+    if (!found) throw new Error('inner sidebar topic rows are not inside a scroller')
+    setScroller(found)
+  }, [list, all])
+  const activeIndexNow = useRef(activeIndex)
+  activeIndexNow.current = activeIndex
+  useLayoutEffect(() => {
+    if (!active || all || !scroller) return
+    lineWindow.current?.scrollToIndex(activeIndexNow.current, { align: 'auto' })
+  }, [active, all, scroller])
+  const windowRef = useCallback((window: GrowingListWindow) => { lineWindow.current = window }, [])
+  return { setList, scroller, windowRef }
 }
 
 function useWindowChatId(windowId: string | undefined): string | null {
@@ -125,7 +139,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   const windowChatId = useWindowChatId(windowId)
   const focusedChatId = windowId ? windowChatId : screenChatId
   const { needle, rows, unjoined, calling, active } = selectTopicRows(topics, others, query, focusedChatId)
-  const list = useActiveTopicViewport(active, all)
+  const { setList, scroller, windowRef } = useTopicRowsWindow(active, active ? rows.findIndex(topic => topic.id === active) : -1, all)
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
   const { settings, error } = useGroupChatSettings(rows.length ? chatId : null, sourceRole)
   // For group/project topics the server derives can_archive_topic from the source group's management authority.
@@ -166,22 +180,28 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
     sessionPage.leaveSplit(blockKey.chat(topicId))
   })
 
+  const renderLine = useCallback((index: number) => {
+    const topic = rows[index]
+    if (topic) return <InnerTopicRow topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={!windowId && split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
+    const other = unjoined[index - rows.length]!
+    return (
+      <SidebarMenuRow role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: other.chat_id })}>
+        <SidebarMenuAction data-topic-row={other.chat_id} data-pane-opener="" aria-label={other.name} className={cn('gap-2', sidebarRowContentInsetX)}>
+          <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
+          <span className="truncate">{other.name}</span>
+        </SidebarMenuAction>
+      </SidebarMenuRow>
+    )
+  }, [rows, unjoined, focusedChatId, open, openInWindow, pin, canClose, close, setLevel, remove, windowId, split, leaveSplit])
+  const keyOf = useCallback((index: number) => rows[index]?.id ?? unjoined[index - rows.length]!.chat_id, [rows, unjoined])
+
   if (needle && rows.length === 0 && unjoined.length === 0) {
     return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
-    <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
-      {rows.map((topic) => (
-        <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={!windowId && split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
-      ))}
-      {unjoined.map((topic) => (
-        <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: topic.chat_id })}>
-          <SidebarMenuAction data-topic-row={topic.chat_id} data-pane-opener="" aria-label={topic.name} className={cn('gap-2', sidebarRowContentInsetX)}>
-            <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="truncate">{topic.name}</span>
-          </SidebarMenuAction>
-        </SidebarMenuRow>
-      ))}
+    <div ref={setList} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
+      {/* Another search is another list: its window starts over at the visible lines instead of moving every grown one. */}
+      <GrowingList key={needle} scroller={scroller} windowRef={windowRef} count={rows.length + unjoined.length} getKey={keyOf} estimateSize={topicRowEstimate} renderLine={renderLine} />
     </div>
   )
 }
