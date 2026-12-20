@@ -48,23 +48,33 @@ export function parseProxyAnswer(answer: string): ProxyRoute {
  * ~0.04–0.1 ms, but a PAC that calls `dnsResolve` took p50 2.6 ms / p90 up to 325 ms for a repeated origin and
  * 200–380 ms for a new one. Electron has no proxy-changed event, and switching a proxy (e.g. Clash's mode) changes no
  * network interface, so the window must stay short; resume from sleep empties it. Failures are never kept.
+ *
+ * `holdLast` is for quitting: from then on an origin asked before keeps the last answer it got. Chromium answers from
+ * its network service, a helper process that a system shutdown or a signal to the whole process group may already
+ * have stopped; the quit's last requests (the device row marked offline) still go the way the heartbeats went.
  */
 export function cachedProxyAnswers(resolve: (url: string) => Promise<string>, ttlMs: number, now: () => number = Date.now) {
   const answers = new Map<string, { at: number; answer: Promise<string> }>()
+  const last = new Map<string, string>()
+  let holding = false
   const MAX = 512
   return {
     resolve(url: string): Promise<string> {
       const target = new URL(url)
       const key = `${target.protocol}//${target.host}`
+      const held = holding ? last.get(key) : undefined
+      if (held !== undefined) return Promise.resolve(held)
       const kept = answers.get(key)
       if (kept && now() - kept.at < ttlMs) return kept.answer
       if (answers.size >= MAX) answers.clear()
+      if (last.size >= MAX) last.clear()
       const answer = resolve(url)
       answers.set(key, { at: now(), answer })
-      answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key) })
+      answer.then(value => { last.set(key, value) }, () => { if (answers.get(key)?.answer === answer) answers.delete(key) })
       return answer
     },
     clear(): void { answers.clear() },
+    holdLast(): void { holding = true },
   }
 }
 
