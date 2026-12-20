@@ -14,7 +14,7 @@ function harness() {
     realtime: { isConnected: () => true, connect: () => undefined, setAuth: vi.fn(async () => undefined) },
     channel: vi.fn(() => {
       const channel: typeof channels[number] = {
-        on: vi.fn((_kind, _filter, callback) => { channel.event = callback; return channel }),
+        on: vi.fn((_kind, _filter, callback) => { channel.event = () => callback({ event: 'vault_changed' }); return channel }),
         subscribe: vi.fn(callback => { channel.status = callback; return channel }),
         unsubscribe: vi.fn(async () => undefined),
       }
@@ -33,7 +33,7 @@ afterEach(() => { _resetElectronRealtimeChannelRegistryForTesting(); vi.useRealT
 // One owner broadcast as the main process hears it (the password vault's, the owner connections'); the main process
 // hears no agent changes (@@@task-name-adopt).
 const subscribe = ({ supabase, warn, changed }: Pick<ReturnType<typeof harness>, 'supabase' | 'warn' | 'changed'>) => subscribeDesktopOwnerBroadcast({
-  supabase, warn, topic: 'gugu:user:owner-a:vault', event: 'vault_changed', label: 'vault:owner-a', said: '[vault] owner', onChanged: changed,
+  supabase, warn, topic: 'gugu:user:owner-a:vault', event: 'vault_changed', said: '[vault] owner', onChanged: changed,
 })
 
 describe('main-process owner broadcast', () => {
@@ -44,7 +44,7 @@ describe('main-process owner broadcast', () => {
     expect(supabase.channel).toHaveBeenCalledWith('gugu:user:owner-a:vault', {
       config: { private: true, broadcast: { self: false, ack: true } },
     })
-    expect(channels[0].on).toHaveBeenCalledWith('broadcast', { event: 'vault_changed' }, expect.any(Function))
+    expect(channels[0].on).toHaveBeenCalledWith('broadcast', { event: '*' }, expect.any(Function))
     channels[0].status?.('SUBSCRIBED')
     channels[0].event?.()
     channels[0].status?.('RealtimeSubscribeStates.SUBSCRIBED')
@@ -53,7 +53,7 @@ describe('main-process owner broadcast', () => {
     channels[0].event?.()
     channels[0].status?.('SUBSCRIBED')
     expect(changed).toHaveBeenCalledTimes(3)
-    expect(supabase.removeChannel).toHaveBeenCalledWith(channels[0])
+    await vi.waitFor(() => expect(supabase.removeChannel).toHaveBeenCalledWith(channels[0]))
     expect(listElectronRealtimeChannelRegistry()).toEqual([])
   })
 
@@ -80,5 +80,76 @@ describe('main-process owner broadcast', () => {
     channels[0].event?.()
     expect(changed).toHaveBeenCalledTimes(2)
     stop()
+  })
+})
+
+// realtime-js: `channel(topic)` hands back the channel already made for that topic, and `subscribe` on one that is not
+// closed does nothing (RealtimeClient.channel, RealtimeChannel.subscribe in @supabase/realtime-js 2.103).
+function realtimeJs() {
+  type Channel = { closed: boolean; bindings: Array<{ event: string; callback: (message: { event: string }) => void }>; status?: (status: string) => void
+    on: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn>; unsubscribe: ReturnType<typeof vi.fn> }
+  const byTopic = new Map<string, Channel>(), made: Channel[] = []
+  const supabase = {
+    realtime: { isConnected: () => true, connect: () => undefined, setAuth: vi.fn(async () => undefined) },
+    channel: vi.fn((topic: string) => {
+      const existing = byTopic.get(topic)
+      if (existing) return existing
+      const channel: Channel = { closed: true, bindings: [],
+        on: vi.fn((_kind, filter: { event: string }, callback) => { channel.bindings.push({ event: filter.event, callback }); return channel }),
+        subscribe: vi.fn(callback => { if (channel.closed) { channel.closed = false; channel.status = callback } return channel }),
+        unsubscribe: vi.fn(async () => undefined) }
+      byTopic.set(topic, channel); made.push(channel)
+      return channel
+    }),
+    removeChannel: vi.fn((channel: Channel) => { for (const [topic, value] of byTopic) if (value === channel) byTopic.delete(topic) }),
+  }
+  const send = (channel: Channel, event: string) => {
+    for (const binding of channel.bindings) if (binding.event === '*' || binding.event === event) binding.callback({ event })
+  }
+  return { supabase, made, send }
+}
+
+describe('two events on one owner topic', () => {
+  const topic = 'gugu:user:owner-a:events'
+  const on = (supabase: ReturnType<typeof realtimeJs>['supabase'], event: string, changed: () => void) => subscribeDesktopOwnerBroadcast({
+    supabase, warn: vi.fn(), topic, event, said: event, onChanged: changed,
+  })
+
+  test('each reads once when the topic joins, whichever subscribed second', async () => {
+    const { supabase, made } = realtimeJs()
+    const vault = vi.fn(), connections = vi.fn()
+    await on(supabase, 'vault', vault)
+    await on(supabase, 'connection_changed', connections)
+    made[0]!.status?.('SUBSCRIBED')
+    expect(vault).toHaveBeenCalledOnce()
+    expect(connections).toHaveBeenCalledOnce()
+  })
+
+  test('one that subscribes after the join reads at once; each hears only its own event', async () => {
+    const { supabase, made, send } = realtimeJs()
+    const vault = vi.fn(), connections = vi.fn()
+    await on(supabase, 'vault', vault)
+    made[0]!.status?.('SUBSCRIBED')
+    await on(supabase, 'connection_changed', connections)
+    expect(connections).toHaveBeenCalledOnce()
+    send(made[0]!, 'connection_changed')
+    expect([vault.mock.calls.length, connections.mock.calls.length]).toEqual([1, 2])
+    send(made[0]!, 'vault')
+    expect([vault.mock.calls.length, connections.mock.calls.length]).toEqual([2, 2])
+  })
+
+  test('the topic is left only when its last event stops', async () => {
+    const { supabase, made, send } = realtimeJs()
+    const vault = vi.fn(), connections = vi.fn()
+    const stopVault = await on(supabase, 'vault', vault)
+    const stopConnections = await on(supabase, 'connection_changed', connections)
+    made[0]!.status?.('SUBSCRIBED')
+    stopVault()
+    await Promise.resolve()
+    expect(supabase.removeChannel).not.toHaveBeenCalled()
+    send(made[0]!, 'connection_changed')
+    expect(connections).toHaveBeenCalledTimes(2)
+    stopConnections()
+    await vi.waitFor(() => expect(supabase.removeChannel).toHaveBeenCalledWith(made[0]))
   })
 })
