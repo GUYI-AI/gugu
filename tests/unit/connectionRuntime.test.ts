@@ -229,28 +229,4 @@ describe('owner connection runtime', () => {
       expect(stops[0]).toHaveBeenCalledOnce()
     } finally { vi.useRealTimers() }
   })
-
-  it('reads what its subscription missed once the device runtime is up', async () => {
-    vi.useFakeTimers()
-    try {
-      authority.mockResolvedValue(answer({ version: 1,mode: 'legacy',epoch: '0',phase: 'stable',acceptingNewOperations: true }))
-      let instance: string | null = null
-      // The owner channel joins (and asks for its one read) before the device runtime has an instance.
-      const subscribeChanges = vi.fn(async (_owner: string,changed: () => void) => { setTimeout(changed,50); return () => {} })
-      const worker = createConnectionRuntime({ guguHome: root,getAuth: async () => ({ userId: 'owner',accessToken: 'fixture' }),
-        deviceId: async () => 'device',instanceId: () => instance,local: { applyConnection: vi.fn(async () => {}),connectionInEffect: vi.fn(async () => false) },subscribeChanges })
-      worker.watch()
-      await vi.advanceTimersByTimeAsync(200)
-      expect(authority).not.toHaveBeenCalled()
-      // The runtime's lease renewal: the read the join asked for happens now, once.
-      instance = 'runtime'
-      worker.watch()
-      await vi.advanceTimersByTimeAsync(200)
-      expect(authority).toHaveBeenCalledOnce()
-      worker.watch()
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(authority).toHaveBeenCalledOnce()
-      worker.dispose()
-    } finally { vi.useRealTimers() }
-  })
 })

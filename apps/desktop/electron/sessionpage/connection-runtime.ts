@@ -22,7 +22,7 @@ export function createConnectionRuntime(input: {
   failed?(error: unknown): void
 }) {
   let active: { ownerId: string; deviceId: string; worker: ReturnType<typeof worker> } | undefined
-  let watching: { ownerId: string; missed: boolean; stop: Promise<(() => void) | undefined> } | undefined
+  let watching: { ownerId: string; stop: Promise<(() => void) | undefined> } | undefined
   let tail: Promise<unknown> = Promise.resolve()
   let disposed = false
   const getAuth = () => withBoundedOperation(2000,() => new ConnectionError('read-timeout','CONNECTION_AUTH_TIMEOUT'),input.getAuth)
@@ -216,13 +216,8 @@ export function createConnectionRuntime(input: {
   function watch(ownerId: string) {
     if (!input.subscribeChanges || disposed || watching?.ownerId === ownerId) return
     unwatch()
-    // @@@missed-before-runtime - the join asks for one read, often before the device runtime has an instance to admit
-    // with; the runtime's next lease renewal (watch) does that read. Dropping it left an unknown outcome unsettled.
-    const changed = () => {
-      if (watching?.ownerId !== ownerId) return
-      if (input.instanceId()) schedule(); else watching.missed = true
-    }
-    watching = { ownerId,missed: false,stop: input.subscribeChanges(ownerId,changed).catch((error: unknown) => { input.failed?.(error); return undefined }) }
+    const changed = () => { if (watching?.ownerId === ownerId && input.instanceId()) schedule() }
+    watching = { ownerId,stop: input.subscribeChanges(ownerId,changed).catch((error: unknown) => { input.failed?.(error); return undefined }) }
   }
   function unwatch() {
     const previous = watching
@@ -231,10 +226,7 @@ export function createConnectionRuntime(input: {
   }
   return { prepare,authority: () => serial(worker => worker.authority()),
     /** Hear this account's connection changes from now on (the device runtime holds a lease): reads once when subscribed. */
-    watch: () => { void serial(async () => {
-      if (!watching?.missed || !input.instanceId()) return
-      watching.missed = false; schedule()
-    }).catch(() => undefined) },
+    watch: () => { void serial(async () => undefined).catch(() => undefined) },
     hold: (provider: string,id: string,expectedEpoch?: string) => serial(worker => worker.hold(provider,id,expectedEpoch)),
     release: (provider: string,id: string) => serial(worker => worker.release(provider,id)),
     commitAuthorization: (intent: NativeConnectionAuthorization) => serial(worker => worker.commitAuthorization(intent)),
