@@ -36,7 +36,7 @@ const NONE: readonly FoldGate[] = [];
 const MAX_FRAMES = 90;
 /**
  * A query reads every row, most of them off screen: what it keeps of them is their words, never their blocks (the parse
- * cache holds only the rows in the window). Kept for the conversation's life, so the next query does not parse again.
+ * cache holds what was on screen). Kept for the conversation's life, so the next query does not parse again.
  */
 const conversationWords = new WeakMap<ChatState, Map<string, { markdown: string; text: string }>>();
 const wordsOf = (state: ChatState) => {

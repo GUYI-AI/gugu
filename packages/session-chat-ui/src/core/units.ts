@@ -135,7 +135,7 @@ export type SegmentItem = ChatItem | SyntheticItem;
  * state changes the number of units emitted (e.g. expanded plan emits
  * per-entry units; collapsed emits just a preview unit).
  *
- * `caches.parseBlocks` keeps a row's blocks while the row is in the list's window; segmenting parses only the streaming rows, so
+ * `caches.parseBlocks` keeps the blocks of the rows last on screen; segmenting parses only the streaming rows, so
  * re-segmenting committed items is cheap even if called on every tick.
  */
 export type SegmentCtx = {

@@ -15,7 +15,7 @@
  *   SUPPORTED_LANGS etc.         — immutable constants.
  *
  * Moved to per-instance (this file):
- *   blockCache       — string-keyed by messageId; holds the rows in the list's window (retainBlocks).
+ *   blockCache       — string-keyed by messageId; kept in the order rows were last on screen, up to PARSE_CACHE_CHARS of markdown.
  *   highlightCache   — content-keyed; bounded LRU 200, but leaked across instances.
  *   diffCache        — content-keyed; bounded LRU 100, but leaked across instances.
  *
@@ -219,15 +219,15 @@ export type ParseCaches = {
   /** Per-segment native scroll intent; survives virtual-row unmounts and view remounts. */
   processScrollPositions: Map<string, { top: number; atEnd: boolean }>;
 
-  /** Parse markdown into a Block[] with identity-stable caching per messageId, kept while its row is in the window. */
+  /**
+   * Parse markdown into a Block[] with identity-stable caching per messageId. Kept up to `PARSE_CACHE_CHARS` of
+   * markdown per conversation; past it, the rows off screen the longest are dropped and parse again when they return.
+   */
   parseBlocks(id: string, markdown: string): Block[];
   /** The kept blocks when they are current, else a parse that is not kept: for reading every row (find). */
   readBlocks(id: string, markdown: string): Block[];
-  /**
-   * Keep the parsed blocks of the rows in the list's window (`window`: their item ids) and of what was parsed since
-   * the last call; drop the rest. Off the window a row keeps only its height, and parses again when it comes back.
-   */
-  retainBlocks(window: ReadonlySet<string>): void;
+  /** The rows on screen now (their item ids): the most recently seen, never dropped while they are on screen. */
+  seeRows(onScreen: ReadonlySet<string>): void;
   /**
    * Incremental streaming parse. Reads of the same revision share the result.
    *
@@ -383,10 +383,14 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
 // Keeping Block object identities stable across streaming updates is what lets
 // WeakMap measurement caches hit without full re-measurement.
 
-/** A part of a row drawn in pieces (`conversation-body.ts`). */
-const PART = /:batch-\d+$/;
-/** A role of a row with keys of its own (plan, plan entries, plan body: `plan.def.tsx`, `plan-review.def.tsx`). */
-const ROLE = /:(?:plan|body|e\d+)$/;
+/**
+ * Markdown the parse cache keeps per conversation (in characters). A row's parse holds its html and its reader text,
+ * measured at about four bytes per character of markdown: about 16 MB per conversation at most, whatever its length,
+ * and some 130 long agent replies (~30k characters each) scroll back and forth without parsing again.
+ */
+export const PARSE_CACHE_CHARS = 4 * 1024 * 1024;
+/** What a key adds to its row's item id: one delivered message of a batch (`DeliveryCard`), or a part with blocks of its own (plan, its entries, its body). */
+const ROW_PART = /:(?:batch-\d+|plan|body|e\d+)$/;
 
 /** What the host read of the files a parse's pills link (`HtmlBlock.fileLinks`), as one key. */
 function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefined): string {
@@ -404,10 +408,26 @@ export function createParseCaches(
   /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
   fileLinks?: () => FileLinkReadings
 ): ParseCaches {
-  // Block parse cache — keyed by messageId and the readings of the files its text links. It holds the rows in the
-  // list's window and what was parsed since the last `retainBlocks` (`used`): a chat's memory follows what is on
-  // screen, not how long the chat is.
-  const blockCache = new Map<string, { text: string; files: string; blocks: Block[]; used: boolean }>();
+  // Block parse cache — keyed by messageId and the readings of the files its text links. In the order the rows were
+  // last on screen (or parsed), the oldest first; past `PARSE_CACHE_CHARS` of markdown the oldest go, except the rows
+  // on screen now, which may hold more than that by themselves.
+  const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
+  let cachedChars = 0;
+  let onScreen: ReadonlySet<string> = new Set();
+  const keep = (id: string, entry: { text: string; files: string; blocks: Block[] }) => {
+    const old = blockCache.get(id);
+    if (old) { cachedChars -= old.text.length; blockCache.delete(id); }
+    blockCache.set(id, entry);
+    cachedChars += entry.text.length;
+  };
+  const trim = () => {
+    for (const [key, entry] of blockCache) {
+      if (cachedChars <= PARSE_CACHE_CHARS) return;
+      if (onScreen.has(key.replace(ROW_PART, ''))) continue;
+      blockCache.delete(key);
+      cachedChars -= entry.text.length;
+    }
+  };
   const current = (id: string, markdown: string, files: FileLinkReadings | undefined) => {
     const hit = blockCache.get(id);
     return hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files) ? hit : undefined;
@@ -426,11 +446,12 @@ export function createParseCaches(
       const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
       const hit = current(id, markdown, files);
       if (hit) {
-        hit.used = true;
+        keep(id, hit);
         return hit.blocks;
       }
       const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
-      blockCache.set(id, { text: markdown, files: readingsKey(blocks, files), blocks, used: true });
+      keep(id, { text: markdown, files: readingsKey(blocks, files), blocks });
+      trim();
       return blocks;
     },
 
@@ -439,16 +460,10 @@ export function createParseCaches(
       return current(id, markdown, files)?.blocks ?? parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
     },
 
-    retainBlocks(window) {
-      // A row's item id can carry a part (`<id>:batch-1`) and a key a role (`<id>:plan`, `<id>:e0`, `<id>:body`). Only
-      // those suffixes come off: an agent conversation's ids all start with the conversation's, so no wider prefix may match.
-      const ids = new Set<string>();
-      for (const id of window) ids.add(id.replace(PART, ''));
-      const inWindow = (key: string) => ids.has(key) || ids.has(key.replace(ROLE, ''));
-      for (const [key, entry] of blockCache) {
-        if (entry.used || inWindow(key)) entry.used = false;
-        else blockCache.delete(key);
-      }
+    seeRows(rows) {
+      onScreen = rows;
+      for (const [key, entry] of [...blockCache]) if (rows.has(key.replace(ROW_PART, ''))) keep(key, entry);
+      trim();
     },
 
     retainStreams(ids) {
@@ -503,6 +518,8 @@ export function createParseCaches(
 
     clearAll() {
       blockCache.clear();
+      cachedChars = 0;
+      onScreen = new Set();
       streamCache.clear();
       processScrollPositions.clear();
     },

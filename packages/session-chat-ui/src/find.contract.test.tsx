@@ -127,13 +127,13 @@ describe('ChatView find', () => {
     }
   });
 
-  it('finds a reply far outside the window without keeping the blocks of the rows it reads', async () => {
+  it('finds a reply far off screen without keeping the blocks of the rows it reads', async () => {
     const story = `Once upon a time, **${NEEDLE}** woke up.`;
     const early = turn('tf', [msg('uf', 'user', 'Tell me a story'), msg('af', 'assistant', story)]);
     const m = await mount([early, ...FILLER]);
     const kept = (id: string, text: string) => m.state.parseCaches.readBlocks(id, text) === m.state.parseCaches.readBlocks(id, text);
     try {
-      // The parse cache holds the rows in the window: the latest reply, not the first one.
+      // The parse cache holds what was drawn: the latest reply, not the first one.
       expect(kept('a60', 'Answer 60.')).toBe(true);
       expect(kept('af', story)).toBe(false);
 

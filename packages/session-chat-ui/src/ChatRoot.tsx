@@ -1157,22 +1157,18 @@ export function ChatRoot(props: ChatRootProps) {
     return sizedRows(virt, start, visEnd);
   }
 
-  /**
-   * The parse cache keeps the rows this view mounts or measures ahead (the visible range and the prefetch reach around
-   * it) and lets the rest go: a long chat's memory follows the screen, not its length.
-   */
-  let retained: { from: number; to: number; units: unknown; state: unknown } = { from: -1, to: -1, units: null, state: null };
-  function retainWindow(): void {
-    const us = units(), current = state();
-    const from = Math.max(0, lastVisibleStart - PREFETCH_BEHIND), to = Math.min(us.length - 1, lastVisibleEnd + PREFETCH_AHEAD);
-    if (retained.from === from && retained.to === to && retained.units === us && retained.state === current) return;
-    retained = { from, to, units: us, state: current };
+  /** The parse cache keeps what was on screen most recently: tell it which rows are on screen when that changes. */
+  let seen: { from: number; to: number; units: unknown; state: unknown } = { from: -1, to: -1, units: null, state: null };
+  function seeRows(): void {
+    const us = units(), current = state(), from = lastVisibleStart, to = Math.min(us.length - 1, lastVisibleEnd);
+    if (seen.from === from && seen.to === to && seen.units === us && seen.state === current) return;
+    seen = { from, to, units: us, state: current };
     const ids = new Set<string>();
     for (let i = from; i <= to; i++) {
       const unit = us.at(i);
       if (unit) for (const id of unitItemIds(unit)) ids.add(id);
     }
-    current.parseCaches.retainBlocks(ids);
+    current.parseCaches.seeRows(ids);
   }
 
   /**
@@ -1620,7 +1616,7 @@ export function ChatRoot(props: ChatRootProps) {
     };
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
-    retainWindow();
+    seeRows();
 
     // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
     emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);

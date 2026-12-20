@@ -1,29 +1,54 @@
 // @vitest-environment jsdom
-import { createParseCaches } from '@session-chat/core/caches';
+import { PARSE_CACHE_CHARS, createParseCaches } from '@session-chat/core/caches';
 import { blocksPlainText } from './markdown/plain-text';
 import { expect, it } from 'vitest';
 
-it('keeps the parsed blocks of the rows in the window, and of what was parsed since the last trim', () => {
+// An agent conversation's row ids carry the conversation and the turn they come from: every row shares their prefix.
+const row = (i: number) => `c1:source:t${i}:message:m${i}`;
+/** A reply of a third of the cap and a bit: three of them do not fit. */
+const third = (i: number) => `Reply ${i}. ${'word '.repeat(Math.ceil(PARSE_CACHE_CHARS / 15))}`;
+const sameAsKept = (caches: ReturnType<typeof createParseCaches>, id: string, text: string, kept: unknown) => caches.parseBlocks(id, text) === kept;
+
+it('keeps the rows scrolled back and forth: they come back without parsing again', () => {
   const caches = createParseCaches();
-  // An agent conversation's row ids carry the conversation and the turn they come from: every row shares their prefix.
-  const row = (i: number) => `c1:source:t${i}:message:m${i}`;
-  const onScreen = caches.parseBlocks(row(0), 'a message on screen');
+  const blocks = Array.from({ length: 10 }, (_, i) => caches.parseBlocks(row(i), `message ${i}`));
   const plan = caches.parseBlocks(`${row(0)}:plan`, 'its plan');
-  const part = caches.parseBlocks(row(2), 'a message drawn in parts');
-  const scrolledPast = caches.parseBlocks(row(1), 'a message scrolled past');
-  // A row's parts (`…:batch-1`) and a row's roles (`…:plan`) count as the row.
-  const window = new Set([row(0), `${row(2)}:batch-1`]);
-  caches.retainBlocks(window);
-  // Parsed since the last trim: still kept once.
-  expect(caches.readBlocks(row(1), 'a message scrolled past')).toBe(scrolledPast);
-  caches.retainBlocks(window);
-  expect(caches.parseBlocks(row(0), 'a message on screen')).toBe(onScreen);
-  expect(caches.parseBlocks(`${row(0)}:plan`, 'its plan')).toBe(plan);
-  expect(caches.parseBlocks(row(2), 'a message drawn in parts')).toBe(part);
-  // Off the window it is parsed again when it comes back: equal blocks, not the ones kept before.
-  const again = caches.parseBlocks(row(1), 'a message scrolled past');
-  expect(again).not.toBe(scrolledPast);
-  expect(again).toEqual(scrolledPast);
+  const part = caches.parseBlocks(`${row(9)}:batch-1`, 'one message of a batch');
+  caches.seeRows(new Set([row(0), row(1)]));
+  caches.seeRows(new Set([row(8), row(9)]));
+  caches.seeRows(new Set([row(0), row(1)]));
+  blocks.forEach((kept, i) => expect(sameAsKept(caches, row(i), `message ${i}`, kept)).toBe(true));
+  expect(sameAsKept(caches, `${row(0)}:plan`, 'its plan', plan)).toBe(true);
+  expect(sameAsKept(caches, `${row(9)}:batch-1`, 'one message of a batch', part)).toBe(true);
+});
+
+it('past the cap drops the rows off screen the longest, never the ones on screen', () => {
+  const caches = createParseCaches();
+  const first = caches.parseBlocks(row(0), third(0));
+  const second = caches.parseBlocks(row(1), third(1));
+  // The first row is on screen: it is the most recent, the second the oldest.
+  const plan = caches.parseBlocks(`${row(0)}:plan`, 'its plan');
+  caches.seeRows(new Set([row(0)]));
+  const latest = caches.parseBlocks(row(2), third(2));
+  expect(sameAsKept(caches, row(0), third(0), first)).toBe(true);
+  expect(sameAsKept(caches, `${row(0)}:plan`, 'its plan', plan)).toBe(true);
+  expect(sameAsKept(caches, row(2), third(2), latest)).toBe(true);
+  // The second was dropped: it parses again, to equal blocks.
+  const again = caches.parseBlocks(row(1), third(1));
+  expect(again).not.toBe(second);
+  expect(again).toEqual(second);
+});
+
+it('keeps every row on screen even when they hold more than the cap together', () => {
+  const caches = createParseCaches();
+  caches.seeRows(new Set([0, 1, 2, 3].map(row)));
+  const kept = [0, 1, 2, 3].map(i => caches.parseBlocks(row(i), third(i)));
+  kept.forEach((blocks, i) => expect(sameAsKept(caches, row(i), third(i), blocks)).toBe(true));
+  // Off screen, they go back under the cap: the oldest of them is dropped first.
+  caches.seeRows(new Set([row(3)]));
+  caches.parseBlocks(row(4), 'a short one');
+  expect(sameAsKept(caches, row(0), third(0), kept[0])).toBe(false);
+  expect(sameAsKept(caches, row(3), third(3), kept[3])).toBe(true);
 });
 
 it('reads a row without keeping it', () => {
