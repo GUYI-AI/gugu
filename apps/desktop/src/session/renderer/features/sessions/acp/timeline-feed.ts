@@ -2,12 +2,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
 import { hostTimeline } from '@/components/session-watch/host-timeline';
 import { sessionStreamKey, sessionStreams, type SessionStreamState } from '@/components/session-watch/timeline-cache';
-import { machineLinkState } from '@renderer/lib/machine-clients';
-import { followSessionStream, sessionStreamSynced, type TimelineStreamClient } from '@/components/session-watch/session-stream';
-
-// Give a connected host one short opening window to confirm or replace a cached tail.
-// An offline reader sees the copy immediately. A slow link must not keep it hidden indefinitely.
-const CACHE_WAIT_MS = 400;
+import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream';
 
 /** The stream's failure with its code: an unreachable machine stays a lost line the page reopens on (acp-load-error). */
 function streamError(stream: SessionStreamState): Error {
@@ -66,7 +61,7 @@ export class TimelineFeed {
 
   readonly fillHeld = (itemId: string): void => this.reader?.fillHeld(itemId);
 
-  /** An already followed timeline is ready immediately. A stored copy may predate the latest turn. */
+  /** Follows the session's stream; settles once it holds a timeline (at once when the page before held one). */
   open(): Promise<void> {
     this.close();
     const reader = followSessionStream({ client: this.client, ...this.key, enabled: true }, this.failed);
@@ -75,25 +70,15 @@ export class TimelineFeed {
       let settled = false;
       let shown: AgentWatchTimeline | null = null;
       let error: string | null = null;
-      let waiting = this.client.keeps && machineLinkState(this.key.deviceId) === 'open';
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      this.abandon = () => {
-        clearTimeout(timer);
-        if (!settled) { settled = true; resolve(); }
-      };
+      this.abandon = () => { if (!settled) { settled = true; resolve(); } };
       const look = () => {
         const stream = this.stream;
         if (this.reader !== reader || !stream) return;
-        if (!settled && waiting && stream.phase === 'ready' && stream.link !== 'lost' && !sessionStreamSynced(this.key)) {
-          timer ??= setTimeout(() => { waiting = false; look(); }, CACHE_WAIT_MS);
-          return;
-        }
         if (stream.timeline !== shown && stream.timeline.cursor) {
           shown = stream.timeline;
           this.changed();
         }
         if (!settled && stream.phase !== 'loading') {
-          clearTimeout(timer);
           settled = true;
           if (stream.phase === 'ready') resolve(); else reject(streamError(stream));
         } else if (settled && stream.error && stream.error !== error) this.failed(streamError(stream));

@@ -243,6 +243,12 @@ export function followSessionStream(params: FollowParams, readFailed: (error: un
   }
 }
 
+/** A cached conversation is readable while its subscription checks the cursor or delivers a newer tail. */
+export function syncingCachedTimeline(key: StreamKey, streams: ReturnType<typeof sessionStreams.get>): boolean {
+  const stream = streams[sessionStreamKey(key)]
+  return stream?.phase === 'ready' && stream.timeline.turns.length > 0 && stream.link !== 'lost' && !stream.error && !sessionStreamSynced(key)
+}
+
 /** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */
 export function sessionStreamSynced(key: { deviceId: string; sessionId: string }): boolean {
   return follows.get(sessionStreamKey(key))?.state().synced === true

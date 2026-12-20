@@ -34,7 +34,8 @@ vi.mock('@renderer/lib/machine-clients', () => {
     },
   };
 });
-const { writeCachedTimeline } = await import('@/components/session-watch/timeline-cache');
+const { syncingCachedTimeline } = await import('@/components/session-watch/session-stream');
+const { sessionStreams, writeCachedTimeline } = await import('@/components/session-watch/timeline-cache');
 const { emptyAgentWatchTimeline } = await import('@/components/session-watch/agent-watch-store');
 const { sessionpageSessionTimelineChannel } = await import('@/session/shared/core/session-timeline/sessionTimelineEvents');
 const { TimelineFeed } = await import('./timeline-feed');
@@ -52,7 +53,7 @@ describe('the history of a session on another machine', () => {
 
   function cached(sessionId: string, current: boolean) {
     const cursor = { epoch: 'old', seq: 1 };
-    writeCachedTimeline({ deviceId: 'machine', sessionId }, { ...emptyAgentWatchTimeline(), cursor });
+    writeCachedTimeline({ deviceId: 'machine', sessionId }, { ...emptyAgentWatchTimeline(), cursor, turns: [{ id: 'saved', seq: 0, initiator: 'user', items: [] }] });
     let channel = '';
     host.subscribe.mockImplementation(async ({ subscriptionId }: { subscriptionId: string }) => {
       channel = `${sessionpageSessionTimelineChannel.name}.${subscriptionId}`;
@@ -63,59 +64,41 @@ describe('the history of a session on another machine', () => {
     const reset = () => events.get(channel)!({ result: { ok: false, reset: 'epoch_changed', snapshot: {
       cursor: { epoch: 'new', seq: 0 }, turns: [], settlements: [], hasOlder: false,
     } } });
-    return { feed, changed, reset };
+    const syncing = () => syncingCachedTimeline({ deviceId: 'machine', sessionId }, sessionStreams.get());
+    return { feed, changed, reset, syncing };
   }
 
-  it('waits for the reset when the acknowledgement came first, even on an empty cached timeline', async () => {
-    const { feed, changed, reset } = cached('reset', false);
+  it('shows the cached turn immediately and keeps syncing through an acknowledgement ahead of its reset', async () => {
+    const { feed, changed, reset, syncing } = cached('reset', false);
     const opening = feed.open();
-    await vi.waitFor(() => expect(host.subscribe).toHaveBeenCalled());
-    await Promise.resolve();
-    expect(changed).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(feed.state.turns[0]?.id).toBe('saved');
+    await opening;
+    await vi.waitFor(() => expect(Object.values(sessionStreams.get()).some(s => s?.link === 'ok')).toBe(true));
+    expect(syncing()).toBe(true);
     reset();
-    await opening;
-    expect(changed).toHaveBeenCalledOnce();
     expect(feed.state.cursor?.epoch).toBe('new');
+    expect(syncing()).toBe(false);
     feed.close();
   });
 
-  it('uses a confirmed copy without a push, and an offline copy without an answer', async () => {
-    const { feed, changed } = cached('same', true);
-    await feed.open();
-    expect(changed).toHaveBeenCalledOnce();
-    feed.close();
+  it('stops syncing on confirmation without a push and on disconnect without an answer', async () => {
+    const same = cached('same', true);
+    await same.feed.open();
+    await vi.waitFor(() => expect(same.syncing()).toBe(false));
+    expect(same.feed.state.turns[0]?.id).toBe('saved');
+    same.feed.close();
 
-    setLink('closed');
-    const away = cached('offline', false);
+    const slow = cached('slow', false);
     host.subscribe.mockReturnValueOnce(new Promise(() => {}));
-    const opening = away.feed.open();
-    expect(away.changed).toHaveBeenCalledOnce();
-    await opening;
-    away.feed.close();
+    await slow.feed.open();
+    expect(slow.feed.state.turns[0]?.id).toBe('saved');
+    expect(slow.syncing()).toBe(true);
+    setLink('closed');
+    expect(slow.syncing()).toBe(false);
+    expect(slow.feed.state.turns[0]?.id).toBe('saved');
+    slow.feed.close();
     setLink('open');
-  });
-
-  it('shows a slow link’s copy within the budget, continues to follow it and cancels a pending open', async () => {
-    vi.useFakeTimers();
-    try {
-      const { feed, changed, reset } = cached('late', false);
-      const opening = feed.open();
-      await vi.advanceTimersByTimeAsync(400);
-      await opening;
-      expect(changed).toHaveBeenCalledOnce();
-      reset();
-      expect(feed.state.cursor?.epoch).toBe('new');
-      feed.close();
-
-      const cancelled = cached('closed', false);
-      const abandoned = cancelled.feed.open();
-      cancelled.feed.close();
-      await abandoned;
-      await vi.advanceTimersByTimeAsync(500);
-      expect(cancelled.changed).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('subscribes again on the window a handoff ends on: the machine dropped the old window\'s subscription', async () => {
