@@ -1343,6 +1343,17 @@ describe('session timeline service', () => {
     }
   });
 
+  it('acknowledges a cached timeline as current only at the same epoch and sequence', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const subscribe = (cursor: RecordCursor) =>
+      service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor }, vi.fn());
+    const head = timeline.getCursor();
+    expect(await subscribe(UNKNOWN)).toMatchObject({ ok: true, value: { current: false } });
+    expect(await subscribe({ ...head, seq: head.seq + 1 })).toMatchObject({ ok: true, value: { current: false } });
+    expect(await subscribe(head)).toMatchObject({ ok: true, value: { current: true } });
+  });
+
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);

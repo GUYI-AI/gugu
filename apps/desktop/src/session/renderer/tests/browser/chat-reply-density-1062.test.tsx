@@ -24,7 +24,7 @@ afterEach(() => {
 })
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
-async function mount(group: boolean, mobile = false, target: string | null = 'question', selected = false, source: string | null = 'Original question', loaded: ReadonlyMap<string, MessageItem> = new Map()) {
+async function mount(group: boolean, mobile = false, target: string | null = 'question', selected = false, source: string | null = 'Original question', loaded: ReadonlyMap<string, MessageItem> = new Map(), reply?: string) {
   await page.viewport(mobile ? 390 : 1100, 800)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -32,7 +32,7 @@ async function mount(group: boolean, mobile = false, target: string | null = 'qu
   harness.container.dataset.testid = 'chat-message-list'
   await renderWithAppProviders(harness, <>
     <span data-testid="away" style={{ position: 'fixed', left: 0, top: 0, width: 20, height: 20 }}>.</span>
-    <MessageQuoteSourceContext.Provider value={loaded}><MessageBubble msg={message({ id: 'answer', content: selected ? '> [Owner]: Selected excerpt.\nThe actual reply body.' : 'The actual reply body.', is_mine: false, sender_user_id: 'agent', reply_to_message_id: target, reply_to_sender_user_id: 'owner', reply_to_content: selected ? 'Unselected start. Selected excerpt.' : source })}
+    <MessageQuoteSourceContext.Provider value={loaded}><MessageBubble msg={message({ id: 'answer', content: reply ?? (selected ? '> [Owner]: Selected excerpt.\nThe actual reply body.' : 'The actual reply body.'), is_mine: false, sender_user_id: 'agent', reply_to_message_id: target, reply_to_sender_user_id: 'owner', reply_to_content: selected ? 'Unselected start. Selected excerpt.' : source })}
       memberProfiles={{ owner: { displayName: 'Owner' } } as unknown as Record<string, MemberProfileCardModel>}
       isGroup={group} compactMobile={mobile}
       onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}}
@@ -83,6 +83,38 @@ it.each([false, true])('a long Markdown source is one plain line cut with an ell
   expect(getComputedStyle(words).textOverflow).toBe('ellipsis')
   expect(v.quote!.getBoundingClientRect().height, 'one line').toBeLessThanOrEqual(parseFloat(getComputedStyle(v.quote!).lineHeight) + 6 + 0.5)
 })
+
+// @@@bubble-quote-width - the owner's report (12-20): a one-letter quote stretched into an empty tint across the bubble,
+// and a long quote made a one-character reply a full-width bubble.
+const LONG = 'A product question, not urgent: joining a group by its ID only needs one number, so should anyone be able to look it up'
+for (const mobile of [false, true]) {
+  it(`${mobile ? 'phone' : 'desktop'}: a short quote is as wide as its words, not as the reply under it`, async () => {
+    const v = await mount(true, mobile, 'question', false, 'A', new Map(), LONG + ' and read its name before they join?')
+    const body = v.bubble.querySelector<HTMLElement>('.gg-md')!
+    const words = v.quote!.querySelector<HTMLElement>('.gg-one-line-quote-words')!
+    expect(words.scrollWidth, 'the quote is not cut').toBeLessThanOrEqual(words.clientWidth)
+    expect(v.quote!.getBoundingClientRect().width, 'no empty tint after the words').toBeLessThan(120)
+    expect(body.getBoundingClientRect().width, 'the reply sets the bubble').toBeGreaterThan(mobile ? 200 : 250)
+  })
+
+  it(`${mobile ? 'phone' : 'desktop'}: a long quote does not widen a one-character reply's bubble`, async () => {
+    const column = mobile ? 370 : 900
+    const v = await mount(true, mobile, 'question', false, LONG, new Map(), '1')
+    const words = v.quote!.querySelector<HTMLElement>('.gg-one-line-quote-words')!
+    const bubble = v.bubble.getBoundingClientRect(), quote = v.quote!.getBoundingClientRect()
+    expect(bubble.width, 'the bubble is not the column wide').toBeLessThan(Math.min(0.6 * column, 330))
+    expect(words.scrollWidth, 'the quote is cut instead').toBeGreaterThan(words.clientWidth)
+    expect(quote.right, 'inside the bubble').toBeLessThanOrEqual(bubble.right + 0.5)
+    expect(quote.width, 'a readable line still').toBeGreaterThan(mobile ? 120 : 150)
+  })
+
+  it(`${mobile ? 'phone' : 'desktop'}: a long quote over a long reply runs as wide as the reply`, async () => {
+    const v = await mount(true, mobile, 'question', false, LONG + ' ' + LONG, new Map(), LONG + ' ' + LONG)
+    const body = v.bubble.querySelector<HTMLElement>('.gg-md')!.getBoundingClientRect(), quote = v.quote!.getBoundingClientRect()
+    expect(quote.width, 'the quote uses the room the reply gives').toBeGreaterThan(body.width - 2)
+    expect(quote.right).toBeLessThanOrEqual(v.bubble.getBoundingClientRect().right + 0.5)
+  })
+}
 
 it('the reply line in a bubble and the reply line over a draft are the same component in two looks', async () => {
   await page.viewport(600, 400)

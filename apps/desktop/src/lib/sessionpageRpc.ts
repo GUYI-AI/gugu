@@ -260,7 +260,7 @@ export function fetchOlder(deviceId: string, sessionId: string, beforeTurnId: st
   return value(rpc(deviceId).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true, lean, until }))
 }
 
-export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<unknown> {
+export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage) {
   return value(rpc(deviceId).sessionTimeline.sessionSubscribe({ conversationId: sessionId, subscriptionId, cursor, trim: true, terminalPatch: true, lean }))
 }
 

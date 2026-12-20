@@ -621,11 +621,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/assistant-ui/tool-fallback.aui.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/chat/AgentQuestionCard.tsx",
     "count": 1
   },

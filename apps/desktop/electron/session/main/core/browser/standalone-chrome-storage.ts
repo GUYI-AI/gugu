@@ -5,7 +5,7 @@ import path from 'node:path';
 /** The verified SQLite layout, distinct from the installed Chromium 155 LevelDB layout. */
 export const STORAGE_LAYOUT_CHECKED_FOR = '158.0.8127.36';
 
-export type SqliteDatabase = { prepare(sql: string): { all(): unknown[] }; close(): void };
+type SqliteDatabase = { prepare(sql: string): { all(): unknown[] }; close(): void };
 export type OpenSqlite = (file: string) => SqliteDatabase;
 
 // Both are SQLite files Chrome keeps open with an exclusive lock for as long as it runs, so no other process can open

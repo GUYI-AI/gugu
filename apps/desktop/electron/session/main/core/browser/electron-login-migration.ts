@@ -87,7 +87,7 @@ export function electronCookieStorePath(partitionDir: string, platform: NodeJS.P
  * Called only when Electron read cookies: a store that is missing, or has no partition column, fails the migration
  * rather than letting partitioned cookies through unrecognized.
  */
-export function partitionedCookieKeys(cookiesDb: string): Set<string> {
+function partitionedCookieKeys(cookiesDb: string): Set<string> {
   const keys = new Set<string>();
   if (!existsSync(cookiesDb)) throw new Error('The built-in browser\'s cookie store is not where Electron keeps it');
   const copyDir = mkdtempSync(path.join(tmpdir(), 'gugu-cookies-'));
