@@ -24,19 +24,11 @@ function installKey(id: AgentProviderId): string {
 }
 
 type InstallProgressReport = Omit<AgentInstallProgress, 'providerId'>;
-type InstallProgressListener = (progress: AgentInstallProgress) => void;
-
-/**
- * 安装进度的旁听者(#6264 资源库切到别的机器:那台机器上的这份控制器把读数经设备频道推给发起的那台桌面)。
- * 本机渲染层照旧走 `events.emit`;这里只是同一拍多一个收听口,❌ 不另起一条进度流。
- */
-const installProgressListeners = new Set<InstallProgressListener>();
 
 function reportInstallProgress(id: AgentProviderId, report: InstallProgressReport): void {
   const progress = { providerId: id, ...report } as AgentInstallProgress;
   recordInstallProgress(progress);
   events.emit(agentInstallProgressChannel, progress);
-  for (const listener of installProgressListeners) listener(progress);
 }
 
 /** 这一行依赖上有没有咕咕自己装的那一份(mise 托管)。 */

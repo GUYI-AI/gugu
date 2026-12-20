@@ -41,7 +41,7 @@ export type AcpLoadError =
  * What the harness says a failure means (`IAcpBehavior.explainError`): a key of the session catalog and its
  * parameters, carried on the failure's `data.explanation`. The panel shows it in the UI's language.
  */
-export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
+type AcpErrorExplanation = { key: string; params?: Record<string, string> };
 
 function explanationOf(error: unknown): AcpErrorExplanation | undefined {
   const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
