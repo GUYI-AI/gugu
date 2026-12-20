@@ -614,7 +614,7 @@ function CreateOnMachine({
     </span>
   ) : null
 
-  const actions = <CloudWakeAction credit={wakeCredit} lost={wakeFailure?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+  const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
   const targetBusy = creating || (submittedAttempt !== null && !otherGroupAttempt)
   const controls = <>
     {errorNotice}

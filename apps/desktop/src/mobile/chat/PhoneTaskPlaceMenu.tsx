@@ -100,7 +100,7 @@ function WakeToBrowse({ computer, name, children }: { computer: CreateMachine; n
   return <div className="gg-phone-composer-sheet-status" role="status" data-testid="phone-task-folder-waking">
     <ConnectionStatus state="connecting" subject={name} word={issue ? tc('connection.unreachable') : undefined}
       detail={issue ? tc(`cloudComputer.reason.${issue.kind}`) : null} />
-    <CloudWakeAction credit={null} lost={issue?.kind === 'computer_lost'} retry={issue || dropped ? retry : undefined} />
+    <CloudWakeAction credit={null} retry={issue || dropped ? retry : undefined} />
   </div>
 }
 
