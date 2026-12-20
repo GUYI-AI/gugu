@@ -18,7 +18,6 @@ import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
-import { assertSessionInHome } from './session-name';
 
 export interface LifeStore {
   /** resumes: a start would continue the engine's own session (it has a native session id, or forks one), not open a new one. */
@@ -61,6 +60,9 @@ export interface SessionLifePorts {
   publish(view: LifeView): void;
   removed(sessionId: string): void;
   failed(sessionId: string, error: unknown): void;
+  /** Throws (session_outside_home) for a session whose agent identity is in another Gugu home: starting or queueing it would
+   * provision a second identity (@@@session-outside-home, session-name.ts `assertSessionInHome`). */
+  refuseOutsideHome(sessionId: string): void;
   /** Row receipts and lifecycle transitions, one line each, so a message's fate can be read from the host log. */
   logger: Pick<Logger, 'info'>;
   now(): number;
@@ -453,7 +455,7 @@ export class SessionLife {
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
     // A queued row wakes the session into identity just as a start does: refused before it is queued (@@@session-outside-home).
-    assertSessionInHome(input.sessionId);
+    this.ports.refuseOutsideHome(input.sessionId);
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
@@ -529,7 +531,7 @@ export class SessionLife {
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
     // Never a start for a session whose identity is in another Gugu home: it would provision a second one (@@@session-outside-home).
-    assertSessionInHome(sessionId);
+    this.ports.refuseOutsideHome(sessionId);
     // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
     const { life } = this.entry(sessionId);
     if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'

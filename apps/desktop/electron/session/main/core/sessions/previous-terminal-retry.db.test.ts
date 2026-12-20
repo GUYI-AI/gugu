@@ -134,7 +134,7 @@ it.for([
         return { result: 'accepted', nativeReceiptId: 'native' };
       }, teardown: vi.fn(), onExit: () => () => {}, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: vi.fn(), letGo: vi.fn(), reportFailure: vi.fn(), publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    markRead: vi.fn(), letGo: vi.fn(), reportFailure: vi.fn(), publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   await owner.signIn('A');
   const counts = () => [spawn.mock.calls.length, vi.mocked(platform.platformModelForSession).mock.calls.length, ledger.size];
   const dom = new JSDOM('<!doctype html><body></body>');

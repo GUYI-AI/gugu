@@ -52,7 +52,7 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork 
       onExit: (_have, cb) => { exit = cb; return () => {}; }, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
-    markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
+    markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
     /** The agent finished what it was doing: a waiting message goes now. */
     idle: () => agent!(false),

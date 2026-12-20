@@ -41,7 +41,7 @@ function rig(holdAt: StageName = 'channel') {
       onExit: () => () => {}, onAgent: () => () => {},
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   return { owner, channel, published, dispatched, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
 }
 

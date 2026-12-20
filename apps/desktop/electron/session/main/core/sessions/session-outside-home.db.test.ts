@@ -109,7 +109,7 @@ describe('a session this Gugu home cannot name', () => {
         dispatch: async () => ({ result: 'accepted', nativeReceiptId: 'native' }),
         teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {}, onStartStep: () => () => {} } satisfies LegAdapter),
       forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-      markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+      markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: assertSessionInHome, now: Date.now });
     await life.signIn('owner');
     const rosters = async () => [await listAgents({ GUGU_HOME: home }), await listAgents({ GUGU_HOME: other })];
     const before = await rosters();

@@ -47,7 +47,7 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: row => markInboxRowsRead(AGENT, row.sources, deps), letGo: async () => {}, reportFailure: async () => {},
-    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
 
   await pullAgentInbox(AGENT, deps);
   const [queued] = lifeStore.unaccepted('s');
