@@ -1035,7 +1035,5 @@ export default {
   },
   "partners": {
     "section": "{{label}} ({{count}})",
-    "friends": "Friends ({{count}})",
-    "groupAgents": "Agents met in groups ({{count}})",
   }
 } as const;
