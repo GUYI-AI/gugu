@@ -1242,7 +1242,6 @@ export class LocalSessionProvider implements SessionProvider {
       },
       metadata: {
         providerId: session.providerId,
-        title: session.title,
         ...(start === 'reattach' ? {} : { agentStartedAt: spawnedAt }),
       },
     });

@@ -33,6 +33,7 @@ vi.mock('./renderer-metrics', () => ({ collectRendererMetrics: collect }));
 vi.mock('./context', () => ({ collectResourceContext: async () => ({ windows: [] }) }));
 vi.mock('./history', () => ({ resourceHistory: { append } }));
 vi.mock('../acp/runtime-process/resource-roots', () => ({ collectAcpResourceRoots: () => ownershipRoots() }));
+vi.mock('../acp/runtime-process/resource-session-labels', () => ({ resourceSessionLabels: async () => new Map() }));
 vi.mock('./owned-processes', () => ({ listResourceProcesses: () => processRows(), collectLedgerResourceRoots: async () => [] }));
 vi.mock('./footprint', () => ({ footprintReader: () => null }));
 vi.mock('./page-metrics', () => ({
@@ -76,7 +77,7 @@ describe('resource sampler CPU', () => {
       expect(idle.processTreeScope).toBe('electron-and-pty-roots');
       expect(idle.processGroups).toBeUndefined();
       expect(sampleUsage).not.toHaveBeenCalled();
-      activePtys.mockReturnValue([{ ptySessionId: 'project:scope:terminal', pid: 9, metadata: { title: 'Shell' } }]);
+      activePtys.mockReturnValue([{ ptySessionId: 'project:scope:terminal', pid: 9 }]);
       vi.mocked(sampleUsage).mockResolvedValue({ 9: { memory: 4 * 1024 * 1024, cpu: 5, ppid: 1 } } as never);
       const active = await sampleOnce();
       expect(sampleUsage).toHaveBeenCalledWith([9]);
@@ -104,9 +105,9 @@ describe('resource sampler CPU', () => {
     const { sampleOnce } = await import('./resource-sampler');
     metrics.mockReturnValue([tab(4, 1), tab(2, 8)]);
     activePtys.mockReturnValue([
-      { ptySessionId: 'project:scope:local', pid: 8, metadata: { title: 'Local' } },
+      { ptySessionId: 'project:scope:local', pid: 8 },
       { ptySessionId: 'project:scope:dead', pid: 11 },
-      { ptySessionId: 'project:scope:remote', pid: undefined, metadata: { title: 'Remote' } },
+      { ptySessionId: 'project:scope:remote', pid: undefined },
     ]);
     processRows.mockResolvedValue([
       { pid: 1, ppid: 0, name: 'Electron' },
