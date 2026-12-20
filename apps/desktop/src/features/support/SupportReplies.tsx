@@ -13,6 +13,11 @@ import { useSupportDm } from './supportContext'
 // These are ordinary, quoted chat messages. Their visible text is the answer the service accepts.
 const replies = ['解决了', '还是不行'] as const
 
+const replyInset = {
+  phone: { paddingInlineStart: `calc(var(--msg-avatar-gutter-touch) + ${layout.rowPadX.phone + layout.avatarGap.phone}px)` },
+  desktop: { paddingInlineStart: `calc(var(--msg-avatar-gutter) + ${layout.rowPadX.desktop + layout.avatarGap.desktop}px)` },
+}
+
 export function SupportReplies({ message, mobile }: { message: MessageItem; mobile: boolean }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
@@ -44,9 +49,7 @@ export function SupportReplies({ message, mobile }: { message: MessageItem; mobi
       setBusy(false)
     }
   }
-  const size = mobile ? 'phone' : 'desktop'
-  const gutter = mobile ? 'var(--msg-avatar-gutter-touch)' : 'var(--msg-avatar-gutter)'
-  return <div className="mt-2 flex flex-wrap gap-2" style={{ paddingInlineStart: `calc(${gutter} + ${layout.rowPadX[size] + layout.avatarGap[size]}px)` }}>
+  return <div className="mt-2 flex flex-wrap gap-2" style={mobile ? replyInset.phone : replyInset.desktop}>
     {replies.map(answer => <Button key={answer} variant="option" disabled={busy} onClick={() => void send(answer)}>{answer}</Button>)}
   </div>
 }
