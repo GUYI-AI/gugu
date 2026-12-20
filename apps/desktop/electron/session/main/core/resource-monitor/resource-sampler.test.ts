@@ -77,12 +77,12 @@ describe('resource sampler CPU', () => {
       expect(idle.processTreeScope).toBe('electron-and-pty-roots');
       expect(idle.processGroups).toBeUndefined();
       expect(sampleUsage).not.toHaveBeenCalled();
-      activePtys.mockReturnValue([{ ptySessionId: 'project:scope:terminal', pid: 9 }]);
+      activePtys.mockReturnValue([{ ptySessionId: 'project:scope:terminal', pid: 9, metadata: { terminalName: 'Shell' } }]);
       vi.mocked(sampleUsage).mockResolvedValue({ 9: { memory: 4 * 1024 * 1024, cpu: 5, ppid: 1 } } as never);
       const active = await sampleOnce();
       expect(sampleUsage).toHaveBeenCalledWith([9]);
       expect(active.appProcesses.map(p => p.pid)).toEqual([1]);
-      expect(active.entries.map(e => [e.pid, e.memory])).toEqual([[9, 4 * 1024 * 1024]]);
+      expect(active.entries.map(e => [e.pid, e.memory, e.title])).toEqual([[9, 4 * 1024 * 1024, 'Shell']]);
       expect(processRows).not.toHaveBeenCalled();
       expect(ownershipRoots).not.toHaveBeenCalled();
     } finally { Object.defineProperty(process, 'platform', platform); }

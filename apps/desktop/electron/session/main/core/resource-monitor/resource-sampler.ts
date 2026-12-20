@@ -44,11 +44,13 @@ export function sampleOnce(): Promise<ResourceSnapshot> {
   inFlight ??= collectSample().finally(() => { inFlight = null; });
   return inFlight;
 }
-/** A session terminal's name, through the one listing source (@@@session-outside-home): its id's scope is its session. */
+/** A terminal's name: a plain terminal's own; a session terminal's through the one listing source (@@@session-outside-home),
+ * its id's scope being its session. */
 async function ptyLabels(active: ReturnType<typeof ptySessionRegistry.listActiveSessions>): Promise<(ptySessionId: string) => string | undefined> {
   const scope = (id: string) => parsePtySessionId(id)?.scopeId;
   const labels = await resourceSessionLabels([...new Set(active.flatMap(a => scope(a.ptySessionId) ?? []))]);
-  return (id) => { const session = scope(id); return session === undefined ? undefined : labels.get(session); };
+  const own = new Map(active.flatMap(a => a.metadata?.terminalName ? [[a.ptySessionId, a.metadata.terminalName] as const] : []));
+  return (id) => { const session = scope(id); return own.get(id) ?? (session === undefined ? undefined : labels.get(session)); };
 }
 
 async function collectSample(): Promise<ResourceSnapshot> {
