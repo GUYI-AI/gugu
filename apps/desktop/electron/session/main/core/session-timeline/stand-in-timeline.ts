@@ -99,6 +99,6 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
     questionOpen: () => false,
     cancelSettlement: () => undefined,
     releaseSettlement: () => undefined,
-    dispose: () => {},
+    dispose: async () => {},
   };
 }

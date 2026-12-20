@@ -792,11 +792,13 @@ export class TurnFold {
     };
   }
 
-  dispose(): void {
+  /** Stops reading; settles once what was already being written to the store is written (`whenWritten`). */
+  dispose(): Promise<void> {
     this.disposed = true;
     this.listeners.clear();
     this.record.stop();
     this.journalSource?.stop();
+    return this.whenWritten();
   }
 
   /**

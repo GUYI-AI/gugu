@@ -91,7 +91,8 @@ export interface TurnFeed {
   partialLines?(): readonly string[];
   /** The runtime's turn: what its person sent, and the agent's ids for its prompts, name the record's copies (`HostPrompts.learn`). */
   learn?(turn: TranscriptTurn): void;
-  dispose(): void;
+  /** Settles once the feed writes nothing more to the turn store. */
+  dispose(): Promise<void>;
 }
 
 /** The journal line key its host writes a runtime turn under (`journalLineId`). */
@@ -879,7 +880,7 @@ class RecordTimeline implements SessionTimeline {
     this.publish();
   }
 
-  dispose(): void {
+  dispose(): Promise<void> {
     this.stopHostTurnEnds?.();
     this.stopHostTurnEnds = undefined;
     if (this.liveReplyTimer) clearTimeout(this.liveReplyTimer);
@@ -887,7 +888,7 @@ class RecordTimeline implements SessionTimeline {
     this.disposed = true;
     this.subscribers.clear();
     this.stopFeed();
-    this.feed.dispose();
+    return this.feed.dispose();
   }
 
   // ─── 内部 ──────────────────────────────────────────────────────────────────

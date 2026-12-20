@@ -1,3 +1,7 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FoldRequest } from './fold';
 import type { FoldLane } from './fold-schedule';
@@ -6,8 +10,10 @@ import type { FoldLane } from './fold-schedule';
 // until the test lets that finish too, so the test sees which folds are running at every point.
 const port = vi.hoisted(() => {
   const listeners: Array<(message: unknown) => void> = [];
-  return { onMessage: (listener: (message: unknown) => void) => { listeners.push(listener); return () => {}; },
-    onDisconnect: () => () => {}, emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), send: () => {} };
+  const sent: Array<Record<string, unknown>> = [];
+  return { onMessage: (listener: (message: unknown) => void) => { listeners.push(listener); return () => {}; }, sent,
+    onDisconnect: () => () => {}, emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)),
+    send: (reply: Record<string, unknown>) => { sent.push(reply); } };
 });
 const folds = vi.hoisted(() => [] as Array<{ session: string; request: FoldRequest; renamed: number; finish(): void; written(): void; writing: boolean }>);
 vi.mock('@gugu/session-wire/util/process-runtime', () => ({ resolveParentPort: () => port }));
@@ -108,5 +114,93 @@ describe('the fold process', () => {
     await settle();
     expect(live.renamed).toBe(0);
     expect(folds.filter((fold) => fold.session === 'acp')).toHaveLength(1);
+  });
+
+  // A restart removes the session's archive once its timeline is closed (`restartSession`): a fold still writing then
+  // would put the old run's checkpoint and turns back.
+  it('answers the close of a fold\'s last feed only once the fold wrote all it will', async () => {
+    port.emit('message', { id: ++id, open: { sessionId: 'closing', checkpoint: '/archive/closing.json', turns: '/archive/closing.turns',
+      journal: null, locator: { harness: 'claude', providerSessionId: 'closing', roots: [] } } });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    const { feed } = (port.sent.findLast((reply) => 'opened' in reply) as { opened: { feed: number } }).opened;
+
+    live.writing = false;
+    const closing = ++id;
+    port.emit('message', { id: closing, feed, close: true });
+    await settle();
+    expect(live.writing).toBe(true);
+    expect(port.sent.filter((reply) => reply.id === closing)).toEqual([]);
+    live.written();
+    await settle();
+    expect(port.sent.filter((reply) => reply.id === closing)).toEqual([{ id: closing, result: null }]);
+  });
+
+  it('drops a session\'s archive only once its live fold, still read by another feed, wrote all it will', async () => {
+    const request = { sessionId: 'dropped', checkpoint: '/archive/dropped/checkpoint.json', turns: '/archive/dropped/turns',
+      journal: null, locator: { harness: 'claude', providerSessionId: 'dropped', roots: [] } };
+    port.emit('message', { id: ++id, open: request });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    // A second reader of the same fold (another entry, a once read): closing the first leaves the fold open.
+    port.emit('message', { id: ++id, open: request });
+    await settle();
+    const [first, second] = port.sent.filter((reply) => (reply as { opened?: { feed: number } }).opened)
+      .slice(-2).map((reply) => (reply as { opened: { feed: number } }).opened.feed);
+    const closing = ++id;
+    port.emit('message', { id: closing, feed: first, close: true });
+    await settle();
+    expect(port.sent.filter((reply) => reply.id === closing)).toEqual([{ id: closing, result: null }]);
+
+    live.writing = false;
+    const dropping = ++id;
+    port.emit('message', { id: dropping, drop: request.checkpoint });
+    await settle();
+    expect(live.writing).toBe(true);
+    expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([]);
+    live.written();
+    await vi.waitFor(() => expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([{ id: dropping, result: null }]));
+    expect(port.sent).toContainEqual({ feed: second, failed: { name: 'Error', message: 'the session\'s archive was removed' } });
+  });
+
+  // A last feed's close is not one of the session's jobs: the drop after it must still wait for what it is writing.
+  it('removes nothing a closing fold writes after the drop: the drop waits for the close', async ({ onTestFinished }) => {
+    const root = await mkdtemp(join(tmpdir(), 'fold-worker-'));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const checkpoint = join(root, 'closing-dropped', 'checkpoint.json');
+    await mkdir(dirname(checkpoint), { recursive: true });
+    await writeFile(checkpoint, '{}');
+    port.emit('message', { id: ++id, open: { sessionId: 'closing-dropped', checkpoint, turns: join(dirname(checkpoint), 'turns'),
+      journal: null, locator: { harness: 'claude', providerSessionId: 'closing-dropped', roots: [] } } });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    const { feed } = (port.sent.findLast((reply) => 'opened' in reply) as { opened: { feed: number } }).opened;
+
+    live.writing = false;
+    port.emit('message', { id: ++id, feed, close: true });
+    await settle();
+    expect(live.writing).toBe(true);
+    const dropping = ++id;
+    port.emit('message', { id: dropping, drop: checkpoint });
+    await settle();
+    expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([]);
+    // The close's write lands, its turns' folder made as the turn store makes it (`mkdir` recursive), then settles.
+    await mkdir(join(dirname(checkpoint), 'turns', 'g'), { recursive: true });
+    await writeFile(join(dirname(checkpoint), 'turns', 'g', '0.jsonl'), '{}\n');
+    live.written();
+    await vi.waitFor(() => expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([{ id: dropping, result: null }]));
+    expect(existsSync(dirname(checkpoint))).toBe(false);
   });
 });
