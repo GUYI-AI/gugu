@@ -423,6 +423,7 @@ const state = {
   // Starts watching the active account after the session host boots.
   watchOwnerConnections: null as (() => void) | null,
   notifyNativePublicationIdentityChanged: null as (() => void) | null,
+  notifyNativePublicationAuthRefreshed: null as (() => void) | null,
   adoptCloudSessionNames: null as (() => Promise<void>) | null,
   reconcileSessionpagePlatformOnResume: null as (() => Promise<void>) | null,
   sessionpageArchival: undefined as ReturnType<typeof startSessionpageAgentArchivalSync> | undefined,
@@ -785,7 +786,8 @@ const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
 })
 
 const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
-  notifyPublication: () => state.notifyNativePublicationIdentityChanged?.(),
+  notifyPublication: (sameAccount) => sameAccount
+    ? state.notifyNativePublicationAuthRefreshed?.() : state.notifyNativePublicationIdentityChanged?.(),
   state,
   markRendererAccountKnown: () => rendererAccountKnown.resolve(),
   resumeClosure: () => resumeAccountClosureV2(),
