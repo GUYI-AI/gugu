@@ -27,6 +27,11 @@ import { useCapabilityAnswer } from '@/lib/installationCapabilities'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
 import { usePhoneViewport } from '@/mobile/usePhoneViewport'
+import { sitePage } from '@gugu/core/shared/siteOrigin'
+
+/** The terms and privacy pages live on the build's site; a build without one (a community backend) shows no legal line. */
+const legalTerms = sitePage('zh/terms.html'), legalPrivacy = sitePage('zh/privacy.html')
+const legal = legalTerms && legalPrivacy ? { terms: legalTerms, privacy: legalPrivacy } : null
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
@@ -199,10 +204,10 @@ export function LoginPage() {
         otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('')
       }}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
-    <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
-      terms: <a href="https://gugu.nextmind.space/zh/terms.html" target="_blank" rel="noreferrer" />,
-      privacy: <a href="https://gugu.nextmind.space/zh/privacy.html" target="_blank" rel="noreferrer" />,
-    }} /></p>
+    {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
+      terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
+      privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
+    }} /></p>}
     {invitation.invalid && <p role="alert" className="gugu-auth-error">{tTeam('invitationInvalid')}</p>}
     {invitation.pending && teamOffered === false && <p role="alert" className="gugu-auth-error">{tTeam('teamUnavailable')}</p>}
     {invitation.pending && teamOffered && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}

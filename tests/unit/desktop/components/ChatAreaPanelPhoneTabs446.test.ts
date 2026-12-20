@@ -176,11 +176,12 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     } finally { topicRows = {} }
   })
 
-  it('picking a topic opens it as the main conversation; inside it, Group chat opens the group', async () => {
+  it('picking a topic opens it as the main conversation; inside it, Group chat closes it onto the group', async () => {
     await render('g1')
     await openTopics()
     await selectChoice(choice('t1')!)
     expect(opened.chatIds).toEqual(['t1'])
+    expect(opened.closed).toEqual([])
     harness.cleanup()
     harness = createReactHarness()
     await render('t1', true, 'topic')
@@ -191,6 +192,7 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
     expect(mainChoice()?.textContent?.trim()).toBe(i18n.t('groupDetails.backToGroup', { ns: 'messaging' }))
     await selectChoice(mainChoice()!)
     expect(opened.chatIds).toEqual(['t1', 'g1'])
+    expect(opened.closed).toEqual(['t1'])
   })
 
   it('a group without topics still has the main conversation and Agent controls', async () => {

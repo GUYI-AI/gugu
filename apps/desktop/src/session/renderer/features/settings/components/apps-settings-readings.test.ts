@@ -57,7 +57,6 @@ vi.mock('@renderer/lib/ipc', () => ({
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn() }));
 vi.mock('@renderer/features/apps/register-app-tabs', () => ({ registerInstalledAppTabs: vi.fn() }));
-vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => ({
   useLibraryHost: () => ({
     extensions: { key: h.host.key, api: h.api, onEvent: h.onEvent, local: !h.host.remote, pickFolder: vi.fn() },

@@ -30,6 +30,12 @@ const chats = [
   chat({ id: 't-1', kind: 'topic', name: '定价页方案', source_chat_id: 'grp-1', last_message_at: recent, ...unread(1) }),
 ];
 
+// The shell's topic slot sits in a scroller: the rows mount only the window of it they fill (@@@topic-rows-window).
+const topicSlot = () => {
+  const scroller = document.body.appendChild(document.createElement('div'));
+  scroller.style.cssText = 'height:600px;overflow-y:auto';
+  return scroller.appendChild(document.createElement('div'));
+};
 let harness: ReturnType<typeof createReactHarness>;
 beforeAll(async () => {
   await i18n.changeLanguage('zh-CN');
@@ -45,8 +51,8 @@ it('drags an inner-column topic row into the chat area with the topic sub-row pa
   await page.viewport(1000, 800);
   harness = createReactHarness();
   await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats } });
-  const slot = document.body.appendChild(document.createElement('div'));
-  slot.style.cssText = 'position:fixed;left:0;top:0;width:260px';
+  const slot = topicSlot();
+  slot.parentElement!.style.cssText = 'position:fixed;left:0;top:0;width:260px;height:400px;overflow-y:auto';
   await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('grp-1', 'b'), slot));
   await until('the inner topic row rendered', () => slot.querySelector('[data-topic-row="t-1"]') !== null);
 
@@ -68,7 +74,7 @@ it('drags an inner-column topic row into the chat area with the topic sub-row pa
     }]);
   } finally {
     target.remove();
-    slot.remove();
+    slot.parentElement!.remove();
   }
 });
 
@@ -80,7 +86,7 @@ it('All adds search to the same full list of topics; Back restores the scrollabl
   ];
   harness = createReactHarness();
   await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: many } });
-  const slot = document.body.appendChild(document.createElement('div'));
+  const slot = topicSlot();
   const rows = () => slot.querySelectorAll('[data-topic-row]').length;
   try {
     await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('grp-1', 'b'), slot));
@@ -101,6 +107,6 @@ it('All adds search to the same full list of topics; Back restores the scrollabl
     await until('back to level one', () => rows() === 15);
     expect(slot.querySelector('[data-slot="search-field"]')).toBeNull();
   } finally {
-    slot.remove();
+    slot.parentElement!.remove();
   }
 });

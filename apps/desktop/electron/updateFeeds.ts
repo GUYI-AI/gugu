@@ -1,4 +1,5 @@
 import feeds from './updateFeeds.json'
+import { sitePage } from '@gugu/core/shared/siteOrigin'
 import type { UpdateChannel } from '../shared/update-policy'
 
 // @@@5737 更新通道:**每个 tier 只跟自己那条**。正式版追正式版,Beta 追 Beta,验收包谁也不追。
@@ -84,7 +85,6 @@ export const STABLE_UPDATE_FEED_URL: string = feeds.stable
  * 所以地址里带平台。判据取**运行时**的 process.platform,❌ 不在构建期烘进去 ——
  * 同一份渲染层产物会被 mac 与 windows 两个包共用,烘进去必然有一边是错的。
  */
-export const SITE_URL: string = feeds.site
 
 /** 运行平台 → 帮助中心里那一段。认不出的返回 null,调用方据此关掉这件事,❌ 不猜一个端。 */
 export function releaseNotesPlatform(platform: string): string | null {
@@ -97,8 +97,9 @@ export function releaseNotesPlatform(platform: string): string | null {
 
 /** 这个端的发布说明页 —— 弹窗底下那句「在网页上看全部」指的就是它。 */
 export function releaseNotesPageUrl(platform: string): string | null {
+  // The help center is on the build's site (siteOrigin.ts); a build without a site has no release notes page.
   const slug = releaseNotesPlatform(platform)
-  return slug === null ? null : new URL(`help/release-notes/${slug}/`, SITE_URL).toString()
+  return slug === null ? null : sitePage(`help/release-notes/${slug}/`)
 }
 
 /** 应用真正取的那一份。与页面同源推导 —— 站点改结构时两个地址一起动,不会漂。 */

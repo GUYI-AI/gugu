@@ -27,7 +27,6 @@ vi.mock('@renderer/lib/ipc', () => {
     routeMachine: () => {},
   };
 });
-vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 
 const { AppManagePage } = await import('@renderer/features/apps/panel/app-manage-page');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.

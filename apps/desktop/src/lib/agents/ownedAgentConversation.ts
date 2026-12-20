@@ -8,7 +8,9 @@ import { useSyncExternalStore } from 'react'
 
 const ENTRY = '__GUGU_OWNED_AGENT_ENTRY__'
 const CHANGED = 'gugu:owned-agent-entries'
-export type OwnedAgentOpenReceipt = { resolve(): void; reject(error: unknown): void }
+/** `shown`: the agent's page has come over what a phone showed (a draft may still be on its way into it). Without `reject` a
+ *  failure is told to the person, as it is without a receipt. */
+export type OwnedAgentOpenReceipt = { shown?(): void; resolve?(): void; reject?(error: unknown): void }
 /** Where the agent's task opens instead of in front: `beside` what the screen view shows (a Ctrl/Cmd-click), or in a `window` of its own (a double-click). */
 export type OwnedAgentPlace = 'beside' | 'window'
 type Entry = { open(chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace): boolean; owns(peerId: string): boolean }

@@ -7,7 +7,7 @@ import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { act, useEffect, type ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createDraftWriter } from '../../../../apps/desktop/src/store/chatDraftWrites'
 import { MainLayout } from '../../../../apps/desktop/src/layouts/MainLayout'
 import type { DraftAttachment } from '../../../../apps/desktop/src/store/chatContext'
@@ -26,6 +26,7 @@ import { installShellIdentityBridge, publishShellIdentity } from '../../../../ap
 import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/retiredAssistant'
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
+import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
 const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
 const connectionAuthority = vi.hoisted(() => ({ mode: 'legacy',failed: false }))
@@ -174,13 +175,15 @@ vi.mock('../../../../apps/desktop/src/components/ChatListPanel', async () => {
 })
 // #6158 有状态的替身:本地 state + 挂载计数,才量得出「切 tab 是隐藏还是重挂」——无状态替身两种实现都绿。
 const chatAreaProbe = vi.hoisted(() => ({ mounts: 0 }))
+const shellTabs = vi.hoisted(() => ({ store: null as null | { searchLeft(): void } }))
 vi.mock('../../../../apps/desktop/src/components/ChatAreaPanel', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
-  const { useShellTab } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
+  const { useShellTab, useShellTabStore } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
   return {
     // The panel reads the shown tab from the shell tab store, not a prop.
     ChatAreaPanel: ({ hidden = false, navigationTarget, onBack }: { hidden?: boolean; navigationTarget?: boolean; onBack?: () => void }) => {
       const activeTab = useShellTab()
+      shellTabs.store = useShellTabStore()
       const [bumps, setBumps] = React.useState(0)
       React.useEffect(() => { chatAreaProbe.mounts += 1 }, [])
       return React.createElement('div', { 'data-testid': 'mock-chat-area', 'data-bumps': String(bumps), 'data-active-tab': activeTab, 'data-hidden': String(hidden), 'data-navigation-target': String(navigationTarget) },
@@ -775,6 +778,101 @@ describe('MainLayout', () => {
       expect(chatPageShown()).toBe(false)
       expect(pageActive('contacts')).toBe(true)
       expect(tabBarShown()).toBe(true)
+    })
+  })
+  // owner 12-20: back over an open topic goes to its group first, then to where the page was opened from.
+  it.each([['the chat list', null], ['another conversation', 'dm']] as const)('closes a topic opened over %s onto its group on back, and goes on with the next one', async (_, under) => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    const chats = [{ id: 'dm', kind: 'dm' }, { id: 'group', kind: 'group' }, { id: 'topic', kind: 'topic', source_chat_id: 'group' }]
+    chatStoreMock.chats = chats
+    publishChatSummaries(chats as never)
+    // jsdom moves nothing: what waits for the drawer's move goes on at once.
+    Element.prototype.getAnimations = () => []
+    onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations') })
+    const draw = () => harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
+    const screen = async () => {
+      // Read before it is drawn: the drawer closes of its own accord, and a chat set during the draw is not on the screen yet.
+      const chat = chatStoreMock.activeChatId
+      await draw()
+      const shown = chatSurfaceOf(harness.container)?.style.contentVisibility !== 'hidden'
+      return shown ? chat : 'the list'
+    }
+    const open = (chatId: string) => act(async () => { notificationClicks.listener?.({ chatId }); await Promise.resolve() })
+    const back = async (until: string) => {
+      await nativeBack()
+      expect((window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled).toBe(true)
+      await vi.waitFor(async () => expect(await screen()).toBe(until))
+    }
+    await draw()
+    if (under) { await open(under); expect(await screen()).toBe(under) }
+    await open('topic')
+    expect(await screen()).toBe('topic')
+    await back('group')
+    await back(under ?? 'the list')
+    if (under) await back('the list')
+  })
+  // A private chat with an agent of mine is that agent's own page, which comes over the topic: closed, the topic is not under it any more.
+  describe('a topic of a private chat with an agent of mine', () => {
+    const open = async (from: 'list' | 'other' | 'search' | 'other, then a search in it') => {
+      platformMock.kind = 'capacitor'
+      platformMock.capabilities.sessionHost = false
+      sessionRoute.remote = true
+      sessionRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
+      const chats = [{ id: 'task-dm', kind: 'dm', peer_user_id: 'task-agent' }, { id: 'topic', kind: 'topic', source_chat_id: 'task-dm' }, { id: 'other', kind: 'group' }]
+      chatStoreMock.chats = chats as never
+      publishChatSummaries(chats as never)
+      Element.prototype.getAnimations = () => []
+      onTestFinished(() => { publishChatSummaries([]); Reflect.deleteProperty(Element.prototype, 'getAnimations') })
+      chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
+      await renderMainLayoutWithToast()
+      const steps = { list: ['topic'], other: ['other', 'topic'], search: ['search', 'topic'], 'other, then a search in it': ['other', 'topic', 'search', 'topic'] }
+      for (const chatId of steps[from]) {
+        if (chatId === 'search') shellTabs.store!.searchLeft()
+        else await act(async () => { notificationClicks.listener?.({ chatId }); await Promise.resolve() })
+        await renderMainLayoutWithToast()
+      }
+      expect(onPage(), 'positive control: the topic is on the screen').toBe('topic')
+    }
+    const onPage = () => chatSurfaceOf(harness.container)?.style.contentVisibility !== 'hidden' ? chatStoreMock.activeChatId : 'the list'
+    const backFromAgent = async () => {
+      expect(layerOpen('mobile-sessions-layer'), "the agent's page is there").toBe(true)
+      await nativeBack()
+      await renderMainLayoutWithToast()
+      expect(layerOpen('mobile-sessions-layer')).toBe(false)
+    }
+    const close = async () => {
+      await clickElement(harness.container.querySelector('[data-testid="phone-topic-gap"]') as HTMLElement)
+      await renderMainLayoutWithToast()
+    }
+    it.each([['list', 'the list'], ['other', 'other'], ['search', 'the list'], ['other, then a search in it', 'other']] as const)('closed, back from the page of the agent does not come to it, opened from: %s', async (from, to) => {
+      await open(from)
+      const commands = vi.spyOn(commandRegistry, 'dispatch')
+      onTestFinished(() => commands.mockRestore())
+      await close()
+      expect(commands, 'no search panel over the page of the agent').not.toHaveBeenCalledWith('app.searchPanel')
+      await backFromAgent()
+      expect(onPage()).toBe(to)
+    })
+    it('closed, a link of it still on its way opens nothing over the page of the agent', async () => {
+      await open('list')
+      const message = Promise.withResolvers<{ id: string; chat_id: string }>()
+      chatServiceMock.getMessageById.mockReturnValueOnce(message.promise)
+      const followed = openLinkTarget({ kind: 'chat', chatId: 'other', messageId: MESSAGE_ID })
+      await close()
+      await act(async () => { message.resolve({ id: MESSAGE_ID, chat_id: 'other' }); await followed })
+      await renderMainLayoutWithToast()
+      await backFromAgent()
+      expect(onPage()).toBe('the list')
+    })
+    it('not closed, only left by a link to the agent, it is there again on back', async () => {
+      await open('list')
+      const { openOwnedAgentEntry } = await import('../../../../apps/desktop/src/lib/ownedAgentConversation')
+      await act(async () => { expect(openOwnedAgentEntry('task-dm')).toBe(true) })
+      await renderMainLayoutWithToast()
+      await backFromAgent()
+      expect(onPage()).toBe('topic')
     })
   })
   it('leaves the mobile chat pane alone on Android back while a layer is open over it', async () => {

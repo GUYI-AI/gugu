@@ -18,6 +18,8 @@ const removalCallers: Record<string, Record<string, string>> = {
     'packages/core/src/cloud/devices.ts': 'removeDevice',
     // gugu-dev#2745: a group bot's creator deletes it on its settings page (confirmed there); a bot has no session to archive.
     'apps/desktop/src/components/chat/useGroupBots.ts': 'deleteGroupBot',
+    // An agent deletes its owner's bot through group_bot, as its owner; the database decides, as for the UI.
+    'apps/desktop/electron/mcp/gugu-im-server.mjs': 'handleGroupBot',
   },
   removeAgents: {
     'apps/desktop/electron/account-closure/roster.ts': 'eraseClosedAccountRoster',

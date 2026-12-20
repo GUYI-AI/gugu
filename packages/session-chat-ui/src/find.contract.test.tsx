@@ -42,6 +42,14 @@ const FOLDED = turn('t0', [
 const FILLER = Array.from({ length: 60 }, (_, i) =>
   turn(`t${i + 1}`, [msg(`u${i + 1}`, 'user', `Question ${i + 1}`), msg(`a${i + 1}`, 'assistant', `Answer ${i + 1}.`)])
 );
+/** Long replies: reading all of them for a first query takes far longer than one slice. */
+const paragraph = (i: number, k: number) => `Paragraph ${k} of reply ${i}, **bold** and \`code\` and a [link](https://example.com/${i}/${k}). `.repeat(6);
+const LONG = Array.from({ length: 30 }, (_, i) =>
+  turn(`tl${i}`, [
+    msg(`ul${i}`, 'user', `Question ${i}`),
+    msg(`al${i}`, 'assistant', Array.from({ length: 40 }, (_, k) => paragraph(i, k)).join('\n\n') + (i === 0 ? ` Closing ${NEEDLE}.` : '')),
+  ])
+);
 
 type Highlights = { get(name: string): { size: number; values(): IterableIterator<Range> } | undefined };
 const highlighted = (): Range | null => {
@@ -84,7 +92,7 @@ describe('ChatView find', () => {
   ])('highlights the original text in %s for %s', async (body, query, expected) => {
     const m = await mount([turn('case', [msg('u', 'user', 'Test'), msg('a', 'assistant', body)])]);
     try {
-      expect(m.view.find(query)).toEqual({ currentIndex: 1, total: 1 });
+      expect(await m.view.find(query)).toEqual({ currentIndex: 1, total: 1 });
       const row = m.row('a');
       expect(row && locateFindRange(row, query, 0)?.toString()).toBe(expected);
       await until('the counted match is highlighted', () => highlighted() != null);
@@ -102,7 +110,7 @@ describe('ChatView find', () => {
       expect(m.row('e1')).toBeNull();
       expect(highlighted()).toBeNull();
 
-      expect(m.view.find('NEEDLE-4417')).toEqual({ currentIndex: 1, total: 1 });
+      expect(await m.view.find('NEEDLE-4417')).toEqual({ currentIndex: 1, total: 1 });
       await until('the match is highlighted', () => highlighted() != null);
       await untilStable('the jump settles', () => [m.scroller().scrollTop, highlighted()?.getBoundingClientRect().top]);
 
@@ -137,7 +145,7 @@ describe('ChatView find', () => {
       expect(kept('a60', 'Answer 60.')).toBe(true);
       expect(kept('af', story)).toBe(false);
 
-      expect(m.view.find(NEEDLE)).toEqual({ currentIndex: 1, total: 1 });
+      expect(await m.view.find(NEEDLE)).toEqual({ currentIndex: 1, total: 1 });
       // Reading every row for the query kept none of them.
       expect(kept('a30', 'Answer 30.')).toBe(false);
       await until('the far reply is highlighted', highlightedRow, (id) => id === 'af');
@@ -153,11 +161,11 @@ describe('ChatView find', () => {
     const m = await mount([first, ...FILLER, last]);
     try {
       // Parked at the bottom: the first match at or below the viewport is the last one.
-      expect(m.view.find(NEEDLE)).toEqual({ currentIndex: 2, total: 2 });
+      expect(await m.view.find(NEEDLE)).toEqual({ currentIndex: 2, total: 2 });
       await until('bottom match', highlightedRow, (id) => id === 'az');
-      expect(m.view.findStep('next')).toEqual({ currentIndex: 1, total: 2 });
+      expect(await m.view.findStep('next')).toEqual({ currentIndex: 1, total: 2 });
       await until('wraps to the first match', highlightedRow, (id) => id === 'ua');
-      expect(m.view.findStep('prev')).toEqual({ currentIndex: 2, total: 2 });
+      expect(await m.view.findStep('prev')).toEqual({ currentIndex: 2, total: 2 });
       await until('wraps back to the last match', highlightedRow, (id) => id === 'az');
       m.view.clearFind();
       expect(highlighted()).toBeNull();
@@ -169,12 +177,44 @@ describe('ChatView find', () => {
     const row = turn('te', [msg('ue', 'user', `🎉🎉🎉🎉 ${NEEDLE} ${NEEDLE}`)]);
     const m = await mount([row]);
     try {
-      m.view.find(NEEDLE);
+      await m.view.find(NEEDLE);
       await until('a match is highlighted', () => highlighted() != null);
       const before = (highlighted() as Range).startOffset;
-      expect(m.view.findStep('next').total).toBe(2);
+      expect((await m.view.findStep('next'))?.total).toBe(2);
       await until('the highlight moves to the other match', () => ((highlighted() as Range | null)?.startOffset ?? before) !== before);
       expect((highlighted() as Range).toString().toLowerCase()).toBe(NEEDLE);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  it('reads a long conversation between tasks, so the page handles input while a first query runs', async () => {
+    const m = await mount(LONG);
+    try {
+      const order: string[] = [];
+      const searching = m.view.find(NEEDLE).then((status) => (order.push('found'), status));
+      setTimeout(() => order.push('input'), 0);
+      expect(await searching).toEqual({ currentIndex: 1, total: 1 });
+      expect(order).toEqual(['input', 'found']);
+      await until('the far reply is highlighted', highlightedRow, (id) => id === 'al0');
+    } finally {
+      m.dispose();
+    }
+  });
+
+  it('drops a search that a close or a newer query took over', async () => {
+    const m = await mount(LONG);
+    try {
+      const closed = m.view.find('paragraph 3 of reply 7');
+      m.view.clearFind();
+      expect(await closed).toBeNull();
+      expect(highlighted()).toBeNull();
+
+      const older = m.view.find('paragraph 3 of reply 7');
+      const newer = m.view.find(NEEDLE);
+      expect(await older).toBeNull();
+      expect(await newer).toEqual({ currentIndex: 1, total: 1 });
+      await until('the newer query is highlighted', highlightedRow, (id) => id === 'al0');
     } finally {
       m.dispose();
     }

@@ -58,7 +58,7 @@ export {
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
   // live session-page conversation (inter-agent messaging in the 任务 tab) + reads live-session summaries for
   // a liveness pre-check. Both fail-loud; never a pty write.
-  cancelEmdashTurn,
+  cancelSessionTurn,
   ensureEmdashSession,
   reloadEmdashSession,
   applyEmdashSessionModelSelection,
@@ -249,3 +249,5 @@ export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-st
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.
 export { onKeyboardSettingsChanged } from '@main/core/settings/keyboard-settings'
 export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged } from '@main/core/settings/device-preferences'
+
+export { announceAgentVoiceCall } from '../session/main/core/acp/runtime-process/host'

@@ -1,7 +1,8 @@
 import { observedCapability } from '../installationCapabilities'
 import { Capacitor } from '@capacitor/core'
+import { sitePage } from '@gugu/core/shared/siteOrigin'
 
-// @@@app-links - shared deploy-time download links. QR codes and share links point at the official site instead (qrPayload.ts @@@short-qr).
+// @@@app-links - shared deploy-time download links. QR codes and share links point at the build's site instead (qrPayload.ts @@@short-qr).
 
 /**
  * 顾客自助面板:买会员、买加量包、兑礼品码、看购买记录与申请退款,全在这里。
@@ -9,14 +10,16 @@ import { Capacitor } from '@capacitor/core'
  * app 内**不重复这些界面** —— 档位与价格是营销内容,烧进桌面包就意味着调一次价要发一次版,
  * 而已装的旧版本会一直对着用户报过期价格。网页改完刷新即生效,那里是唯一真值。
  */
-export const GUGU_BILLING_URL = 'https://gugu.nextmind.space/dashboard/'
+const billingDashboard = sitePage('dashboard/')
+/** Empty only on a build without a site, where billingLinksAvailable() is false and no link renders. */
+export const GUGU_BILLING_URL = billingDashboard ?? ''
 
 /** 积分充值直达加量包页;会员管理和账单等入口仍使用面板总览。 */
 export const GUGU_TOPUP_URL = `${GUGU_BILLING_URL}#topup`
 
 /** The first iOS package displays account entitlements without purchase links. */
 export function billingLinksAvailable(): boolean {
-  return observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
+  return billingDashboard !== null && observedCapability('billing') && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
 }
 
 /** vite define(vite.config.mts serverChannelForDb):这次构建连的是正式库就是 `stable`。单测里没有。 */

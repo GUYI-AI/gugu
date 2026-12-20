@@ -203,6 +203,15 @@ export function createConnectionClient(transport: ConnectionTransport, accountId
       if (!object(value) || value.admissionId !== admissionId || !['applied','failed'].includes(String(value.status)) || !nullableString(value.errorCode) || typeof value.terminal !== 'boolean') return invalid()
       return value as ConnectionAcknowledgement
     }),
+    /** The observed outcome of this device's operation the server holds as CONNECTION_OUTCOME_UNKNOWN: null applied. */
+    settleUnknown: (runtimeInstanceId: string, operationId: string, admissionId: string, errorCode: string | null) => request('connection_settle_unknown',{
+      p_runtime_instance_id: runtimeInstanceId,p_operation_id: operationId,p_admission_id: admissionId,p_error_code: errorCode,
+    },value => {
+      parseReceipt(value,operationId)
+      if (!object(value) || value.admissionId !== admissionId || value.status !== (errorCode === null ? 'applied' : 'failed')
+        || value.errorCode !== errorCode) return invalid()
+      return value as Omit<ConnectionReceipt, 'scopeKey' | 'resourceKey'> & { admissionId: string; errorCode: string | null }
+    }),
     recreateBegin: (input: { operationId: string; scopeKey: string; resourceKey: string | null; expectedRevision: string | null; deviceId?: string | null; providerId?: string | null; expectedHeadRevision?: string | null }) => request('connection_recreate_begin',{
       p_operation_id: input.operationId,p_scope_key: input.scopeKey,p_resource_key: input.resourceKey,p_expected_revision: input.expectedRevision,p_device_id: input.deviceId ?? null,p_provider_id: input.providerId ?? null,p_expected_head_revision: input.expectedHeadRevision ?? null,
     },value => {

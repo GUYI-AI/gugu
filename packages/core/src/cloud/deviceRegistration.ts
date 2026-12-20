@@ -24,6 +24,9 @@ export interface DeviceRegistrationClient {
   rpc(name: 'register_gugu_device', args: { p_device: DeviceRegistrationInput }): AbortablePromiseLike<RegistrationResponse>
 }
 
+/** PostgREST's answers for a token it does not accept (invalid, missing, expired). */
+const REFUSED_TOKEN_CODES = new Set(['PGRST301', 'PGRST302', 'PGRST303'])
+
 class DeviceRegistrationError extends Error {
   constructor(message: string, readonly code: string) {
     super(message)
@@ -71,7 +74,7 @@ export async function registerGuguDevice(
 export type PublishedDeviceRows = Map<string, { registration: string; sessionDigest: string | undefined }>
 
 type DevicePresenceResult = {
-  error: { message: string } | null
+  error: { message: string; code?: string } | null
   count?: number | null
 }
 
@@ -114,7 +117,7 @@ export async function publishDeviceRow(
       const request = client.from('gugu_devices').update(presence, { count: 'exact' }).eq('device_id', input.device_id)
         .not('capabilities->>runtimes', 'is', null)
       const { count, error } = await (options.signal ? withAbortSignal(request, options.signal) : request)
-      if (error) throw new Error(error.message)
+      if (error) throw new DeviceRegistrationError(error.message, error.code ?? 'DEVICE_PRESENCE_FAILED')
       if (count == null) throw new Error('device presence update returned no row count')
       if (count > 0) {
         published.set(input.device_id, { registration, sessionDigest: sessionDigest ?? last.sessionDigest })
@@ -125,7 +128,9 @@ export async function publishDeviceRow(
     await registerGuguDevice(client, input, options)
     published.set(input.device_id, { registration, sessionDigest })
   } catch (error) {
-    published.delete(input.device_id)
+    // A token the backend refused wrote nothing: what was published still stands, and the next beat with a renewed
+    // token renews presence alone instead of sending the whole registration again.
+    if (!(error instanceof DeviceRegistrationError && REFUSED_TOKEN_CODES.has(error.code))) published.delete(input.device_id)
     throw error
   }
 }

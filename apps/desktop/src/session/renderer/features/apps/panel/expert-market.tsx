@@ -10,7 +10,8 @@ import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expe
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
-import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
+import { useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
 import { MarketList, MarketRow } from './desktop-market-list';

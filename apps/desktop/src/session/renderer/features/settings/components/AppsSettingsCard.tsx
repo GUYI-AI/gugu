@@ -57,7 +57,7 @@ import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-mark
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
-import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller';
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import type { AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/apps/panel/app-manage-page';
 import { AppProductPage } from '@renderer/features/apps/panel/app-product-page';
@@ -1117,7 +1117,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           agentStatus={agentStatus?.[managed.id]}
           permissionsNote={builtIn ? translate('apps.permissionsNoteBuiltIn') : undefined}
           disclosure={builtIn ? undefined : apps.disclosure[managed.id]}
-          givenApi={builtIn ? undefined : api}
+          given={!builtIn}
           docked={apps.dock.includes(managed.id)}
           hiddenTabs={hiddenTabs}
           prompts={enabled && managed.contributes.prompts?.length ? <AppPromptsSection extensionId={managed.id} store={apps} /> : undefined}

@@ -221,6 +221,7 @@ const fallbackMessages = {
   'transcript.agentSendToChat': 'Sent; destination name unavailable.',
   'transcript.agentSendWhisperIn': 'Whispered in {chat}',
   'transcript.agentSendWhisper': 'Whispered',
+  'transcript.voiceDelegation': 'Voice task relayed by the live model',
   'transcript.agentSendToSession': 'Sent to another agent',
   'transcript.agentSendToSessions': 'Sent to {count} agents',
   'transcript.agentSending': 'sending…',

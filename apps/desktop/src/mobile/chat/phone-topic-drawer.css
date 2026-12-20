@@ -117,6 +117,10 @@
 .gg-phone-chat-stack[data-below] :is(.gg-phone-topic-gap, .gg-phone-topic-drawer),
 .gg-phone-chat-stack:is([data-pulling], [data-still]) :is(.gg-phone-topic-gap, .gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner, .gg-phone-topic-behind-shade) { transition: none; }
 
+/* A finger or a back gesture has it: what it moves is a layer of its own from the first step (@@@moved-not-redrawn). */
+.gg-phone-chat-stack[data-pulling] :is(.gg-phone-topic-drawer, .gg-phone-topic-behind, .gg-phone-topic-behind-page, .gg-phone-topic-behind-corner) { will-change: transform; }
+.gg-phone-chat-stack[data-pulling] :is(.gg-phone-topic-behind-shade, .gg-phone-topic-gap) { will-change: opacity; }
+
 /* Its head: the topic's name over the conversation it came from, ⋯ and ✕ as 30px faces in their 44px keys. */
 .gg-phone-topic-head {
   position: relative;
