@@ -24,7 +24,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 let blocker: Database.Database;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,config) VALUES ('s','p','S',json_object('version','1','type','acp','agentDisplayName','S'))");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
   fixture.sqlite.pragma('busy_timeout=1');
   blocker = new Database(fixture.sqlite.name);
 });

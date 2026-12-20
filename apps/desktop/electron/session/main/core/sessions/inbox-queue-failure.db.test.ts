@@ -11,7 +11,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   resetAgentInboxReaderStateForTests();
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('root','local','project-root','local','/repo','root'); INSERT INTO projects (id,name,path,repository_workspace_id) VALUES ('p','P','/repo','root'); INSERT INTO sessions (id,project_id,workspace_id,title,config) VALUES ('s','p','root','T',json_object('version','1','type','acp','agentDisplayName','T'))");
+  fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('root','local','project-root','local','/repo','root'); INSERT INTO projects (id,name,path,repository_workspace_id) VALUES ('p','P','/repo','root'); INSERT INTO sessions (id,project_id,workspace_id,title) VALUES ('s','p','root','T')");
 });
 afterEach(() => { resetAgentInboxReaderStateForTests(); fixture.close(); mocks.db = undefined; });
 const AGENT = '00000000-0000-4000-8000-000000000001';

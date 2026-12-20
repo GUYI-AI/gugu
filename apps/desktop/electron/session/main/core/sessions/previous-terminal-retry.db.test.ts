@@ -82,7 +82,7 @@ it.for([
   const fixture = await openFixture('empty');
   mocks.db = fixture.db;
   onTestFinished(() => { fixture.close(); mocks.db = undefined; mocks.life = undefined; });
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime,provider,config) VALUES ('s','p','S','pty','qwen',json_object('version','1','type','pty','agentDisplayName','S'))");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime,provider) VALUES ('s','p','S','pty','qwen')");
   vi.clearAllMocks();
   mocks.settled.mockReset();
   const home = await mkdtemp(join(tmpdir(), 'previous-pi-'));
