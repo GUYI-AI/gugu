@@ -40,6 +40,7 @@ beforeEach(async () => {
 afterEach(() => { harness?.cleanup(); teamInvitation.clear() })
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid=me-space]')]
+const label = (row: HTMLElement) => row.querySelector('.gg-me-space-label')?.textContent ?? ''
 
 it('lists personal first, ticks the shown one, dots the one with unread, and switches on a click', async () => {
   const chosen: string[] = []
@@ -47,7 +48,7 @@ it('lists personal first, ticks the shown one, dots the one with unread, and swi
   await renderWithAppProviders(harness, <MeSpaces shownId={P} onSwitch={space => chosen.push(space.accountId)} onSignInAgain={() => {}} onCreateOrJoin={() => {}} />, { auth: null })
   await until('the three accounts are listed', () => rows().length === 3)
   expect(rows().map(row => row.dataset.account)).toEqual([P, T1, T2])
-  expect(rows().map(row => row.textContent)).toEqual(['个人', '咕咕科技团队', '星河研究院团队'])
+  expect(rows().map(label)).toEqual(['个人', '咕咕科技团队', '星河研究院团队'])
   expect(rows()[0]!.getAttribute('aria-current')).toBe('true')
   await until('the unread dot is on 咕咕科技 only', () => rows().map(row => !!row.querySelector('.gg-sidebar-badge')).join() === 'false,true,false')
   await userEvent.click(rows()[2]!)
@@ -63,7 +64,7 @@ it('marks an account a switch found signed out, faded with 「需要重新登录
   await until('listed', () => rows().length === 3)
   await userEvent.click(rows()[2]!)
   await until('星河研究院 needs signing in again', () => rows()[2]!.dataset.signedOut === 'true')
-  expect(rows()[2]!.textContent).toBe('星河研究院需要重新登录')
+  expect(label(rows()[2]!)).toBe('星河研究院需要重新登录')
   expect(switched.calls).toEqual([T2])
   await userEvent.click(rows()[2]!)
   expect(again).toEqual([T2])
@@ -73,8 +74,8 @@ it('opens 「创建或加入团队」 as a second level with back, create and jo
   const went: string[] = []
   harness = createReactHarness()
   await renderWithAppProviders(harness, <MeCreateOrJoin onBack={() => went.push('back')} onCreate={() => went.push('create')} onJoin={() => went.push('join')} />, { auth: null })
-  await userEvent.click(page.getByRole('button', { name: /创建团队/ }))
-  await userEvent.click(page.getByRole('button', { name: /加入团队/ }))
+  await userEvent.click(page.getByTestId('me-space-create'))
+  await userEvent.click(page.getByTestId('me-space-join'))
   await userEvent.click(page.getByTestId('me-create-or-join-back'))
   expect(went).toEqual(['create', 'join', 'back'])
 })
