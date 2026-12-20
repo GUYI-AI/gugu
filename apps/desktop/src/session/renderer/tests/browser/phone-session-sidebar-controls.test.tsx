@@ -420,8 +420,8 @@ it.each([360, 412])('fits the available call entry in a group session at %i px',
   for (const key of keys) {
    const box = key.getBoundingClientRect()
    expect(box.left).toBeGreaterThanOrEqual(edge)
-   expect(box.width).toBeGreaterThanOrEqual(44)
-   expect(box.height).toBeGreaterThanOrEqual(40)
+   expect([box.width, box.height]).toEqual([44, 32])
+   expect(key.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))).toBe(true)
    edge = box.right
   }
   expect(edge).toBeLessThanOrEqual(row.getBoundingClientRect().right)

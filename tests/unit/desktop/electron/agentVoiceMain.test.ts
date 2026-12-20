@@ -167,3 +167,26 @@ it('replays a live delegation interrupted during playback and followed by a repo
     .toEqual(['delegate_task', 'report_task'])
   live.close()
 })
+
+it('keeps a split interruption from hanging up or submitting work, while allowing a lookup and later hangup', async () => {
+  const { ws } = setup()
+  const emit = vi.fn()
+  const live = openRealtimeVoice({}, 'test', 0, emit)
+  ws.connect()
+  await live.ready
+  const ask = (name: string, text: string) => {
+    ws.message({ type: 'conversation.item.input_audio_transcription.started' })
+    ws.message({ type: 'conversation.item.input_audio_transcription.completed', text })
+    ws.message({ type: 'response.function_call_arguments.done', items: [{ call_id: text, name, arguments: {} }] })
+  }
+  ask('end_call', '停一下，')
+  ask('end_call', '先停一下吧。')
+  ask('end_call', '不要挂断')
+  ask('delegate_task', '请只重复')
+  expect(emit.mock.calls.filter(([e]) => e.type === 'tool')).toHaveLength(0)
+  expect(ws.send.mock.calls.at(-1)?.[0]).toContain('interruption_only')
+  ask('report_task', '重复一下')
+  ask('end_call', '请挂断电话')
+  expect(emit.mock.calls.map(([e]) => e).filter(e => e.type === 'tool').map(e => e.name)).toEqual(['report_task', 'end_call'])
+  live.close()
+})
