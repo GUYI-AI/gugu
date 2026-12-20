@@ -161,7 +161,7 @@ function createFollow(first: FollowParams): SessionFollow {
           const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) }))
           if (stopErrors) held.release.push(stopErrors)
         }
-        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), () => ({ kind: 'subscribed', run }), 'loadFailed')
+        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), (reply) => ({ kind: 'subscribed', run, current: reply?.current === true }), 'loadFailed')
       }
       case 'unsubscribe': {
         const held = runs.get(effect.run)
