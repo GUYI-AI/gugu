@@ -117,7 +117,7 @@ async function pull(by: number[], { pauseMs = 0 } = {}) {
   const say = (type: string, dy: number) => head.dispatchEvent(new PointerEvent(type, { pointerId: 5, clientX: box.left + 60, clientY: box.top + 8 + dy, bubbles: true }))
   say('pointerdown', 0)
   for (const dy of by) { if (pauseMs) await new Promise(resolve => setTimeout(resolve, pauseMs)); say('pointermove', dy) }
-  return () => say('pointerup', by.at(-1)!)
+  return Object.assign(() => say('pointerup', by.at(-1)!), { on: (dy: number) => say('pointermove', dy) })
 }
 
 it('rises over the group, which stays mounted where it was read, and goes down to it again', async () => {
@@ -408,6 +408,23 @@ describe('back over an open topic', () => {
     gesture('cancelled')
     await still()
     expect([atRest(), opened.chatIds]).toEqual([rest, []])
+  })
+
+  it('takes it from a finger on its head, which moves nothing more', async () => {
+    const { draw, back } = await mountPhone('t1')
+    await still()
+    const finger = await pull([40, 60])
+    expect(drawer()!.style.translate, 'positive control: the finger has it').toBe('0px 60px')
+    expect(back()).toBe(true)
+    finger.on(80)
+    expect(drawer()!.style.translate).toBe('0px 104%')
+    await until('the group is asked for', () => opened.chatIds.length > 0)
+    await draw('group')
+    await until('the drawer is gone', () => !drawer())
+    finger.on(120)
+    expect([behind().style.scale, find('.gg-phone-topic-behind-shade')!.style.opacity]).toEqual(['', ''])
+    finger()
+    expect(opened.chatIds).toEqual(['group'])
   })
 
   it('gone in the middle of it, the next one is a finger\'s again', async () => {

@@ -24,13 +24,14 @@ interface PhoneDrawerDrag {
  * @@@phone-drawer-drag - the head of a phone drawer is where a finger pulls it down (tokens.css @@@phone-drawer). The
  * drawer follows the finger wherever it moves until it lifts; far or fast enough down it goes on from there and closes,
  * else it settles back. A pull that began on a key of the head is not also that key's tap. `head` is spread on the head,
- * whose CSS has `touch-action: none`. The back gesture (`back`, phoneBackLayer) takes it down the same way; while it has
- * the drawer, a finger on the head moves nothing.
+ * whose CSS has `touch-action: none`. Back (`back`, phoneBackLayer) takes it down the same way, also from a finger that has
+ * it: that one moves nothing more until it presses again, after back has let the drawer go.
  */
 export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, stretch }: PhoneDrawerDrag) {
   const pulled = useRef(false)
   const pointer = useRef<number | null>(null)
   const byBack = useRef(false)
+  const endPull = useRef<() => void>(undefined)
   const height = useRef(0)
   const pull = (box: HTMLElement, dy: number) => {
     box.setAttribute('data-dragging', '')
@@ -54,15 +55,16 @@ export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, st
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     const box = drawer.current
     if (!box || pointer.current !== null) return
+    pulled.current = false
+    if (byBack.current) return
     const id = event.pointerId, from = event.clientY
     const velocity = new GestureVelocity()
     let dy = 0
     pointer.current = id
-    pulled.current = false
     height.current = box.offsetHeight
     velocity.add(event.clientX, event.clientY, event.timeStamp)
     const move = (next: globalThis.PointerEvent) => {
-      if (next.pointerId !== id || byBack.current) return
+      if (next.pointerId !== id || !drawer.current) return
       velocity.add(next.clientX, next.clientY, next.timeStamp)
       const raw = next.clientY - from
       if (!pulled.current && Math.abs(raw) <= 5) return
@@ -72,13 +74,17 @@ export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, st
     }
     const end = (next: globalThis.PointerEvent) => {
       if (next.pointerId !== id) return
+      endPull.current?.()
+      if (!pulled.current) return
+      velocity.add(next.clientX, next.clientY, next.timeStamp)
+      letGo(box, next.type === 'pointerup' && (dy >= closeAt || (dy > 20 && velocity.read().y > DRAWER_FLICK)))
+    }
+    endPull.current = () => {
+      endPull.current = undefined
       pointer.current = null
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
-      if (byBack.current || !pulled.current) return
-      velocity.add(next.clientX, next.clientY, next.timeStamp)
-      letGo(box, next.type === 'pointerup' && (dy >= closeAt || (dy > 20 && velocity.read().y > DRAWER_FLICK)))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)
@@ -100,13 +106,14 @@ export function usePhoneDrawerDrag({ drawer, shade, follow, onClose, closeAt, st
         return
       }
       if (!box) return
-      if (!byBack.current) height.current = box.offsetHeight
+      if (!byBack.current) { endPull.current?.(); height.current = box.offsetHeight }
       byBack.current = true
       pull(box, dx)
     },
     close() {
       const box = drawer.current
       byBack.current = false
+      endPull.current?.()
       if (!box) return onClose()
       height.current = box.offsetHeight
       letGo(box, true)
