@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { createChatCaches } from '@session-chat/core/caches';
 import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
@@ -156,7 +157,10 @@ it.each(['user', 'assistant'] as const)('projects publication failure without ch
 it('labels voice delegations from source metadata only, leaving the original intact', () => {
   const ctx = { expanded: () => false, plan: () => null, translate: defaultChatTranslator, pendingToolCallIds: () => new Set<string>(), terminalSnapshot: () => null, active: false, caches: createChatCaches() };
   const source = { ...sample, _meta: { guguVoiceDelegation: true } };
-  expect(messageFromItem(source, ctx).text).toBe('Voice task relayed by the live model\nRead this');
+  const settled = { ...ctx, rowPresentation: ctx, translate: () => { throw new Error('live read during projection'); } };
+  const row = messageFromItem(source, settled);
+  expect(row.text).toBe('Read this');
+  expect(presentedMessage(row).text).toBe('Voice task relayed by the live model\nRead this');
   expect(messageFromItem(sample, ctx).text).toBe(source.text);
 });
 
