@@ -13,6 +13,7 @@
 import { Capacitor } from '@capacitor/core'
 import { platform } from '../../platform'
 import { replica } from '../replica'
+import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 
 declare const __GUGU_CHANGELOG_URLS__: { android: string; ios: string }
 
@@ -162,6 +163,8 @@ async function fetchChangelog(): Promise<ChangelogEntry[]> {
   //  当时下载站一个 Access-Control-Allow-Origin 都不发,失败表现为 TypeError: Failed to fetch。)
   // @@@5813 搬到官网之后那个头有了(nginx 对那一支发 `*`),但这条路仍然只走主进程:
   // gugu-app:// 这种自定义 scheme 在跨源请求里本就是个不稳的前提,而主进程那条路不依赖任何前提。
+  // Release notes live on the build's site; a build without one (a community backend) has none to show.
+  if (!siteOrigin()) return []
   const viaHost = platform.fetchChangelog
   if (viaHost) {
     const raw = await viaHost()

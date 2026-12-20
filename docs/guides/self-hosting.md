@@ -43,6 +43,18 @@ Run `rebuild:native` after each dependency installation to compile native module
 
 After signing in and completing onboarding, use your local CLI login or connect your credentials under Settings → Subscriptions, then create a local Agent.
 
+## Your website (share links, Google sign-in, legal pages)
+
+Share and QR links, the Google sign-in return page, the terms and privacy pages, release notes and the billing dashboard all live on one website, set at build time with `GUGU_SITE_ORIGIN`, next to your backend URL. Unset, it is the official site. For a backend without a website of its own, set it to empty in `.envs/local.env`:
+
+```sh
+GUGU_SITE_ORIGIN=
+```
+
+A build with no site shows no terms or privacy line, no release notes and no Google sign-in (email codes work as before). Share and QR links use the App's own link form (`gugu://open/j/?<code>`): the in-app scanner and a paste read them, and a phone with the App opens them. No invite code goes to a website.
+
+If you host a site, set `GUGU_SITE_ORIGIN=https://your.site` (an https origin, no path). It must serve `/j/` for share links and `/zh/terms.html`, `/zh/privacy.html` and `/en/privacy.html`. Google sign-in additionally needs both of these: the handoff page at `/zh/auth/callback/`, which passes the code to the App (see the official site's page for its behavior), and Google enabled in your Supabase project with that URL allowed as a redirect. The login page decides this from the build, not from a request to your backend, so it shows on the first frame (#5209).
+
 ## Files and optional services
 
 Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md).

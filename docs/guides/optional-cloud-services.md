@@ -20,6 +20,8 @@ A community installation answers no capabilities, so every entry below is absent
 | `team_org` | Team accounts: team context, team panel and settings, team menu credits; account migration into a team; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
 | `mobile_push` | iOS and Android remote registration and original-session push cleanup. Local notification cleanup and Auth sign-out remain available without push. |
 | `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
+| `support` | The customer-support conversation: finding the support account and confirming questions sent to it |
+| `hosted_agents` | Agents hosted by the installation. Listed by the backend; no client feature reads it yet |
 | `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, opening a document live is refused (`unavailable`) rather than shown empty; a document's text is read through the attachments function, which answers it from the service where there is one and from the folder row where there is not |
 
 Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
@@ -29,9 +31,9 @@ answer arrives, so it belongs only where it is asked again later: at a call, or 
 (`followInstallationCapabilities`). Nothing reads it once at startup and keeps the result. A failed read is logged and
 retried, never guessed.
 
-Every call to an Edge Function that the community backend does not ship must pass one of these checks, or be listed as
-pending with its reason (today: phone agents on Android and iOS, and account deletion until it moves into the community
-backend). `tests/unit/core/optionalServiceGates.test.ts` finds every call site in every client language (TypeScript,
+Every call to an Edge Function that the community backend does not ship must pass one of these checks; no call is left
+pending (account deletion is served by the community backend's `account-deletion`).
+`tests/unit/core/optionalServiceGates.test.ts` finds every call site in every client language (TypeScript,
 JavaScript, Swift, Kotlin, Java): an official function named as a string or a path, a function name built at run time,
 and the functions client passed on under another name. Each site must be listed with the check that admits it, placed
 just above the call (comments, trailing or block, do not count) or named in the one entry that reaches it. Outside what

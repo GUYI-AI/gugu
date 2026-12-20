@@ -43,6 +43,18 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 登录并完成引导后，沿用本机 CLI 的登录，或在设置 → 订阅中连接自己的认证，再创建本地 Agent。
 
+## 你的网站(分享链接、Google 登录、条款页)
+
+分享与二维码链接、Google 登录的回跳页、服务条款与隐私政策、发布说明和计费面板都在同一个网站上,构建时用 `GUGU_SITE_ORIGIN` 设定,和后端地址放在一起。不设就是官方网站。后端没有自己的网站时,在 `.envs/local.env` 里把它设成空:
+
+```sh
+GUGU_SITE_ORIGIN=
+```
+
+没有网站的构建不显示条款与隐私那一行,没有发布说明,也没有 Google 登录(邮箱验证码照常可用)。分享与二维码链接用 App 自己的链接形式(`gugu://open/j/?<码>`):App 里的扫码和粘贴都认它,装了 App 的手机能直接打开;邀请码不经过任何网站。
+
+自己有网站时,设 `GUGU_SITE_ORIGIN=https://你的网站`(https 的源,不带路径)。网站要提供分享链接的 `/j/`,以及 `/zh/terms.html`、`/zh/privacy.html`、`/en/privacy.html`。Google 登录另外要两件事都做到:在 `/zh/auth/callback/` 提供把登录码交给 App 的回跳页(行为照官方网站那一页),并在你的 Supabase 项目里开启 Google、把这个地址加进允许的回跳地址。登录页按构建决定显示与否,不向后端请求,所以第一帧就显示(#5209)。
+
 ## 文件与可选服务
 
 附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md)。
