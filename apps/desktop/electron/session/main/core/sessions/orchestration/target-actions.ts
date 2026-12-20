@@ -9,6 +9,7 @@ import { sessionPlatformModels } from '../platform-model-selection';
 import { sessionModelFromDecision } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
 import { refuseItself, sessionParentId } from '../utils';
+import { listedSessionRows } from '../session-row-readers';
 import { birthChatSeat, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import type { SessionAction, SessionRow, SessionSnapshot } from './types';
@@ -34,7 +35,8 @@ async function listChildren(rows: SessionRow[], parentSessionId: string, signal?
   const summaries = await readAcpSessionSummaries();
   signal?.throwIfAborted();
   const children = await Promise.all(
-    childrenOf(rows, parentSessionId).map(async (row) => snapshot(row, summaries, await sessionModel(row))),
+    // Through the one listing source: a child this home cannot name is in no list (@@@session-outside-home).
+    listedSessionRows(childrenOf(rows, parentSessionId)).map(async ({ row, name }) => snapshot(row, summaries, await sessionModel(row), name)),
   );
   return children.sort(byLastActiveDesc);
 }
@@ -47,7 +49,7 @@ export async function childMetadata(parentSessionId: string, signal?: AbortSigna
   const rows = await db.select().from(sessions).where(sql`${parent} = ${parentSessionId}`);
   signal?.throwIfAborted();
   // Schema-invalid/future config has the same null semantics as the ordinary row reader.
-  return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row)).sort(byLastActiveDesc);
+  return listedSessionRows(childrenOf(rows, parentSessionId)).map(({ row, name }) => sessionMetadata(row, name)).sort(byLastActiveDesc);
 }
 
 /** One page batch owns one sessions query, one summaries read and bounded model-KV reads. */

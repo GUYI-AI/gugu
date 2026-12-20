@@ -28,7 +28,7 @@ import {
   type SessionHistoryRow,
 } from '@shared/core/session-history/session-history';
 import { sessionParentId } from '@main/core/sessions/utils';
-import { namedSessionRows, sessionName } from '@main/core/sessions/session-name';
+import { listedSessionRows } from '@main/core/sessions/session-row-readers';
 import { localGroupsOf } from './local-session-group';
 import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 
@@ -56,10 +56,12 @@ type GuguJoinedRow = {
   projectPath: string;
   projectKind: 'project' | 'workspace';
   workspacePath: string | null;
+  /** Its one name, from the listing source. */
+  name: string;
 };
 
 async function readGuguRows(): Promise<GuguJoinedRow[]> {
-  const rows = await db
+  const joined = await db
     .select({
       session: sessions,
       projectName: projects.name,
@@ -70,9 +72,9 @@ async function readGuguRows(): Promise<GuguJoinedRow[]> {
     .from(sessions)
     .innerJoin(projects, eq(projects.id, sessions.projectId))
     .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId));
-  // A row this home cannot name is in no list (@@@session-outside-home).
-  const named = new Set(namedSessionRows(rows.map(({ session }) => session)));
-  return rows.filter(({ session }) => named.has(session));
+  // Through the one listing source: a row this home cannot name is in no list (@@@session-outside-home).
+  const names = new Map(listedSessionRows(joined.map(({ session }) => session)).map(({ row, name }) => [row.id, name]));
+  return joined.flatMap((row) => { const name = names.get(row.session.id); return name === undefined ? [] : [{ ...row, name }]; });
 }
 
 /**
@@ -116,7 +118,7 @@ function toGuguRow(
     key: `gugu:${session.id}`,
     source: 'gugu',
     status: archivedAt === null ? 'active' : 'archived',
-    title: displaySessionTitle(sessionName(session)),
+    title: displaySessionTitle(joined.name),
     providerSessionId: session.providerSessionId ?? null,
     providerId: session.provider ?? null,
     // 独立任务住在用户从没见过的 task-home 项目里(spec session-page 任务分区),它的路径不是用户的目录。
@@ -192,7 +194,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       : Promise.resolve<ListLocalSessionsResult | null>(null),
   ]);
 
-  const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
+  const titles = new Map(guguJoined.map(({ session, name }) => [session.id, name]));
   const descendants = countDescendants(guguJoined);
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants));
 

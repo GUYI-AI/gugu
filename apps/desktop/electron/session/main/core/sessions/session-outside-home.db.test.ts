@@ -21,7 +21,9 @@ vi.mock('@main/lib/logger', async (original) => {
 import { createAgent, updateAgent } from '@gugu/core/local/state/agents';
 import { getSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
-import { allSessionRows, projectSessionRows } from './session-row-readers';
+import { allSessionRows, listedSessionRows, projectSessionRows } from './session-row-readers';
+import { getUnarchivedSession } from './getUnarchivedSession';
+import { resolveSessionRow } from './orchestration/rows';
 import { loadSessionNames, reportSessionsOutsideHome, sessionName } from './session-name';
 
 /**
@@ -65,9 +67,16 @@ describe('a session this Gugu home cannot name', () => {
 
   it('is left out of every list, and the other sessions load', async () => {
     expect((await getSessionsForProject('project-1')).map((session) => [session.id, session.title])).toEqual([['here', 'Codex 2']]);
-    expect((await getSessions()).map((session) => session.id)).toEqual(['here']);
-    expect((await allSessionRows()).map((row) => row.id)).toEqual(['here']);
-    expect((await projectSessionRows('project-1')).map((row) => row.id)).toEqual(['here']);
+    expect((await getUnarchivedSession('project-1', 'elsewhere'))).toEqual([]);
+    expect(listedSessionRows(await allSessionRows()).map(({ row, name }) => [row.id, name])).toEqual([['here', 'Codex 2']]);
+  });
+
+  it('is still found by every lifecycle reader, so it is stopped, reloaded and delivered to by id', async () => {
+    // The lifecycle reads carry no name: a running session this home cannot name is still managed.
+    expect((await getSessions()).map((session) => session.id).sort()).toEqual(['elsewhere', 'here']);
+    expect((await getSessions()).find((session) => session.id === 'elsewhere')).not.toHaveProperty('title');
+    expect(resolveSessionRow(await allSessionRows(), 'elsewhere').id).toBe('elsewhere');
+    expect(resolveSessionRow(await projectSessionRows('project-1'), 'elsewhere').id).toBe('elsewhere');
   });
 
   it('is not renamed or rewritten, and boot names it once with the home it was looked for in', async () => {

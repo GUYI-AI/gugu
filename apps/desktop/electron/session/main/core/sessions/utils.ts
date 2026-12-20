@@ -80,17 +80,33 @@ function interruptedBy(sessionId: string): { interruptedBy?: InterruptedBy } {
   }
 }
 
+/**
+ * A session as lifecycle reads it (start, stop, reload, delivery by id): every row, named or not. It carries no name,
+ * so a row this Gugu home cannot name is still found and run (@@@session-outside-home).
+ */
+export type LifecycleSession = Omit<Session, 'title'>;
+
+/**
+ * A session with its one name (session-name.ts). A list passes the name its listing source gave
+ * (session-row-readers.ts `listedSessionRows`); a read of one session by id takes {@link sessionName}, which fails loudly.
+ */
 export function mapSessionRowToSession(
   row: SessionRow,
-  resume: boolean = false
+  resume: boolean = false,
+  title: string = sessionName(row)
 ): Session {
+  return { ...mapSessionRowToLifecycle(row, resume), title };
+}
+
+export function mapSessionRowToLifecycle(
+  row: SessionRow,
+  resume: boolean = false
+): LifecycleSession {
   const config = row.config;
   const acp = config?.type === 'acp' ? config : undefined;
   const agentStatus = parseAgentStatus(row.agentStatus);
   return {
     id: row.id,
-    // The task's one name (session-name.ts): its identity's when bound, else its pending-bind record.
-    title: sessionName(row),
     createdAt: row.createdAt,
     projectId: row.projectId,
     ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),

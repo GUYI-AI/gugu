@@ -3,7 +3,10 @@ import { parseAgentStatusView, type AgentStatusView } from '@gugu/core/shared/ag
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent'
 import { listSessionStates } from '@main/core/session-timeline/service'
 import { log } from '@main/lib/logger'
-import { getSessions } from '@main/core/sessions/getSessions'
+import { db } from '@main/db/client'
+import { sessions } from '@main/db/schema'
+import { listedSessionRows } from './session-row-readers'
+import { mapSessionRowToSession } from './utils'
 import { sessionPlatformModels } from './platform-model-selection'
 import { sessionReportedModels } from './session-reported-model'
 import { sessionModelFromDecision, type SessionModel } from './session-model-fact'
@@ -24,7 +27,8 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
   lastInteractedAt: string | null
   model: SessionModel
 }>> {
-  const rows = await getSessions({ includeArchived: true })
+  // Through the one listing source, archived rows included: a row this home cannot name is in no list (@@@session-outside-home).
+  const rows = listedSessionRows(await db.select().from(sessions)).map(({ row, name }) => mapSessionRowToSession(row, false, name))
   const ids = rows.map(session => session.id)
   const [decisions, reported] = await Promise.all([sessionPlatformModels(ids), sessionReportedModels(ids)])
   return rows.map((session) => ({

@@ -15,7 +15,7 @@ import {
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
 import { mapSessionRowToSession } from '../sessions/utils';
-import { knownSessionName, sessionName } from '../sessions/session-name';
+import { listedSessionRows } from '../sessions/session-row-readers';
 import { projectEvents } from '../projects/project-events';
 import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
@@ -117,10 +117,10 @@ class SearchService {
         const key = JSON.stringify([match.sessionId, match.itemId]);
         if (retained.has(key)) continue;
         retained.add(key);
-        // A session this home cannot name is in no list (@@@session-outside-home).
-        const title = knownSessionName({ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } });
-        if (title === undefined) continue;
-        hits.push({ ...match, title });
+        // Through the one listing source: a session this home cannot name is in no list (@@@session-outside-home).
+        const [listed] = listedSessionRows([{ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } }]);
+        if (!listed) continue;
+        hits.push({ ...match, title: listed.name });
         if (hits.length === size) break;
       }
       if (batch.length < size) break;
@@ -142,19 +142,18 @@ class SearchService {
       )
       .all() as RecentSessionRow[];
 
-    return rows.flatMap((r) => {
-      // A session this home cannot name is in no list (@@@session-outside-home).
-      const title = knownSessionName({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } });
-      return title === undefined ? [] : [{
+    // Through the one listing source: a session this home cannot name is in no list (@@@session-outside-home).
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return listedSessionRows(rows.map((r) => ({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } })))
+      .map(({ row, name }) => ({
         kind: 'session' as const,
-        id: r.id,
-        projectId: r.project_id,
-        title,
-        lastInteractedAt: r.last_interacted_at,
+        id: row.id,
+        projectId: byId.get(row.id)!.project_id,
+        title: name,
+        lastInteractedAt: byId.get(row.id)!.last_interacted_at,
         subtitle: '',
         score: 0,
-      }];
-    });
+      }));
   }
 
   /** 会话按标题搜,外加它工作区的分支名与关联 issue。 */
@@ -241,9 +240,10 @@ class SearchService {
         for (const p of allProjects) {
           upsertStmt.run('project', p.id, null, p.name, nameKeys(p.name, p.path));
         }
-        for (const c of allSessions) {
+        // Through the one listing source: a row this home cannot name is not indexed (@@@session-outside-home).
+        for (const { row: c, name } of listedSessionRows(allSessions)) {
           const keywords = [c.branchName, c.linkedIssue?.identifier, c.linkedIssue?.title].filter(Boolean).join(' ');
-          upsertStmt.run('session', c.id, c.projectId, sessionName(c), nameKeys(sessionName(c), keywords));
+          upsertStmt.run('session', c.id, c.projectId, name, nameKeys(name, keywords));
         }
       })();
 

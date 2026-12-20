@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { namedSessionRows } from './session-name';
+import { listedSessionRows } from './session-row-readers';
 import { mapSessionRowToSession } from './utils';
 
 /**
@@ -13,5 +13,5 @@ export async function getSessionsForProject(projectId: string) {
     .select()
     .from(sessions)
     .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)));
-  return namedSessionRows(rows).map((r) => mapSessionRowToSession(r, false));
+  return listedSessionRows(rows).map(({ row, name }) => mapSessionRowToSession(row, false, name));
 }

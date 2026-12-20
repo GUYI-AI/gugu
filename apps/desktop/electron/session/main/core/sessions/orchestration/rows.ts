@@ -78,15 +78,17 @@ export function snapshot(
   row: SessionRow,
   summaries: Record<string, SessionSummary>,
   model: SessionModel,
+  title?: string,
 ): SessionSnapshot {
-  const metadata = sessionMetadata(row);
+  const metadata = sessionMetadata(row, title);
   const summary = metadata.transport === 'acp' ? summaries[row.id] : undefined;
   if (!summary) return { ...metadata, model, runtime: null };
   const { rateLimitReadAt: _internal, ...runtime } = summary;
   return { ...metadata, model, runtime };
 }
 
-export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' | 'runtime'> {
+/** A list passes the name its listing source gave (session-row-readers.ts); a read of one session by id takes the throwing sessionName. */
+export function sessionMetadata(row: SessionRow, title: string = sessionName(row)): Omit<SessionSnapshot, 'model' | 'runtime'> {
   const transport = transportOf(row);
   const status = parseAgentStatus(row.agentStatus);
   const remoteSpawner = row.config?.spawnedByRemote;
@@ -97,7 +99,7 @@ export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' 
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
     chat_id: sessionBornInChatId(row.config),
-    title: sessionName(row),
+    title,
     provider_id: row.provider ?? 'unknown',
     transport,
     status: sessionStatus(row),
