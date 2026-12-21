@@ -1,7 +1,9 @@
 // GUYI-AI/gugu-dev#2902: a busy Windows computer needed more than the ten seconds the detection of agents had. Registration
 // waited for that detection, so the whole computer stayed offline, and every retry began the detection again.
+import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { chmod, mkdtemp, writeFile } from 'node:fs/promises'
+import { closeSync, openSync } from 'node:fs'
+import { mkdtemp, open, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,6 +52,7 @@ const USER_ID = 'user-1'
 const MACHINE_ID = 'slow-detection-machine'
 const DEVICE_ID = deterministicDeviceId(MACHINE_ID, USER_ID)
 const WEZTERM = 'wezterm cli --prefer-mux list --format json'
+const isWezterm = (what: string) => what.endsWith(WEZTERM)
 const never = () => new Promise<void>(() => undefined)
 const soon = () => Promise.resolve()
 
@@ -61,8 +64,7 @@ let restoreLogger: () => void
 beforeEach(async () => {
   withCodex = await mkdtemp(join(tmpdir(), 'gugu-2902-codex-'))
   withNothing = await mkdtemp(join(tmpdir(), 'gugu-2902-empty-'))
-  await writeFile(join(withCodex, 'codex'), '#!/bin/sh\n')
-  await chmod(join(withCodex, 'codex'), 0o755)
+  for (const program of ['codex', 'wezterm']) await writeFile(join(withCodex, program), '#!/bin/sh\n', { mode: 0o755 })
   vi.stubEnv('PATH', [withNothing, withCodex].join(':'))
   logged = []
   const log = (level: string) => (fields: Record<string, unknown>, message: string) => { logged.push({ level, fields, message }) }
@@ -104,7 +106,7 @@ describe('this computer registers while its agents are still being looked up', (
   it.each<[string, (what: string) => Promise<void>]>([
     ['every lookup takes 500 ms', () => new Promise((resolve) => setTimeout(resolve, 500))],
     ['no lookup ever answers', never],
-    ['one program never answers', (what) => (what === WEZTERM ? never() : soon())],
+    ['one program never answers', (what) => (isWezterm(what) ? never() : soon())],
   ])('when %s', async (_name, wait) => {
     lookup.wait = wait
     const { resolveDeviceId, registered, warn } = await computer()
@@ -117,7 +119,7 @@ describe('this computer registers while its agents are still being looked up', (
 
   it.each<[string, () => string]>([
     ['folder of PATH', () => withNothing],
-    ['program', () => WEZTERM],
+    ['program', () => join(withCodex, WEZTERM)],
   ])('publishes the agents found although one %s never answers', async (_name, stuck) => {
     lookup.wait = (what) => (what === stuck() ? never() : soon())
     const { host, registered } = await computer()
@@ -126,6 +128,34 @@ describe('this computer registers while its agents are still being looked up', (
       await until('the agent the other lookups found is published', () => registered().at(-1)?.includes('codex') === true)
     } finally {
       await host.stop()
+    }
+  })
+
+  // A folder on a network drive that does not answer keeps the file thread reading it, and Node has four for the whole app.
+  // Opening a pipe nobody writes to keeps one in the same way.
+  it('leaves the app file threads to go on with when six folders of PATH never answer', async () => {
+    const silent = Array.from({ length: 6 }, (_, index) => join(withNothing, `silent-${index}`))
+    const pipe = join(withNothing, 'pipe')
+    execFileSync('/usr/bin/mkfifo', [pipe])
+    vi.stubEnv('PATH', [...silent, withCodex].join(':'))
+    lookup.wait = async (what) => { if (silent.includes(what)) await (await open(pipe, 'r')).close() }
+    const { localCapabilitiesOnce, resolveDeviceId } = await computer()
+    localCapabilitiesOnce()
+    let writer: number | undefined
+    const answer = () => { writer ??= openSync(pipe, 'r+') }
+    const giveUp = setTimeout(answer, 4_000)
+    try {
+      await readFile(join(withCodex, 'codex'))
+      await expect(resolveDeviceId()).resolves.toBe(DEVICE_ID)
+      expect(writer).toBeUndefined()
+
+      answer()
+      await until('the folders after them are read too', () => localCapabilitiesOnce().runtimes.includes('codex'))
+    } finally {
+      clearTimeout(giveUp)
+      answer()
+      await until('the detection is over', () => logged.some(({ message }) => message === 'device capabilities detected'))
+      closeSync(writer!)
     }
   })
 
@@ -149,12 +179,30 @@ describe('this computer registers while its agents are still being looked up', (
   })
 })
 
+describe('a program the detection starts', () => {
+  const over = () => until('the detection is over', () => logged.some(({ message }) => message === 'device capabilities detected'))
+
+  // Given a bare name, Windows looks through PATH on the main thread: a drive there that does not answer holds the whole app.
+  it('is started by the path its folder was read at', async () => {
+    (await computer()).localCapabilitiesOnce()
+    await over()
+    expect(lookup.asked).toEqual([withNothing, withCodex, join(withCodex, WEZTERM)])
+  })
+
+  it('is not started when no folder of PATH holds it', async () => {
+    vi.stubEnv('PATH', withNothing)
+    ;(await computer()).localCapabilitiesOnce()
+    await over()
+    expect(lookup.asked).toEqual([withNothing])
+  })
+})
+
 describe('the log of a detection', () => {
   const entry = (message: string) => logged.find((one) => one.message === message)
 
   it('names what a slow one is waiting for, and how long the rest took', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    lookup.wait = (what) => (what === withNothing || what === WEZTERM ? never() : soon())
+    lookup.wait = (what) => (what === withNothing || isWezterm(what) ? never() : soon())
     const { localCapabilitiesOnce } = await computer()
     localCapabilitiesOnce()
     await until('the other folder was read', () => localCapabilitiesOnce().runtimes.includes('codex'))

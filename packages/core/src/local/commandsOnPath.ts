@@ -15,21 +15,29 @@ export function pathFolders(env: NodeJS.ProcessEnv, platform: string): string[] 
     .filter((entry) => isAbsolute(entry)))]
 }
 
-/** Which of `commands` this folder holds. A folder that is missing or cannot be read holds none, as for `where` and `which`. */
+/** Where in this folder each of `commands` it holds is. One that is missing or cannot be read holds none, as for `where` and `which`. */
 export async function commandsInFolder(
   folder: string, commands: readonly string[], env: NodeJS.ProcessEnv, platform: string,
-): Promise<string[]> {
+): Promise<Map<string, string>> {
   const files = await readdir(folder).catch((): string[] => [])
+  const found = new Map<string, string>()
   if (platform === 'win32') {
     // Names have no case here. An app alias (WindowsApps) lists like any program but cannot be opened, so the name decides.
     const extensions = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').toLowerCase().split(';').filter(Boolean)
-    const names = new Set(files.map((file) => file.toLowerCase()))
-    return commands.filter((command) => extensions.some((extension) => names.has(command.toLowerCase() + extension)))
+    const names = new Map(files.map((file) => [file.toLowerCase(), file]))
+    for (const command of commands) {
+      const extension = extensions.find((one) => names.has(command.toLowerCase() + one))
+      if (extension !== undefined) found.set(command, win32.join(folder, names.get(command.toLowerCase() + extension)!))
+    }
+    return found
   }
   const names = new Set(files)
-  const found = await Promise.all(commands.filter((command) => names.has(command))
-    .map(async (command) => (await isExecutableFile(posix.join(folder, command)) ? [command] : [])))
-  return found.flat()
+  // One after the other: a folder never keeps more than one of Node's file threads.
+  for (const command of commands) {
+    const path = posix.join(folder, command)
+    if (names.has(command) && await isExecutableFile(path)) found.set(command, path)
+  }
+  return found
 }
 
 async function isExecutableFile(path: string): Promise<boolean> {

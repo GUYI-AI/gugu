@@ -293,7 +293,7 @@ export class LocalDeviceIdUnreadableError extends Error {
 type CapabilityProbe =
   | { name: string; target: string; kind: 'command' }
   | { name: string; target: string; kind: 'exists' }
-  | { name: string; args: readonly string[]; kind: 'run' }
+  | { name: string; target: string; args: readonly string[]; kind: 'run' }
 
 const TERMINAL_PROBES: readonly CapabilityProbe[] = [
   { name: 'tmux', target: 'tmux', kind: 'command' },
@@ -301,7 +301,7 @@ const TERMINAL_PROBES: readonly CapabilityProbe[] = [
   { name: 'kitty', target: 'kitty', kind: 'command' },
   { name: 'ghostty', target: 'ghostty', kind: 'command' },
   { name: 'ghostty', target: '/Applications/Ghostty.app', kind: 'exists' },
-  { name: 'wezterm', args: ['wezterm', 'cli', '--prefer-mux', 'list', '--format', 'json'], kind: 'run' },
+  { name: 'wezterm', target: 'wezterm', args: ['cli', '--prefer-mux', 'list', '--format', 'json'], kind: 'run' },
   { name: 'iterm2', target: '/Applications/iTerm.app', kind: 'exists' },
   { name: 'terminal', target: '/System/Applications/Utilities/Terminal.app', kind: 'exists' }
 ] as const
@@ -699,21 +699,28 @@ export function detectDeviceCapabilities(probe: DeviceCapabilityProbe): DeviceCa
   }, SLOW_CAPABILITY_DETECTION_MS)
   slow.unref()
 
-  const commandProbes = probes.filter((one) => one.kind === 'command')
-  const commands = [...new Set(commandProbes.map(({ target }) => target))]
-  const done = Promise.all([
-    mapWithConcurrency(pathFolders(env, currentPlatform), (folder) => timed(folder, async () => {
-      const held = await commandsInFolder(folder, commands, env, currentPlatform)
-      for (const one of commandProbes) if (held.includes(one.target)) present.add(one)
-    }), PATH_FOLDERS_AT_ONCE),
-    ...probes.map(async (one) => {
-      if (one.kind === 'exists') await timed(one.target, async () => { if (await pathExists(one.target)) present.add(one) })
-      if (one.kind === 'run') await timed(one.args.join(' '), async () => {
-        const answered = await runner.run([...one.args], { timeoutMs: CAPABILITY_PROGRAM_TIMEOUT_MS }).catch(() => null)
+  const onPath = probes.filter((one) => one.kind !== 'exists')
+  const commands = [...new Set(onPath.map(({ target }) => target))]
+  const programs = new Map<string, Promise<void>>()
+  const readFolder = async (folder: string): Promise<void> => {
+    const held = await commandsInFolder(folder, commands, env, currentPlatform)
+    for (const one of onPath) {
+      const path = held.get(one.target)
+      if (path === undefined) continue
+      if (one.kind === 'command') present.add(one)
+      // Started by the path just found: given a bare name, Windows looks through PATH on the main thread, and one network
+      // drive there that does not answer holds the whole app for twenty seconds.
+      else if (!programs.has(one.target)) programs.set(one.target, timed([one.target, ...one.args].join(' '), async () => {
+        const answered = await runner.run([path, ...one.args], { timeoutMs: CAPABILITY_PROGRAM_TIMEOUT_MS }).catch(() => null)
         if (answered?.status === 0) present.add(one)
-      })
-    }),
-  ]).then(() => {
+      }))
+    }
+  }
+  const done = Promise.all([
+    mapWithConcurrency(pathFolders(env, currentPlatform), (folder) => timed(folder, () => readFolder(folder)), PATH_FOLDERS_AT_ONCE),
+    ...probes.filter((one) => one.kind === 'exists')
+      .map((one) => timed(one.target, async () => { if (await pathExists(one.target)) present.add(one) })),
+  ]).then(() => Promise.all(programs.values())).then(() => {
     clearTimeout(slow)
     log.info({ ms: Date.now() - startedAt, tookMs, runtimes: namesOf(runtimeProbes) }, 'device capabilities detected')
   })

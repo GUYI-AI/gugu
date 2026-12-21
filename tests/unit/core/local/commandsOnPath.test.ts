@@ -26,8 +26,8 @@ describe('the commands a folder holds', () => {
     windowsFolder.files = ['codex', 'codex.cmd', 'claude', 'opencode.ps1', 'Kilo.EXE', 'README.md']
 
     expect(await commandsInFolder('C:\\npm', ['codex', 'claude', 'opencode', 'kilo', 'pi'], { PATHEXT: '.COM;.EXE;.BAT;.CMD;' }, 'win32'))
-      .toEqual(['codex', 'kilo'])
-    expect(await commandsInFolder('C:\\npm', ['codex', 'claude'], {}, 'win32')).toEqual(['codex'])
+      .toEqual(new Map([['codex', 'C:\\npm\\codex.cmd'], ['kilo', 'C:\\npm\\Kilo.EXE']]))
+    expect(await commandsInFolder('C:\\npm', ['codex', 'claude'], {}, 'win32')).toEqual(new Map([['codex', 'C:\\npm\\codex.cmd']]))
   })
 
   it('on macOS and Linux are executable files and links to them', async () => {
@@ -39,10 +39,11 @@ describe('the commands a folder holds', () => {
     await mkdir(join(folder, 'hermes'))
     await symlink(join(folder, 'gone'), join(folder, 'kilo'))
 
-    expect(await commandsInFolder(folder, ['codex', 'claude', 'pi', 'hermes', 'kilo'], {}, 'linux')).toEqual(['codex', 'claude'])
+    expect(await commandsInFolder(folder, ['codex', 'claude', 'pi', 'hermes', 'kilo'], {}, 'linux'))
+      .toEqual(new Map([['codex', join(folder, 'codex')], ['claude', join(folder, 'claude')]]))
   })
 
   it('are none when the folder is missing', async () => {
-    expect(await commandsInFolder(join(tmpdir(), 'gugu-no-such-folder'), ['codex'], {}, 'linux')).toEqual([])
+    expect(await commandsInFolder(join(tmpdir(), 'gugu-no-such-folder'), ['codex'], {}, 'linux')).toEqual(new Map())
   })
 })
