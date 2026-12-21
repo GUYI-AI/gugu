@@ -37,7 +37,6 @@
 
 /* My menu is a menu (@@@me-menu-flat): the surface, rows, icon slot and line are the menu's own (components/ui/Menu).
    Here only what a menu has no piece for: who I am at its top, a row's dot, and the pinned Apps on the text column. */
-.gg-me-who { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
 .gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--font-weight-semibold); }
 .gg-me-credits { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gg-me-row-badge { position: static; flex: none; }
@@ -55,7 +54,6 @@
   display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center;
   border-radius: 50%; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--muted-fg);
 }
-.gg-me-space-check { flex: none; margin-inline-start: auto; color: var(--live); }
 .gg-me-space[data-signed-out] { opacity: 0.55; }
 .gg-me-space[aria-current] { cursor: default; }
 /* Signing a personal account in again: the sign-in page over the window, the account shown stays signed in under it. */

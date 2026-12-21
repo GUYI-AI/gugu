@@ -26,6 +26,9 @@
 .gg-team-access-blocker > div { display: flex; gap: 8px; }
 .gg-team-account-role { display: inline-flex; padding: 4px 8px; border-radius: var(--radius-control); background: var(--muted); color: var(--muted-fg); }
 .gg-team-auth .gugu-auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+/* In a dialog (my menu's 创建团队, an invitation) the sign-in fills the dialog: ❌ the page's 300px column on the left of it. */
+.gg-team-dialog .gg-team-auth { width: 100%; }
+.gg-team-dialog .gugu-auth-account-link { display: flex; margin: 8px auto 0; }
 
 /* Settings owns the sole navigation column; the credits card stays put and only the member card scrolls. */
 div.gg-settings-body[data-team-settings] { overflow: hidden; }

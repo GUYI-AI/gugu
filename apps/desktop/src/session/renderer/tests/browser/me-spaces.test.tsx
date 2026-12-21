@@ -1,5 +1,5 @@
-// The plain account switcher in my menu (@@@me-spaces, shuxue msg:7735419f): every account signed in on this computer,
-// personal first; the shown one ticked, an unread dot from each account's own process, a row a switch found signed out
+// The plain account switcher in my menu (@@@me-spaces, shuxue msg:7735419f): the other accounts signed in on this computer,
+// personal first, the shown one not among them (msg:a8284c0e); an unread dot from each account's own process, a row a switch found signed out
 // faded with 「需要重新登录」; 「创建或加入团队」 opens its second level; a pasted invitation link goes to the one inbox.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -42,18 +42,24 @@ afterEach(() => { harness?.cleanup(); teamInvitation.clear() })
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid=me-space]')]
 const label = (row: HTMLElement) => row.querySelector('.gg-me-space-label')?.textContent ?? ''
 
-it('lists personal first, ticks the shown one, dots the one with unread, and switches on a click', async () => {
+it('lists the other accounts, not the shown one, dots the one with unread, and switches on a click', async () => {
   const chosen: string[] = []
   harness = createReactHarness()
   await renderWithAppProviders(harness, <MeSpaces shownId={P} onSwitch={space => chosen.push(space.accountId)} onSignInAgain={() => {}} onCreateOrJoin={() => {}} />, { auth: null })
-  await until('the three accounts are listed', () => rows().length === 3)
-  expect(rows().map(row => row.dataset.account)).toEqual([P, T1, T2])
-  expect(rows().map(label)).toEqual(['个人', '咕咕科技团队', '星河研究院团队'])
-  expect(rows()[0]!.getAttribute('aria-current')).toBe('true')
-  await until('the unread dot is on 咕咕科技 only', () => rows().map(row => !!row.querySelector('.gg-sidebar-badge')).join() === 'false,true,false')
-  await userEvent.click(rows()[2]!)
-  await userEvent.click(rows()[0]!)
+  await until('the two teams are listed', () => rows().length === 2)
+  expect(rows().map(row => row.dataset.account)).toEqual([T1, T2])
+  expect(rows().map(label)).toEqual(['咕咕科技团队', '星河研究院团队'])
+  await until('the unread dot is on 咕咕科技 only', () => rows().map(row => !!row.querySelector('.gg-sidebar-badge')).join() === 'true,false')
+  await userEvent.click(rows()[1]!)
   expect(chosen).toEqual([T2])
+})
+
+it('offers 「个人」 only while a team is shown, to go back', async () => {
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <MeSpaces shownId={T1} onSwitch={() => {}} onSignInAgain={() => {}} onCreateOrJoin={() => {}} />, { auth: null })
+  await until('listed', () => rows().length === 2)
+  expect(rows().map(row => row.dataset.account)).toEqual([P, T2])
+  expect(rows().map(label)).toEqual(['个人', '星河研究院团队'])
 })
 
 it('marks an account a switch found signed out, faded with 「需要重新登录」, and sends its click to signing in again', async () => {
@@ -61,12 +67,12 @@ it('marks an account a switch found signed out, faded with 「需要重新登录
   const again: string[] = []
   harness = createReactHarness()
   await renderWithAppProviders(harness, <MeSpaces shownId={P} onSwitch={space => { void spaces.switchTo(space.accountId) }} onSignInAgain={space => again.push(space.accountId)} onCreateOrJoin={() => {}} />, { auth: null })
-  await until('listed', () => rows().length === 3)
-  await userEvent.click(rows()[2]!)
-  await until('星河研究院 needs signing in again', () => rows()[2]!.dataset.signedOut === 'true')
-  expect(label(rows()[2]!)).toBe('星河研究院需要重新登录')
+  await until('listed', () => rows().length === 2)
+  await userEvent.click(rows()[1]!)
+  await until('星河研究院 needs signing in again', () => rows()[1]!.dataset.signedOut === 'true')
+  expect(label(rows()[1]!)).toBe('星河研究院需要重新登录')
   expect(switched.calls).toEqual([T2])
-  await userEvent.click(rows()[2]!)
+  await userEvent.click(rows()[1]!)
   expect(again).toEqual([T2])
 })
 
