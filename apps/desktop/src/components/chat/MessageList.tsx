@@ -29,6 +29,7 @@ import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
+import { MessageStars } from './MessageStarButton'
 import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
 import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -503,6 +504,7 @@ export function MessageList({
   initialTopMostItemIndex = OPEN_AT_LATEST,
   onAtBottomChange,
   followTail = true,
+  windowReady = true,
   style,
   unreadAbove,
   mentions,
@@ -518,6 +520,7 @@ export function MessageList({
   initialTopMostItemIndex?: ListLanding | null // null = 落点还没定(恢复位置的锚点还在载入):先藏着,别露出最新处(#6595)
   onAtBottomChange?: (atBottom: boolean) => void
   followTail?: boolean
+  windowReady?: boolean
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
@@ -647,7 +650,9 @@ export function MessageList({
       <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
         <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
           {start === 0 ? header : null}
-          {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
+          <MessageStars ready={windowReady && shown && !hidden}>
+            {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
+          </MessageStars>
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}
           <div aria-hidden data-chat-dock-reads="" data-chat-dock-padding="" className="h-[var(--chat-dock-h,0px)]" />
