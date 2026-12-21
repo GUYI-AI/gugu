@@ -41,15 +41,13 @@ function FileRows({ source, close, children }: MenuOptions & { source: Attachmen
     <MenuItem disabled><Unknown className="w-32" /></MenuItem>
     <MenuItem disabled><Unknown /></MenuItem>
   </>
-  if (reading.error || !reading.value.length) return <>
+  if (reading.state === 'error' || reading.error || !reading.value.length) return <>
     <MenuItem disabled>{t('linkPill.fileUnavailable')}</MenuItem>
     {children}
   </>
   const run = (pick: FilePick) => {
     close?.()
-    void request(pick).catch((error: unknown) => toast(messageForUser(error, {
-      fallback: t('linkPill.fileUnavailable'), scope: 'file-menu',
-    }), 'error'))
+    void request(pick).catch((error: unknown) => toast(messageForUser(error), 'error'))
   }
   return <>
     {reading.value.map(row => 'choices' in row

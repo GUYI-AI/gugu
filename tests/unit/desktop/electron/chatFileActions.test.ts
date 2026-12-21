@@ -46,6 +46,14 @@ describe('chat file menu', () => {
     await expect(h.menu(source, { sha, action: 'copy' })).rejects.toThrow(/changed/)
     expect(h.withFile).not.toHaveBeenCalled()
   })
+  it('reports failures from the system before the action completes', async () => {
+    const h = host()
+    h.local.mockResolvedValue(path)
+    h.copy.mockRejectedValueOnce(new Error('Clipboard unavailable'))
+    h.reveal.mockRejectedValueOnce(new Error('Finder unavailable'))
+    await expect(h.menu(source, { sha, action: 'copy' })).rejects.toThrow('Clipboard unavailable')
+    await expect(h.menu(source, { sha, action: 'reveal' })).rejects.toThrow('Finder unavailable')
+  })
   it('refuses revoked and stale picks without calling a local application', async () => {
     const h = host()
     await expect(h.menu(source, { sha: '1'.repeat(64), action: 'reveal' })).rejects.toThrow(/changed/)
