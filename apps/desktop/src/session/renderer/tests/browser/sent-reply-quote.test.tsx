@@ -1,9 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { message } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness, message } from '../../../../../../../tests/support/testHarness'
+import { act } from 'react'
+import { SentReplyQuote } from '@/components/chat/SentReplyQuote'
 import { readSentReply } from '@/components/chat/useMessageReference'
 import { readAuthorizedReplyPreviews } from '@/lib/chat'
 import { visibleMessageRows } from '@/lib/messageIngest'
 
+vi.mock('@/components/chat/useMessageReference', async original => ({
+  ...await original<object>(), useSentReply: () => ({ id: 'original-a', sender: 'author', content: 'Alpha' }),
+}))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), readAuthorizedReplyPreviews: vi.fn() }))
 vi.mock('@/lib/messageIngest', async original => ({ ...await original<object>(), visibleMessageRows: vi.fn() }))
 const signal = new AbortController().signal
@@ -53,4 +58,25 @@ it('shares one viewer read across visible sends and isolates cancellation', asyn
 it('keeps simultaneous viewers in separate reads', async () => {
   await Promise.all([readSentReply('alice', key, signal), readSentReply('bob', key, signal)])
   expect(vi.mocked(readAuthorizedReplyPreviews).mock.calls.map(call => call[1])).toEqual(['alice', 'bob'])
+})
+
+it('draws a late sender from the host directory and remeasures on rename', async () => {
+  const harness = createReactHarness()
+  const onLine = vi.fn(), ensure = vi.fn(), listeners = new Set<() => void>()
+  let directory = {}
+  vi.stubGlobal('__GUGU_IDENTITY_DIRECTORY__', {
+    getSnapshot: () => directory, ensure,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) },
+  })
+  try {
+    await harness.render(<SentReplyQuote {...key} label="Open" onLine={onLine} />)
+    expect(ensure).toHaveBeenCalledWith(['author'])
+    for (const name of ['Reader', 'Renamed reader']) {
+      await act(async () => {
+        directory = { author: { display_name: name } }
+        for (const notify of listeners) notify()
+      })
+      expect(onLine).toHaveBeenLastCalledWith({ sender: name, text: 'Alpha' })
+    }
+  } finally { harness.cleanup(); vi.unstubAllGlobals() }
 })
