@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
+import { startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { PREPARE_SELECT_ALL_EVENT } from '../../shared/window-menu-commands'
 import { afterPaint } from './afterPaint'
@@ -12,7 +12,7 @@ import { isDom } from '@shared/dom-realm'
  * 就是一次回跳(owner:「往上滚看历史 ui 有点震荡」)。文档流 + 原生锚定由浏览器在同一次排版里改位置,画出来已经对了;
  * 我们自己动位置的地方(落点、贴底、翻页)也都放在布局之后、绘制之前(layout effect / ResizeObserver 回调)。
  *
- * 贴底先填满视口并留出能滚出贴底范围的余量,翻历史时预留一屏,滚到边缘再沿同一切片补行,不卸载已挂的行:
+ * 贴底先填满视口,绘制后补一屏余量,翻历史时直接预留一屏,滚到边缘再沿同一切片补行,不卸载已挂的行:
  * 一次排出整窗 markdown(代码块、表格)会把第一帧拖慢几十毫秒。补在上方的行由头部插行那一步把正看着的行钉在原处。
  */
 
@@ -129,12 +129,13 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     key: Slice['key']; id?: string; align: 'start' | 'center' | 'end'; offset: number; behavior?: ScrollBehavior
   } | null>(null)
   const paintedRef = useRef<Slice['key'] | null>(null)
-  // At the live edge, fill the viewport and keep enough rows to scroll out of the bottom zone.
-  // Once reading history, keep a screen of headroom in both directions, including anchor restoration.
+  // Before the first paint at the tail, leave enough room to scroll out of the bottom zone.
+  // A history landing or a user scroll always gets the full screen of headroom.
+  const firstFrame = useRef(true)
   const grow = useCallback((scroller: HTMLElement, top = scroller.scrollTop) => {
     const range = rangeRef.current, height = scroller.clientHeight
     const gap = scroller.scrollHeight - height - top
-    const pinned = range.end === range.rowIds.length && gap <= 0.5 && followRef.current
+    const pinned = firstFrame.current && range.end === range.rowIds.length && gap <= 0.5 && followRef.current
     const above = range.start > 0 && top < height && (!pinned || top <= atBottomThreshold)
     const below = range.end < range.rowIds.length && gap < height
     if (!above && !below) return false
@@ -145,6 +146,18 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     })
     return true
   }, [atBottomThreshold])
+  // Restore the normal buffer proactively. Waiting for the first wheel event loses any
+  // part of a large scroll that exceeds the amount of history already on screen.
+  useLayoutEffect(() => {
+    const fill = afterPaint(() => {
+      firstFrame.current = false
+      const scroller = scrollerRef.current
+      if (scroller) startTransition(() => grow(scroller))
+    })
+    fill.schedule()
+    return () => { fill.cancel(); firstFrame.current = true }
+  }, [resetKey, scrollerRef, grow])
+
   const headKey = rowIds[start]
   // @@@anchor-at-head-change - The anchor only matters when the window's head changes. This render is the last moment the old
   // rows are still on screen, so measure it here — once per head change — instead of on every scroll event.
@@ -157,7 +170,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     if (scroller && previousHead.key === resetKey) {
       capture(scroller)
       // 旧首行接上历史后会丢掉日期头;近顶时让新头和它在同次提交出现,避免负向补偿先被0夹住。
-      if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop <= atBottomThreshold) {
+      if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop < scroller.clientHeight) {
         setSlice(s => ({ ...s, fromId: rowIds[Math.max(0, start - GROW_ROWS)] }))
       }
     }

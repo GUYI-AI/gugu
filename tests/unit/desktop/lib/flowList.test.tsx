@@ -107,10 +107,11 @@ describe('useFlowList 落点(第一次绘制之前放好)', () => {
     await resize()
     expect(rendered()).toHaveLength(18)
     expect(topOf('r39')).toBe(664)
-    const up = scroller().scrollTop - 12
-    await scrollTo(up)
-    expect(rendered().length).toBeGreaterThan(18)
-    expect(topOf('r39')).toBe(676)
+    await nextFrames()
+    expect(scroller().scrollTop).toBeGreaterThanOrEqual(VIEW)
+    expect(topOf('r39')).toBe(664)
+    await scrollTo(scroller().scrollTop - 600)
+    expect(topOf('r39')).toBe(1264)
   })
   it('keeps room to scroll outside the bottom threshold when the first batch ends exactly on it', async () => {
     VIEW = 520
