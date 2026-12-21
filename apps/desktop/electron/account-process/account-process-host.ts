@@ -8,9 +8,8 @@ import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, checkedAccountId, createAccountProcesses, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
-import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
+import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
-import { readDevicePreferencesDelta } from '../session/main/core/settings/device-preferences-record'
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the
