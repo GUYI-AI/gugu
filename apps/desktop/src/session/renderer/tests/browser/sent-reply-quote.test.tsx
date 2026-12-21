@@ -6,17 +6,21 @@ import { announceRosterChanges } from '@/lib/rosterChanges'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { observeReferenceAccess, readSentReply } from '@/components/chat/useMessageReference'
 import { readAuthorizedReplyPreviews } from '@/lib/chat'
-import { visibleMessageRows } from '@/lib/messageIngest'
+import { confirmRejoinedView } from '@/lib/conversationReads'
+import { conversationDeparted, visibleMessageRows } from '@/lib/messageIngest'
 
 vi.mock('@/components/chat/useMessageReference', async original => ({
   ...await original<object>(), useSentReply: () => ({ id: 'original-a', sender: 'author', content: 'Alpha' }),
 }))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), readAuthorizedReplyPreviews: vi.fn() }))
-vi.mock('@/lib/messageIngest', async original => ({ ...await original<object>(), visibleMessageRows: vi.fn() }))
+vi.mock('@/lib/conversationReads', async original => ({ ...await original<object>(), confirmRejoinedView: vi.fn() }))
+vi.mock('@/lib/messageIngest', async original => ({ ...await original<object>(), visibleMessageRows: vi.fn(), conversationDeparted: vi.fn() }))
 const signal = new AbortController().signal
 const key = { chatId: 'topic-a', messageId: 'sent-a' }
 const reply = message({ id: 'sent-a', chat_id: 'topic-a', reply_to_message_id: 'original-a', reply_to_content: 'Alpha' })
 beforeEach(() => {
+  vi.mocked(confirmRejoinedView).mockReset()
+  vi.mocked(conversationDeparted).mockReset().mockResolvedValue(false)
   vi.mocked(readAuthorizedReplyPreviews).mockReset().mockResolvedValue([reply])
   vi.mocked(visibleMessageRows).mockReset().mockImplementation(async (_account, rows) => rows)
 })
@@ -101,4 +105,31 @@ it('invalidates topic quotes on a parent departure even without a topic roster e
     publishChatSummaries([])
     expect(reset).toHaveBeenCalledTimes(3)
   } finally { stop(); vi.unstubAllGlobals() }
+})
+
+it('confirms a rejoined conversation once and still honors an individually hidden original', async () => {
+  vi.stubGlobal('__GUGU_CHAT_SUMMARIES__', new Map([[key.chatId, { kind: 'topic' }]]))
+  try {
+    vi.mocked(conversationDeparted).mockResolvedValue(true)
+    vi.mocked(visibleMessageRows).mockResolvedValueOnce([])
+    const pair = await Promise.all([readSentReply('viewer', key, signal), readSentReply('viewer', key, signal)])
+    expect(pair.map(value => value?.content)).toEqual(['Alpha', 'Alpha'])
+    expect(confirmRejoinedView).toHaveBeenCalledExactlyOnceWith('viewer', key.chatId, expect.any(AbortSignal))
+    vi.mocked(visibleMessageRows).mockResolvedValueOnce([]).mockResolvedValueOnce([reply])
+    expect(await readSentReply('viewer', key, signal)).toBeNull()
+    vi.mocked(conversationDeparted).mockResolvedValue(false)
+    vi.mocked(visibleMessageRows).mockResolvedValueOnce([reply])
+    expect(await readSentReply('viewer', key, signal)).toBeNull()
+    expect(confirmRejoinedView).toHaveBeenCalledTimes(2)
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('does not recover from a failed access confirmation by showing the preview', async () => {
+  vi.stubGlobal('__GUGU_CHAT_SUMMARIES__', new Map([[key.chatId, { kind: 'topic' }]]))
+  try {
+    vi.mocked(conversationDeparted).mockResolvedValue(true)
+    vi.mocked(visibleMessageRows).mockResolvedValueOnce([])
+    vi.mocked(confirmRejoinedView).mockRejectedValueOnce(new Error('Membership changed'))
+    await expect(readSentReply('viewer', key, signal)).rejects.toThrow('Membership changed')
+  } finally { vi.unstubAllGlobals() }
 })

@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import { currentAuthSessionSignal } from '@/lib/authSessionLoss'
 import { readAuthorizedReplyPreviews } from '@/lib/chat'
-import { visibleMessageRows } from '@/lib/messageIngest'
+import { confirmRejoinedView } from '@/lib/conversationReads'
+import { conversationDeparted, visibleMessageRows } from '@/lib/messageIngest'
 import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/dialect'
 import { readMessageReference, widgetForOriginal, type WidgetOriginMessage } from '../../lib/widgetRegistry'
 import { replica, useReplica, type Replica } from '../../lib/replica'
@@ -91,13 +93,30 @@ export const useWidgetOriginal = ({ id, chat_id, content }: WidgetOriginMessage)
 
 export type SentReplyTarget = { chatId: string; messageId: string }
 
+// A successful preview read can race a membership change. Never infer access from the list itself.
+async function confirmDepartures(owner: string, keys: { id: string; chat_id: string }[], visible: { id: string }[], session: AbortSignal) {
+  const shown = new Set(visible.map(row => row.id))
+  const chats = new Set(keys.filter(row => !shown.has(row.id)).map(row => row.chat_id))
+  const restored = await mapWithConcurrency([...chats], async id => {
+    if (!readChatSummaries()?.has(id) || !(await conversationDeparted(owner, id))) return false
+    await confirmRejoinedView(owner, id, session)
+    return true
+  })
+  return restored.some(Boolean)
+}
+
 async function loadSentRows(owner: string, session: AbortSignal, ids: Set<string>) {
   session.throwIfAborted()
   const rows = await readAuthorizedReplyPreviews([...ids], owner, session)
-  const visible = await visibleMessageRows(owner, rows.flatMap(row => [
+  const keys = rows.flatMap(row => [
     { id: row.id, chat_id: row.chat_id },
     ...(row.reply_to_message_id ? [{ id: row.reply_to_message_id, chat_id: row.chat_id }] : []),
-  ]))
+  ])
+  let visible = await visibleMessageRows(owner, keys)
+  if (visible.length < keys.length) {
+    const restored = await confirmDepartures(owner, keys, visible, session)
+    if (restored) visible = await visibleMessageRows(owner, keys)
+  }
   session.throwIfAborted()
   const live = new Set(visible.map(row => row.id))
   return new Map(rows.filter(row => live.has(row.id) && row.reply_to_message_id && live.has(row.reply_to_message_id))

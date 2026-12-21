@@ -34,6 +34,11 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
   if (!desktopIpc()) await phoneMessages().retireAccount(accountId)
 }
 
+/** Only the store's conversation-wide departure, never a locally hidden message. */
+export async function conversationDeparted(accountId: string, chatId: string) {
+  return (await store().hiddenIds(accountId, [{ chat_id: chatId, id: '' }])).includes('')
+}
+
 /** Filter display-only network results using the same tombstones that reject late page and channel writes. */
 export async function visibleMessageRows<T extends MessageKey>(accountId: string, rows: T[]): Promise<T[]> {
   if (!rows.length) return rows
