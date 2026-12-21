@@ -14,7 +14,7 @@ function host() {
   const copy = vi.fn(), reveal = vi.fn()
   const withFile = vi.fn(async (_context: FileContext, _name: string, _sha: string, run: (file: string) => Promise<void>) => run(path))
   const programs = vi.fn(async () => [{ id: 'player', label: 'Player' }])
-  const menu = chatFileActions({ downloads: '/Downloads', labels: () => hostCatalog('en-US').fileActions,
+  const menu = chatFileActions({ labels: () => hostCatalog('en-US').fileActions,
     local, metadata, open, copy, reveal, withFile, programs })
   return { local, metadata, open, copy, reveal, withFile, programs, menu }
 }
@@ -24,6 +24,7 @@ describe('chat file menu', () => {
     const h = host()
     const items = await h.menu(source)
     expect(items.map(i => i.label)).toEqual([expect.stringMatching(/^Download and Show in /), 'Open With'])
+    expect(h.programs).toHaveBeenCalledWith(null, 'clip.mp4')
     expect(h.withFile).not.toHaveBeenCalled()
     await h.menu(source, { sha, action: 'reveal' })
     expect(h.reveal).toHaveBeenCalledWith(path)

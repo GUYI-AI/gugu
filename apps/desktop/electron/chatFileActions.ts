@@ -1,15 +1,13 @@
-import { join } from 'node:path'
 import type { FileContext, FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ChatFileActions, FileOption } from '../shared/chat-file-actions'
 import type { HostCatalog } from '../shared/host-localization'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 
 type Options = {
-  downloads: string
   labels(): HostCatalog['fileActions']
   metadata(context: FileContext): Promise<FileMetadata>
   local(sha: string): Promise<string | null>
-  programs(path: string): Promise<{ id: string; label: string }[]>
+  programs(path: string | null, name: string): Promise<{ id: string; label: string }[]>
   withFile(context: FileContext, name: string, sha: string, run: (path: string) => Promise<void>): Promise<void>
   reveal(path: string): void
   copy(path: string): void
@@ -42,7 +40,7 @@ export function chatFileActions(options: Options): ChatFileActions {
     }
     const system = process.platform === 'darwin' ? words.finder : process.platform === 'win32' ? words.explorer : words.manager
     const optionsForFile: FileOption[] = [{ label: path ? system : words.download.replace('{action}', system), pick: { sha, action: 'reveal' } }]
-    const handlers = await options.programs(path ?? join(options.downloads, sanitizeRemoteFileName(name)))
+    const handlers = await options.programs(path, sanitizeRemoteFileName(name))
     if (handlers.length) optionsForFile.push({ label: words.open, choices: handlers.map(handler => ({
       label: handler.label, pick: { action: 'open', handler: handler.id, sha },
     })) })

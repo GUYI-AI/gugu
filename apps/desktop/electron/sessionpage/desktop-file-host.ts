@@ -79,11 +79,14 @@ export function installDesktopFileHost({
   // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
   subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
   const fileActions = chatFileActions({
-    downloads, labels: () => hostCopy().fileActions,
+    labels: () => hostCopy().fileActions,
     metadata: context => desktopFiles.providers.metadata(context),
     local: sha => openedCopy(resolveGuguHome(process.env), downloads, sha),
-    programs: async path => {
-      try { return await (await loadFileHandlers()).fileHandlers(path) }
+    programs: async (path, name) => {
+      try {
+        const handlers = await loadFileHandlers()
+        return await (path ? handlers.fileHandlers(path) : handlers.handlersForDownload(name))
+      }
       catch (error) { createLogger('files').warn({ error }, 'Cannot list file handlers'); return [] }
     },
     withFile: async ({ ref, actor }, name, sha, run) => {

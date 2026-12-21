@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { extname, isAbsolute, join } from 'node:path';
 import { windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { execFileCommand, execFileOutput } from './utils';
@@ -22,6 +22,20 @@ interface FileHandler {
 const MAX_HANDLERS = 8;
 const FRESH_MS = 5 * 60 * 1_000;
 const cache = new Map<string, { at: number; handlers: Promise<FileHandler[]> }>();
+
+// LaunchServices and GIO need a real directory entry. Ask with the suffix alone, without fetching any user bytes.
+// Keep this lookup outside the real-path cache: opening a program still checks the actual file with the OS.
+export async function handlersForDownload(name: string): Promise<FileHandler[]> {
+  const ext = extname(name);
+  if (!ext) return [];
+  const dir = await mkdtemp(join(tmpdir(), 'gugu-file-type-'));
+  const sample = join(dir, 'sample' + ext);
+  try {
+    await writeFile(sample, '', { flag: 'wx', mode: 0o600 });
+    try { return dedupe(await readHandlers(sample, process.platform)).slice(0, MAX_HANDLERS); }
+    finally { await unlink(sample); }
+  } finally { await rmdir(dir); }
+}
 
 export function fileHandlers(path: string, platform: NodeJS.Platform = process.platform): Promise<FileHandler[]> {
   if (!isAbsolute(path)) return Promise.reject(new Error('A file is named by its absolute path'));

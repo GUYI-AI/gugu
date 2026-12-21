@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { replica, useReplica, valueOf } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { fileRefKey } from '@gugu/core/shared/fileResolver'
@@ -6,11 +6,16 @@ import type { FileOption, FilePick } from '../../../shared/chat-file-actions'
 import { AppWindow, Copy, FolderOpen } from '@/lib/icons'
 import { desktopFileOptions } from '@/lib/fileAccess'
 import { messageForUser } from '@/lib/userFacingError'
-import { rendererLogger } from '@/lib/log'
 import { useToast } from '../toastContext'
 import { MenuItem, MenuSeparator, MenuSubmenu } from '../ui/Menu'
 
-const log = rendererLogger('chat/file-menu')
+const fileMenu = replica({
+  name: 'desktopChatFileActions',
+  scope: 'account',
+  read: async (_account: string, source: AttachmentSource): Promise<FileOption[]> => desktopFileOptions(source)?.() ?? [],
+  keep: 0,
+  fresh: 0,
+})
 
 /** Lives inside an open menu. The preview and the message use the same actions, including file links. */
 export function DesktopFileMenu({ source, close }: { source?: AttachmentSource; close?: () => void }) {
@@ -23,17 +28,9 @@ export function DesktopFileMenu({ source, close }: { source?: AttachmentSource; 
 function FileRows({ source, close }: { source: AttachmentSource; close?: () => void }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
-  const [request] = useState(() => desktopFileOptions(source))
-  const [rows, setRows] = useState<FileOption[]>([])
-  useEffect(() => {
-    if (!request) return
-    let active = true
-    void request().then(items => { if (active) setRows(items) }, (error: unknown) => {
-      if (active) log.warn({ error }, 'File actions unavailable')
-    })
-    return () => { active = false }
-  }, [request])
-  if (!request || !rows.length) return null
+  const rows = valueOf(useReplica(fileMenu, [source]))
+  const request = desktopFileOptions(source)
+  if (!request || !rows?.length) return null
   const run = (pick: FilePick) => {
     close?.()
     void request(pick).catch((error: unknown) => toast(messageForUser(error, {

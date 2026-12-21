@@ -8,7 +8,7 @@ import { canWriteImageToClipboard, writeImageBlobToClipboard } from '@/lib/image
 import { sentFileCopy } from '@/lib/sentFileCopies'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useToast } from '../toastContext'
-import type { MessageMenuAbout } from './messageActionItems'
+import type { MessageActionTarget, MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
 import { downloadBlob } from '@/lib/files/download'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
@@ -79,14 +79,17 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
 export function messageFileActions(file: MenuFile | null, { hasWords, mobile, failed, close, copy }: {
   hasWords: boolean; mobile: boolean;
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
-}) {
+}): Pick<MessageActionTarget, 'about' | 'fileSource' | 'onDownload'> & {
+  copyAttachment?: () => void
+  stickerSource?: MessageStickerSource
+} {
   if (!file) return {}
   const { read, download } = file
   const image = isRenderableImage(file.fileName, file.mimeType)
   // On phones, only an image with no words needs the extra message actions.
   const about: MessageMenuAbout = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? 'message' : 'file'
   return {
-    about, ...(file.source && read && !mobile ? { fileSource: file.source } : {}),
+    about, fileSource: read && !mobile ? file.source : undefined,
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
     onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,
