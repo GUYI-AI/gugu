@@ -2,7 +2,7 @@ import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { metadataSeparator } from '@/i18n/format'
 import { ChevronLeft, ExternalLink, X, MoreHorizontal, MessageSquare, Reply, SquareArrowRight } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
-import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentFileRef, formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
@@ -125,10 +125,11 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       </span>} actions={annotationAction} mode={onEdit || isTextKind(kind) ? 'preview' : undefined} canEdit={!!onEdit} onModeChange={(next) => { if (next === 'source') onEdit?.() }} menu={<DropdownMenu>
         <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DesktopFileMenu source={props.fileSource} />
-          {actions.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
-          {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
-          {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
+          <DesktopFileMenu source={props.fileSource}>
+            {actions.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
+            {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
+            {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
+          </DesktopFileMenu>
         </DropdownMenuContent>
       </DropdownMenu>} /> : null)()
   function renderMobileHeader() {
@@ -156,8 +157,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
           {connection ? <span className="flex min-w-0 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
         </span>
       </div>
-      {props.fileSource && globalThis.window?.electronAPI && <DropdownMenu>
-        <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} />}><MoreHorizontal /></DropdownMenuTrigger>
+      {props.fileSource && attachmentFileRef(props.fileSource) && globalThis.window?.electronAPI && <DropdownMenu>
+        <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal /></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DesktopFileMenu source={props.fileSource} /></DropdownMenuContent>
       </DropdownMenu>}
       {annotationAction}

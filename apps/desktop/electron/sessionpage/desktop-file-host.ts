@@ -93,7 +93,7 @@ export function installDesktopFileHost({
       const opened = await desktopFiles.openWith(ref, actor, name, null, undefined, undefined, run, sha)
       if ('status' in opened) throw new Error(hostCopy().fileActions.unavailable)
     },
-    reveal: path => shell.showItemInFolder(path),
+    reveal: async path => (await loadFileHandlers()).revealFile(path),
     copy: path => clipboard.writeText(path),
     open: async (path, handler) => (await loadFileHandlers()).openFileWith({ path, handler }),
   })

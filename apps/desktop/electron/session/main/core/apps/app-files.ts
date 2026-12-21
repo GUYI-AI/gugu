@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { revealFile } from '../app/file-handlers';
+import { BrowserWindow, dialog, type WebContents } from 'electron';
 import { resolveGuguHome, userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
@@ -736,7 +737,7 @@ export async function writeAppFileChunk(page: DesktopFilePage, args: Record<stri
 export async function revealAppFile(page: DesktopFilePage, args: { ref?: unknown }): Promise<void> {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
-  shell.showItemInFolder(await localPathOf(page, ref, 'revealing'));
+  await revealFile(await localPathOf(page, ref, 'revealing'));
 }
 
 /** Where a working copy's file or folder is on this computer, for what hands it to another program; it passes what reading it does. */

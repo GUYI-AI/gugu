@@ -39,6 +39,8 @@ vi.mock('node:child_process', () => ({
   exec: mocks.exec,
 }));
 
+vi.mock('./file-handlers', () => ({ revealFile: mocks.showItemInFolder }));
+
 vi.mock('electron', () => ({
   app: {
     getAppPath: vi.fn(() => ''),
@@ -56,7 +58,6 @@ vi.mock('electron', () => ({
   shell: {
     openExternal: mocks.openExternal,
     openPath: mocks.openPath,
-    showItemInFolder: mocks.showItemInFolder,
   },
 }));
 
@@ -331,7 +332,7 @@ describe('AppService.showItemInFolder', () => {
     vi.clearAllMocks();
   });
 
-  it('reveals the resolved path with Electron shell.showItemInFolder', async () => {
+  it('passes the resolved path to the system file manager', async () => {
     await appService.showItemInFolder(testHome);
 
     expect(mocks.showItemInFolder).toHaveBeenCalledWith(testHome);

@@ -9,8 +9,8 @@ type Options = {
   local(sha: string): Promise<string | null>
   programs(path: string | null, name: string): Promise<{ id: string; label: string }[]>
   withFile(context: FileContext, name: string, sha: string, run: (path: string) => Promise<void>): Promise<void>
-  reveal(path: string): void
-  copy(path: string): void
+  reveal(path: string): Promise<void>
+  copy(path: string): Promise<void>
   open(path: string, handler: string): Promise<void>
 }
 
@@ -29,11 +29,11 @@ export function chatFileActions(options: Options): ChatFileActions {
     if (pick) {
       if (pick.action === 'copy') {
         if (!path) throw new Error(words.changed)
-        options.copy(path)
+        await options.copy(path)
       } else if (pick.action === 'open' || pick.action === 'reveal') {
         await options.withFile(context, name, sha, async file => {
           if (pick.action === 'open') await options.open(file, pick.handler)
-          else options.reveal(file)
+          else await options.reveal(file)
         })
       } else throw new Error(words.unavailable)
       return []

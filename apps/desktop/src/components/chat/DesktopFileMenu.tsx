@@ -1,4 +1,5 @@
-import { replica, useReplica, valueOf } from '@/lib/replica'
+import type { ReactNode } from 'react'
+import { replica, useReplica } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { fileRefKey } from '@gugu/core/shared/fileResolver'
@@ -7,30 +8,43 @@ import { AppWindow, Copy, FolderOpen } from '@/lib/icons'
 import { desktopFileOptions } from '@/lib/fileAccess'
 import { messageForUser } from '@/lib/userFacingError'
 import { useToast } from '../toastContext'
+import { Unknown } from '../ui/Unknown'
 import { MenuItem, MenuSeparator, MenuSubmenu } from '../ui/Menu'
 
 const fileMenu = replica({
   name: 'desktopChatFileActions',
   scope: 'account',
+  networkMode: 'always',
   read: async (_account: string, source: AttachmentSource): Promise<FileOption[]> => desktopFileOptions(source)?.() ?? [],
   keep: 0,
   fresh: 0,
 })
 
+type MenuOptions = { close?: () => void; children?: ReactNode }
+
 /** Lives inside an open menu. The preview and the message use the same actions, including file links. */
-export function DesktopFileMenu({ source, close }: { source?: AttachmentSource; close?: () => void }) {
+export function DesktopFileMenu({ source, ...props }: MenuOptions & { source?: AttachmentSource }) {
   const ref = source && attachmentFileRef(source)
-  if (!source || !ref || !globalThis.window?.electronAPI) return null
+  if (!source || !ref || !globalThis.window?.electronAPI) return props.children ?? null
   const as = source.kind === 'message' ? source.as : undefined
-  return <FileRows key={JSON.stringify([fileRefKey(ref), as])} source={source} close={close} />
+  return <FileRows key={JSON.stringify([fileRefKey(ref), as])} source={source} {...props} />
 }
 
-function FileRows({ source, close }: { source: AttachmentSource; close?: () => void }) {
+function FileRows({ source, close, children }: MenuOptions & { source: AttachmentSource }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
-  const rows = valueOf(useReplica(fileMenu, [source]))
+  const reading = useReplica(fileMenu, [source])
   const request = desktopFileOptions(source)
-  if (!request || !rows?.length) return null
+  if (!request) return children ?? null
+  // Publish the menu in one pass. Inserting file rows above a live Reply can change the target under the pointer.
+  if (reading.state === 'unknown') return <>
+    <MenuItem disabled><Unknown className="w-32" /></MenuItem>
+    <MenuItem disabled><Unknown /></MenuItem>
+  </>
+  if (reading.error || !reading.value.length) return <>
+    <MenuItem disabled>{t('linkPill.fileUnavailable')}</MenuItem>
+    {children}
+  </>
   const run = (pick: FilePick) => {
     close?.()
     void request(pick).catch((error: unknown) => toast(messageForUser(error, {
@@ -38,13 +52,14 @@ function FileRows({ source, close }: { source: AttachmentSource; close?: () => v
     }), 'error'))
   }
   return <>
-    {rows.map(row => 'choices' in row
+    {reading.value.map(row => 'choices' in row
       ? <MenuSubmenu key="open" label={row.label} icon={<AppWindow size={15} />} data-testid="file-open-with">
           {row.choices.map(({ label, pick }, index) => <MenuItem key={index} onClick={() => run(pick)}>{label}</MenuItem>)}
         </MenuSubmenu>
       : <MenuItem key={row.pick.action} data-testid={'file-' + row.pick.action}
           icon={row.pick.action === 'copy' ? <Copy size={15} /> : <FolderOpen size={15} />}
           onClick={() => run(row.pick)}>{row.label}</MenuItem>)}
-    <MenuSeparator />
+    {children && <MenuSeparator />}
+    {children}
   </>
 }

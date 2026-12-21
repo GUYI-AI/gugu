@@ -73,12 +73,12 @@ const HOST_CATALOG = {
       copy: '复制', cite: '引用', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
-    /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
     fileActions: {
       finder: '在访达中显示', explorer: '在文件资源管理器中显示', manager: '在文件管理器中显示',
       download: '下载后{action}', open: '打开方式', path: '复制本机路径',
       unavailable: '暂时无法读取这份文件', changed: '文件已变化，请重新打开菜单',
     },
+    /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
     resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
       closeToTray: {
@@ -131,6 +131,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -321,6 +322,7 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      finderFailed: 'Could not reveal the file. Check that Finder can open.',
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',

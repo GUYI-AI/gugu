@@ -51,9 +51,10 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
         {showReactions && <DeferredEmojiQuickPicker menu disabled={isRetracted} onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />}
         {!expanded && <>
           {showReactions && <MenuSeparator />}
-          {!isRetracted && actions.fileSource && <DesktopFileMenu source={actions.fileSource} close={onClose} />}
-          {top.map(row)}
-          {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
+          <DesktopFileMenu source={isRetracted ? undefined : actions.fileSource} close={onClose}>
+            {top.map(row)}
+            {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
+          </DesktopFileMenu>
         </>}
       </div>
   )
