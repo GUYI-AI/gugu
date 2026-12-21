@@ -43,7 +43,7 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   }
   return (
     <section data-testid={testId} className={cn('flex min-h-0 min-w-0 flex-1 flex-col', phone && 'gg-aw-thread-host gg-aw-create-host')}>
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-4">
+      <div className={cn('flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-4', phone && 'gg-aw-create-room')}>
         <div className="my-auto flex flex-col items-center gap-2 text-center" data-testid={phone ? 'agent-watch-create-hero' : undefined}>
           <Illustration name="new-task" className="w-[112px]" />
           {title && <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>}

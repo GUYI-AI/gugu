@@ -496,9 +496,10 @@
 .gg-aw-model-choices .gg-aw-choice-desc { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-aw-model-search { position: sticky; top: 0; z-index: 1; padding: 8px; background: var(--muted); }
 
-/* Use the shell's actual available height: a phone keyboard can shrink it without resizing the layout viewport. */
-.gg-aw .gg-aw-thread-host.gg-aw-create-host { container: phone-new-agent / size; }
-@container phone-new-agent (max-height: 480px) {
+/* The hero's own room above the dock: the keyboard and the tray that takes its place leave it the same height, so they
+   show the same hero. The whole hero (pigeon, hint, two rows of starters) is about 275px; in less, only the hint. */
+.gg-aw .gg-aw-create-host .gg-aw-create-room { container: phone-new-agent / size; }
+@container phone-new-agent (max-height: 280px) {
   .gg-aw .gg-aw-create-host .gg-illustration,
   .gg-aw .gg-aw-create-host [data-slot='composer-empty-starters'] { display: none; }
 }
