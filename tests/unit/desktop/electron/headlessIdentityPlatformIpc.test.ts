@@ -29,6 +29,10 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host
 }))
 vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ createLocalDeviceIdResolver: () => async () => null }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({}))
+vi.mock('../../../../apps/desktop/electron/session/main/core/dependencies/dependency-managers', () => ({
+  installedOfferedAgents: () => null,
+  offeredAgentsInventoried: new Promise(() => {}),
+}))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({}))
 vi.mock('../../../../apps/desktop/electron/session/main/embedded-boot', () => ({ setSessionNamer: () => {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks', () => ({

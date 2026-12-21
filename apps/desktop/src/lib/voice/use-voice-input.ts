@@ -8,16 +8,19 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
-import { wholeTranscriber } from './whole-transcription'
+import { segmentTranscriber } from './segment-transcription'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
-import { explicitLanguage, transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
+import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
 import { getLocaleSnapshot, i18n } from '@/i18n'
 import { openCreditSettings } from '@/lib/billing/settingsDestination'
+import { rendererLogger } from '@/lib/log'
+
+const log = rendererLogger('voice/input')
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run {
@@ -54,7 +57,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (run) {
       run.abort.abort(); run.client?.dispose(); run.access.dispose()
       if (restore) run.draft.restore()
-      else run.draft.partial('')
+      else run.draft.partial([])
     }
     setState(IDLE); setBusy(false); setLevels([])
   }, [])
@@ -85,8 +88,16 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.failed = true
       cancel(false)
     }
-    // The service has no voice route here: retrying cannot help, so say only that.
-    if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
+    // The voice service itself has no upstream credit: a retry now cannot help. The code goes to the log, not the
+    // notice; the draft is kept above.
+    if (reason === 'insufficient_quota' || reason === 'credit_balance_exhausted') {
+      log.warn({ reason }, 'voice service refused: upstream has no credit')
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.serviceUnavailable'),
+        description: () => translate('voice.serviceUnavailableDescription') })
+      return
+    }
+    // The service offers no transcription here: retrying cannot help, so say only that.
+    if (reason === 'model_unavailable' || reason === 'not_offered') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
     if (kind === 'device-free-credits-full') {
       notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
         description: () => i18n.t('usage.na.deviceFull', { ns: 'settings' }),
@@ -151,16 +162,15 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const locale = getLocaleSnapshot().resolvedLocale
       const convert = await transcriptConverter(transcriptScript(choice, locale))
       if (current.current !== run) return
+      const language = transcriptionLanguage(choice, locale)
       const client = new RealtimeTranscription({
-        connect: () => run.access.connect(), language: transcriptionLanguage(choice, locale),
-        recover: wholeTranscriber(run.userId, explicitLanguage(choice)),
+        connect: () => run.access.connect(), language, files: segmentTranscriber(run.userId, language),
         autoStop: () => { if (current.current === run) void finish() },
-        append: text => flushSync(() => draft.append(convert(text))),
-        partial: text => {
-          if (run.editable) return
-          draft.partial(convert(text))
+        append: segments => flushSync(() => draft.append(segments.map(convert))),
+        partial: segments => {
+          draft.partial(segments.map(convert))
           // A short utterance may get its first word after Stop.
-          if (run.stopped && text && draft.retain?.()) {
+          if (run.stopped && segments.some(Boolean) && draft.retain?.()) {
             run.editable = true
             setBusy(false)
           }
