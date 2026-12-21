@@ -71,8 +71,14 @@ async function transcribe(item: Case) {
   const access = createGatewayVoiceAccess(async () => chooseVoiceModel(await fetchVoiceModels(), args.model ?? null))
   let draft = ''
   const failures: string[] = []
+  // The client reports a refused connection only as `incomplete`, and not at all for a clip without speech.
+  let refused = ''
   const client = new RealtimeTranscription({
-    connect: () => access.connect(), language: language(item.language, item.locale),
+    connect: async () => {
+      try { const connection = await access.connect(); refused = ''; return connection }
+      catch (error) { refused = (error as { reason?: string }).reason ?? String(error); throw error }
+    },
+    language: language(item.language, item.locale),
     files: segmentTranscriber(getRendererSession()?.user.id, language(item.language, item.locale)),
     append: segments => { draft += segments.map(convert).join('') }, partial: () => {}, changed: () => {},
     failure: (kind, reason) => failures.push(reason ? `${kind}:${reason}` : kind),
@@ -90,7 +96,7 @@ async function transcribe(item: Case) {
     }
     await client.finish()
   } finally { client.dispose(); access.dispose() }
-  return { draft, failures, sent: [...sent] }
+  return { draft, failures: refused ? [...failures, `connect:${refused}`] : failures, sent: [...sent] }
 }
 
 function judge(item: Case, draft: string, prompts: string[]) {
@@ -110,6 +116,10 @@ function judge(item: Case, draft: string, prompts: string[]) {
 }
 
 async function main() {
+  // The renderer's network. This process has no `document`, so the client's first cloud call throws unless one is
+  // installed. The client loads this module with import(); a static import here would be a second copy of it.
+  const { installEgress, runtimeEgress } = await import('../../packages/core/src/shared/egress')
+  installEgress(runtimeEgress())
   let failed = 0
   for (const item of cases.filter(item => !args.only || item.name === args.only)) {
     const { draft, failures, sent } = await transcribe(item)
