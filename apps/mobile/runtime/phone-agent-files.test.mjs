@@ -420,12 +420,16 @@ test('several files at once go up side by side (at most four), each placed once;
       paths.push(file.file_path)
     }
     const endpoint = await fx.cloud.attachmentEndpoint()
-    let inFlight = 0, maxInFlight = 0
+    // Each upload is held until four are up at once, not for a while: on a busy machine the first ones finished
+    // before the fourth started (gugu-dev#2940). Fewer than four side by side never get there: the run hangs.
+    let inFlight = 0, maxInFlight = 0, fourUp
+    const four = new Promise(resolve => { fourUp = resolve })
     fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => {
       if (!String(url).includes('/put')) return endpoint.fetch(url, options)
       inFlight++
       maxInFlight = Math.max(maxInFlight, inFlight)
-      await new Promise(resolve => setTimeout(resolve, 30))
+      if (inFlight === 4) fourUp()
+      await four
       inFlight--
       return endpoint.fetch(url, options)
     } })
