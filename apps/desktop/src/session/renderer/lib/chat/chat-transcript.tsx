@@ -51,6 +51,7 @@ import { guguReasonOf } from '@gugu/session-core/session-record/contract';
 import { useTranslation } from 'react-i18next';
 import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { quoteLineText } from '@/components/chat/quoteLineText';
+import { useQuotedMessages } from './use-quoted-messages';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -140,12 +141,16 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const { t } = useTranslation('messaging');
   const tRef = useRef(t);
   tRef.current = t;
-  const quoteText = useCallback<NonNullable<ChatCommands['quoteLineText']>>(content => quoteLineText(tRef.current, { id: '', content }).text, []);
+  const quoteText = useCallback<NonNullable<ChatCommands['quoteLineText']>>((content, quoted) =>
+    quoteLineText(tRef.current, { id: quoted.messageId ?? '', content, gone: quoted.gone, unloaded: quoted.unloaded }).text, []);
   const [quoteLines, setQuoteLines] = useState<TranscriptQuoteLine[]>([]);
+  // A quoted message the transcript does not hold is read while its line shows (useQuotedMessages).
+  const quotedShown = useQuotedMessages(useCallback(() => propsRef.current.state, []));
   const onQuoteLineMount = useCallback<NonNullable<ChatCommands['onQuoteLineMount']>>(target => {
     setQuoteLines(current => [...current, target]);
-    return () => setQuoteLines(current => current.filter(entry => entry !== target));
-  }, []);
+    const unread = target.messageId ? quotedShown(target.messageId) : undefined;
+    return () => { unread?.(); setQuoteLines(current => current.filter(entry => entry !== target)); };
+  }, [quotedShown]);
 
   const [inputFailures, setInputFailures] = useState<TranscriptInputFailure[]>([]);
   const onInputSendFailureMount = useCallback<NonNullable<ChatCommands['onInputSendFailureMount']>>(target => {

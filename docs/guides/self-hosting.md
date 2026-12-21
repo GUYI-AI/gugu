@@ -8,7 +8,8 @@ Store accounts, messages and attachments in your own Supabase project, run the c
 
 - Git, the Node version in [`.node-version`](../../.node-version), and the pnpm version in [`package.json`](../../package.json).
 - On macOS, Xcode command line tools to compile native modules.
-- A new, dedicated Supabase project under your own account, and an SMTP service for sign-in codes.
+- On Linux, install `make`, `g++`, Python 3 and `curl`. Leave memory available for type checking. One build ran out of memory in a 7 GB container. Actual requirements depend on the checkout and concurrent jobs.
+- A dedicated Supabase Cloud project or a [Linux server with Docker](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md). Use SMTP for sign-in codes outside local testing.
 - An installed and authenticated Agent CLI, such as Claude Code or Codex, or your own model API configuration.
 
 ## Install the community backend
@@ -20,7 +21,7 @@ git clone --branch dev https://github.com/GUYI-AI/gugu.git
 git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
 ```
 
-Follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
+For Docker, run the [Linux installer](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md) with `--client-dir ../gugu`, then continue with client setup. For Cloud, follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
 
 ```sh
 cd gugu-supabase
@@ -79,6 +80,28 @@ GUGU_SITE_ORIGIN=
 A build with no site shows no terms or privacy line, no release notes and no Google sign-in (email codes work as before). Share and QR links use the App's own link form (`gugu://open/j/?<code>`): the in-app scanner and a paste read them, and a phone with the App opens them. No invite code goes to a website.
 
 If you host a site, set `GUGU_SITE_ORIGIN=https://your.site` (an https origin, no path). It must serve `/j/` for share links and `/zh/terms.html`, `/zh/privacy.html` and `/en/privacy.html`. Google sign-in additionally needs both of these: the handoff page at `/zh/auth/callback/`, which passes the code to the App (see the official site's page for its behavior), and Google enabled in your Supabase project with that URL allowed as a redirect. The login page decides this from the build, not from a request to your backend, so it shows on the first frame (#5209).
+
+## Optional remote-tunnel relay
+
+Without a relay, a machine added through Remote tunnel can chat. For remote terminals, browsers and forwarded ports, operate an `frps` server for your backend. Export `GUGU_RELAY_URL` in the build environment before building the desktop client and the server it installs. Rebuild both when changing the relay.
+
+- Use `frp+wss://<token>@<host>` behind a WebSocket reverse proxy on port 443. You can specify a different port.
+- For a private test, `frp://<token>@<host>:<port>` uses the frps TCP port.
+
+The relay token ships in the builds. Use a dedicated value and keep it out of version control. Never supply an administrative credential. See [the example environment](../../.envs/example.env).
+
+## Android debug build
+
+Use JDK 21 and Android SDK Platform 36. Set `JAVA_HOME` and `ANDROID_HOME`. The [mobile runtime](../../apps/mobile/runtime/README.md) also needs ICU tools (`icupkg`, `derb`, `genrb`, `uconv`) and LLVM tools (`clang`, `ld.lld`, `llvm-readelf`, `llvm-objcopy`) on `PATH`.
+
+Use HTTPS for a remote backend. For a local emulator test with `http://127.0.0.1:18000` configured in `.envs/local.env`, forward that port to the development computer and build from the repository root. Replace `<serial>` with your emulator's serial and match the port to your installation.
+
+```sh
+adb -s "<serial>" reverse tcp:18000 tcp:18000
+GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android:build
+```
+
+The opt-in only applies to local debug builds and the loopback hosts `localhost`, `127.0.0.1`, `[::1]` and the [Android emulator's host alias](https://developer.android.com/studio/run/emulator-networking-address) `10.0.2.2`. Release and published builds require HTTPS. Install the resulting `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` on your test emulator.
 
 ## Files and optional services
 
