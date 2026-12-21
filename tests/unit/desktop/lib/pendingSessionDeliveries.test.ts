@@ -6,7 +6,7 @@ import { projectSessionPendingInput } from '@/lib/pendingSessionInput'
 import { setLocalePreference } from '@/i18n'
 import type { SessionInput } from '@/lib/sessionInput'
 import { activeTurnWithInputs, withHeldDeliveries, withPageRows, type HeldDeliveryCache } from '@session-chat/state/pending-prompt'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
+import { lifeInserts, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 
 const envelope = (id: string, content = 'hello') => renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender', messageId: `msg:${id}`, at: '2026-11-02 04:00 UTC-8', content })
@@ -77,10 +77,19 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     expect(activeTurnWithInputs(null, null, unknown)?.items.map(item => item.id)).toEqual(['a'])
     const own: TranscriptTurn = { id: 'echo', seq: 1, initiator: 'agent', items: [{ kind: 'message', id: 'a', seq: 0, role: 'user', text: envelope('a') }] }
     expect(activeTurnWithInputs(null, null, withPageRows({ committed: [own], active: null }, unknown).waiting, [own])).toBeNull()
-    const failed = hostRowPrompts({ ...view([row('b', 2)]), hold: 'start-failed', kind: 'failed' }, [])
-    expect(failed[0]?.delivery).toMatchObject({ state: 'failed', retryable: true })
+    // A failed start is the session's failure, said once by the session: what it holds waits for the retry there, not on its way.
+    const held = hostRowPrompts({ ...view([row('b', 2)]), hold: 'start-failed', kind: 'failed' }, [])
+    expect(held[0]?.delivery).toEqual({ state: 'awaiting-choice' })
     const stillUnknown = hostRowPrompts({ ...view([row('a', 1, 'unknown')]), hold: 'start-failed', kind: 'failed' }, [])
     expect(stillUnknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
+  })
+
+  it('gives both views the same delivery state for mixed inputs on a failed start', () => {
+    const life = { ...view([row('a', 1), row('b', 2, 'dispatching'),
+      { ...row('c', 3, 'failed'), failure: 'rejected' }, row('d', 4, 'unknown')]), hold: 'start-failed' as const }
+    const host = lifeInserts(life).map(item => item.delivery?.state)
+    expect(host).toEqual(['awaiting-choice', 'awaiting-choice', 'failed', 'unknown'])
+    expect(hostRowPrompts(life, []).map(item => item.delivery?.state)).toEqual(host)
   })
 
   it('says in words why a withheld permission command was not sent', () => {
@@ -93,9 +102,9 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     const own = { ...row('first', 1), kind: 'ordinary' as const, text: 'my first words' }
     const held = { ...view([own, { ...row('b', 2), waits: true }, row('done', 3, 'accepted')]), hold: 'start-failed' as const, kind: 'failed' as const, awaitsPerson: true as const }
     expect(hostRowPrompts(held, []).map(input => [input.id, input.delivery?.state])).toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice']])
-    // Any other failed start is still a failure: every queued row with it, the waiting one too (drawn once, not in the queue).
+    // Any other failed start is said once, by the session: every queued row waits for its retry, the waiting one too.
     expect(hostRowPrompts({ ...held, awaitsPerson: undefined }, []).map(input => [input.id, input.delivery?.state]))
-      .toEqual([['first', 'failed'], ['b', 'failed']])
+      .toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice']])
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable; a row let go is drawn no more', () => {

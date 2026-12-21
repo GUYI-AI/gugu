@@ -17,10 +17,9 @@ export function teamCreditReason(value: unknown): TeamCreditStopReason | null {
   return error.code === 'credits_exhausted' ? teamCreditStopReason(error.reason_code) : null;
 }
 
-/** Only the gateway's own refusal is evidence that credits interrupted this turn. */
+/** Only the gateway's own refusal is evidence that credits interrupted this turn: it picks the Top up action, never the words. */
 export function isCreditExhaustion(outcome: import('../acp/models/turns/turn').TranscriptTurnOutcome): boolean {
-  if (outcome.kind !== 'error' || outcome.signInRequired) return false;
-  if (teamCreditReason(outcome.detail)) return true;
+  if (outcome.kind !== 'error' || outcome.signInRequired || teamCreditReason(outcome.detail)) return false;
   const text = outcome.said ?? '';
   if (/^咕咕积分用完了[。！]/.test(text)) return true;
   const detail = outcome.detail ?? '';

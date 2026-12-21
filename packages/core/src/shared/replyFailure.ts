@@ -2,37 +2,14 @@ import { agentFailureIsQuota, type AgentFailureReason } from './agentQuotaReason
 import { isPendingDelivery, turnFailureReason } from './ui/systemNotice'
 import { sliceWholeCharacters } from './unicodeSlice'
 
-/** The model-service failures the Agent says in its approved words; any other failure row says what is stored in it. */
-export const REPLY_FAILURE_REASONS = ['fiveHourQuota', 'weeklyQuota', 'monthlyQuota', 'creditsQuota', 'quota', 'rateLimited', 'modelUnavailable', 'authentication', 'network', 'timeout'] as const
-
-export function isReplyFailure(reason: AgentFailureReason | null): boolean {
-  return REPLY_FAILURE_REASONS.some(candidate => candidate === reason)
-}
-
 /** A failure row is the Agent's own message in the chat; a row still waiting for delivery is not drawn there. */
 export function replyFailureReason(message: Parameters<typeof turnFailureReason>[0] & { retracted_at?: string | null }) {
   return message.retracted_at || isPendingDelivery(message) ? null : turnFailureReason(message)
 }
 
-/** `cause` keys the reply's sentence; `quota` = it names a limit (and its reset time, when the provider gave one). */
-export function replyFailureCopy(reason: AgentFailureReason) {
-  const quota = agentFailureIsQuota(reason)
-  const session = quota || reason === 'modelUnavailable' || reason === 'authentication'
-  return { cause: reason, quota, session }
-}
-
-// Keep the existing notice marker and its database matching intact. The readable body carries only the UTC instant.
-const RESET_LINE = '\nQuota resets at '
-
-export function replyFailureResetLine(at: number): string {
-  return RESET_LINE + new Date(at).toISOString()
-}
-
-export function replyFailureResetAt(content: string | null): number | undefined {
-  const value = content?.split(RESET_LINE)[1]
-  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return undefined
-  const at = Date.parse(value)
-  return Number.isFinite(at) ? at : undefined
+/** Fixed on the agent's own side (its model, account or sign-in): its owner's way on is its session. */
+export function agentFailureNeedsSession(reason: AgentFailureReason | null): boolean {
+  return agentFailureIsQuota(reason) || reason === 'modelUnavailable' || reason === 'authentication'
 }
 
 const ERROR_MAX = 2000

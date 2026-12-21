@@ -76,62 +76,7 @@ export default {
     },
     "turnFailure": {
       "reply": {
-        "fiveHourQuota": {
-          "lead": "我的模型账号",
-          "cause": "五小时额度用完",
-          "tail": "了，"
-        },
-        "weeklyQuota": {
-          "lead": "我的模型账号",
-          "cause": "周限额度用完",
-          "tail": "了，"
-        },
-        "monthlyQuota": {
-          "lead": "我的模型账号",
-          "cause": "月限额度用完",
-          "tail": "了，"
-        },
-        "creditsQuota": {
-          "lead": "我的",
-          "cause": "咕咕积分用完",
-          "tail": "了，"
-        },
-        "quota": {
-          "lead": "我的模型账号",
-          "cause": "额度用完",
-          "tail": "了，"
-        },
-        "rateLimited": {
-          "lead": "我的模型账号被",
-          "cause": "限流",
-          "tail": "了，"
-        },
-        "modelUnavailable": {
-          "lead": "我用的",
-          "cause": "模型不可用",
-          "tail": "，"
-        },
-        "network": {
-          "lead": "我和模型服务的",
-          "cause": "连接断开",
-          "tail": "了，"
-        },
-        "timeout": {
-          "lead": "模型",
-          "cause": "响应超时",
-          "tail": "，"
-        },
-        "authentication": {
-          "lead": "我的模型账号",
-          "cause": "没有授权",
-          "tail": "，"
-        },
-        "one": "这条没回上，",
-        "quotaReset": "额度重置时间 {{time}}。",
-        "many": "刚才的消息没回上，",
-        "changeModel": "换个模型再发我一次。",
-        "afterRecovery": "恢复后再发我一次。",
-        "tryAgain": "再发我一次试试。",
+        "failed": "失败",
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
@@ -171,12 +116,7 @@ export default {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
     },
-    "loadFailedBody": "无法加载聊天记录，这并不表示没有消息。请重试。",
-    "loadFailedCopy": "复制",
-    "loadFailedDetails": "查看详情",
-    "loadFailedHideDetails": "收起详情",
     "loadFailedRetry": "重试",
-    "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
     "loadingMessages": "正在读取消息…",
     "management": {
@@ -1050,7 +990,7 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "offscreenFailure": "「{{chatName}}」中的消息未送达，回到该对话可重试或丢弃",
+    "notDelivered": "「{{chatName}}」中的消息未送达",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"

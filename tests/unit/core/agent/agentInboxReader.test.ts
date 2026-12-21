@@ -1518,7 +1518,7 @@ describe('三态判决与失败面', () => {
     ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }, 'fiveHourQuota'],
     ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }, 'quota'],
     ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }, 'quota'],
-  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data, reason) => {
+  ])('keeps the %s quota reason on the persisted chat row and says the error as written', async (_engine, data, reason) => {
     const cloud = seed()
     const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
     const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
@@ -1530,14 +1530,13 @@ describe('三态判决与失败面', () => {
     await admitted.completion!.catch(() => {})
     expect(written).toHaveLength(1)
     expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason })
-    expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
-    expect(written[0]!.content).not.toContain('HTTP 429')
+    expect(written[0]!.content).toBe(message)
   })
 
   it.each([
     ['HTTP 429 Retry-After: 30', 'rateLimited'],
     ['HTTP 429 apiError=usage_limit_reached, resetsAt=1796233800bad', 'quota'],
-  ])('does not publish a reset time without a provider reset instant: %s', async (message, reason) => {
+  ])('keeps the provider text without adding a reset time: %s', async (message, reason) => {
     const written = vi.fn()
     const { deps } = makeDeps(seed(), {
       inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error(message))) }),
@@ -1547,7 +1546,7 @@ describe('三态判决与失败面', () => {
     await admitted.completion!.catch(() => {})
     const row = written.mock.calls[0]?.[0]
     expect(parseSystemNotice(row)).toEqual({ kind: 'turn-failure', reason })
-    expect(row.content).not.toContain('Quota resets at')
+    expect(row.content).toBe(message)
   })
 
   it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('answers a group source\'s human author only when it addressed the agent: $named', async ({ named }) => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deliveryDisclosureMessage, postDeliveryDisclosureRow } from '@gugu/core/local/agent/agentInboxReader'
-import { replyFailureResetLine, turnFailureError } from '@gugu/core/shared/replyFailure'
+import { turnFailureError } from '@gugu/core/shared/replyFailure'
 
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://failure.invalid', getSupabaseAnonKey: () => 'test-anon' }))
 vi.mock('@gugu/core/shared/egress', async original => ({ ...await original<typeof import('@gugu/core/shared/egress')>(),
@@ -10,22 +10,18 @@ afterEach(() => vi.unstubAllGlobals())
 const source = { agentUserId: 'agent', chatId: 'group', key: 'first', reason: 'network' as const }
 
 describe('persisted group failure disclosure', () => {
-  it('an unclassified failure says its raw error, as written; without one, and for a classified reason, the fixed text', () => {
+  it('says the raw error as written, whatever its reason; without one, the no-text line', () => {
     const raw = 'Missing environment variable: ikun\n  at /home/me/.codex/config.toml'
     expect(deliveryDisclosureMessage({ ...source, reason: 'generic', error: raw }).content).toBe(raw)
     expect(deliveryDisclosureMessage({ ...source, reason: 'generic' }).content).toBe('This reply could not be completed. Please try again later.')
-    expect(deliveryDisclosureMessage({ ...source, error: 'ECONNRESET socket hang up' }).content).toBe('The connection to the model service was interrupted; this reply could not be completed.')
+    expect(deliveryDisclosureMessage({ ...source, error: 'ECONNRESET socket hang up' }).content).toBe('ECONNRESET socket hang up')
+    const quota = '{"type":"error","error":{"rateLimitType":"five_hour","resetsAt":"2026-12-17T12:00:00Z"}}'
+    expect(deliveryDisclosureMessage({ ...source, reason: 'fiveHourQuota', error: quota }).content).toBe(quota)
   })
 
   it('a delivery the host refused says the refusal as written', () => {
     const raw = 'session input rejected: prompt queue is full'
     expect(deliveryDisclosureMessage({ ...source, reason: 'deliveryRejected', error: raw }).content).toBe(raw)
-  })
-
-  it('a quota failure says its fixed text with the reset time its error names', () => {
-    const raw = '{"type":"error","error":{"rateLimitType":"five_hour","resetsAt":"2026-12-17T12:00:00Z"}}'
-    expect(deliveryDisclosureMessage({ ...source, reason: 'fiveHourQuota', error: raw }).content)
-      .toBe(`5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.${replyFailureResetLine(Date.parse('2026-12-17T12:00:00Z'))}`)
   })
 
   it('the error gate keeps whole characters at its limit', () => {

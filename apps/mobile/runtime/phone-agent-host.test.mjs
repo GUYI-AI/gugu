@@ -888,11 +888,12 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
   } finally { await fx.close() }
 })
 
-test('a quota failure on a phone is said in the chat too: the fixed text with its reset time, as the desktop says it', async () => {
-  const resetsAt = '2026-12-17T12:00:00Z'
+test('a quota failure on a phone is said in the chat too, in the gateway\'s own words, as the desktop says it', async () => {
+  // The gateway's credit refusal as Pi records it (tests/fixtures/failures/corpus.json gw-400-gugu-credits); its reason picks Top up.
+  const error = '400: {"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","code":"credits_exhausted"}'
   const fx = await fixture(async (command) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
-    return { status: 'failed', text: '', error: `{"type":"error","error":{"rateLimitType":"five_hour","resetsAt":"${resetsAt}"}}` }
+    return { status: 'failed', text: '', error }
   })
   const messageId = randomUUID()
   fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
@@ -902,8 +903,8 @@ test('a quota failure on a phone is said in the chat too: the fixed text with it
     assert.equal(fx.notices.length, 1)
     const [notice] = fx.notices
     assert.equal(notice.content_type, 'system')
-    assert.match(notice.client_message_id, /:fiveHourQuota$/)
-    assert.equal(notice.content, `5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.\nQuota resets at 2026-12-17T12:00:00.000Z`)
+    assert.match(notice.client_message_id, /:creditsQuota$/)
+    assert.equal(notice.content, error)
   } finally { await fx.close() }
 })
 

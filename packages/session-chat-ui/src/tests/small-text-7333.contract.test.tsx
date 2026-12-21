@@ -140,6 +140,23 @@ describe('the transcript\'s small text in the master\'s tiers (#7333 母版补�
     expect(reading.inspected.after, 'the action does not follow the label').toBeGreaterThanOrEqual(0)
   })
 
+  it.each([[296, '\n'], [960, '\n'], [296, '\r\n'], [960, '\r\n']] as const)('keeps the last line of a multiline start failure inside its row at %ipx (%j)', async (width, newline) => {
+    const tail = ['ACP connection closed', 'line3', 'signal=SIGTERM'].join(newline)
+    const text = 'Start failed while waiting for the engine to initialize.' + newline + tail
+    const reading = await renderAndMeasureUnit(sessionConditionUnitDef, {
+      kind: 'session-condition', id: 'start-error', code: 'start-failed', label: text, detail: text,
+      hasVisibleHistory: true, actions: [{ label: 'Retry' }],
+    }, makeContractCtx({ width }), host => {
+      const row = host.querySelector<HTMLElement>('[data-slot="session-condition"]')!
+      const label = host.querySelector<HTMLElement>('[data-slot="session-condition-label"]')!
+      expect(label.textContent?.endsWith(tail)).toBe(true)
+      expect(row.querySelectorAll('button')).toHaveLength(1)
+      return { overflow: label.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom }
+    })
+    expect(reading.inspected.overflow).toBeLessThanOrEqual(0)
+    expect(reading.dom).toBe(reading.computed)
+  })
+
   it('a long provider notice wraps at 12/18 and keeps the original title', async () => {
     const title = '供应商提示:这一段话很长很长,'.repeat(6)
     const reading = await renderAndMeasureUnit(

@@ -9,7 +9,7 @@
  * offsets the breaks landed on; `applySoftWraps` turns those offsets into real
  * newlines for the renderer.
  *
- * Two consumers today — the execute command body and the tool-call payload
+ * Consumers include readable labels, the execute command body and the tool-call payload
  * panel — and they must agree, because a break point measured by one formula
  * and painted under another is exactly the class of 8px height drift documented
  * in execute.css.
@@ -47,10 +47,13 @@ type SoftWrapped = {
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
-function createSourceOffsetResolver(segments: string[]): (cursor: LayoutCursor) => number {
+function createSourceOffsetResolver(source: string, segments: string[]): (cursor: LayoutCursor) => number {
   const segmentStarts = [0];
   for (const segment of segments) {
-    segmentStarts.push(segmentStarts[segmentStarts.length - 1] + segment.length);
+    // Pretext emits one LF segment for CRLF. Paint offsets count the original code units.
+    const start = segmentStarts[segmentStarts.length - 1];
+    const length = segment === '\n' && source.startsWith('\r\n', start) ? 2 : segment.length;
+    segmentStarts.push(start + length);
   }
   const graphemeOffsets = new Map<number, number[]>();
 
@@ -78,16 +81,18 @@ function createSourceOffsetResolver(segments: string[]): (cursor: LayoutCursor) 
  */
 export function measureSoftWrap(text: string, width: number, font: string): SoftWrapped {
   const prepared = prepareWithSegments(text, font, { whiteSpace: 'pre-wrap' });
-  const sourceOffsetAtCursor = createSourceOffsetResolver(prepared.segments);
+  const sourceOffsetAtCursor = createSourceOffsetResolver(text, prepared.segments);
   const wrapCandidates: number[] = [];
   const visualLineCount = walkLineRanges(prepared, Math.max(1, width), (visualLine) => {
     wrapCandidates.push(sourceOffsetAtCursor(visualLine.end));
   });
   // The last range ends at the end of the text; that is not a break.
   wrapCandidates.pop();
+  // pre-wrap also reports the ends of explicit lines. Those breaks are already in the source.
   const softWrapOffsets = wrapCandidates.filter(
     (offset, index, offsets) =>
-      offset > 0 && offset < text.length && offset !== offsets[index - 1],
+      offset > 0 && offset < text.length && offset !== offsets[index - 1]
+      && !/[\r\n]/.test(text[offset - 1]) && !/[\r\n]/.test(text[offset]),
   );
   return { visualLineCount: Math.max(1, visualLineCount), softWrapOffsets };
 }

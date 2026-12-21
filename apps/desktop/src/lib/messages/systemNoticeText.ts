@@ -1,7 +1,6 @@
 import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { i18n } from '@/i18n'
-import { agentFailureText } from '../agentTurnFailure'
 import { displayAgentReferences } from '../mentionMdast'
 import { markdownPlainText, type PreviewLinkName } from '../markdownPlainText'
 import { sendGroupPreview } from '../sendGroupPreview'
@@ -47,8 +46,6 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
   switch (notice?.kind) {
     case 'migration-placeholder':
       return say('group.notice.migrationPlaceholder')
-    case 'turn-failure':
-      return agentFailureText(notice.reason, content)
     case 'agent-flood':
       return content.startsWith('这条话题') ? say('group.notice.agentFloodTopic') : say('group.notice.agentFloodGroup')
     case 'member-joined': {

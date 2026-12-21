@@ -76,62 +76,7 @@ export default {
     },
     "turnFailure": {
       "reply": {
-        "fiveHourQuota": {
-          "lead": "My model account has ",
-          "cause": "hit its 5-hour limit",
-          "tail": ". "
-        },
-        "weeklyQuota": {
-          "lead": "My model account has ",
-          "cause": "hit its weekly limit",
-          "tail": ". "
-        },
-        "monthlyQuota": {
-          "lead": "My model account has ",
-          "cause": "hit its monthly limit",
-          "tail": ". "
-        },
-        "creditsQuota": {
-          "lead": "I have ",
-          "cause": "run out of Gugu credits",
-          "tail": ". "
-        },
-        "quota": {
-          "lead": "My model account has ",
-          "cause": "run out of quota",
-          "tail": ". "
-        },
-        "rateLimited": {
-          "lead": "My model account is ",
-          "cause": "rate limited",
-          "tail": ". "
-        },
-        "modelUnavailable": {
-          "lead": "My ",
-          "cause": "model is unavailable",
-          "tail": ". "
-        },
-        "network": {
-          "lead": "My connection to the model service was ",
-          "cause": "interrupted",
-          "tail": ". "
-        },
-        "timeout": {
-          "lead": "The model ",
-          "cause": "timed out",
-          "tail": ". "
-        },
-        "authentication": {
-          "lead": "My model account is ",
-          "cause": "not authorized",
-          "tail": ". "
-        },
-        "one": "I couldn’t reply to this message. ",
-        "many": "I couldn’t reply to the recent messages. ",
-        "changeModel": "Switch models and send it to me again.",
-        "afterRecovery": "Send it to me again after it recovers.",
-        "tryAgain": "Try sending it to me again.",
-        "quotaReset": "Quota resets at {{time}}.",
+        "failed": "Failed",
         "openSession": "Open session",
         "sessionUnavailable": "This Agent’s session could not be found."
       },
@@ -171,12 +116,7 @@ export default {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
     },
-    "loadFailedBody": "Could not load the chat history. This does not mean the chat is empty. Try again.",
-    "loadFailedCopy": "Copy",
-    "loadFailedDetails": "Details",
-    "loadFailedHideDetails": "Hide details",
     "loadFailedRetry": "Retry",
-    "loadFailedStale": "Could not load the latest messages. Showing messages loaded earlier.",
     "loadFailedTitle": "Could not load this chat",
     "loadingMessages": "Loading messages…",
     "management": {
@@ -1053,7 +993,7 @@ export default {
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",
     "deliveryTimeout": "Delivery timed out after {{seconds}}s because the network stopped responding",
-    "offscreenFailure": "A message in “{{chatName}}” was not delivered. Return to that conversation to retry or discard it.",
+    "notDelivered": "A message in “{{chatName}}” was not delivered",
     "chatById": "Conversation {{id}}",
     "recipientMissing": "The recipient is no longer available. The message was not sent.",
     "sendFailed": "Could not send"

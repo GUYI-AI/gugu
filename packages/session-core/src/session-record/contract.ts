@@ -158,7 +158,7 @@ export type RecordBoundary = { messageId?: string } & (
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
    */
-  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -442,7 +442,7 @@ export type TimelineInsert = {
 
 /**
  * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
- * person chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * person retries or chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
  * is the host's own words; the page says them to the person. An item without it is a message delivered.
  */
 export type InsertDelivery =
