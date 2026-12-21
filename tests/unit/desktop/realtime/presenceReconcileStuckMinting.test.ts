@@ -34,7 +34,7 @@ function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, wa
       deviceKind: 'desktop',
       getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
       heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-      capabilities: async () => ({ terminals: [], runtimes: [] }),
+      capabilities: () => ({ terminals: [], runtimes: [] }),
       machineIdentifier: () => MACHINE_ID,
       env,
       warn: () => undefined,

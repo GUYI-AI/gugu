@@ -228,6 +228,7 @@ export {
   writeDeviceIdCache,
   type DeviceCapabilities,
   type DeviceAgentCommand,
+  type DeviceCapabilityDetection,
   type DeviceCapabilityProbe,
   type DeviceIdCacheWriter,
   type DeviceHeartbeatOptions,

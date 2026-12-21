@@ -46,6 +46,7 @@ interface DesktopReadyDeps {
   focusMainWindow: () => void
   applyDevicePreferences: Parameters<EmdashBridgeModule['onDevicePreferencesChanged']>[0]
   keyboardChanged: Parameters<EmdashBridgeModule['onKeyboardSettingsChanged']>[0]
+  startCapabilityDetection: () => void
   loadMainWindowContents: () => void
   startDeviceRuntimeWhenRendererReady: () => void
   resumeDeclaredUploads: () => void
@@ -64,7 +65,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath, state, mcpHosts,
     recordDeviceSleep, resumeAccountMessaging, reconcileSessionpagePlatformOnResume, remoteFileTempRoot,
     loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger, createWindow, focusMainWindow,
-    applyDevicePreferences, keyboardChanged, loadMainWindowContents, startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads,
+    applyDevicePreferences, keyboardChanged, startCapabilityDetection, loadMainWindowContents, startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads,
     purgeUpdaterCacheOnce, reportInstallerFailuresOnce, updateChecks, trayHost, reapLog, retiredRunsLog, reportSettingsSweepError, server,
   } = deps
 
@@ -128,6 +129,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     emdashBridgeModule.onKeyboardSettingsChanged(keyboardChanged)
     hydrateLoginShellPath()
     ensureWindowsNpmGlobalBinInPath()
+    // PATH is final here, and nothing has registered this computer yet: the first registration already lists what is found.
+    startCapabilityDetection()
     if (SERVER_MODE) {
       // Agents, terminals and tmux inherit a UTF-8 locale on minimal servers.
       // #6264 On minimal hosts a missing UTF-8 locale garbles non-ASCII paths in agent, terminal and tmux children.

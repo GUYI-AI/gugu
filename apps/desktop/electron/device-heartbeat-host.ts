@@ -53,7 +53,7 @@ export function createDeviceHeartbeatHost(deps: DeviceHeartbeatHostDeps) {
     getAuth: deps.getAuth,
     deviceKind: deviceKind(),
     heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-    capabilities: () => deps.localCapabilitiesOnce(),
+    capabilities: deps.localCapabilitiesOnce,
     ...heartbeatRowSources,
     ...deviceLabelOption,
     warn: deps.warn,

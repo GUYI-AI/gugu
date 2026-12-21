@@ -68,6 +68,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
       get: (target, name) => Reflect.has(target, name) ? Reflect.get(target, name) : noop,
     }) : null,
     applyDevicePreferences: () => record('device-preferences'), keyboardChanged: noop,
+    localCapabilitiesOnce: () => record('capability-detection'),
     loginShellEnvSnapshot: noop,
     ensureUtf8Locale: () => { record('server-locale'); return { lang: null } },
     sweepStaleRendezvousSocksNow: async () => 0,
@@ -163,7 +164,7 @@ describe('desktop main ready lifecycle', () => {
       'installHostEgress', 'startPersistedMcpHosts', 'reapDesktopStartupEngines', 'installHostLocaleStore',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
-      'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
+      'ensureWindowsNpmGlobalBinInPath', 'capability-detection', 'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
       'archival-sync', 'native-inbox', 'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
@@ -196,7 +197,7 @@ describe('desktop main ready lifecycle', () => {
   it('runs server locale and runtime without starting desktop windows, updates or tray', async () => {
     const f = setup({ serverMode: true })
     await f.run()
-    expectOrder(f.calls, ['import-bridge', 'hydrateLoginShellPath', 'server-locale', 'startDeviceRuntimeWhenRendererReady',
+    expectOrder(f.calls, ['import-bridge', 'hydrateLoginShellPath', 'capability-detection', 'server-locale', 'startDeviceRuntimeWhenRendererReady',
       'resumeDeclaredUploads', 'sweepDesktopStartupSettings', 'startDesktopServerRuntime'])
     expect(f.calls).not.toContain('create-window:false')
     expect(f.calls).not.toContain('loadMainWindowContents')

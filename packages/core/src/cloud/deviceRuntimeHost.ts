@@ -3,7 +3,6 @@ import { mapWithConcurrency } from '../shared/mapWithConcurrency'
 import { bindBackendProbe, noteBackendAnswer } from './backendReachability'
 import {
   createAgentRuntimeStateReporter,
-  DeviceCapabilityTimeoutError,
   DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS,
   DEVICE_SUPERVISE_INTERVAL_MS,
   DEVICE_HEARTBEAT_INTERVAL_MS,
@@ -118,7 +117,6 @@ export interface DeviceRuntimeHostOptions {
   /** 对账节拍(孤儿恢复闸 / activity 对账闸 / 订阅自检,并取一次命令)。 */
   superviseIntervalMs?: number
   heartbeatIntervalMs?: number
-  capabilityTimeoutMs?: number
   // @@@1676 — 周期性 orphan 恢复间隔(ms);缺省 ORPHAN_RECOVERY_INTERVAL_MS。
   orphanRecoveryIntervalMs?: number
   /** activity 周期对账间隔(@@@activity-reconcile);缺省 ACTIVITY_RECONCILE_INTERVAL_MS。 */
@@ -359,9 +357,6 @@ class DeviceRuntimeLoop {
   private unbindBackendProbe: (() => void) | null = null
   private activeHeartbeat: Promise<void> | null = null
   private activeLeaseRenewal: Promise<void> | null = null
-  // Suppress immediate retry storms after a capability timeout; the next explicit work tick
-  // clears this latch and starts a fresh probe.
-  private heartbeatCapabilityTimedOut = false
   // #4008 —— activity 的发布有自己的节律与单飞,**不挂在 work tick 上**:work tick 会被它要描述的那件事
   // 本身占满(一条 ACP 的 agent.deliver 是被 tick await 的,而它底下等的是整轮 sendPrompt)⇒ 挂在 tick 上
   // 的发布器在整个回合里一次也轮不到,权威于是整轮停在 idle,群聊(纯 presence 驱动)全程显示空闲。
@@ -635,9 +630,9 @@ class DeviceRuntimeLoop {
   }
 
   private heartbeatOptions(userId: string, deviceId: string | undefined): DeviceHeartbeatOptions {
-    const { deviceKind, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+    const { deviceKind, nowIso, capabilities, sessionDigest, deviceActions, label,
       machineIdentifier, deviceIdCacheWriter, operationTimeouts } = this.options
-    return { userId, deviceKind, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+    return { userId, deviceKind, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label,
       machineIdentifier, deviceIdCacheWriter, operationTimeouts }
   }
 
@@ -724,7 +719,6 @@ class DeviceRuntimeLoop {
     if (this.ticking) return this.activeTick!
     // 本轮接替旧的跟进请求;本轮期间新挂的 wake 重试必须保留,不能在取空时一起清掉(#5979)。
     this.clearDrainFollowUp()
-    this.heartbeatCapabilityTimedOut = false
     this.ticking = true
     const generation = this.lifecycleGeneration
     const abortController = new AbortController()
@@ -812,7 +806,7 @@ class DeviceRuntimeLoop {
           await this.writeHeartbeatSingleFlight(client, this.heartbeatOptions(auth.userId, deviceId))
           heartbeatSynced = true
         } catch (error) {
-          if (error instanceof DeviceOperationTimeoutError || error instanceof DeviceCapabilityTimeoutError) throw error
+          if (error instanceof DeviceOperationTimeoutError) throw error
           this.options.warn?.(`[device-runtime] ${(error as Error).message}`)
         }
       }
@@ -1097,8 +1091,7 @@ class DeviceRuntimeLoop {
   }
 
   // @@@independent-lease — 租约(90 s 过期)❌ 不能做 tick 的人质:一条 deliver 被 tick await 着跑几分钟,期间单飞的 tick
-  // 一轮都进不来,租约一过期兄弟实例就会把这台**正在跑**的命令当孤儿收走再跑一遍。也 ❌ 不与设备心跳共用 flight ——
-  // 心跳的能力探测超时会落一个只有新 tick 才能清的闩,而此刻恰恰没有新 tick。续租只是一条 RPC,不依赖能力探测。
+  // 一轮都进不来,租约一过期兄弟实例就会把这台**正在跑**的命令当孤儿收走再跑一遍。也 ❌ 不与设备心跳共用 flight。
   private async renewInstanceLeaseOnce(): Promise<void> {
     if (this.stopped || !this.lastDeviceId) return
     const generation = this.lifecycleGeneration
@@ -1160,9 +1153,7 @@ class DeviceRuntimeLoop {
       // The independent heartbeat is where stale-online would otherwise hide: surface a permanent
       // auth loss here too (once), so the device can't keep heartbeating-then-failing in silence.
       if (this.handleAuthExpired(error)) return
-      if (error instanceof DeviceCapabilityTimeoutError) this.heartbeatCapabilityTimedOut = true
-      // A local capability read that timed out says nothing about the backend; any other failure is a failed reading.
-      else noteBackendAnswer(false)
+      noteBackendAnswer(false)
       this.options.warn?.(`[device-runtime] heartbeat: ${(error as Error).message}`)
     }
   }
@@ -1209,7 +1200,7 @@ class DeviceRuntimeLoop {
   }
 
   private readonly scheduleHeartbeat = (): void => {
-    if (this.activeHeartbeat || this.heartbeatCapabilityTimedOut) return
+    if (this.activeHeartbeat) return
     const heartbeat = this.heartbeatOnce().finally(() => {
       if (this.activeHeartbeat === heartbeat) this.activeHeartbeat = null
     })

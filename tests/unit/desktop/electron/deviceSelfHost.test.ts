@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 function loadForTest() {
   const state = { running: false, version: '1.2.3' }
-  const detectDeviceCapabilities = vi.fn(async () => ({ terminal: true, app_version: 'stale' }))
+  const found = { runtimes: [] as string[], app_version: 'stale' }
+  const detectDeviceCapabilities = vi.fn(() => ({ found: () => ({ ...found }), done: Promise.resolve() }))
   const localDeviceId = vi.fn<() => Promise<string | null>>().mockResolvedValue(null)
   const machineDisplayName = () => 'Fixture device'
   const hostname = () => 'fixture-host'
@@ -30,26 +31,17 @@ function loadForTest() {
       runtimeReady: () => state.running,
       localDeviceId,
     },
-  ) as { localCapabilitiesOnce: () => Promise<unknown>; getLocalDeviceSelfSnapshot: () => Promise<unknown> }
-  return { host, state, detectDeviceCapabilities, localDeviceId }
+  ) as { localCapabilitiesOnce: () => unknown; getLocalDeviceSelfSnapshot: () => Promise<unknown> }
+  return { host, state, found, detectDeviceCapabilities, localDeviceId }
 }
 
 describe('local device self snapshot', () => {
-  it('shares the in-flight capability probe and keeps a successful result', async () => {
+  it('looks this computer up once and answers with what has been found so far', () => {
     const f = loadForTest()
-    const first = f.host.localCapabilitiesOnce()
-    expect(f.host.localCapabilitiesOnce()).toBe(first)
-    await first
-    expect(f.host.localCapabilitiesOnce()).toBe(first)
+    expect(f.host.localCapabilitiesOnce()).toMatchObject({ runtimes: [] })
+    f.found.runtimes = ['codex']
+    expect(f.host.localCapabilitiesOnce()).toMatchObject({ runtimes: ['codex'] })
     expect(f.detectDeviceCapabilities).toHaveBeenCalledOnce()
-  })
-
-  it('retries after a failed capability probe', async () => {
-    const f = loadForTest()
-    f.detectDeviceCapabilities.mockRejectedValueOnce(new Error('probe timed out'))
-    await expect(f.host.localCapabilitiesOnce()).rejects.toThrow('probe timed out')
-    await expect(f.host.localCapabilitiesOnce()).resolves.toMatchObject({ terminal: true })
-    expect(f.detectDeviceCapabilities).toHaveBeenCalledTimes(2)
   })
 
   it('waits for the host and an id, then reports the live app version', async () => {
@@ -62,7 +54,7 @@ describe('local device self snapshot', () => {
     f.localDeviceId.mockResolvedValue('device-1')
     await expect(f.host.getLocalDeviceSelfSnapshot()).resolves.toEqual({
       device_id: 'device-1', label: 'Fixture device', hostname: 'fixture-host', platform: 'linux',
-      status: 'online', last_seen_at: expect.any(String), capabilities: { terminal: true, app_version: '1.2.3' },
+      status: 'online', last_seen_at: expect.any(String), capabilities: { runtimes: [], app_version: '1.2.3' },
     })
     f.state.version = '1.2.4'
     await expect(f.host.getLocalDeviceSelfSnapshot()).resolves.toMatchObject({ capabilities: { app_version: '1.2.4' } })

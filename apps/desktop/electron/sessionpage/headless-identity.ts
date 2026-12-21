@@ -24,7 +24,7 @@ import {
 import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
 import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage-birth-group-join'
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
-import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapabilities, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
+import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { makeIdentityClient } from '../supabase'
 import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
@@ -97,7 +97,7 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   void sweepStalePlatformSettingsFiles('terminal').catch(error => log.error('Terminal settings sweep failed', error))
   const auth = createSessionpageIdentityAuthStore()
-  let capabilities: Promise<DeviceCapabilities> | null = null
+  const detection = detectDeviceCapabilities({ agents: deviceAgentCommands() })
   const identity = createSessionpageIdentityHost({
     getAuth: auth.get,
     // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
@@ -105,7 +105,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       getAuth: auth.get,
       deviceKind: deviceKind(),
       heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => (capabilities ??= detectDeviceCapabilities({ agents: deviceAgentCommands() })),
+      capabilities: detection.found,
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),

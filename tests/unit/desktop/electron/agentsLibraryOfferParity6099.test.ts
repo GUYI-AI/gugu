@@ -22,6 +22,7 @@ vi.mock(
 const { buildAgentPayloads, buildManagementAgentPayloads } = await import(
   '../../../../apps/desktop/electron/session/main/core/agents/agent-payload-builder'
 )
+const { deviceAgentCommands } = await import('../../../../apps/desktop/electron/device-agent-commands')
 const { pluginRegistry, WITHHELD_FAMILIES } = await import('@gugu/session-plugins/agents')
 
 /**
@@ -34,6 +35,9 @@ const allInstalled = {
   get: () => ({ status: 'available' as const }),
   getHostDependency: () => undefined,
 } as unknown as Parameters<typeof buildAgentPayloads>[1]
+
+/** What a device looks up and publishes: the phone market marks an agent of the library installed from this list. */
+const deviceIds = () => deviceAgentCommands().map(({ id }) => id).sort()
 
 const idsOf = async (
   build: typeof buildAgentPayloads,
@@ -52,6 +56,7 @@ describe('资源库 →「智能体」与 composer 共用一份上架名单 (#60
     // 阴控：集合不能是空的 —— 空集合也能让上面那句「相等」成立。
     expect(composer.length).toBeGreaterThan(0)
     expect(library).toEqual(composer)
+    expect(deviceIds()).toEqual(library)
 
     // 阳控的对象必须真的存在：替身声称「装好了」的那些 withheld 家得确有注册面，
     // 否则这条用例只是在一个空集合上宣布胜利。
@@ -87,6 +92,7 @@ describe('资源库 →「智能体」与 composer 共用一份上架名单 (#60
 
     expect(library).toEqual(composer)
     expect(library).toEqual(registered)
+    expect(deviceIds()).toEqual(registered)
     // 开关真的起了作用（否则上面三句在「开关根本没被读」时也全部成立）。
     expect(library.length).toBeGreaterThan(before.length)
   })
