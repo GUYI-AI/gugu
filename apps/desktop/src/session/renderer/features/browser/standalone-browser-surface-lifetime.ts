@@ -113,7 +113,8 @@ export function mountStandaloneBrowserSurface(options: {
         if (!active()) return;
         if (state === 'connecting') beginWait();
         else endWait();
-        publish({ state });
+        // A refused input's message stays until the page shows a picture again, not for the rest of the tab's life.
+        publish(state === 'live' ? { state, error: null } : { state });
       },
       painted: frame => { if (active()) publish({ frame }); },
       error: error => { if (active()) fail(error); },

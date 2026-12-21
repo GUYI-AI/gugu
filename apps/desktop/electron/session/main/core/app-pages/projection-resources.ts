@@ -23,6 +23,11 @@ export interface ProjectionSource {
   refresh(): void;
   /** Tear down capture/input immediately; called once, including App-wide revocation. */
   close(): void | Promise<void>;
+  /**
+   * `input` hands its commands to the driver in call order before it first waits (Chrome's pipe): the next input goes out
+   * without waiting for this one's answer, as screencast viewers (DevTools, steel-browser, neko) send input.
+   */
+  ordered?: boolean;
 }
 
 type Resource = {
@@ -192,7 +197,7 @@ export class AppProjections {
         const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
         let started = false;
         resource.queued += 1;
-        const session = resource.queue.then(async () => {
+        const dispatched = resource.queue.then(async () => {
           signal.throwIfAborted();
           await drain();
           signal.throwIfAborted();
@@ -206,12 +211,17 @@ export class AppProjections {
           if (resource.driver && resource.driver !== viewer.generation) throw new Error('Projection is controlled by another viewer');
           resource.driver = viewer.generation;
           started = true;
-          const outcome = await resource.source.input(packet.input, { frame, signal, viewer: viewer.generation });
-          if (outcome && outcome.status !== 'applied') throw new ProjectionInputFailure(outcome.reason, outcome.status === 'unknown', outcome);
+          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: viewer.generation }) };
+        });
+        const session = dispatched.then(async ({ outcome }) => {
+          const result = await outcome;
+          if (result && result.status !== 'applied') throw new ProjectionInputFailure(result.reason, result.status === 'unknown', result);
           signal.throwIfAborted();
-        }).finally(() => { resource.queued -= 1; });
+        });
+        const next = resource.source.ordered ? dispatched : session;
+        void next.finally(() => { resource.queued -= 1; }).catch(() => undefined);
         // One source's native input is ordered; a different source is never held behind it.
-        resource.queue = session.catch(() => undefined);
+        resource.queue = next.then(() => undefined, () => undefined);
         let abort!: () => void;
         try {
           return await Promise.race([session, new Promise<never>((_resolve, reject) => {

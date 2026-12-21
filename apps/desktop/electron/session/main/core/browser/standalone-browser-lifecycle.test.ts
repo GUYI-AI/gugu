@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { setImmediate as turn } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
-import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { PROJECTION_FRAME_BYTES, type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import { createServerSessionBrowser, PageTarget, PipeConnection } from './server-session-browser';
 import { wireStandalonePageDialogs } from './standalone-page-dialogs';
 import { wireStandalonePageFeatures, type FeatureHost } from './standalone-page-features';
@@ -128,6 +128,24 @@ describe('Standalone page projection over the real pipe adapter', () => {
       f.paint('bmV3');
       await turn();
       expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
+    }
+  });
+
+  it('takes a picture too large to show again at a lower quality, and shows that one', async () => {
+    const f = await projected();
+    try {
+      await turn();
+      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70]);
+      f.paint('A'.repeat(4 * (Math.ceil(PROJECTION_FRAME_BYTES / 3) + 1)));
+      await turn(); await turn();
+      expect(f.frames).toHaveLength(0);
+      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70, 50]);
+      f.paint('c21hbGw=');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['c21hbGw=']);
     } finally {
       f.chrome.exit();
       await f.viewer.close();
@@ -461,6 +479,19 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     expect(one).toBe(two);
     expect(await f.browser.existingPage('next')).toBe(one);
     latest.exit();
+  });
+
+  it('opens a new tab before its first address answers, showing that address loading', async () => {
+    // A server that has not started its response: Chrome has not answered Page.navigate.
+    const chrome = fakeChrome(call => call.method === 'Page.navigate');
+    const browser = createServerSessionBrowser({
+      binary: () => null, profile: '/unused', standalone: { ...standaloneFixture, preparePage: async () => {} },
+      spawn: chrome.spawn, log: { info: vi.fn(), warn: vi.fn() },
+    });
+    const page = await browser.pageFor('slow', 'https://slow.fixture.test/', AbortSignal.timeout(1_000));
+    expect(chrome.commands.filter(call => call.method === 'Page.navigate').map(call => call.params)).toEqual([{ url: 'https://slow.fixture.test/' }]);
+    expect(page.state()).toEqual(expect.objectContaining({ url: 'https://slow.fixture.test/', isLoading: true }));
+    chrome.exit();
   });
 
   it('reattaches an independently detached watch session to the original live target on reopen', async () => {

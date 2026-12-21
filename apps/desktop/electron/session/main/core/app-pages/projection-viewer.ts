@@ -60,16 +60,16 @@ export class ProjectionViewer {
     if (pending) this.publish(pending);
   }
 
+  /**
+   * Input acts on the picture shown now: one the person saw a moment ago may already be replaced, and screencast viewers
+   * (DevTools, steel-browser) send input without waiting for a picture. Only another connection's input is refused.
+   */
   admit(packet: Extract<ProjectionViewerPacket, { type: 'input' }>): ProjectionFrame {
-    this.assertVisible(packet.generation, packet.frame);
+    this.abort.signal.throwIfAborted();
+    if (packet.generation !== this.generation || !this.visible || packet.frame > this.visible.sequence) throw new Error('Stale projection input');
     if (packet.sequence <= this.inputSequence) throw new Error('Stale projection input');
     this.inputSequence = packet.sequence;
-    return this.visible!;
-  }
-
-  assertVisible(generation: string, frame: number): void {
-    this.abort.signal.throwIfAborted();
-    if (generation !== this.generation || frame !== this.visible?.sequence) throw new Error('Stale projection input');
+    return this.visible;
   }
 
   close(reason: string): void {
