@@ -4,7 +4,7 @@ import { HTML_SELECTION_EVENT, htmlSelections } from './html-preview-selection';
 import { useHtmlPreviewAnnotations, type HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
 import { PREVIEW_LINK_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_ZOOM_MESSAGE_TYPE, PREVIEW_SET_ZOOM_MESSAGE_TYPE, PREVIEW_SELECTION_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
 import { isFileZoomCommand } from '@/session/shared/preview/file-zoom';
-import { isPreviewPageUrl } from '@/session/shared/preview/preview-url';
+import { isPhonePreviewPageUrl, isPreviewPageUrl } from '@/session/shared/preview/preview-url';
 import { DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM, pinchZoom, clampZoom } from '@/session/shared/preview/pinch-zoom';
 import { useFileZoom, zoomForCommand } from './file-content-zoom';
 import { followLink } from '@/lib/guguLinks';
@@ -76,10 +76,11 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
         ref={frame => { if (frame) frames.current.set(source, frame); else frames.current.delete(source); }}
         title={fileName} data-html-preview-frame="" name={`gugu-preview-${id}-${source}`}
         {...(pageDocument ? { srcDoc: pageDocument(source) } : { src: source })}
-        // A page at its own `gugu-preview://<id>` address keeps that origin, which is a new one for each preview and is never the app's
-        // (main.ts): a stage that writes its demo into an about:blank iframe of its own needs it, as a browser tab would give it.
+        // A page at its own preview address (`gugu-preview://<id>`, the phone's `https://<id>.preview.gugu.invalid`) keeps that
+        // origin, a new one for each preview and never the app's: a stage that writes its demo into an about:blank iframe of
+        // its own needs it, as a browser tab would give it.
         // A page without such an address (srcdoc, a blob: the app made) would take the app's origin, so it stays opaque.
-        sandbox={!pageDocument && isPreviewPageUrl(source) ? 'allow-scripts allow-same-origin' : 'allow-scripts'}
+        sandbox={!pageDocument && (isPreviewPageUrl(source) || isPhonePreviewPageUrl(source)) ? 'allow-scripts allow-same-origin' : 'allow-scripts'}
         // The author's page, painted as a browser tab would: a page that sets no colors is light whatever the app's theme
         // (a frame's canvas is transparent, so our dark background would sit under its default black text). A page that
         // asks for `color-scheme: dark` still gets its dark canvas.

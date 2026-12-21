@@ -51,7 +51,15 @@ export type FigureHost = {
   viewMermaid?(chart: string, drawn: HTMLElement | null): void;
   /** Opens the already themed SVG as an image, never as live SVG markup. */
   viewSvg?(svg: string, drawn: HTMLImageElement): void;
+  /**
+   * A page's own address, an origin of its own (never the app's, nor another page's): the page keeps it and can script
+   * the about:blank frames it makes. Without it (the web) a page is srcdoc in an opaque sandbox, where it cannot.
+   */
+  servePage?(): ServedPage;
 };
+
+/** One page's address: `address` registers this version of the page and says where to load it; `release` ends it. */
+export type ServedPage = { address(page: string): Promise<string>; release(): void };
 
 const MAXIMIZE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>';
 const CLOSE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
@@ -173,13 +181,22 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   escape(): void;
   openLink(url: string): void;
 }) {
-  // An opaque sandbox: scripts run, but the page reaches neither this window, its storage, popups nor top navigation.
-  const frame = make('iframe', 'gg-md-page', { title: host.labels.page, sandbox: 'allow-scripts', height: String(height) });
+  // Scripts run, but the page reaches neither this window, its storage, popups nor top navigation: its origin is its own
+  // address's when served (the frame only ever loads that address), else opaque.
+  const served = host.servePage?.();
+  const frame = make('iframe', 'gg-md-page', { title: host.labels.page, sandbox: served ? 'allow-scripts allow-same-origin' : 'allow-scripts', height: String(height) });
+  let shown: string | undefined;
   const load = () => {
     const mono = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'ui-monospace, monospace';
     const page = htmlRenderDocument(source, htmlRenderRootCss(htmlRenderSurface(parent, svgPalette(document.documentElement)), { sans: getComputedStyle(document.body).fontFamily, mono }));
     // Only a page that reads differently loads again: the theme attribute is also written with the value it has.
-    if (frame.srcdoc !== page) frame.srcdoc = page;
+    if (shown === page) return;
+    shown = page;
+    if (!served) frame.srcdoc = page;
+    else void served.address(page).then(
+      (address) => { if (shown === page) frame.src = address; },
+      (error: unknown) => console.error('[chat-ui] an html-render page could not be served', error),
+    );
   };
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
@@ -205,6 +222,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
       unkeep();
       untheme();
       frame.remove();
+      served?.release();
     },
   };
 }

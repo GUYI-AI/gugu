@@ -77,6 +77,7 @@ export const NAMESPACE_ROUTES = {
  */
 export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'workspace.files.createDocumentPreview': W,
+  'workspace.files.createPagePreview': W,
   'workspace.files.createChatFolderPreview': W,
   'workspace.files.createRemotePreview': W,
   'workspace.files.setPreviewDocument': W,

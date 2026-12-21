@@ -9,6 +9,7 @@
 import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import type { SessionPatch } from '@gugu/session-core/acp';
 import type { ViewportProtection } from './core/viewport-protection';
+import type { ServedPage } from './core/markdown/figures';
 import type { ChatAttachment, ChatMessage, OpenedOutput } from './model';
 
 /** Recorded patch operations for one file on one completed turn's Edited card. */
@@ -285,6 +286,8 @@ export type ChatCommands = {
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
   /** Opens a themed SVG figure in the host image viewer. */
   onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
+  /** Serves an html-render page at an address of its own (figures.ts `servePage`); without it a page is srcdoc. */
+  servePage?: () => ServedPage;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.

@@ -103,6 +103,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
             viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
+            servePage: commands().servePage,
           }));
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
