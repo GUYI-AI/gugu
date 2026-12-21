@@ -529,7 +529,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         name={shownActiveChatName} userId={user?.id} members={tourMembers} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
       {chatListRows.length > 0 && (
         <ChatMessageList
-          opening={!messageWindowReady}
           resetKey={chatResetKey}
           listRef={listRef}
           scrollerRef={setScrollerRef}

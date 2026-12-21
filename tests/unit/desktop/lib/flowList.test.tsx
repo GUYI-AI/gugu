@@ -48,11 +48,11 @@ const rowsOf = (n: number, h = 100, prefix = 'r') => Array.from({ length: n }, (
 let harness: ReturnType<typeof createReactHarness>
 const handleRef: { current: FlowListHandle | null } = { current: null }
 const events = { atBottom: [] as boolean[] }
-function List({ rows, landing, resetKey = 'k', followTail = true, opening = false }: { opening?: boolean; rows: Row[]; landing: ListLanding | null; resetKey?: string; followTail?: boolean }) {
+function List({ rows, landing, resetKey = 'k', followTail = true }: { rows: Row[]; landing: ListLanding | null; resetKey?: string; followTail?: boolean }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const { start, end } = useFlowList({
-    scrollerRef, contentRef, resetKey, rowIds: rows.map((row) => row.id), landing, followTail, opening, atBottomThreshold: 80, handleRef,
+    scrollerRef, contentRef, resetKey, rowIds: rows.map((row) => row.id), landing, followTail, atBottomThreshold: 80, handleRef,
     onAtBottomChange: (atBottom) => events.atBottom.push(atBottom),
   })
   return createElement('div', { key: resetKey, ref: scrollerRef, 'data-scroller': '' },
@@ -101,44 +101,13 @@ describe('useFlowList 落点(第一次绘制之前放好)', () => {
     expect(rendered()).toHaveLength(12)
     expect(topOf('r5')).toBe(-16)
   })
-  it('a short-row tail fills the view without mounting a second screen before the first paint', async () => {
+  it('can scroll a full step through short cached rows before another message arrives', async () => {
     VIEW = 710
     await harness.render(createElement(List, { rows: rowsOf(40, 46), landing: { index: 'LAST', align: 'end' } }))
-    await resize()
-    expect(rendered()).toHaveLength(18)
     expect(topOf('r39')).toBe(664)
-    await nextFrames()
-    expect(scroller().scrollTop).toBeGreaterThanOrEqual(VIEW)
-    expect(topOf('r39')).toBe(664)
+    expect(scroller().scrollTop).toBeGreaterThanOrEqual(600)
     await scrollTo(scroller().scrollTop - 600)
     expect(topOf('r39')).toBe(1264)
-  })
-  it('reserves the first extra screen for the opening answer unless the reader scrolls first', async () => {
-    VIEW = 710
-    const view = { rows: rowsOf(40, 46), landing: { index: 'LAST', align: 'end' } as const }
-    await harness.render(createElement(List, { ...view, opening: true }))
-    await nextFrames()
-    expect(rendered()).toHaveLength(18)
-    await act(async () => {
-      scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -600 }))
-      expect(scroller().scrollTop).toBeGreaterThanOrEqual(600)
-    })
-    await scrollTo(scroller().scrollTop - 600)
-    expect(topOf('r39')).toBe(1264)
-    await harness.render(createElement(List, { ...view, resetKey: 'next', opening: true }))
-    await nextFrames()
-    expect(rendered()).toHaveLength(18)
-    await harness.render(createElement(List, { ...view, resetKey: 'next', opening: false, rows: rowsOf(41, 46) }))
-    expect(topOf('r40')).toBe(664)
-    await nextFrames()
-    expect(scroller().scrollTop).toBeGreaterThanOrEqual(VIEW)
-    expect(topOf('r40')).toBe(664)
-  })
-  it('keeps room to scroll outside the bottom threshold when the first batch ends exactly on it', async () => {
-    VIEW = 520
-    await harness.render(createElement(List, { rows: rowsOf(24), landing: { index: 'LAST', align: 'end' } }))
-    expect(scroller().scrollTop).toBeGreaterThan(80)
-    expect(topOf('r23')).toBe(420)
   })
   it('首帧那段不够填满视口(行矮)就再补一段,仍在第一次绘制之前放好', async () => {
     await harness.render(createElement(List, { rows: rowsOf(40, 20), landing: { index: 'LAST', align: 'end' } }))
