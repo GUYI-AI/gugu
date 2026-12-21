@@ -2,6 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as markdown from '@gugu/session-chat-ui/markdown-html'
+import { message } from '../../../support/testHarness'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
 
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
@@ -50,6 +52,33 @@ async function draw(content: string) {
 }
 
 describe('chat markdown rich rendering', () => {
+  it('reuses a message on remount and invalidates its HTML for changed text, mention or layout', async () => {
+    const row = message({ content: '[@Lin](#ggm-first)' })
+    const parse = vi.spyOn(markdown, 'documentToHtml')
+    const show = async (key: string, props: Partial<Parameters<typeof Markdown>[0]> = {}) =>
+      act(async () => { root.render(createElement(Markdown, {
+        key, message: row, trust: 'chat', content: row.content ?? '', mentionMarker: '#ggm-first', ...props,
+      })) })
+    try {
+      await show('first')
+      const original = container.querySelector('[data-mention]')
+      expect(original?.textContent).toBe('@Lin')
+      await show('return')
+      expect(container.querySelector('[data-mention]')?.textContent).toBe('@Lin')
+      expect(container.querySelector('[data-mention]')).not.toBe(original)
+      expect(parse).toHaveBeenCalledTimes(1)
+      await show('different-marker', { mentionMarker: '#ggm-second' })
+      expect(container.querySelector('[data-mention]')).toBeNull()
+      expect(container.textContent).toBe('@Lin')
+      await show('edited', { content: 'first\nsecond', hardBreaks: true })
+      expect(container.querySelector('br')).not.toBeNull()
+      await show('compact', { content: 'first\nsecond', hardBreaks: false })
+      expect(container.querySelector('br')).toBeNull()
+      await show('different-message', { message: { ...row }, content: 'first\nsecond', hardBreaks: false })
+      expect(parse).toHaveBeenCalledTimes(5)
+    } finally { parse.mockRestore() }
+  })
+
   it('draws a complete ```html-render fence as a sandboxed, themed page', async () => {
     await draw('```html-render\n<div id="chart">bars</div>\n```')
     await bringNear(true)
