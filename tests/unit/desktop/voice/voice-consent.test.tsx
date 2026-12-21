@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, useRef } from 'react'
+import { act, useRef, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 
-type Ask = { title: string; description: string; confirmLabel: string; variant: string; onSuccess: () => void; onClose: () => void }
+type Ask = { title: string; description: ReactNode; confirmLabel: string; variant: string; onSuccess: () => void; onClose: () => void }
 const fakes = vi.hoisted(() => ({
   ask: vi.fn<(id: string, args: Ask) => void>(), microphone: vi.fn(async () => ({ stop: async () => {} })), dictation: vi.fn(),
   /** The account's row on the server, and what this device holds of it. */
@@ -57,7 +58,10 @@ it('asks before the first recording, and nothing listens, connects or uploads un
   await press()
   await press()
   expect(fakes.ask).toHaveBeenCalledOnce()
-  expect(fakes.ask.mock.calls[0][1]).toMatchObject({ title: '开始语音输入？', description: '录音会发给境外的 OpenAI，转成文字。', confirmLabel: '同意并开始', variant: 'default' })
+  expect(fakes.ask.mock.calls[0][1]).toMatchObject({ title: '开始语音输入？', confirmLabel: '开始', variant: 'default' })
+  const body = document.createElement('div'); body.innerHTML = renderToStaticMarkup(fakes.ask.mock.calls[0][1].description)
+  expect(body.querySelector('p')!.textContent).toBe('说的话会转成文字，咕咕不保存录音。')
+  expect([body.querySelector('a')!.textContent, body.querySelector('a')!.href]).toEqual(['查看《隐私政策》', 'https://gugu.nextmind.space/zh/privacy.html'])
   expect([recordings(), connect.mock.calls.length, network.mock.calls.length, fakes.dictation.mock.calls.length]).toEqual([0, 0, 0, 0])
   await answer('onSuccess')
   expect(recordings()).toBe(1)

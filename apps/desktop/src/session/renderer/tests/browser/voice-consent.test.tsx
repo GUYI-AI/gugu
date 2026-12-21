@@ -34,9 +34,9 @@ afterEach(() => {
 })
 
 it.each([
-  ['zh-CN', false, '开始语音输入？', '取消', '同意并开始'],
-  ['en-US', true, 'Start voice input?', 'Cancel', 'Agree and start'],
-] as const)('asks once in %s (phone=%s), then records at the caret without focusing the editor', async (locale, mobile, title, no, yes) => {
+  ['zh-CN', false, '开始语音输入？', '取消', '开始', '查看《隐私政策》', '/zh/privacy.html'],
+  ['en-US', true, 'Start voice input?', 'Cancel', 'Start', 'Privacy Policy', '/en/privacy.html'],
+] as const)('asks once in %s (phone=%s), then records at the caret without focusing the editor', async (locale, mobile, title, no, yes, policy, path) => {
   await page.viewport(mobile ? 390 : 1024, 844)
   applyLocalePreference(locale, false)
   publishRendererSession('SIGNED_IN', { access_token: 'fixture-not-a-credential', user: { id: `me-${locale}` } } as Session)
@@ -61,6 +61,21 @@ it.each([
   // A key hint such as Ctrl+Enter is for a keyboard: none on a phone.
   const hint = dialog.element().querySelector<HTMLElement>('[data-slot="shortcut"]')!
   expect(hint.getClientRects().length > 0).toBe(!mobile)
+  // Reading the policy opens its page outside; it neither closes the question nor answers it.
+  expect(dialog.element().contains(document.activeElement)).toBe(true)
+  expect(document.activeElement!.tagName).not.toBe('A')
+  const opened: string[] = []
+  const outside = (event: MouseEvent) => {
+    const link = (event.target as HTMLElement).closest('a')
+    if (link && !event.defaultPrevented && link.target === '_blank') { event.preventDefault(); opened.push(new URL(link.href).pathname) }
+  }
+  window.addEventListener('click', outside)
+  await dialog.getByRole('link', { name: policy, exact: true }).click()
+  window.removeEventListener('click', outside)
+  expect(opened).toEqual([path])
+  await new Promise(resolve => setTimeout(resolve, 300))
+  await expect.element(dialog).toBeVisible()
+  expect(microphone).not.toHaveBeenCalled()
   await dialog.getByRole('button', { name: no, exact: true }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   expect(microphone).not.toHaveBeenCalled()
