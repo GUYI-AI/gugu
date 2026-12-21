@@ -15,11 +15,14 @@ import { ownMessageId } from '../acp/native-prompt';
  * @@@journal-version - 3: a turn line names the record its references are into (`src`, the `seq` of a `source` line
  * before it), and a turn line with no `src` holds no reference. A file of format 2 said only that the agent kept some
  * record (`recorded`); it is migrated (`journalV3Lines`) before anything reads or writes it.
- * 4: what a line of a turn holds whole of the agent's items, a later line of it holds whole too (`@@@fill-kept`). A
- * file of format 3 may have a fill written over by a later line of its turn, a reference no transcript holds again; it
- * is migrated (`journalV4Lines`) as format 2 is.
+ * 4: a Claude compaction is referred to by the transcript line that records it, which the adapter names live
+ * (`recordId` on the compaction event). A file of format 3 referred to it by the adapter's own id, which no transcript
+ * holds (gugu-dev#2927); it is migrated (`journalV4Lines`) as format 2 is.
+ * 5: what a line of a turn holds whole of the agent's items, a later line of it holds whole too (`@@@fill-kept`). A
+ * file of format 4 may have a fill written over by a later line of its turn, a reference no transcript holds again; it
+ * is migrated (`journalV5Converter`) as format 2 is.
  */
-export const JOURNAL_VERSION = 4;
+export const JOURNAL_VERSION = 5;
 
 /** Which of an agent message's words a reference takes: its thinking, or its text. */
 type JournalRefType = 'thinking' | 'text';
@@ -63,7 +66,7 @@ export type JournalSource = { harness: string; providerSessionId: string; path?:
  * its turns referred to, which a format 2 file never named, is the `source` line of seq 0 after the head (and after its
  * `base` line); each turn line that said `recorded` and holds a reference refers into it (`src: 0`). No `source`: those
  * turns keep their references with no `src`, a record nobody can name. A base file (no head) has only its turn lines
- * changed; a format 3 line is passed on as it is, so migrating twice changes nothing.
+ * changed; a format 3 line is passed on as it is, so migrating twice changes nothing. Format 4 follows (`journalV4Lines`).
  */
 export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<string>, source: JournalSource | null, at: number): AsyncGenerator<string> {
   const registered = source ? JSON.stringify({ k: 'source', seq: 0, at, ...source } satisfies JournalV2Line) : null;
@@ -88,6 +91,41 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
 }
 
 /**
+ * A format 3 journal file's lines as format 4, one at a time. Its head says 4. In each turn line
+ * that refers into a Claude record (`claude`: the `seq` of each `source` line whose harness is claude, the file's own
+ * and those before it), a compaction's reference is written whole, from its shell: the shell holds all a compaction
+ * draws (`SHOWN` takes none of it), as the runtime drew it, while the id it was referred to by is in no transcript.
+ * A turn left with no reference names no record. A base file (no head) has its turn lines changed; a file whose head
+ * says 4 is passed on as it is, so migrating twice changes nothing. Format 5 follows (`journalV5Converter`).
+ */
+export async function* journalV4Lines(lines: AsyncIterable<string> | Iterable<string>, claude: ReadonlySet<number>): AsyncGenerator<string> {
+  let current = false;
+  for await (const raw of lines) {
+    if (!raw.trim()) continue;
+    if (current) { yield raw; continue; }
+    const line = JSON.parse(raw) as { k: string; v?: number; key: string; at: number; src?: number; turn: JournalTurnBody };
+    if (line.k === 'head') {
+      current = line.v === 4;
+      yield current ? raw : JSON.stringify({ ...line, v: 4 });
+      continue;
+    }
+    if (line.k !== 'turn' || line.src === undefined || !claude.has(line.src)) { yield raw; continue; }
+    const items = line.turn.items.map(withCompactionsWhole);
+    yield JSON.stringify(turnLine(line.key, line.at, { ...line.turn, items }, items.some((element) => 'r' in element) ? line.src : null));
+  }
+}
+
+/** An element with its compaction references written whole (`journalV4Lines`); a group of only whole items, whole. */
+function withCompactionsWhole(element: JournalElement): JournalElement {
+  if ('o' in element) return element;
+  if (element.r.startsWith('compaction:')) return { o: element.s };
+  if (element.s.kind !== 'tool-group') return element;
+  const children = (element.s.children as unknown as JournalElement[]).map(withCompactionsWhole);
+  if (children.every((child) => 'o' in child)) return { o: { ...element.s, children: children.map((child) => (child as { o: TranscriptItem }).o) } as TranscriptItem };
+  return { ...element, s: { ...element.s, children } as unknown as TranscriptItem };
+}
+
+/**
  * @@@fill-kept - The agent's items a turn line holds whole, by name (`refName`, as `encodeJournalTurn` takes `whole`): a
  * fill of what the record turned out not to hold (`journal-fill.ts`), or a turn kept whole. A later line of the turn
  * is written from the turn as drawn, which refers to them again; it keeps them whole, or the fill is undone and the
@@ -109,11 +147,11 @@ export function wholeNames(turn: JournalTurnBody): Set<string> {
   return names;
 }
 
-/** What a format 3 file's turn lines undid of their fills (`@@@fill-kept`): by line key, the names a later line refers to. */
+/** What a format 4 file's turn lines undid of their fills (`@@@fill-kept`): by line key, the names a later line refers to. */
 export type UndoneFills = Map<string, Set<string>>;
 
 /**
- * The fills a format 3 file's lines undid (`@@@fill-kept`), its lines read in order (a base file's before its own).
+ * The fills a format 4 file's lines undid (`@@@fill-kept`), its lines read in order (a base file's before its own).
  * Only names are kept: a journal can be larger than memory should hold of it.
  */
 export async function undoneFills(files: readonly (AsyncIterable<string> | Iterable<string>)[]): Promise<UndoneFills> {
@@ -152,12 +190,12 @@ function refNames(turn: JournalTurnBody): string[] {
 }
 
 /**
- * A format 3 file's lines as format 4 (`JOURNAL_VERSION`), one at a time: a line that refers to what an earlier line of
+ * A format 4 file's lines as format 5 (`JOURNAL_VERSION`), one at a time: a line that refers to what an earlier line of
  * its turn held whole (`undone`, `undoneFills`) holds it whole again, as that line drew it. A message's pieces are put
- * back piece by piece; pieces that do not match one by one stay references. Its head says 4; a format 4 file is passed
- * on as it is, so migrating twice changes nothing. One converter reads a base file and then the file going on from it.
+ * back piece by piece; pieces that do not match one by one stay references. Its head says 5; a format 5 file undid no
+ * fill, so it is passed on as it is and migrating twice changes nothing. One converter reads a base file and then the file going on from it.
  */
-export function journalV4Converter(undone: UndoneFills): (lines: AsyncIterable<string> | Iterable<string>) => AsyncGenerator<string> {
+export function journalV5Converter(undone: UndoneFills): (lines: AsyncIterable<string> | Iterable<string>) => AsyncGenerator<string> {
   // The items last held whole of each name the file undid, by line key: only those are kept.
   const held = new Map<string, Map<string, TranscriptItem[]>>();
   const keep = (key: string, turn: JournalTurnBody): void => {
@@ -218,7 +256,7 @@ export function journalV4Converter(undone: UndoneFills): (lines: AsyncIterable<s
       if (!raw.trim()) continue;
       if (raw.startsWith('{"k":"head"')) {
         const head = JSON.parse(raw) as { v?: number };
-        yield head.v === 3 ? JSON.stringify({ ...head, v: JOURNAL_VERSION }) : raw;
+        yield head.v === 4 ? JSON.stringify({ ...head, v: JOURNAL_VERSION }) : raw;
         continue;
       }
       if (!raw.startsWith('{"k":"turn"')) { yield raw; continue; }

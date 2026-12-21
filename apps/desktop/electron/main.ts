@@ -69,7 +69,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
-import { createDesktopAccountProcessHost, keychainSeal } from './account-process/account-process-host'
+import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
 import { serveAccountAuth } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
@@ -226,8 +226,8 @@ protocol.registerSchemesAsPrivileged([
   // @@@6156-preview-scheme — 网页预览的文件供给。与上面两个同理由在此注册(必须早于 app
   // ready);handler 在会话页模块 boot 时装(files/preview-protocol.ts),那里才拿得到工作区。
   // 每次打开预览发一个新 id 当 host,于是两份预览各自一个 secure origin、存储互不相见。
-  // The scheme is CORS-enabled, and each kind of response decides whom it lets read it: a sha address (this machine's
-  // bytes) only the renderer's own origin; a previewed page's files, the page itself (preview-protocol.ts).
+  // Who may read an address is decided by the request gate in preview-protocol.ts (previewRequestRefused), not by a
+  // response's CORS headers: Chromium runs no CORS check on these responses.
   previewSchemePrivilege()
 ])
 import { createDesktopAccountChangeHandler, createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from './runtime-auth-provider'
@@ -510,7 +510,7 @@ ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ??
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
 ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
 // Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
-const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'), keychainSeal)
+const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })

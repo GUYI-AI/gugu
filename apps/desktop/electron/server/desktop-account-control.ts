@@ -125,11 +125,10 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
 }
 
 /**
- * The window's first line: `{ account, directory, key }` for the account's process, or `{ account, directory,
- * signOut: true }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
- * account's session directory (shared/session-layout.ts).
+ * The window's first line: `{ account, directory }` for the account's process, or `{ account, directory, signOut: true,
+ * generation }` for its sign-out process. `directory` must be the account's session directory (shared/session-layout.ts).
  */
-export function parseDesktopAccountInput(line: string): { account: string; directory: string } & ({ key: string } | { key: null; generation: string }) {
+export function parseDesktopAccountInput(line: string): { account: string; directory: string; signOut: null | { generation: string } } {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
@@ -138,8 +137,7 @@ export function parseDesktopAccountInput(line: string): { account: string; direc
   }
   if (input.signOut === true) {
     if (typeof input.generation !== 'string' || !input.generation) throw new Error('desktop-account: a sign-out names its generation')
-    return { account: input.account, directory, key: null, generation: input.generation }
+    return { account: input.account, directory, signOut: { generation: input.generation } }
   }
-  if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
-  return { account: input.account, directory, key: input.key }
+  return { account: input.account, directory, signOut: null }
 }

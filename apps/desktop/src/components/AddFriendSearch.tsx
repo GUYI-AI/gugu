@@ -337,7 +337,7 @@ export function AddFriendSearch({
       <div className="flex flex-col">
         <div className={cn('mt-10', phoneDirectory && 'gg-phone-add-contact-empty')}>
           <PaneEmptyState
-            art={<Illustration name={phoneDirectory ? "new-task" : "add-contact"} className={phoneDirectory ? "w-[68px]" : "w-[132px]"} />}
+            art={<Illustration name="add-contact" />}
             caption={t('friendSearch.emptyTitle')}
             hint={t('friendSearch.emptyHint')}
             action={phoneDirectory ? undefined : myAccountActions}
@@ -373,7 +373,7 @@ export function AddFriendSearch({
     body = (
       <div className="mt-10" data-testid="friend-search-empty">
         <PaneEmptyState
-          art={<Illustration name="no-match" className="w-[112px]" />}
+          art={<Illustration name="no-match" />}
           caption={t('friendSearch.noResultsFor', { query: submitted.text })}
           hint={t('friendSearch.noResultsHint')}
           action={submitted.text === query.trim() ? <InviteFriendsPreview /> : undefined}

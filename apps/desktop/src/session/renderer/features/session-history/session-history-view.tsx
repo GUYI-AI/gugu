@@ -1015,7 +1015,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 ) : filtered ? (
                   <p className="text-sm text-foreground-muted">{translate('sessionImport.emptyNoMatch')}</p>
                 ) : (
-                  <PaneEmptyState art={<Illustration name="no-tasks" className="w-[156px]" />}
+                  <PaneEmptyState art={<Illustration name="no-tasks" />}
                     caption={translate('sessionHistory.emptyNone')} hint={translate('sessionHistory.emptyNoneHint')} />
                 )}
                 {isIndexing && (

@@ -1141,8 +1141,9 @@ describe('claude jsonl 记录源', () => {
     const tail = all.filter((entry) => entry.key.includes('d0000000-'));
     expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
     expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
-    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer.
-    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000002', status: 'failed', trigger: 'manual',
+    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer, under the
+    // id of the line holding it, which the adapter names live (`_claude/transcriptUuid`).
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000003', status: 'failed', trigger: 'manual',
       error: 'Not enough messages to compact.' });
     expect(tail[2]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
     // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.

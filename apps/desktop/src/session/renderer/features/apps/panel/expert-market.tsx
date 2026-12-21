@@ -104,9 +104,9 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
         {cards.length === 0 && !query.trim() ? (
-          // Nothing searched: the ink drawing and one line. 「换个词试试」 belongs to a search that found nothing.
+          // Nothing searched: the drawing and one line. 「换个词试试」 belongs to a search that found nothing.
           <div className="mk-empty" data-testid="expert-market-empty">
-            <PaneEmptyState art={<Illustration name="expert-empty" className="w-[120px]" />}
+            <PaneEmptyState art={<Illustration name="expert-empty" />}
               caption={translate(!installedOnly ? 'expert.nothingHere' : kind === 'team' ? 'expert.noTeamsInstalled' : 'expert.noneInstalled')} />
           </div>
         ) : cards.length === 0 ? (
