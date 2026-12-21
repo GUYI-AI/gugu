@@ -42,10 +42,18 @@ const converter = async (choice: string, locale: string): Promise<(text: string)
   return (lang.transcriptConverter as (script: unknown) => Promise<(text: string) => string>)(script)
 }
 
-// Observe (never alter) what the client sends: the transcription field of each session.update.
+// Observe (never alter) what the client sends, the transcription field of each session.update, and the service's
+// session.updated: the connection is ready only then (`listen`), not once the client has made its socket.
 const sent: Record<string, unknown>[] = []
+let sessionUpdated: (() => void) | undefined
 const NativeSocket = globalThis.WebSocket
 globalThis.WebSocket = class extends NativeSocket {
+  constructor(...args: ConstructorParameters<typeof WebSocket>) {
+    super(...args)
+    this.addEventListener('message', event => {
+      if (typeof event.data === 'string' && (JSON.parse(event.data) as { type?: string }).type === 'session.updated') sessionUpdated?.()
+    })
+  }
   override send(data: Parameters<WebSocket['send']>[0]) {
     const message = typeof data === 'string' ? JSON.parse(data) as { type?: string; session?: { audio: { input: { transcription: Record<string, unknown> } } } } : {}
     if (message.type === 'session.update' && message.session) sent.push(message.session.audio.input.transcription)
@@ -64,39 +72,68 @@ function pcm(dir: string, file: string) {
 }
 
 const CHUNK = 24000 * 2 / 10
+// Longer than the gateway call's own 15 s timeout, so a service that does not answer is reported in its own words.
+const READY_WAIT_MS = 20000
 
+/**
+ * One case on one connection: ready (the service's session.updated), the clip fed in real time, finished. A clip is fed
+ * only once the connection is ready: fed before, a clip shorter than connecting ended before the service answered, and a
+ * silent one passed without reaching it (gugu-dev#2943). `connection` says how far the run got.
+ */
 async function transcribe(item: Case) {
   sent.length = 0
   const convert = await converter(item.language, item.locale)
   const access = createGatewayVoiceAccess(async () => chooseVoiceModel(await fetchVoiceModels(), args.model ?? null))
   let draft = ''
   const failures: string[] = []
+  const connection: string[] = []
   // The client reports a refused connection only as `incomplete`, and not at all for a clip without speech.
   let refused = ''
+  let attempted = false
+  const ready = new Promise<void>(resolve => { sessionUpdated = resolve })
+  let refusedFirst: () => void = () => {}
+  const firstRefused = new Promise<void>(resolve => { refusedFirst = resolve })
   const client = new RealtimeTranscription({
     connect: async () => {
-      try { const connection = await access.connect(); refused = ''; return connection }
-      catch (error) { refused = (error as { reason?: string }).reason ?? String(error); throw error }
+      attempted = true
+      try { const opened = await access.connect(); refused = ''; return opened }
+      catch (error) { refused = (error as { reason?: string }).reason ?? String(error); refusedFirst(); throw error }
     },
     language: language(item.language, item.locale),
     files: segmentTranscriber(getRendererSession()?.user.id, language(item.language, item.locale)),
     append: segments => { draft += segments.map(convert).join('') }, partial: () => {}, changed: () => {},
     failure: (kind, reason) => failures.push(reason ? `${kind}:${reason}` : kind),
   })
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const start = performance.now()
     void client.start()
-    // Real time, in the worklet's 100 ms chunks: follow the audio clock, including the time spent processing each frame.
-    const audio = pcm(item.dir, item.file)
-    for (let at = 0; at < audio.length && !failures.length; at += CHUNK) {
-      const frame = audio.subarray(at, at + CHUNK)
-      const due = start + (at + frame.length) / 48
-      await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())))
-      client.audio(frame)
+    if (!attempted) failures.push('connect:never started')
+    const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), READY_WAIT_MS) })
+    const outcome = attempted ? await Promise.race([ready.then(() => 'ready' as const), firstRefused.then(() => 'refused' as const), late]) : 'never'
+    clearTimeout(timer)
+    if (outcome === 'late') failures.push(`connect:no session.updated within ${READY_WAIT_MS / 1000} s`)
+    // Said here: a reconnect that works later clears `refused`, and this clip was not fed.
+    if (outcome === 'refused') failures.push(`connect:${refused}`)
+    connection.push(outcome === 'ready' ? 'ready (session.updated)' : outcome === 'refused' ? `refused (${refused})` : outcome === 'late' ? 'not ready' : 'never started')
+    if (outcome === 'ready') {
+      const start = performance.now()
+      // Real time, in the worklet's 100 ms chunks: follow the audio clock, including the time spent processing each frame.
+      const audio = pcm(item.dir, item.file)
+      let frames = 0
+      for (let at = 0; at < audio.length && !failures.length; at += CHUNK) {
+        const frame = audio.subarray(at, at + CHUNK)
+        const due = start + (at + frame.length) / 48
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())))
+        client.audio(frame)
+        frames++
+      }
+      connection.push(`fed ${frames} frame(s)`)
     }
     await client.finish()
-  } finally { client.dispose(); access.dispose() }
-  return { draft, failures: refused ? [...failures, `connect:${refused}`] : failures, sent: [...sent] }
+    connection.push('finished')
+  } finally { clearTimeout(timer); sessionUpdated = undefined; client.dispose(); access.dispose() }
+  const lost = refused && !failures.includes(`connect:${refused}`) ? [`connect:${refused}`] : []
+  return { draft, failures: [...failures, ...lost], sent: [...sent], connection }
 }
 
 function judge(item: Case, draft: string, prompts: string[]) {
@@ -122,12 +159,13 @@ async function main() {
   installEgress(runtimeEgress())
   let failed = 0
   for (const item of cases.filter(item => !args.only || item.name === args.only)) {
-    const { draft, failures, sent } = await transcribe(item)
+    const { draft, failures, sent, connection } = await transcribe(item)
     // Any prompt the client sent is forbidden in the result as well: the service can echo it back on non-speech.
     const prompts = sent.map(field => field.prompt).filter((text): text is string => typeof text === 'string')
     const problems = [...failures.map(failure => `client failure ${failure}`), ...judge(item, draft, prompts)]
     if (problems.length) failed++
     console.log(`${problems.length ? 'FAIL' : 'PASS'} ${item.name} (${item.language}, ${item.locale} UI)`)
+    console.log(`  connection: ${connection.join(' → ')}`)
     console.log(`  sent: ${JSON.stringify(sent)}`)
     console.log(`  text: ${JSON.stringify(draft)}`)
     for (const problem of problems) console.log(`  - ${problem}`)

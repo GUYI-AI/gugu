@@ -24,9 +24,13 @@ For each case, `run.ts` does what a recording in the app does:
 - `voice-language.ts` supplies the `transcription` fields for the case's setting, and the Simplified/Traditional
   conversion applied before text reaches the draft.
 
-Audio is fed in 100 ms chunks at real-time pace, as the capture worklet does. The runner only observes the socket.
+Each case runs on one connection. The clip is fed only once that connection is ready, when the service has answered
+`session.update` with `session.updated`. It is fed in 100 ms chunks at real-time pace, as the capture worklet does, and
+then finished. A case fails if the connection is refused, never starts, or is not ready within 20 s, even when its clip
+is silent. The runner only observes the socket.
 
-Output per case: `PASS`/`FAIL`, the `transcription` field that was sent, and the text produced.
+Output per case: `PASS`/`FAIL`; how far its connection got (`connection: ready (session.updated) → fed N frame(s) →
+finished`, or `refused (<reason>)` / `not ready`); the `transcription` field that was sent; and the text produced.
 
 `--private <dir>` adds clips that may not be published, such as real recordings, kept in a private location. The
 directory has the same shape as this one: a `cases.json` and a `fixtures/` folder.
