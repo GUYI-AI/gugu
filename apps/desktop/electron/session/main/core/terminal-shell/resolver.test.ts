@@ -16,4 +16,15 @@ describe('resolveTerminalShell on Windows', () => {
     expect(profile.executable).toBe(installed);
     expect(touched.filter((candidate) => /^"?\\\\/.test(candidate))).toEqual([]);
   });
+
+  it('still searches a local long-path PATH entry', async () => {
+    const installed = '\\\\?\\C:\\Tools\\pwsh.exe';
+    const profile = await resolveTerminalShell({
+      intent: 'pwsh',
+      target: { kind: 'local', platform: 'win32', env: { PATH: '\\\\?\\C:\\Tools', PATHEXT: '.EXE' } },
+      fileExists: (candidate) => candidate === installed,
+      readDirNames: () => [],
+    });
+    expect(profile.executable).toBe(installed);
+  });
 });

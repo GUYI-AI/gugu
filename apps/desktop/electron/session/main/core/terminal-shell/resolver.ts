@@ -52,13 +52,13 @@ function readDirNames(dirPath: string): string[] {
 
 // @@@sync-lookup-skips-unc - this lookup is synchronous on the main thread: a stat of a PATH entry on a network share
 // that does not answer blocks it until the SMB timeout (20.3 s for `pwsh.exe` in a Windows CPU profile). A shell on a
-// `\\server\share` PATH entry is not found here.
+// `\\server\share` PATH entry is not found here; a local long path (`\\?\C:\…`) is still searched, `\\?\UNC\server\share` is not.
 function pathDirs(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
   const rawPath =
     platform === 'win32' ? (env.Path ?? env.PATH ?? env.path ?? '') : (env.PATH ?? '');
   return rawPath
     .split(platform === 'win32' ? path.win32.delimiter : path.posix.delimiter)
-    .filter((dir) => dir && !(platform === 'win32' && /^"?[\\/]{2}/.test(dir)));
+    .filter((dir) => dir && !(platform === 'win32' && /^"?[\\/]{2}(?:[?.][\\/]UNC[\\/]|(?![?.][\\/]))/i.test(dir)));
 }
 
 function windowsPathExts(env: NodeJS.ProcessEnv): string[] {

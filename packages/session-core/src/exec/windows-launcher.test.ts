@@ -59,4 +59,23 @@ describe('findWindowsCommandPaths with a PATH directory that does not answer', (
       isFile: () => false,
     })).rejects.toMatchObject({ name: 'PathLookupIncompleteError', unanswered: [hangs] });
   });
+
+  it('remembers a share that answered "not there" only after the deadline, so the next lookup is a definite answer', async () => {
+    const slow = '\\\\192.0.2.10\\tools\\bin';
+    let asked = 0;
+    const options = {
+      env: { PATH: `${slow};C:\\Windows\\System32`, PATHEXT: '.EXE;.CMD' },
+      timeoutMs: 30,
+      isDirectory: (directory: string) => {
+        if (directory !== slow) return true;
+        asked += 1;
+        return new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 80));
+      },
+      isFile: () => false,
+    };
+    await expect(findWindowsCommandPaths('qwen', options)).rejects.toMatchObject({ name: 'PathLookupIncompleteError' });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await expect(findWindowsCommandPaths('qwen', options)).resolves.toEqual([]);
+    expect(asked).toBe(1);
+  });
 });

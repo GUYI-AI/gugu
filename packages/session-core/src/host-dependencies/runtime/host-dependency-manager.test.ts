@@ -280,6 +280,24 @@ describe('a Windows PATH lookup that could not finish', () => {
   });
 });
 
+describe('an unfinished PATH lookup does not hide a copy at a known path', () => {
+  it('finds the vendor-location install when the bare name lookup could not finish', async () => {
+    const known = 'C:\\Users\\test\\AppData\\Local\\Programs\\ZCode\\resources\\glm\\zcode.cjs';
+    const ctx = makeCtx(async () => { throw new Error('discovery must not execute the CLI'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      if (command === 'zcode') throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+      return command === known ? [known] : [];
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'zcode', name: 'ZCode', category: 'agent', commands: ['zcode'], skipVersionProbe: true, knownPaths: { windows: [known] } }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await expect(manager.probe('zcode', { waitForInstallations: true })).resolves.toMatchObject({ status: 'available', path: known });
+  });
+});
+
 describe('programKind node-script: a same-named native program on PATH is not the CLI', () => {
   const known = '/opt/Example/resources/cli.cjs';
   const dependency: DependencyDescriptor = {

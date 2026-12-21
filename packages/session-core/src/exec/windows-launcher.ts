@@ -155,7 +155,8 @@ type WindowsLookupOptions = {
  * 不带扩展名的同名文件(npm 给 POSIX 留的那份壳)不算:Windows 跑不了它。
  *
  * @@@unreachable-path-dir — PATH 里一个连不上的网络盘(`\\server\share\bin`,用户 118926 的真实配置)不能拖垮整次查找。
- * 所有目录同时去问在不在,`timeoutMs` 到点还没回话的目录跳过:它里面的程序此刻谁也跑不了。
+ * 所有目录同时去问在不在,`timeoutMs` 到点还没回话的目录跳过:它里面的程序此刻谁也跑不了;后来回的是「不在」的,
+ * 记下来一段时间不再问(`@@@unreachable-dir-cache`)。
  * 回话的目录里一个都没找到、又有目录没回话 ⇒ 抛 `PathLookupIncompleteError`(「不知道」),❌ 返回 [] 冒充「没装」。
  * 从前是逐段问、整次 5 s 到点返回 null,调用方退回 `where` —— `where` 同样一段段卡 SMB 超时(实测 143 s),
  * 5 s 被杀,读成「没装」,会话 spawn_failed。
@@ -174,8 +175,15 @@ export async function findWindowsCommandPaths(command: string, options: WindowsL
   });
   try {
     // 每个目录先看一次在不在,一起问:不在(或是失效的盘)就整段跳过,❌ 对它逐个扩展名再 stat 十几次。
-    const answers = directories.map((directory) =>
-      Promise.race([Promise.resolve().then(() => isDirectory(directory)).catch(() => false), deadline]));
+    const answers = directories.map((directory) => {
+      if (knownUnreachable(directory)) return false;
+      const asked = Promise.resolve().then(() => isDirectory(directory)).catch(() => false);
+      const answer = Promise.race([asked, deadline]);
+      void answer.then((first) => {
+        if (first === 'no-answer') void asked.then((late) => { if (late !== true) rememberUnreachable(directory); });
+      });
+      return answer;
+    });
     const found: string[] = [];
     const unanswered: string[] = [];
     const seen = new Set<string>();
@@ -230,6 +238,27 @@ function windowsLookupPlan(
     // 显式相对路径 `.\bin\x`:按这次查找的 cwd 解析(`where` 跑在 exec 的 cwd 里,打印绝对路径)。
     .map((entry) => path.win32.resolve(cwd, entry));
   return { name, names, directories };
+}
+
+/**
+ * @@@unreachable-dir-cache - 一个目录到点没回话、后来回的是「不在」(失效的网络盘:stat 实测 8–21 s,比上限长),
+ * 之后 `UNREACHABLE_DIR_TTL_MS` 内直接当它不在,不再问 ⇒ 这段时间里的查找是确定的答案(没装就是没装),
+ * ❌ 每次都等到点、每次都「查不完」。到期再问一次:盘恢复了就又找得到。只记到点没回话的,回得快的「不在」不记。
+ */
+const UNREACHABLE_DIR_TTL_MS = 5 * 60_000;
+const unreachableUntil = new Map<string, number>();
+
+function knownUnreachable(directory: string): boolean {
+  const key = directory.toLowerCase();
+  const until = unreachableUntil.get(key);
+  if (until === undefined) return false;
+  if (Date.now() < until) return true;
+  unreachableUntil.delete(key);
+  return false;
+}
+
+function rememberUnreachable(directory: string): void {
+  unreachableUntil.set(directory.toLowerCase(), Date.now() + UNREACHABLE_DIR_TTL_MS);
 }
 
 /**
