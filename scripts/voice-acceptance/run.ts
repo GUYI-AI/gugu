@@ -42,21 +42,16 @@ const converter = async (choice: string, locale: string): Promise<(text: string)
   return (lang.transcriptConverter as (script: unknown) => Promise<(text: string) => string>)(script)
 }
 
-// Observe (never alter) what the client sends, the transcription field of each session.update, and the service's
-// session.updated: the connection is ready only then (`listen`), not once the client has made its socket.
+// Observe (never alter) what the client sends: the transcription field of each session.update, and how many audio frames
+// went up on each socket (the client keeps silence back, so a silent clip may send none).
 const sent: Record<string, unknown>[] = []
-let sessionUpdated: (() => void) | undefined
+const appended = new WeakMap<object, number>()
 const NativeSocket = globalThis.WebSocket
 globalThis.WebSocket = class extends NativeSocket {
-  constructor(...args: ConstructorParameters<typeof WebSocket>) {
-    super(...args)
-    this.addEventListener('message', event => {
-      if (typeof event.data === 'string' && (JSON.parse(event.data) as { type?: string }).type === 'session.updated') sessionUpdated?.()
-    })
-  }
   override send(data: Parameters<WebSocket['send']>[0]) {
     const message = typeof data === 'string' ? JSON.parse(data) as { type?: string; session?: { audio: { input: { transcription: Record<string, unknown> } } } } : {}
     if (message.type === 'session.update' && message.session) sent.push(message.session.audio.input.transcription)
+    if (message.type === 'input_audio_buffer.append') appended.set(this, (appended.get(this) ?? 0) + 1)
     super.send(data)
   }
 } as typeof WebSocket
@@ -76,9 +71,11 @@ const CHUNK = 24000 * 2 / 10
 const READY_WAIT_MS = 20000
 
 /**
- * One case on one connection: ready (the service's session.updated), the clip fed in real time, finished. A clip is fed
- * only once the connection is ready: fed before, a clip shorter than connecting ended before the service answered, and a
- * silent one passed without reaching it (gugu-dev#2943). `connection` says how far the run got.
+ * One case on one connection: ready, the clip fed in real time, finished. Ready is the service's session.updated on the
+ * connection the client holds now (`listen`), not the return of `start()`: the client opens another when one is not
+ * ready in 15 s, and a receipt for one it gave up never counts for the next. A clip is fed only once its connection is
+ * ready: fed before, a clip shorter than connecting ended before the service answered, and a silent one passed without
+ * reaching it (gugu-dev#2943). `connection` says how far the run got, and on which connection (1 = the first).
  */
 async function transcribe(item: Case) {
   sent.length = 0
@@ -90,14 +87,25 @@ async function transcribe(item: Case) {
   // The client reports a refused connection only as `incomplete`, and not at all for a clip without speech.
   let refused = ''
   let attempted = false
-  const ready = new Promise<void>(resolve => { sessionUpdated = resolve })
+  const sockets: object[] = []
+  let readyOn = 0
+  let ready: (on: number) => void = () => {}
+  const readied = new Promise<number>(resolve => { ready = resolve })
   let refusedFirst: () => void = () => {}
   const firstRefused = new Promise<void>(resolve => { refusedFirst = resolve })
   const client = new RealtimeTranscription({
     connect: async () => {
       attempted = true
-      try { const opened = await access.connect(); refused = ''; return opened }
-      catch (error) { refused = (error as { reason?: string }).reason ?? String(error); refusedFirst(); throw error }
+      try {
+        const opened = await access.connect()
+        refused = ''
+        const on = sockets.push(opened.socket)
+        opened.socket.addEventListener('message', event => {
+          if (on !== sockets.length || typeof event.data !== 'string') return
+          if ((JSON.parse(event.data) as { type?: string }).type === 'session.updated') { readyOn ||= on; ready(on) }
+        })
+        return opened
+      } catch (error) { refused = (error as { reason?: string }).reason ?? String(error); refusedFirst(); throw error }
     },
     language: language(item.language, item.locale),
     files: segmentTranscriber(getRendererSession()?.user.id, language(item.language, item.locale)),
@@ -107,14 +115,17 @@ async function transcribe(item: Case) {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     void client.start()
+    // start() → open() calls connect before its first await (realtime-transcription.ts): no attempt here means none is
+    // coming. An await put in front of it would fail every case with this, never pass one.
     if (!attempted) failures.push('connect:never started')
     const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), READY_WAIT_MS) })
-    const outcome = attempted ? await Promise.race([ready.then(() => 'ready' as const), firstRefused.then(() => 'refused' as const), late]) : 'never'
+    const outcome = attempted ? await Promise.race([readied.then(() => 'ready' as const), firstRefused.then(() => 'refused' as const), late]) : 'never'
     clearTimeout(timer)
     if (outcome === 'late') failures.push(`connect:no session.updated within ${READY_WAIT_MS / 1000} s`)
     // Said here: a reconnect that works later clears `refused`, and this clip was not fed.
     if (outcome === 'refused') failures.push(`connect:${refused}`)
-    connection.push(outcome === 'ready' ? 'ready (session.updated)' : outcome === 'refused' ? `refused (${refused})` : outcome === 'late' ? 'not ready' : 'never started')
+    connection.push(outcome === 'ready' ? `ready on connection ${readyOn} (session.updated)` : outcome === 'refused' ? `refused (${refused})`
+      : outcome === 'late' ? `not ready (${sockets.length} connection(s) opened)` : 'never started')
     if (outcome === 'ready') {
       const start = performance.now()
       // Real time, in the worklet's 100 ms chunks: follow the audio clock, including the time spent processing each frame.
@@ -127,11 +138,12 @@ async function transcribe(item: Case) {
         client.audio(frame)
         frames++
       }
-      connection.push(`fed ${frames} frame(s)`)
+      const up = sockets.map((socket, index) => `${appended.get(socket) ?? 0} on connection ${index + 1}`).join(', ')
+      connection.push(`fed ${frames} frame(s) (sent up: ${up})`)
     }
     await client.finish()
-    connection.push('finished')
-  } finally { clearTimeout(timer); sessionUpdated = undefined; client.dispose(); access.dispose() }
+    connection.push(sockets.length ? `finished on connection ${sockets.length}` : 'finished')
+  } finally { clearTimeout(timer); client.dispose(); access.dispose() }
   const lost = refused && !failures.includes(`connect:${refused}`) ? [`connect:${refused}`] : []
   return { draft, failures: [...failures, ...lost], sent: [...sent], connection }
 }

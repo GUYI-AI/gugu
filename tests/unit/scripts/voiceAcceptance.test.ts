@@ -30,26 +30,35 @@ const body = (request: IncomingMessage) => new Promise<Record<string, unknown>>(
   request.on('data', chunk => { text += chunk }).on('end', () => resolve(text ? JSON.parse(text) : {}))
 })
 
+/** How the realtime service answers each connection's session.update (1 = the first): readies it at once, after `after` ms, or never. */
+type Readies = (connection: number) => { after: number } | null
+
 /**
  * The script against a local service: the access endpoint refuses, or issues a ticket for a realtime service (wss, the
- * test identity) that answers session.update with session.updated (`ready`) or never does. Returns what it said.
+ * test identity) that readies connections as `readies` says. Returns what it said, and what each connection received.
  */
-async function acceptance(service: { refuse: true } | { ready: boolean }, clip: Buffer) {
+async function acceptance(service: { refuse: true } | { readies: Readies }, clip: Buffer) {
   const model = 'gpt-4o-transcribe'
   const realtime = createTlsServer({ cert: TEST_CERT, key: TEST_KEY })
   await new Promise<void>(resolve => realtime.listen(0, '127.0.0.1', resolve))
   const sockets = new WebSocketServer({ server: realtime, handleProtocols: protocols => protocols.has('realtime') ? 'realtime' : false })
-  cleanup.push(() => { for (const socket of sockets.clients) socket.terminate(); sockets.close(); realtime.close() })
-  const events: string[] = []
-  sockets.on('connection', socket => socket.on('message', data => {
-    const event = JSON.parse(data.toString()) as { type: string }
-    events.push(event.type)
-    if (event.type === 'session.update' && 'ready' in service && service.ready) socket.send(JSON.stringify({ type: 'session.updated' }))
-    if (event.type === 'input_audio_buffer.commit') {
-      socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }))
-      socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-1', content_index: 0, transcript: '语音输入。' }))
-    }
-  }))
+  const timers: ReturnType<typeof setTimeout>[] = []
+  cleanup.push(() => { timers.forEach(clearTimeout); for (const socket of sockets.clients) socket.terminate(); sockets.close(); realtime.close() })
+  const events: string[][] = []
+  sockets.on('connection', socket => {
+    const received: string[] = []
+    const connection = events.push(received)
+    socket.on('message', data => {
+      const event = JSON.parse(data.toString()) as { type: string }
+      received.push(event.type)
+      const ready = event.type === 'session.update' && 'readies' in service ? service.readies(connection) : null
+      if (ready) timers.push(setTimeout(() => socket.send(JSON.stringify({ type: 'session.updated' })), ready.after))
+      if (event.type === 'input_audio_buffer.commit') {
+        socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }))
+        socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-1', content_index: 0, transcript: '语音输入。' }))
+      }
+    })
+  })
   const realtimePort = (realtime.address() as AddressInfo).port
   const paths: string[] = []
   const server = createServer(async (request, response) => {
@@ -84,36 +93,67 @@ async function acceptance(service: { refuse: true } | { ready: boolean }, clip: 
   return { paths, events, output, code }
 }
 
+const silence = fs.readFileSync(path.join(root, 'scripts/voice-acceptance/fixtures/silence.wav'))
+const appends = (events: string[]) => events.filter(type => type === 'input_audio_buffer.append').length
+
 test('a refused connection fails even a silent clip', async () => {
-  const { paths, output, code } = await acceptance({ refuse: true }, wav(0.1))
+  const { paths, output, code } = await acceptance({ refuse: true }, silence)
   expect(paths, output).toContain('/functions/v1/model-access')
   expect(output).toContain('connection: refused (membership_required) → finished')
   expect(output).toContain('client failure connect:membership_required')
   expect(code).toBe(1)
 }, 60_000)
 
-test('a connection the service never readies (no session.updated) fails, and says so', async () => {
-  const { events, output, code } = await acceptance({ ready: false }, wav(0.1))
-  expect(events, output).toContain('session.update')
-  expect(output).toContain('connection: not ready → finished')
+test('connections the service never readies (no session.updated) fail, and say so', async () => {
+  const { events, output, code } = await acceptance({ readies: () => null }, silence)
+  expect(events[0], output).toContain('session.update')
+  // The client gave the first up at 15 s and opened a second, also never readied, before the run's 20 s.
+  expect(output).toContain('connection: not ready (2 connection(s) opened) → finished on connection 2')
   expect(output).toContain('client failure connect:no session.updated within 20 s')
+  expect(events.flat()).not.toContain('input_audio_buffer.append')
   expect(code).toBe(1)
 }, 60_000)
 
-test('a ready connection fed no frames passes with no text', async () => {
-  const { events, output, code } = await acceptance({ ready: true }, wav(0))
-  expect(events, output).toContain('session.update')
-  expect(output).toContain('connection: ready (session.updated) → fed 0 frame(s) → finished')
+test('a ready connection fed a silent 3 s clip passes with no text: 30 frames fed, whatever went up', async () => {
+  const { events, output, code } = await acceptance({ readies: () => ({ after: 0 }) }, silence)
+  expect(output, output).toMatch(/connection: ready on connection 1 \(session\.updated\) → fed 30 frame\(s\) \(sent up: \d+ on connection 1\) → finished on connection 1/)
+  expect(events).toHaveLength(1)
   expect(output).toContain('PASS clip')
   expect(output).toContain('text: ""')
   expect(code).toBe(0)
 }, 60_000)
 
+test('an empty clip on a ready connection is fed no frames, and says so', async () => {
+  const { output, code } = await acceptance({ readies: () => ({ after: 0 }) }, wav(0))
+  expect(output).toContain('connection: ready on connection 1 (session.updated) → fed 0 frame(s) (sent up: 0 on connection 1) → finished on connection 1')
+  expect(code).toBe(0)
+}, 60_000)
+
 test('a ready connection fed speech passes with the service\'s words', async () => {
-  const { events, output, code } = await acceptance({ ready: true }, wav(1, true))
-  expect(events, output).toContain('input_audio_buffer.append')
-  expect(output).toContain('connection: ready (session.updated) → fed 10 frame(s) → finished')
+  const { events, output, code } = await acceptance({ readies: () => ({ after: 0 }) }, wav(1, true))
+  expect(output, output).toMatch(/connection: ready on connection 1 \(session\.updated\) → fed 10 frame\(s\) \(sent up: [1-9]\d* on connection 1\) → finished on connection 1/)
+  expect(appends(events[0]!)).toBeGreaterThan(0)
   expect(output).toContain('PASS clip')
   expect(output).toContain('text: "语音输入。"')
+  expect(code).toBe(0)
+}, 60_000)
+
+test('when the first connection is never readied, the run is the second\'s: ready, fed and finished there', async () => {
+  const { events, output, code } = await acceptance({ readies: connection => connection === 2 ? { after: 0 } : null }, wav(1, true))
+  expect(output, output).toMatch(/connection: ready on connection 2 \(session\.updated\) → fed 10 frame\(s\) \(sent up: 0 on connection 1, [1-9]\d* on connection 2\) → finished on connection 2/)
+  expect(events).toHaveLength(2)
+  expect(appends(events[0]!)).toBe(0)
+  expect(appends(events[1]!)).toBeGreaterThan(0)
+  expect(events[1]).toContain('input_audio_buffer.commit')
+  expect(output).toContain('PASS clip')
+  expect(code).toBe(0)
+}, 60_000)
+
+test('the first connection\'s session.updated, sent after the client gave it up, is not the second\'s readiness', async () => {
+  // The first is answered 15.05 s after it asked, just past the client's 15 s; the second 2 s after it asks.
+  const { events, output, code } = await acceptance({ readies: connection => ({ after: connection === 1 ? 15_050 : 2000 }) }, wav(1, true))
+  expect(output, output).toMatch(/connection: ready on connection 2 \(session\.updated\) → fed 10 frame\(s\) \(sent up: 0 on connection 1, [1-9]\d* on connection 2\) → finished on connection 2/)
+  expect(events).toHaveLength(2)
+  expect(appends(events[0]!)).toBe(0)
   expect(code).toBe(0)
 }, 60_000)
