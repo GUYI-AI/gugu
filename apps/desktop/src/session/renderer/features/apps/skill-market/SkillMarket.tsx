@@ -133,9 +133,14 @@ export function useSkillOperation(hostKey: string, id: string): Operation {
   return operations.get(key) ?? {}
 }
 
+/** 「展开」/「收起」 under folded text, as on an App page. */
+function FoldToggle({ open, onToggle, testId }: { open: boolean; onToggle: () => void; testId?: string }) {
+  const { translate } = useSessionMessages()
+  return <button type="button" className="mk-link" aria-expanded={open} onClick={onToggle} data-testid={testId}>{translate(open ? 'apps.collapse' : 'apps.expand')}</button>
+}
+
 /** Long text folded, with 「展开」 only when it does not fit. */
 function Fold({ children }: { children: ReactNode }) {
-  const { translate } = useSessionMessages()
   const box = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [over, setOver] = useState(false)
@@ -150,18 +155,17 @@ function Fold({ children }: { children: ReactNode }) {
   }, [children, open])
   return <>
     <div ref={box} className={`mk-about ${open ? '' : 'is-clamped'} ${over && !open ? 'is-over' : ''}`}>{children}</div>
-    {(over || open) && <button type="button" className="mk-link" aria-expanded={open} onClick={() => setOpen(!open)}>{translate(open ? 'apps.collapse' : 'apps.expand')}</button>}
+    {(over || open) && <FoldToggle open={open} onToggle={() => setOpen(!open)} />}
   </>
 }
 
 /** SKILL.md folded by default: its heading and 「展开」, like an App page's 「新功能」. */
 export function SkillMd({ text }: { text: string }) {
-  const { translate } = useSessionMessages()
   const [open, setOpen] = useState(false)
   return (
     <section className="mk-dsec" data-testid="skill-md">
       <div className={open ? 'mk-sec-h' : 'mk-sec-h is-shut'}><h3>SKILL.md</h3>
-        <button type="button" className="mk-link" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="skill-md-toggle">{translate(open ? 'apps.collapse' : 'apps.expand')}</button>
+        <FoldToggle open={open} onToggle={() => setOpen(!open)} testId="skill-md-toggle" />
       </div>
       {open && <Markdown trust="chat" density="comfortable" content={text.replace(SKILL_FRONTMATTER, '')} onOpenLink={(url: string) => { openWebLink(url, 'app'); return true }} />}
     </section>
