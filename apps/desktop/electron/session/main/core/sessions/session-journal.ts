@@ -4,7 +4,7 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate,
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, turnLine, undoneFills, wholeNames, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -171,27 +171,30 @@ async function createJournalFile(sessionId: string): Promise<void> {
 
 /**
  * @@@journal-v3-migration - A journal of an older format, and the base it goes on from, rewritten in the current one
- * (`JOURNAL_VERSION`) once, before anything of this run reads or writes it. Format 2 becomes 3 (`journalV3Lines`): the
- * record its turns referred to is the one the session row names (`rowSource`). Format 3 becomes 4 (`journalV4Lines`):
- * its Claude compactions are written whole, the Claude records being the `source` lines of that harness (`claudeSeqs`).
- * Copied line by line (a journal can be longer than a string may be), and replaced as `switchToBase` replaces it: the
- * checkpoint is invalidated before the renames. One that fails throws, and leaves the journal as it was for the next
- * open to migrate again. Goes once every stable client has migrated its journals.
+ * (`JOURNAL_VERSION`) once, before anything of this run reads or writes it, a format at a time. Format 2 becomes 3
+ * (`journalV3Lines`): the record its turns referred to is the one the session row names (`rowSource`). Format 3 becomes
+ * 4 (`journalV4Lines`): its Claude compactions are written whole, the Claude records being the `source` lines of that
+ * harness (`claudeSeqs`). Format 4 becomes 5 (`journalV5Converter`, `@@@fill-kept`): the fills later lines of a turn
+ * wrote over are held whole again, which a first read of the format 4 lines finds (`undoneFills`). Copied line by line
+ * (a journal can be longer than a string may be), and replaced as `switchToBase` replaces it: the checkpoint is
+ * invalidated before the renames. One that fails throws, and leaves the journal as it was for the next open to migrate
+ * again. Goes once every stable client has migrated its journals.
  */
 async function migrateJournal(sessionId: string): Promise<void> {
   const file = fileOf(sessionId);
   const lead = await leadOf(file);
   const version = lead?.head?.v as number | undefined;
-  if (version !== 2 && version !== 3) return;
+  if (version !== 2 && version !== 3 && version !== 4) return;
   const source = version === 2 ? rowSource(sessionId) : null;
   const at = Date.now();
   const base = lead?.base ? baseFileOf(sessionId) : null;
   const files = base ? [base, file] : [file];
   // Format 2 names its record only once migrated: as its row names it, seq 0 (`journalV3Lines`).
-  const claude = version === 2 ? new Set(source?.harness === 'claude' ? [0] : []) : await claudeSeqs(file);
-  const current = (lines: AsyncIterable<string>) => journalV4Lines(version === 2 ? journalV3Lines(lines, source, at) : lines, claude);
+  const claude = version === 2 ? new Set(source?.harness === 'claude' ? [0] : []) : version === 3 ? await claudeSeqs(file) : new Set<number>();
+  const v4 = (one: string) => version === 4 ? readAllLines(one) : journalV4Lines(version === 2 ? journalV3Lines(readAllLines(one), source, at) : readAllLines(one), claude);
   try {
-    for (const one of files) await writeLines(`${one}.migrate.tmp`, current(readAllLines(one)));
+    const v5 = journalV5Converter(await undoneFills(files.map(v4)));
+    for (const one of files) await writeLines(`${one}.migrate.tmp`, v5(v4(one)));
     await replaceJournal(sessionId, `${file}.migrate.tmp`, base ? { tmp: `${base}.migrate.tmp`, file: base } : undefined);
   } finally {
     for (const one of files) await rm(`${one}.migrate.tmp`, { force: true });
@@ -301,6 +304,7 @@ async function sourcesOf(sessionId: string): Promise<{ records: Map<string, Name
 /** What this run knows of a journal file, forgotten when the file is replaced or deleted. */
 function forget(file: string): void {
   written.delete(file);
+  kept.delete(file);
   current.delete(file);
   sources.delete(file);
 }
@@ -378,6 +382,31 @@ async function appendLine(sessionId: string, line: JournalV2Line): Promise<void>
   if (key !== null && known.get(key) === hash) return;
   await appendFile(file, `${text}\n`, 'utf8');
   if (key !== null) known.set(key, hash);
+  if (line.k === 'turn') kept.get(file)?.set(line.key, wholeNames(line.turn));
+}
+
+/**
+ * The agent's items the last line of each turn holds whole (`@@@fill-kept`), by line key, for each journal file: read
+ * from the file at a session's first commit of this run, then kept as lines are appended.
+ */
+const kept = new Map<string, Map<string, Set<string>>>();
+
+/** Inside the session's queue: what the last line of turn `key` holds whole of the agent's items (`@@@fill-kept`). */
+async function keptWhole(sessionId: string, key: string): Promise<Set<string>> {
+  const file = fileOf(sessionId);
+  let known = kept.get(file);
+  if (!known) {
+    const found = new Map<string, Set<string>>();
+    const read = (raw: string) => {
+      if (v2Key(raw) === null) return;
+      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+      found.set(line.key, wholeNames(line.turn));
+    };
+    if ((await leadOf(file))?.base) await linesOf(baseFileOf(sessionId), read);
+    await linesOf(file, read);
+    kept.set(file, known = found);
+  }
+  return known.get(key) ?? new Set();
 }
 
 async function linesOf(file: string, take: (raw: string) => void): Promise<void> {
@@ -781,7 +810,9 @@ export function journalCommittedTurn(event: { sessionId: string; providerId?: st
 async function commitTurn(sessionId: string, turn: TranscriptTurn, source: JournalSource | null): Promise<void> {
   // The journal is the turn as drawn, its terminals too (@@@one-fold: an ACP session's turns are the journal's; the
   // record only fills in what the journal lacks). A terminal ending after its turn is a revision of the turn, a line.
-  const line = lineOf(turn, source ? await sourceSeq(sessionId, source, turn.startedAt ?? Date.now()) : null);
+  // What an earlier line of it holds whole (a fill) stays whole: written as drawn, it would refer again to what the
+  // record turned out not to hold (`@@@fill-kept`).
+  const line = lineOf(turn, source ? await sourceSeq(sessionId, source, turn.startedAt ?? Date.now()) : null, await keptWhole(sessionId, journalLineId(turn)));
   await appendLine(sessionId, line);
   if (journalClosed(sessionId) || line.turn.items.every((element) => 'o' in element)) return;
   const file = heldFileOf(sessionId, line.key);
@@ -891,7 +922,9 @@ export function fillJournalTurn(sessionId: string, key: string, refs: readonly s
     if (raw === null) return;
     // A copy held before it named its record (`source`) is written whole.
     const held = JSON.parse(raw) as { key: string; source?: JournalSource | null; turn: TranscriptTurn };
-    await appendLine(sessionId, lineOf(held.turn, held.source ? await sourceSeq(sessionId, held.source, held.turn.startedAt ?? Date.now()) : null, new Set(refs)));
+    // What an earlier fill of it wrote whole stays whole (`@@@fill-kept`).
+    const whole = new Set([...await keptWhole(sessionId, key), ...refs]);
+    await appendLine(sessionId, lineOf(held.turn, held.source ? await sourceSeq(sessionId, held.source, held.turn.startedAt ?? Date.now()) : null, whole));
     await rm(file, { force: true });
   });
 }

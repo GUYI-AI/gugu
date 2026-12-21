@@ -18,8 +18,11 @@ import { ownMessageId } from '../acp/native-prompt';
  * 4: a Claude compaction is referred to by the transcript line that records it, which the adapter names live
  * (`recordId` on the compaction event). A file of format 3 referred to it by the adapter's own id, which no transcript
  * holds (gugu-dev#2927); it is migrated (`journalV4Lines`) as format 2 is.
+ * 5: what a line of a turn holds whole of the agent's items, a later line of it holds whole too (`@@@fill-kept`). A
+ * file of format 4 may have a fill written over by a later line of its turn, a reference no transcript holds again; it
+ * is migrated (`journalV5Converter`) as format 2 is.
  */
-export const JOURNAL_VERSION = 4;
+export const JOURNAL_VERSION = 5;
 
 /** Which of an agent message's words a reference takes: its thinking, or its text. */
 type JournalRefType = 'thinking' | 'text';
@@ -88,12 +91,12 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
 }
 
 /**
- * A format 3 journal file's lines as format 4 (`JOURNAL_VERSION`), one at a time. Its head says 4. In each turn line
+ * A format 3 journal file's lines as format 4, one at a time. Its head says 4. In each turn line
  * that refers into a Claude record (`claude`: the `seq` of each `source` line whose harness is claude, the file's own
  * and those before it), a compaction's reference is written whole, from its shell: the shell holds all a compaction
  * draws (`SHOWN` takes none of it), as the runtime drew it, while the id it was referred to by is in no transcript.
  * A turn left with no reference names no record. A base file (no head) has its turn lines changed; a file whose head
- * says 4 is passed on as it is, so migrating twice changes nothing.
+ * says 4 is passed on as it is, so migrating twice changes nothing. Format 5 follows (`journalV5Converter`).
  */
 export async function* journalV4Lines(lines: AsyncIterable<string> | Iterable<string>, claude: ReadonlySet<number>): AsyncGenerator<string> {
   let current = false;
@@ -102,8 +105,8 @@ export async function* journalV4Lines(lines: AsyncIterable<string> | Iterable<st
     if (current) { yield raw; continue; }
     const line = JSON.parse(raw) as { k: string; v?: number; key: string; at: number; src?: number; turn: JournalTurnBody };
     if (line.k === 'head') {
-      current = line.v === JOURNAL_VERSION;
-      yield current ? raw : JSON.stringify({ ...line, v: JOURNAL_VERSION });
+      current = line.v === 4;
+      yield current ? raw : JSON.stringify({ ...line, v: 4 });
       continue;
     }
     if (line.k !== 'turn' || line.src === undefined || !claude.has(line.src)) { yield raw; continue; }
@@ -120,6 +123,150 @@ function withCompactionsWhole(element: JournalElement): JournalElement {
   const children = (element.s.children as unknown as JournalElement[]).map(withCompactionsWhole);
   if (children.every((child) => 'o' in child)) return { o: { ...element.s, children: children.map((child) => (child as { o: TranscriptItem }).o) } as TranscriptItem };
   return { ...element, s: { ...element.s, children } as unknown as TranscriptItem };
+}
+
+/**
+ * @@@fill-kept - The agent's items a turn line holds whole, by name (`refName`, as `encodeJournalTurn` takes `whole`): a
+ * fill of what the record turned out not to hold (`journal-fill.ts`), or a turn kept whole. A later line of the turn
+ * is written from the turn as drawn, which refers to them again; it keeps them whole, or the fill is undone and the
+ * reference, which the record does not hold, is drawn as not found once more.
+ */
+export function wholeNames(turn: JournalTurnBody): Set<string> {
+  const names = new Set<string>();
+  const visit = (item: TranscriptItem): void => {
+    if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
+    const key = keyOf(item);
+    if (key) names.add(refName(key));
+  };
+  const element = (one: JournalElement): void => {
+    if ('o' in one) { visit(one.o); return; }
+    const children = (one.s as { children?: unknown }).children;
+    if (one.r.startsWith('group:') && Array.isArray(children)) for (const child of children as JournalElement[]) element(child);
+  };
+  for (const one of turn.items) element(one);
+  return names;
+}
+
+/** What a format 4 file's turn lines undid of their fills (`@@@fill-kept`): by line key, the names a later line refers to. */
+export type UndoneFills = Map<string, Set<string>>;
+
+/**
+ * The fills a format 4 file's lines undid (`@@@fill-kept`), its lines read in order (a base file's before its own).
+ * Only names are kept: a journal can be larger than memory should hold of it.
+ */
+export async function undoneFills(files: readonly (AsyncIterable<string> | Iterable<string>)[]): Promise<UndoneFills> {
+  const whole = new Map<string, Set<string>>();
+  const undone: UndoneFills = new Map();
+  for (const lines of files) {
+    for await (const raw of lines) {
+      if (!raw.startsWith('{"k":"turn"')) continue;
+      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+      const had = whole.get(line.key);
+      if (had) {
+        for (const name of refNames(line.turn)) {
+          if (!had.has(name)) continue;
+          const names = undone.get(line.key);
+          if (names) names.add(name); else undone.set(line.key, new Set([name]));
+        }
+      }
+      const now = wholeNames(line.turn);
+      if (now.size) whole.set(line.key, had ? new Set([...had, ...now]) : now);
+    }
+  }
+  return undone;
+}
+
+/** The names of the references a turn line holds, a group's too. */
+function refNames(turn: JournalTurnBody): string[] {
+  const names: string[] = [];
+  const element = (one: JournalElement): void => {
+    if ('o' in one) return;
+    const children = (one.s as { children?: unknown }).children;
+    if (one.r.startsWith('group:') && Array.isArray(children)) { for (const child of children as JournalElement[]) element(child); return; }
+    names.push(refName(one));
+  };
+  for (const one of turn.items) element(one);
+  return names;
+}
+
+/**
+ * A format 4 file's lines as format 5 (`JOURNAL_VERSION`), one at a time: a line that refers to what an earlier line of
+ * its turn held whole (`undone`, `undoneFills`) holds it whole again, as that line drew it. A message's pieces are put
+ * back piece by piece; pieces that do not match one by one stay references. Its head says 5; a format 5 file undid no
+ * fill, so it is passed on as it is and migrating twice changes nothing. One converter reads a base file and then the file going on from it.
+ */
+export function journalV5Converter(undone: UndoneFills): (lines: AsyncIterable<string> | Iterable<string>) => AsyncGenerator<string> {
+  // The items last held whole of each name the file undid, by line key: only those are kept.
+  const held = new Map<string, Map<string, TranscriptItem[]>>();
+  const keep = (key: string, turn: JournalTurnBody): void => {
+    const names = undone.get(key);
+    if (!names) return;
+    const now = new Map<string, TranscriptItem[]>();
+    const visit = (item: TranscriptItem): void => {
+      if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
+      const ref = keyOf(item);
+      const name = ref ? refName(ref) : null;
+      if (name === null || !names.has(name)) return;
+      const list = now.get(name);
+      if (list) list.push(item); else now.set(name, [item]);
+    };
+    const element = (one: JournalElement): void => {
+      if ('o' in one) { visit(one.o); return; }
+      const children = (one.s as { children?: unknown }).children;
+      if (one.r.startsWith('group:') && Array.isArray(children)) for (const child of children as JournalElement[]) element(child);
+    };
+    for (const one of turn.items) element(one);
+    if (now.size === 0) return;
+    const kept = held.get(key) ?? new Map<string, TranscriptItem[]>();
+    for (const [name, items] of now) kept.set(name, items);
+    held.set(key, kept);
+  };
+  const restore = (key: string, turn: JournalTurnBody): JournalTurnBody => {
+    const kept = held.get(key);
+    if (!kept) return turn;
+    const counts = new Map<string, number>();
+    const element = (one: JournalElement): void => {
+      if ('o' in one) return;
+      const children = (one.s as { children?: unknown }).children;
+      if (one.r.startsWith('group:') && Array.isArray(children)) { for (const child of children as JournalElement[]) element(child); return; }
+      counts.set(refName(one), (counts.get(refName(one)) ?? 0) + 1);
+    };
+    for (const one of turn.items) element(one);
+    const taken = new Map<string, number>();
+    const put = (one: JournalElement): JournalElement => {
+      if ('o' in one) return one;
+      const children = (one.s as { children?: unknown }).children;
+      if (one.r.startsWith('group:') && Array.isArray(children)) {
+        const inner = (children as JournalElement[]).map(put);
+        return inner.every((child) => 'o' in child)
+          ? { o: { ...one.s, children: inner.map((child) => (child as { o: TranscriptItem }).o) } as TranscriptItem }
+          : { ...one, s: { ...one.s, children: inner } as unknown as TranscriptItem };
+      }
+      const name = refName(one);
+      const items = kept.get(name);
+      if (!items || items.length !== counts.get(name)) return one;
+      const index = taken.get(name) ?? 0;
+      taken.set(name, index + 1);
+      return { o: items[index]! };
+    };
+    return { ...turn, items: turn.items.map(put) };
+  };
+  return async function* (lines) {
+    for await (const raw of lines) {
+      if (!raw.trim()) continue;
+      if (raw.startsWith('{"k":"head"')) {
+        const head = JSON.parse(raw) as { v?: number };
+        yield head.v === 4 ? JSON.stringify({ ...head, v: JOURNAL_VERSION }) : raw;
+        continue;
+      }
+      if (!raw.startsWith('{"k":"turn"')) { yield raw; continue; }
+      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+      if (!undone.has(line.key)) { yield raw; continue; }
+      const turn = restore(line.key, line.turn);
+      keep(line.key, turn);
+      yield turn === line.turn ? raw : JSON.stringify({ ...line, turn });
+    }
+  };
 }
 
 export const REF_META = 'guguRef';
