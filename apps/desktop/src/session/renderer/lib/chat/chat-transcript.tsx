@@ -49,6 +49,7 @@ import { offerSentMessageSlot } from '@/components/chat/sentMessageSlots';
 import { guguReasonText, safeFailureLine } from '@renderer/features/sessions/gugu-reason';
 import { guguReasonOf } from '@gugu/session-core/session-record/contract';
 import { useTranslation } from 'react-i18next';
+import { SentReplyQuote } from '@/components/chat/SentReplyQuote';
 import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { quoteLineText } from '@/components/chat/quoteLineText';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -297,6 +298,8 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
 }
 
 function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
+  if (entry.sentReply) return createPortal(createElement(SentReplyQuote, { ...entry.sentReply, label: entry.label }),
+    entry.root, 'reply-' + entry.sentReply.messageId);
   return createPortal(createElement(OneLineQuote, { variant: 'inline', mine: entry.mine, sender: entry.sender, text: entry.text,
     label: entry.label, onOpen: entry.onOpen }), entry.root, `quote-${index}`);
 }

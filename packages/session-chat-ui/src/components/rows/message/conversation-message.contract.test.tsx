@@ -972,3 +972,16 @@ it.each([300, 360, 390, 430])('keeps the background pill on one line when it ren
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
   } finally { view.dispose(); }
 });
+
+it.each(['#1', '12345678', '12345678-1234-4567-9999-555555555555'])('gives the quote host the actual receipt for an unloaded %s', async reference => {
+  const mountLine = vi.fn<NonNullable<ChatCommands['onQuoteLineMount']>>();
+  const sent = { chat_id: 'topic-b', id: 'outgoing' } as NonNullable<ChatMessage['sentMessages']>[number];
+  const format = vi.fn((text: string) => text);
+  const view = await mount({ kind: 'message', id: 'tool:sent:outgoing', role: 'assistant', text: 'follow-up',
+    sentReplyTo: reference, sentMessages: [sent], conversationReply: { itemId: reference, text: '', unloaded: true } },
+  320, { onQuoteLineMount: mountLine, quoteLineText: format });
+  try {
+    expect(mountLine.mock.calls[0]?.[0].sentReply).toEqual({ chatId: 'topic-b', messageId: 'outgoing' });
+    expect(format).not.toHaveBeenCalledWith('');
+  } finally { view.dispose(); }
+});

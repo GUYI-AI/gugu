@@ -84,7 +84,9 @@ function replySenderLabel(quote: NonNullable<ChatMessage['conversationReply']>, 
 function conversationQuoteLine(item: ChatMessage, ctx: MeasureCtx): MeasureCtx['quoteLine'] {
   const quote = messageReplyReference(item);
   if (!quote) return undefined;
-  const text = ctx.commands?.quoteLineText?.(quote.text) ?? quote.text;
+  const text = quote.unloaded && !quote.text && item.sentReplyTo
+    ? rowTranslator(ctx)('transcript.showOriginalMessage')
+    : ctx.commands?.quoteLineText?.(quote.text) ?? quote.text;
   return { sender: replySenderLabel(quote, ctx) || null, text };
 }
 function headerLayout(item: ChatMessage, ctx: MeasureCtx) {

@@ -28,7 +28,7 @@ const widgetOriginal = replica({
  * once the read says which seq it is (null: retracted or unreadable, nothing more to tell); any, while that is not known
  * yet. A new message changes no quote.
  */
-function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (request: Q, value: T | undefined) => string | undefined,
+export function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (request: Q, value: T | undefined) => string | undefined,
   seqOf: (value: T | undefined) => number | null | undefined = () => undefined): T | Error | undefined {
   const reading = useReplica(model, [request])
   const value = reading.state === 'value' ? reading.value : undefined
