@@ -78,7 +78,7 @@ const resolverFor = (env: NodeJS.ProcessEnv, client: CountingClient) => createLo
   deviceKind: 'desktop',
   getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
   heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-  capabilities: async () => ({ terminals: [], runtimes: [] }),
+  capabilities: () => ({ runtimes: [] }),
   machineIdentifier: () => MACHINE_ID,
   env,
   warn: () => undefined,
@@ -98,7 +98,7 @@ function startedHost(
     // 让孤儿恢复闸每个监督 tick 都开(默认 60 s),否则「放回触发取」那条要等一分钟。
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
-    capabilities: { terminals: [], runtimes: [] },
+    capabilities: { runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: resolverFor(env, client),
@@ -547,20 +547,15 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(() => host.start()).toThrow(/subscribeCommandWake/)
   })
 
-  test('续租不受设备心跳的能力探测闩牵连:探测超时之后 tick 仍被占着,租约照常续', async () => {
-    const env = await isolatedGuguEnv('gugu-5906-lease-latch-')
+  test('tick 被占着的时候,租约照常续', async () => {
+    const env = await isolatedGuguEnv('gugu-5906-lease-occupied-')
     const client = newClient()
-    const warn = vi.fn()
     let release!: () => void
     const occupied = new Promise<void>((resolve) => { release = resolve })
     let occupying = false
-    let hangProbe = false
     const { host } = startedHost(env, client, {
-      warn,
       heartbeatIntervalMs: 20,
       superviseIntervalMs: 60_000,
-      capabilityTimeoutMs: 15,
-      capabilities: () => (hangProbe ? new Promise<never>(() => undefined) : { terminals: [], runtimes: [] }),
       subscribeCommandWake: async () => {
         occupying = true
         await occupied
@@ -570,11 +565,8 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     host.start()
     try {
       await waitFor(() => occupying, 'tick 已被占住')
-      hangProbe = true
-      // 控:闩确实落了 —— 心跳报了能力探测超时;此后心跳那条 flight 不再出门,而 tick 进不来、清不了它。
-      await waitFor(() => warned(warn, 'device capability detection timed out') >= 1, '心跳的能力探测超时')
       const before = client.count(LEASE)
-      await waitFor(() => client.count(LEASE) >= before + 3, '闩落之后租约仍在续')
+      await waitFor(() => client.count(LEASE) >= before + 3, 'tick 占着,租约仍在续')
       expect(host.getDebugSnapshot().ticking).toBe(true)
     } finally {
       release()

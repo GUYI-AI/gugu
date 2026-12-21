@@ -132,7 +132,7 @@ describe('desktop startup delegates', () => {
       startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, desktopAuthProvider,
       SERVER_MODE: false, accountProcessHost: null, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
       loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
-      createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilitiesOnce: noop, localDeviceId: noop,
+      createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilities: noop, localDeviceId: noop,
       createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,
       showAuthExpiredNotification: noop, serverDeviceRemovedHandler: noop,
     }

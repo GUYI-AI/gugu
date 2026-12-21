@@ -15,7 +15,7 @@ describe('local device ID resolution', () => {
       deviceKind: 'desktop',
       getAuth: async () => ({ accessToken: 'test', userId: 'owner' }),
       heartbeatClient: () => ({ rpc: registration }) as never,
-      capabilities: async () => ({ terminals: [], runtimes: [] }),
+      capabilities: () => ({ runtimes: [] }),
       env: {},
       warn,
     })
