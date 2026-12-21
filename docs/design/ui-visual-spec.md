@@ -872,7 +872,7 @@ not on dividers」和「Prefer a change of density over a box」,但它们是**�
 焦点强调色继续走既有口径 `--color-ring` → `--border-primary`；真 Chromium 判据读取已编译的
 `ring-1 ring-border-primary` 的 computed `box-shadow` / `--tw-ring-color`，确保删除主题死声明没有影响
 Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而非 DOM 运行时变量；它到 `--border-primary`
-的结构由 `shadcn-token-bridge-3334` 判据钉住，不能伪装成 computed-style 读数。
+的映射写在 `apps/desktop/src/session/renderer/index.css` 的 `@theme inline` 里。原先钉住这段结构的 `shadcn-token-bridge-3334` 判据已删（见 §10），现在只有上面那条 computed 判据（`design-tokens-3334.test.tsx`）。
 
 ---
 
