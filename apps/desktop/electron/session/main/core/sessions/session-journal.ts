@@ -386,10 +386,11 @@ const v1Id = (raw: string): string => {
 /**
  * Each turn line of a session's journal, oldest first, read as a stream: the history its v2 file goes on from (the
  * conversion its `base` line names, else all of the v1 file its head names, nothing writing it since), then the v2
- * file's turn lines. `read` parses one, its references as their shells (`decodeJournalTurn`). A journal written before
- * a turn was kept once per change can be larger than the longest string a read of the whole file may make.
+ * file's turn lines. `read` parses one, its references as their shells (`decodeJournalTurn`); `raw` is the line as
+ * written. A journal written before a turn was kept once per change can be larger than the longest string a read of
+ * the whole file may make.
  */
-async function eachTurnLine(sessionId: string, take: (id: string, read: () => JournalLine) => void): Promise<void> {
+async function eachTurnLine(sessionId: string, take: (id: string, read: () => JournalLine, raw: string) => void): Promise<void> {
   const v2 = fileOf(sessionId);
   const lead = await leadOf(v2);
   const v2Lines = (file: string) => linesOf(file, (raw) => {
@@ -398,12 +399,12 @@ async function eachTurnLine(sessionId: string, take: (id: string, read: () => Jo
     take(key, () => {
       const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
       return { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] } };
-    });
+    }, raw);
   });
   // A base the v2 file names and that is not there is a journal that cannot be read, as the journal source finds it.
   if (lead?.base && !(await exists(baseFileOf(sessionId)))) throw new Error(`session ${sessionId}: the journal goes on from ${lead.base.file}, which is not there`);
   if (lead?.base) await v2Lines(baseFileOf(sessionId));
-  else if (lead === undefined || lead.head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => take(v1Id(raw), () => JSON.parse(raw) as JournalLine));
+  else if (lead === undefined || lead.head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => take(v1Id(raw), () => JSON.parse(raw) as JournalLine, raw));
   if (lead === undefined) return;
   await v2Lines(v2);
 }
@@ -508,9 +509,15 @@ export async function journalLinesOf(sessionId: string, wanted: (turnId: string)
 /** Owner notifications are journal turns under these ids (`owner-notifications.ts`). */
 export const OWNER_NOTIFICATION_ID = 'owner-notify:';
 
+/** A turn line's own `seq`, as its writer puts it: after the turn's id and reference, before its items' (`openTurn`). */
+const TURN_SEQ = /"turn":\{"id":"(?:[^"\\]|\\.)*",(?:"referenceId":"(?:[^"\\]|\\.)*",)?"seq":(\d+)[,}]/;
+
 /**
- * Where a resumed runtime numbers its turns from: past every runtime turn the journal names, its own turns and the
- * turns its owner notifications came from. A notification joins its turn by that id, so a new turn must not take it.
+ * Where a resumed runtime numbers its turns from: past every turn the journal holds (its `seq`), and past every
+ * runtime turn the journal names, its own turns and the turns its owner notifications came from. A notification joins
+ * its turn by that id, so a new turn must not take it. A runtime turn is named by its reference (`source:<uuid>`), not
+ * by its index (`:turn:<n>`), since #4190: only its seq says where it was. Counted from 0, a resumed
+ * runtime's turns take the seq of the session's first turns, and a timeline keyed by seq loses them.
  */
 export async function journalTurnIndexBase(sessionId: string): Promise<number> {
   let max = -1;
@@ -518,9 +525,11 @@ export async function journalTurnIndexBase(sessionId: string): Promise<number> {
     const index = /:turn:(\d+)$/.exec(id)?.[1];
     if (index !== undefined) max = Math.max(max, Number(index));
   };
-  await eachTurnLine(sessionId, (lineId, read) => {
+  await eachTurnLine(sessionId, (lineId, read, raw) => {
     const id = turnIdOf(lineId);
     take(id);
+    const seq = TURN_SEQ.exec(raw)?.[1];
+    max = Math.max(max, seq !== undefined ? Number(seq) : read().turn.seq);
     if (!id.startsWith(OWNER_NOTIFICATION_ID)) return;
     for (const item of read().turn.items) {
       if (item.kind === 'message' && item.ownerNotification?.sourceTurnId) take(item.ownerNotification.sourceTurnId);
