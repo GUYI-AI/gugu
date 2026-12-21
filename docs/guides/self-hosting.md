@@ -66,6 +66,8 @@ The official download site only serves packages for the official backends. If yo
 
 Update both copies of the installer from current sources and start the rebuilt desktop app. Both the curl and wget commands pass your download site (`GUGU_SERVER_DOWNLOAD_BASE`) and desktop backend URL (`GUGU_SERVER_BACKEND`) to the installer. The target machine needs access to your backend and, for manual installation, your download site. The installer refuses older packages that lack a backend identity.
 
+To approve `gugu-server login`, open the complete link from the terminal inside the signed-in Gugu desktop or mobile app connected to the same backend. For example, post it in a group where you are the only member and click it there. Check the machine name and short code, then choose **Allow** only if you just started this request. Keep the link private. Some Supabase gateways prevent web forms from submitting or [display them as plain text](https://supabase.com/docs/guides/functions/limits). In-app approval works without a separate website.
+
 ## Your website (share links, Google sign-in, legal pages)
 
 Share and QR links, the Google sign-in return page, the terms and privacy pages, release notes and the billing dashboard all live on one website, set at build time with `GUGU_SITE_ORIGIN`, next to your backend URL. Unset, it is the official site. For a backend without a website of its own, set it to empty in `.envs/local.env`:

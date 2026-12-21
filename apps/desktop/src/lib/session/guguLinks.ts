@@ -7,6 +7,7 @@ import type { SessionClickPlace } from '@shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { notify } from '../notices'
 import { loadPhoneHost } from '../phoneHost'
+import { handlesServerLogin } from './inAppLinks'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
@@ -82,7 +83,7 @@ export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source
 
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
 export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> | null {
-  const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined }) : raw
+  const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: handlesServerLogin(readMobileShell()) ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)
 }
@@ -132,7 +133,7 @@ async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file'
  * row does (the same session-page request). A message link and anything else open as a plain click would.
  */
 export function besideLink(raw: string): string | OpenTarget {
-  const target = parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined })
+  const target = parseGuguLink(raw)
   return (target?.kind === 'chat' && !target.messageId) || target?.kind === 'session' ? { ...target, beside: true } : raw
 }
 

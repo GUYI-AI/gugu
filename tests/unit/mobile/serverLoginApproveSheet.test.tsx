@@ -7,6 +7,12 @@ import { createNode, createReactHarness, renderWithAppProviders } from '../../su
 const api = vi.hoisted(() => ({ read: vi.fn(), decide: vi.fn(), mobile: false }))
 vi.mock('../../../apps/desktop/src/mobile/server-login/serverLoginApproval', () => ({ readServerLoginRequest: api.read, decideServerLogin: api.decide }))
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => api.mobile }))
+vi.mock('@/platform', async original => {
+  const actual = await original<typeof import('@/platform')>()
+  return { ...actual, platform: { ...actual.platform, kind: 'electron' } }
+})
+const { ServerLoginApproveHost } = await import('../../../apps/desktop/src/mobile/server-login/ServerLoginApproveHost')
+const { SERVER_LOGIN_APPROVE_EVENT } = await import('@/lib/inAppLinks')
 const { ServerLoginApproveSheet } = await import('../../../apps/desktop/src/mobile/server-login/ServerLoginApproveSheet')
 const { followRendererSession } = await import('../../../apps/desktop/src/lib/replica')
 
@@ -78,4 +84,23 @@ it.each(['h2 + button', '.gg-phone-sheet-drag-handle'])('on a phone dismisses th
   expect(onDone).toHaveBeenCalledTimes(1)
   expect(api.decide).not.toHaveBeenCalled()
   harness.cleanup()
+})
+
+it('only the active desktop accepts a login link and waits for the person to decide', async () => {
+  const harness = createReactHarness()
+  const open = () => window.dispatchEvent(new CustomEvent(SERVER_LOGIN_APPROVE_EVENT, {
+    detail: { code: request.code }, cancelable: true,
+  }))
+  const mount = (active: boolean) => renderWithAppProviders(harness, createNode(ServerLoginApproveHost, { active, onScanRoute: vi.fn() }))
+  api.read.mockResolvedValue(request)
+  await mount(false)
+  expect(open()).toBe(true)
+  expect(api.read).not.toHaveBeenCalled()
+  await mount(true)
+  await act(async () => { expect(open()).toBe(false) })
+  await settle()
+  expect(api.read).toHaveBeenCalledWith(request.code)
+  expect(state()).toBe('request')
+  expect(document.querySelector('[data-testid="server-login-approve"]')?.textContent).toContain(request.machine.hostname)
+  expect(api.decide).not.toHaveBeenCalled()
 })
