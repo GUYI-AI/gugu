@@ -27,13 +27,13 @@ vi.mock('@/lib/ownSettings', () => ({
 
 const network = vi.fn(async () => new Response('{}', { status: 500 }))
 const connect = vi.fn(async () => new Promise<never>(() => {}))
-async function composer() {
+async function composer(user: { id: string } | null = { id: 'me' }) {
   // A fresh module is an app that just started: only the account remembers.
   vi.resetModules()
   await (await import('@/i18n')).i18n.changeLanguage('zh-CN')
   const { useVoiceInput } = await import('@/lib/voice/use-voice-input')
   const { publishRendererSession } = await import('@/lib/sessionPublication')
-  publishRendererSession('SIGNED_IN', { access_token: 'fixture-not-a-credential', user: { id: 'me' } } as Session)
+  if (user) publishRendererSession('SIGNED_IN', { access_token: 'fixture-not-a-credential', user } as Session)
   function VoiceButton() {
     const draft = () => { fakes.dictation(); return { append: vi.fn(), partial: vi.fn(), restore: vi.fn() } }
     const editor = useRef({ beginDictation: draft } as unknown as PromptEditorRef)
@@ -106,5 +106,16 @@ it('asks when the account cannot be read, and starts even if the answer cannot b
   await press()
   await answer('onSuccess')
   expect(recordings()).toBe(1)
+  await harness.cleanup()
+})
+it('asks on every press when no account is signed in, and keeps no answer', async () => {
+  const { harness, press } = await composer(null)
+  await press()
+  expect(fakes.ask).toHaveBeenCalledOnce()
+  expect([recordings(), connect.mock.calls.length, network.mock.calls.length, fakes.dictation.mock.calls.length]).toEqual([0, 0, 0, 0])
+  await answer('onClose')
+  await press()
+  expect(fakes.ask).toHaveBeenCalledTimes(2)
+  expect([recordings(), fakes.server]).toEqual([0, {}])
   await harness.cleanup()
 })

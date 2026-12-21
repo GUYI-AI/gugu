@@ -78,6 +78,7 @@ vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: 
 // A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
   holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
+vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true, askVoiceConsent: async () => true }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
 // The phone's recent photos, only where a case shows them: one photo, and each pick reads a fresh file of it.
 vi.mock('@/mobile/phone-device/recentPhotos', () => ({

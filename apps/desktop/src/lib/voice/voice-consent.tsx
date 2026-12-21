@@ -31,13 +31,16 @@ function consentBody() {
 }
 
 /** What this device already knows, at once: a recording after the first one waits for nothing. */
-export function hasVoiceConsent(userId: string): boolean {
-  return agreedHere === userId || replicaAccount().id === userId && agreed(ownSettings.peekValue('user'))
+export function hasVoiceConsent(userId: string | undefined): boolean {
+  return !!userId && (agreedHere === userId || replicaAccount().id === userId && agreed(ownSettings.peekValue('user')))
 }
 
-/** Asks, unless the account already agreed on another device. False = not now; the next press asks again. */
-export async function askVoiceConsent(userId: string): Promise<boolean> {
-  const known = await readOwnSettings(userId, 'user').catch(() => undefined)
+/**
+ * Asks, unless the account already agreed on another device. False = not now; the next press asks again.
+ * With no account there is nothing to read or to keep the answer in: every press asks.
+ */
+export async function askVoiceConsent(userId: string | undefined): Promise<boolean> {
+  const known = userId ? await readOwnSettings(userId, 'user').catch(() => undefined) : undefined
   if (!agreed(known)) {
     const yes = await new Promise<boolean>(resolve => showModal('confirmActionModal', {
       title: translate('voice.consentTitle'),
@@ -47,7 +50,7 @@ export async function askVoiceConsent(userId: string): Promise<boolean> {
       onSuccess: () => resolve(true),
       onClose: () => resolve(false),
     }))
-    if (!yes) return false
+    if (!yes || !userId) return yes
     updateOwnSettingsKey(userId, 'user', KEY, () => RECIPIENT).catch((error: unknown) => {
       log.error({ error: String(error) }, 'voice consent not stored on the account')
     })
