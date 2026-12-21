@@ -49,13 +49,21 @@ const turnOf = (name: string, startedAt: number, user: string, reply: string, ou
   ] } as TranscriptTurn);
 const K = turnOf('k', START + 1000, 'run K', 'K3', { kind: 'done', reason: 'end_turn' });
 const E = turnOf('e', START + 10_000, 'run E', 'running E1 to E30', { kind: 'error', reason: 'process_closed' });
+const F = turnOf('f', START + 40_000, 'run F', 'F5', { kind: 'done', reason: 'end_turn' });
 const journalLine = (turn: TranscriptTurn) => JSON.stringify({ id: turn.id, at: turn.startedAt, turn }) + '\n';
 
 /** The host's links from the agent's message ids to the turns it ran (`session_prompt_receipts`). */
 const links = new Map<string, PromptTurn>([
   ['msg_k1', { turn: K.id, referenceId: K.referenceId!, opened: true }],
   ['msg_e1', { turn: E.id, referenceId: E.referenceId!, opened: true }],
+  ['msg_f1', { turn: F.id, referenceId: F.referenceId!, opened: true }],
 ]);
+/** The next turn the host runs, on the restarted worker: still running, so no line of it yet. */
+const NEXT = [
+  line(40, 'event_msg', { type: 'task_started', turn_id: 'turn-f' }),
+  line(40, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'run F' }] }),
+  line(42, 'response_item', { type: 'message', id: 'msg_f1', role: 'assistant', content: [{ type: 'output_text', text: 'F5' }] }),
+];
 
 async function stage() {
   const root = await mkdtemp(join(tmpdir(), 'late-line-'));
@@ -67,7 +75,15 @@ async function stage() {
   const journal = join(root, 'journal');
   await mkdir(journal);
   await writeFile(join(journal, 'S.jsonl'), journalLine(K));
-  return { root, record, journal: join(journal, 'S.jsonl') };
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD, roots: [join(root, 'record')] });
+  const lines = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [join(root, 'journal')] });
+  const store = memoryTurnStore();
+  const timeline = await createSessionTimeline(source(), {
+    sessionId: 'S', newEpoch: () => 'e', turnStore: store, reopen: () => ({ source: source(), journal: lines() }),
+    journal: lines(), promptTurns: { byReceipt: () => [], byNativeId: (native) => links.get(native) },
+  });
+  disposers.push(() => timeline.dispose());
+  return { timeline, store, record, journal: join(journal, 'S.jsonl') };
 }
 
 async function settle(): Promise<void> {
@@ -75,14 +91,7 @@ async function settle(): Promise<void> {
 }
 
 it('a turn whose agent wrote its end before its line was written is drawn once, with its words, when the line comes', async () => {
-  const { root, record, journal } = await stage();
-  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD, roots: [join(root, 'record')] });
-  const lines = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [join(root, 'journal')] });
-  const timeline = await createSessionTimeline(source(), {
-    sessionId: 'S', newEpoch: () => 'e', turnStore: memoryTurnStore(), reopen: () => ({ source: source(), journal: lines() }),
-    journal: lines(), promptTurns: { byReceipt: () => [], byNativeId: (native) => links.get(native) },
-  });
-  disposers.push(() => timeline.dispose());
+  const { timeline, record, journal } = await stage();
   await settle();
   // The runtime is killed: its agent ends the turn in the record, the fold reads it; the line comes a second later.
   await appendFile(record, KILLED.join('\n') + '\n');
@@ -95,4 +104,20 @@ it('a turn whose agent wrote its end before its line was written is drawn once, 
   expect(said('run E').map((turn) => turn.id)).toEqual([E.id]);
   expect(said('run K').map((turn) => turn.id)).toEqual([K.id]);
   expect(turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'session-notice')).toEqual([]);
+});
+
+it('a turn whose line never comes is stored once the host runs a later turn', async () => {
+  const { timeline, store, record } = await stage();
+  await settle();
+  // The runtime is killed and E's line is never written (its commit failed); the restarted worker runs F.
+  await appendFile(record, KILLED.join('\n') + '\n');
+  await settle();
+  await appendFile(record, NEXT.join('\n') + '\n');
+  await settle();
+
+  expect([...store.segments.values()].flat().some((one) => one.includes(`"id":"${E.id}"`))).toBe(true);
+  const turns = (await timeline.getSnapshot({ limit: 100 })).turns;
+  const said = (text: string) => turns.filter((turn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.text === text));
+  expect(said('run E').map((turn) => turn.id)).toEqual([E.id]);
+  expect(said('run F').map((turn) => turn.id)).toEqual([F.id]);
 });

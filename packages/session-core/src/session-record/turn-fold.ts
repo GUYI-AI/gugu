@@ -1382,15 +1382,16 @@ export class TurnFold {
   /**
    * Whether the turn at `at` waits for its line: the record's newest turn that waits as the last turn does
    * (`newestInside`), or a turn the host ran (named by its receipts, `HostPrompts.restore`) until a later line is
-   * written. A runtime that dies mid-turn has its agent end the turn in the record at once, and its line is written only
-   * when the worker restarts (`commitLeftRunningTurns`): stored first, the record's copy is drawn on its own, and the
-   * line again beside it.
+   * written or the host runs a later turn. A runtime that dies mid-turn has its agent end the turn in the record at once,
+   * and its line is written only when the worker restarts (`commitLeftRunningTurns`): stored first, the record's copy is
+   * drawn on its own, and the line again beside it. A later turn the host ran comes from the restarted worker, after that
+   * commit: a line still missing then is not coming, and the turn is not held for it.
    */
   private awaitsLine(value: readonly FoldedTurn[], at: number, newestInside: number): boolean {
     const { turn, rows, line } = value[at]!;
     if (at === newestInside && !this.complete(true, line !== null)) return true;
     return line === null && rows.length > 0 && turn.referenceId !== undefined && this.journalSource !== null
-      && !value.slice(at + 1).some((one) => one.line !== null);
+      && !value.slice(at + 1).some((one) => one.line !== null || one.turn.referenceId !== undefined);
   }
 
   /** The journal turns that leave with `leaving`: those drawn in them, and a copy that stepped aside before the last. */

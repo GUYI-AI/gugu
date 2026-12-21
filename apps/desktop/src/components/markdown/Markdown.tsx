@@ -15,6 +15,7 @@ import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
 import { openDiagramViewer } from '@/lib/imageViewer'
+import { htmlRenderPageServer } from '../preview/html-render-page'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
@@ -162,6 +163,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
       openLink: (url) => void (followMessageLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
       viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
       viewSvg: openDiagramViewer,
+      servePage: htmlRenderPageServer(),
     })
   }
   if (caches) run(caches)
