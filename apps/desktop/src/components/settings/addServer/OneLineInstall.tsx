@@ -7,7 +7,7 @@ import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
 import { CommandBlock } from './CommandBlock'
-import { SelfHostingGuide } from './SelfHostingGuide'
+import { MissingDownloadSite } from './SelfHostingGuide'
 import { InlineAction } from './InlineAction'
 import { messageForUser } from '@/lib/userFacingError'
 import { MachineLimitNotice } from './MachineLimitNotice'
@@ -94,7 +94,7 @@ export function OneLineInstall({
   }
   if (!info) {
     return <div className={text} data-testid="add-server-one-line">
-      {t('devices.addServer.reasons.noDownloadSite')}{' '}<SelfHostingGuide />
+      <MissingDownloadSite />
     </div>
   }
 

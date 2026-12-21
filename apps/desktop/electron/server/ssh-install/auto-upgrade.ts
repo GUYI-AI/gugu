@@ -112,7 +112,10 @@ export function createSshAutoUpgrader(options: {
           })
         }
         // Preserve installer failure details for the existing prompt.
-        const reinstall = final?.failure?.reason === 'serverTooOld' ? final.failure.detail : undefined
+        const failure = final?.failure
+        const reinstall: SshUpgradeEvent['reinstall'] = failure?.reason === 'noDownloadSite'
+          ? { reason: failure.reason }
+          : failure?.reason === 'serverTooOld' ? failure.detail : undefined
         options.emit({ deviceId, phase: ok ? 'done' : 'failed', ...(reinstall ? { reinstall } : {}) })
       })
   }
