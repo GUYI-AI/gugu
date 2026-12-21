@@ -51,6 +51,7 @@
   border: 0;
 }
 [data-phone-flow-expression-tabs] [data-expression-footer] .gg-composer-expression-tab > img { width: 24px; height: 24px; object-fit: contain; }
+[data-theme='dark'] [data-phone-flow-expression-tabs] [data-expression-footer] .gg-composer-expression-tab > img { filter: invert(1); }
 /* k-39: one width for the favorite search and its four square tiles. */
 [data-phone-flow-expression-tabs] > .gg-sticker-favorites-panel { padding-inline: 12px; }
 [data-phone-flow-expression-tabs] :is(.gg-sticker-search, .gg-sticker-grid-viewport) {
