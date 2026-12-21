@@ -285,7 +285,7 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
-    process: async () => lease<Worker>(await acpWorkerLease()) as ProcessLease,
+    process: async () => lease<Worker>(await acpWorkerLease(sessionId)) as ProcessLease,
     async channel(have, signal, gen): Promise<AdmittedChannel> {
       const admitted = admitAcpChannel(attempt, have, signal, gen);
       attempt.starting = admitted.then(() => true, () => false);
@@ -442,7 +442,7 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
   attempt.stopping = true;
   try {
     if (have.process || have.channel) {
-      await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(), sessionId);
+      await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(sessionId), sessionId);
     } else if (have.platform || (!attempt.platformPreparation && have.capabilities)) await releaseEmdashPlatformSession(sessionId);
     else if (attempt.platformPreparation) {
       // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
