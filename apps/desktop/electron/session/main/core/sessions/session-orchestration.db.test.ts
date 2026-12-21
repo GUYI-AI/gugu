@@ -51,7 +51,7 @@ const mocks = vi.hoisted(() => ({
   executionSummaries: {} as Record<string, Record<string, unknown>>,
   ptyStartSession: vi.fn(),
   ptyStopSession: vi.fn(),
-  settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string }): Promise<void> => undefined),
+  settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string; byPerson?: true }): Promise<void> => undefined),
   sendMessage: vi.fn(),
   readAcceptedMessage: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
@@ -126,7 +126,7 @@ vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({
   agentStatusWriter: {
     birth: vi.fn(async () => undefined),
-    settleSessionExited: (params: { sessionId: string; projectId: string }) => mocks.settleSessionExited(params),
+    settleSessionExited: (params: { sessionId: string; projectId: string; byPerson?: true }) => mocks.settleSessionExited(params),
   },
 }));
 vi.mock('@main/core/projects/utils', () => ({
@@ -1531,7 +1531,7 @@ describe('session orchestration', () => {
     it('a person\'s stop from the task page is the same stop: the status writer hears it, a side chat only stops its entry', async () => {
       await stopSessionByPerson('caller');
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason: 'user-stop' });
-      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1' });
+      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1', byPerson: true });
       mocks.lifeInterrupt.mockClear();
       mocks.settleSessionExited.mockClear();
       await stopSessionByPerson('side-chat-without-a-row');
@@ -1544,13 +1544,15 @@ describe('session orchestration', () => {
       await expect(stopExactSessionpageSession(exactTarget)).resolves.toBe(true);
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason: 'user-stop' });
       expect(mocks.stopSession).not.toHaveBeenCalled();
-      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1' });
+      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1', byPerson: true });
     });
 
     it.each(['idle-reap', 'version-switch'] as const)('carries the %s reason to session-life unchanged', async (reason) => {
       await expect(stopExactSessionpageSession({ ...exactTarget, reason })).resolves.toBe(true);
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason });
       expect(mocks.stopSession).not.toHaveBeenCalled();
+      // Only a person's stop settles a failure; the product's own stops leave it as it is.
+      expect(mocks.settleSessionExited).toHaveBeenLastCalledWith({ sessionId: 'caller', projectId: 'project-1' });
     });
 
     it('does not stop a same-id target whose project is stale', async () => {
@@ -1611,7 +1613,7 @@ describe('session orchestration', () => {
 
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).toHaveBeenCalledExactlyOnceWith(expect.anything(), coldTmuxName);
-        expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'pty-cold', projectId: 'project-1' });
+        expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'pty-cold', projectId: 'project-1', byPerson: true });
         // 挂载会广播 session:provisioned,渲染层据此把刚停的进程又拉起来(#4377)。
         expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
         expect(mocks.ptyStopSession).not.toHaveBeenCalled();
@@ -1623,7 +1625,7 @@ describe('session orchestration', () => {
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).not.toHaveBeenCalled();
         // The stop itself still records the interrupt, once.
-        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1' });
+        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1', byPerson: true });
       });
 
       it('stops the tmux engine even when the task mount exists but has not reattached its process', async () => {

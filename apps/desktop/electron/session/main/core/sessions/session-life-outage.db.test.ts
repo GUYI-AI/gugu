@@ -2,6 +2,8 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
+import { START_RETRIES } from '@gugu/core/local/session-life/step';
+import { displayStatus } from '@shared/core/sessions/session-life';
 import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
 import type { LegAdapter } from './session-life-adapter';
 import { SessionLife } from './session-life';
@@ -243,6 +245,46 @@ it('does not retry on its own a start that only a person can resolve', async () 
     await vi.advanceTimersByTimeAsync(60 * 60_000); await r.owner.quiescent('s');
     expect(r.owner.read('s').kind).toBe('failed');
     expect(r.dispatch).not.toHaveBeenCalled();
+    await r.owner.signOut();
+  } finally { vi.useRealTimers(); }
+});
+
+it('retries a start that keeps failing START_RETRIES times, then waits: a new delivery starts it once, with no retries anew', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let starts = 0;
+    r.platform(async () => { starts++; throw new Error('account unavailable'); });
+    r.send('first'); await r.owner.quiescent('s');
+    // 30 s, 1, 2, 4, 8 and 16 min: six retries; then a day passes with none.
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(1 + START_RETRIES);
+    r.send('second'); await r.owner.quiescent('s');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(2 + START_RETRIES);
+    expect(r.owner.read('s').kind).toBe('failed');
+    await r.owner.signOut();
+  } finally { vi.useRealTimers(); }
+});
+
+it('a person\'s stop on a failed start ends its retries, and nothing but the person starts it again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let starts = 0;
+    r.platform(async () => { starts++; throw new Error('account unavailable'); });
+    r.send('first'); await r.owner.quiescent('s');
+    await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+    expect(r.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
+    // It reads as the writer says once the stop settled its error (idle), not as the failure it was.
+    expect(displayStatus(r.owner.status('s'), 'idle')).toBe('idle');
+    expect(displayStatus(r.owner.status('s'), 'error')).toBe('error');
+    r.send('delivered-after-stop'); await r.owner.quiescent('s');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(1);
+    r.platform(async () => {});
+    r.owner.start('s'); await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('ready');
     await r.owner.signOut();
   } finally { vi.useRealTimers(); }
 });
