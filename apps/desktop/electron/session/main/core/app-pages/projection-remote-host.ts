@@ -35,9 +35,11 @@ export interface ProjectionRemoteSources {
 
 /**
  * Realtime's `max_payload_size_in_kb` (3000 on the production tenant, `_realtime.tenants`): a larger broadcast is accepted
- * (`send` answers ok) and never delivered, so the watcher would wait for that picture forever.
+ * (`send` answers ok) and never delivered, so the watcher would wait for that picture forever. Realtime measures the whole
+ * message, envelope included, and whether its kB is 1000 or 1024 bytes is not documented: count 1000, less 64 KB for the
+ * envelope. Base64 is ASCII, so the frame's data length is its size there.
  */
-const REALTIME_BROADCAST_CHARS = 3000 * 1024;
+export const REALTIME_FRAME_CHARS = 3000 * 1000 - 64 * 1024;
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
 const text = (value: unknown, max = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const refuse = (code: string, message: string) => ({ error: { code, message } });
@@ -109,7 +111,7 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
       try {
         const send = (packet: ProjectionHostPacket) => {
           const event = { type: PROJECTION_REMOTE_PACKET, watch, packet } satisfies ProjectionRemotePacketEvent;
-          if (packet.type === 'frame' && JSON.stringify(event).length > REALTIME_BROADCAST_CHARS) {
+          if (packet.type === 'frame' && packet.frame.data.length > REALTIME_FRAME_CHARS) {
             log.warn('[projection-remote] frame over the broadcast limit', { chars: packet.frame.data.length });
             end(watch, `This picture (${Math.round(packet.frame.data.length / 1024)} KB) is too large to show on another device`);
             return;

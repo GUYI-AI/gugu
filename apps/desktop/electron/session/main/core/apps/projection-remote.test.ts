@@ -3,7 +3,7 @@ import type { ProjectionHostPacket } from '@shared/extensions/projection-protoco
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections, type ProjectionSource } from '../app-pages/projection-resources';
 import { revokeAppProgramAccess } from '../sessions/app-session-calls';
-import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
+import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, REALTIME_FRAME_CHARS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
 import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from '../app-pages/projection-remote-viewer';
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-on-d22' };
@@ -175,11 +175,14 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     const c = twoComputers();
     const packets: ProjectionHostPacket[] = [];
     await watch(packets, c.resource.id);
-    c.resource.publish({ sequence: 1, width: 1280, height: 720, mime: 'image/png', data: 'A'.repeat(3100 * 1024) });
+    // Just over the limit, in whole base64 quads.
+    const data = 'A'.repeat((Math.floor(REALTIME_FRAME_CHARS / 4) + 1) * 4);
+    c.resource.publish({ sequence: 1, width: 1280, height: 720, mime: 'image/png', data });
     await tick();
     expect(packets.filter(p => p.type === 'frame')).toEqual([]);
-    expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed', reason: 'This picture (3100 KB) is too large to show on another device' });
-    expect(c.pushed.some(event => JSON.stringify(event).length > 3000 * 1024)).toBe(false);
+    expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed',
+      reason: `This picture (${Math.round(data.length / 1024)} KB) is too large to show on another device` });
+    expect(c.pushed.some(event => JSON.stringify(event).length > REALTIME_FRAME_CHARS)).toBe(false);
     expect(c.host.size()).toBe(0);
     expect(c.source.disconnect).toHaveBeenCalled();
   });
