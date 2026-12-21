@@ -126,6 +126,8 @@ export function createAccountProcessHost(
     localSocket(deviceId: string): string | null {
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
+    /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */
+    localAccount: (deviceId: string): string | null => processes.accountOfDevice(deviceId),
     stopAll: () => {
       stopComingUp()
       return processes.stopAll()

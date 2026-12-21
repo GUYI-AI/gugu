@@ -497,6 +497,8 @@ describe('the window following its sign-in', () => {
       const homeA = host.home()!
       expect(host.localSocket(homeA.deviceId!)).toBe('/run/acct-a.sock')
       expect(host.localSocket('device-of-someone-else')).toBeNull()
+      expect(host.localAccount(homeA.deviceId!)).toBe(A)
+      expect(host.localAccount('device-of-someone-else')).toBeNull()
 
       // Switching straight to B (no leave: switching does not sign A out). At once on the change, before B's process
       // has answered: A's process keeps running but is no longer the window's home.
@@ -504,6 +506,8 @@ describe('the window following its sign-in', () => {
       const switching = host.accountChanged()
       expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
       expect(host.localSocket(homeA.deviceId!)).toBeNull()
+      // Still one of this computer's account processes: its window calls are answered (refused, as not shown).
+      expect(host.localAccount(homeA.deviceId!)).toBe(A)
       await switching
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-b-/))
       expect(host.localSocket(host.home()!.deviceId!)).toBe('/run/acct-b.sock')

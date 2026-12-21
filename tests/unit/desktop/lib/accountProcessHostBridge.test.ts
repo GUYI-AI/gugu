@@ -14,7 +14,7 @@ import { SESSION_HOST_CLIENT_HEARTBEAT_MS, type SessionHostPipe, type SessionHos
 import { decodeHostWsMessage, encodeHostWsMessage } from '../../../../apps/desktop/src/session/shared/lib/ipc/host-ws-protocol'
 import { SESSION_SHELL_CHANNELS, AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL } from '../../../../apps/desktop/src/session/shared/lib/ipc/shell-port'
 import { SESSION_HOST_BRIDGE_KEY, type SessionHostBridge } from '../../../../apps/desktop/src/session/renderer/lib/electron-api'
-import { machineShellIpc } from '../../../../apps/desktop/src/platform/desktopIpc'
+import { desktopIpc } from '../../../../apps/desktop/src/platform/desktopIpc'
 import type { AccountProcessHome } from '../../../../apps/desktop/shared/account-process-mode'
 
 function windowBridge() {
@@ -148,25 +148,31 @@ describe('account process host bridge', () => {
     expect(() => accountProcessAnswers('app')).toThrow(/No route for app/)
   })
 
-  // Opening one of my agents asks the machine holding its session which session it maps to, whether it is held, and to
-  // open its file there. The shell asks through the session host bridge only: the window's own answer with the switch
-  // off, the account's process with it on — one route, no branch in the window's handlers.
-  it('sends the shell\'s agent questions to the account process when it is the session host, and to the window otherwise', async () => {
+  // The page asks through desktopIpc() alone: the session host's procedures (the machine's agent questions, the message
+  // store, usage) reach the session host, and what belongs to the screen (a shell port of the window) stays with the
+  // window. With the switch off that is the window's own answer to all of them; with it on, the bridge routes each by the
+  // one table (account-process-routes.ts) — no caller picks a side.
+  it('sends what the page asks through desktopIpc() to the account process when it is the session host, and the window\'s own requests to the window', async () => {
     const window = windowBridge()
     vi.stubGlobal('window', { electronAPI: window })
     try {
-      await expect(machineShellIpc()!.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`window:${AGENT_CONTEXT_CHANNEL}`)
+      await expect(desktopIpc()!.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`window:${AGENT_CONTEXT_CHANNEL}`)
+      await expect(desktopIpc()!.invoke('imMessages.coverage', {})).resolves.toBe('window:imMessages.coverage')
       const home = homeSource('device-a')
       const { openPipe } = devicePipes()
       const { bridge, client } = bridgeWith(home.both, openPipe, window)
       ;(globalThis.window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
       try {
         window.invoke.mockClear()
-        const shell = machineShellIpc()!
-        await expect(shell.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`device-a:${AGENT_CONTEXT_CHANNEL}`)
-        await expect(shell.invoke(AGENT_HOLDING_CHANNEL, [])).resolves.toBe(`device-a:${AGENT_HOLDING_CHANNEL}`)
-        await expect(shell.invoke(OPEN_AGENT_FILE_CHANNEL, 'agent-1', 'a.md')).resolves.toBe(`device-a:${OPEN_AGENT_FILE_CHANNEL}`)
+        const ipc = desktopIpc()!
+        await expect(ipc.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`device-a:${AGENT_CONTEXT_CHANNEL}`)
+        await expect(ipc.invoke(AGENT_HOLDING_CHANNEL, [])).resolves.toBe(`device-a:${AGENT_HOLDING_CHANNEL}`)
+        await expect(ipc.invoke(OPEN_AGENT_FILE_CHANNEL, 'agent-1', 'a.md')).resolves.toBe(`device-a:${OPEN_AGENT_FILE_CHANNEL}`)
+        await expect(ipc.invoke('imMessages.coverage', {})).resolves.toBe('device-a:imMessages.coverage')
+        await expect(ipc.rpc.usage.localDaily({ from: '2026-12-01', to: '2026-12-20' })).resolves.toBe('device-a:usage.localDaily')
         expect(window.invoke).not.toHaveBeenCalled()
+        await expect(ipc.invoke('server-ssh-machines:describe')).resolves.toBe('window:server-ssh-machines:describe')
+        expect(window.invoke).toHaveBeenCalledTimes(1)
       } finally {
         client.close()
       }
@@ -175,10 +181,6 @@ describe('account process host bridge', () => {
     }
   })
 
-  // The page holds the sign-in and tells the window after it shows itself signed in (renderer-is-auth-server): until
-  // the window has heard, its home says nothing of the account. ① A start with a saved sign-in: the page is still
-  // restoring it when the first reads go out. ② A sign-in on the page: the window still says signed out. Both wait for
-  // the account's process; only the page signing out, or the window saying the account's process will not serve, fails them.
   it('holds what the page asks on a start with a saved sign-in until the window hears of it and its process serves', async () => {
     const both = pageAndHome(undefined, null)
     const { openPipe, opened } = devicePipes()
