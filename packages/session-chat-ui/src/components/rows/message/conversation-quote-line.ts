@@ -15,7 +15,7 @@ const QUOTE_LINE_CHROME = 22;
 const SENDER_SHARE = 0.4;
 const QUOTE_LINE_SLACK = 4;
 
-export type ConversationQuoteLine = { sender: string | null; text: string };
+export type ConversationQuoteLine = { sender: string | null; text: string; messageId?: string };
 
 /** The width the line asks for, so a short reply's bubble widens to show it (up to the bubble's own cap). */
 function quoteLineWidth(line: ConversationQuoteLine, ctx: MeasureCtx, inner: number): number {
