@@ -18,6 +18,7 @@ import { IconButton } from './ui/IconButton'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
+import { clearUnreadReminder } from '@/lib/messages/unreadReminder'
 import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls, latestLineCalls } from '@/lib/chatLineUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
@@ -415,6 +416,8 @@ export function ChatListPanel({
   }, [drafts, inSidebar, mobile, onChatSelected, openUnreadChat, setActiveChatId, selectedChatId])
 
   const activateChatRow = (chat: ChatItem, beside = false) => {
+    // A pinned agent or a group can open a different conversation from the row the person chose.
+    if (chat.marked_unread) clearUnreadReminder(chat.id)
     // #2548 a pinned agent's row opens the group it lives in, the agent selected in its column (task page).
     const pin = pinOf.get(chat.id)
     if (pin?.home) {

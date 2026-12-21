@@ -723,7 +723,12 @@ const exists = (file: string) => stat(file).then(() => true, async (error: unkno
   throw error;
 });
 
+/**
+ * What was renamed in `dir` on disk. Windows cannot flush a folder (EPERM), and need not: NTFS logs renames and deletes in
+ * the order they were made, so a later delete never reaches the disk without the rename before it.
+ */
 async function syncDirectory(dir: string): Promise<void> {
+  if (process.platform === 'win32') return;
   const handle = await open(dir, 'r');
   try { await handle.sync(); } finally { await handle.close(); }
 }
