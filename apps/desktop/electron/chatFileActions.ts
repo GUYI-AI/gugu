@@ -1,0 +1,69 @@
+import type { FileContext, FileMetadata } from '@gugu/core/shared/fileResolver'
+import type { ChatFileActions, FileOption, FilePick } from '../shared/chat-file-actions'
+import type { HostCatalog } from '../shared/host-localization'
+import { sanitizeRemoteFileName } from './remoteFileOpen'
+
+type Options = {
+  labels(): HostCatalog['fileActions']
+  metadata(context: FileContext): Promise<FileMetadata>
+  local(context: FileContext, sha: string): Promise<string | null>
+  download(context: FileContext, name: string, sha: string, scope: number): Promise<void>
+  programs(path: string | null, name: string): Promise<{ id: string; label: string }[]>
+  withFile(context: FileContext, name: string, sha: string, run: (path: string) => Promise<void>): Promise<void>
+  reveal(path: string): Promise<void>
+  copy(path: string): Promise<void>
+  open(path: string, handler: string): Promise<void>
+}
+
+/** Shared by the chat row, the viewer and the folder. A menu read never starts a download. */
+export function chatFileActions(options: Options): ChatFileActions {
+  return async (context, pick, scope) => {
+    const words = options.labels()
+    const metadata = await options.metadata(context)
+    if (metadata.status !== 'ready' || !metadata.revision.sha256) {
+      if (!pick) return []
+      throw new Error(words.unavailable)
+    }
+    const { sha256: sha, file_name: name } = metadata.revision
+    if (pick && pick.sha !== sha) throw new Error(words.changed)
+    const path = await options.local(context, sha)
+    if (pick) {
+      await runFileAction(options, context, name, path, pick, scope)
+      return []
+    }
+    const system = process.platform === 'darwin' ? words.finder : process.platform === 'win32' ? words.explorer : words.manager
+    const optionsForFile: FileOption[] = [path
+      ? { label: system, pick: { sha, action: 'reveal' } }
+      : { label: words.download, pick: { sha, action: 'download' } }]
+    const handlers = await options.programs(path, sanitizeRemoteFileName(name))
+    if (handlers.length) optionsForFile.push({ label: words.open, choices: handlers.map(handler => ({
+      label: handler.label, pick: { action: 'open', handler: handler.id, sha },
+    })) })
+    if (path) optionsForFile.push(
+      { label: words.path, pick: { sha, action: 'copy' } },
+      { label: words.saveAs, pick: { sha, action: 'saveAs' } },
+    )
+    return optionsForFile
+  }
+}
+
+async function runFileAction(options: Options, context: FileContext, name: string, path: string | null, pick: FilePick, scope?: number) {
+  const { sha } = pick
+  switch (pick.action) {
+    case 'download':
+    case 'saveAs':
+      if (scope === undefined || (pick.action === 'saveAs') !== !!path) break
+      return options.download(context, name, sha, scope)
+    case 'open': {
+      const open = (file: string) => options.open(file, pick.handler)
+      return path ? open(path) : options.withFile(context, name, sha, open)
+    }
+    case 'reveal':
+      if (path) return options.reveal(path)
+      break
+    case 'copy':
+      if (path) return options.copy(path)
+      break
+  }
+  throw new Error(options.labels().changed)
+}

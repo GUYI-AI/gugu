@@ -773,7 +773,8 @@ async function applyContext(ctx) {
   document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
+  const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
@@ -2530,7 +2531,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
     ...(head ? [] : [{ text: t.open, run: () => (folder ? enterFolder(entry.id) : openFile(entry)) }]),
     // A chat folder's folder has nowhere else to open.
-    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
+    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn, desktopId: 'open-in' }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
@@ -2539,7 +2540,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
-    ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
+    ...(!folder || copy ? [{ text: t.download, desktopId: 'download', run: () => downloadEntry(entry) }] : []),
     // No link names a working copy's file: it goes by its path (Copy ›).
     ...(!folder && !copy && !(touch && head) ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
     ...(copy ? [{ text: t.copy, children: [
@@ -2628,13 +2629,15 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  toggleMenu(anchor, items(said === true), { ...context, entry })
+  // The host resolves this chat file for the signed-in reader, and keeps the system actions on this computer.
+  const fileRow = !touchPane?.matches && !isFolder(entry) && !inCopy(entry) && entry.type === 'binary' ? entry : undefined
+  toggleMenu(anchor, items(said === true), { ...context, entry, fileRow })
   const opened = state.menuOpened
   if (said === undefined) {
     void mayDelete(entry).then((yes) => {
       if (!yes || state.menuAnchor !== anchor || state.menuOpened !== opened) return
       closeMenu()
-      toggleMenu(anchor, items(true), { ...context, entry })
+      toggleMenu(anchor, items(true), { ...context, entry, fileRow })
     })
   }
 }
@@ -4171,12 +4174,13 @@ async function sharedMenu(x, y, items) {
 }
 
 // The item picked in the host's shared menu, or null when it closed without one.
-async function sharedPick(x, y, items, file) {
-  const picks = []
+async function sharedPick(x, y, items, file, fileRow) {
+  const picks = new Map()
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
     if (item.separator) return { type: 'separator' }
-    const id = String(picks.push(item) - 1)
+    const id = fileRow && item.desktopId ? item.desktopId : String(picks.size)
+    picks.set(id, item)
     const nested = typeof item.children === 'function' ? item.children() : item.children
     return {
       id, label: item.text,
@@ -4193,8 +4197,8 @@ async function sharedPick(x, y, items, file) {
       ...(nested ? { items: entries(nested) } : {}),
     }
   })
-  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(file ? { file } : {}) })
-  return picked === null ? null : picks[Number(picked)] ?? null
+  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(fileRow ? { file: fileRow, fileRow: true } : file ? { file } : {}) })
+  return picks.get(picked) ?? null
 }
 
 function changeBlock(current, range, change, userEvent = 'input.complete') {
@@ -4845,10 +4849,10 @@ function toggleMenu(anchor, items, { file, ...context } = {}) {
   const opened = state.menuOpened = {}
   state.menuAnchor = anchor
   anchor.setAttribute('aria-expanded', 'true')
-  void sharedPick(at.x, at.y, items, file).then(async (picked) => {
+  void sharedPick(at.x, at.y, items, file, context.fileRow).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
-    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
+    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], { ...context, fileRow: undefined })
     try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
   }, (error) => showBanner(failureText(error), 'error', false, error))
 }

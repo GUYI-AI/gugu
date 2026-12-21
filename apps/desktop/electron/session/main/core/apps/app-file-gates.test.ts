@@ -33,8 +33,8 @@ vi.mock('electron', () => ({
   app: { getPath: (name: string) => `/downloads-of-${name}` },
   BrowserWindow: { fromWebContents: () => null },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [f.dialogDir] }), showSaveDialog: async (options: { defaultPath?: string }) => { f.saveAskedAt = options.defaultPath; return f.cancelSave ? { canceled: true, filePath: undefined } : { canceled: false, filePath: f.dialogFile }; } },
-  shell: { showItemInFolder: (p: string) => f.shown.push(p) },
 }));
+vi.mock('../app/file-handlers', () => ({ revealFile: (p: string) => f.shown.push(p) }));
 vi.mock('@main/lib/events', () => {
   const listeners = new Map<unknown, Set<(data: unknown) => void>>();
   return { events: {

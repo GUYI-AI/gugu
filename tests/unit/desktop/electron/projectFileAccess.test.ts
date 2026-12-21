@@ -44,6 +44,7 @@ import { createFileCache, createNodeFileResolver, fileOriginPath, localCopy, rec
 import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
+import { savedCopy } from '../../../../apps/desktop/electron/openedFile'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
@@ -642,10 +643,21 @@ describe('what the window reads over the network is kept in this machine\'s file
     await second.dispose()
     const cloudRef = { item_id: 'remote' }, target = join(home, 'Downloads', 'saved.bin')
     await mkdir(dirname(target))
+    const reader = { actor, ref: cloudRef }
     expect(await access.download(cloudRef, actor, async () => null, null)).toEqual({ saved: false })
+    expect(await savedCopy(home, reader, sha)).toBeNull()
     await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await access.download(cloudRef, actor, async () => target, null)).toMatchObject({ saved: true, revision: { sha256: sha } })
     expect(digest(await readFile(target))).toBe(sha)
+    expect(await savedCopy(home, reader, sha)).toBe(target)
+    const [receipt] = await readdir(join(home, 'file-saved'))
+    await writeFile(join(home, 'file-saved', receipt!), '{broken')
+    expect(await savedCopy(home, reader, sha)).toBeNull()
+    await access.download(cloudRef, actor, async () => target, null)
+    expect(await savedCopy(home, reader, sha)).toBe(target)
+    expect(await savedCopy(home, reader, '0'.repeat(64))).toBeNull()
+    expect(await savedCopy(home, { actor, ref: { item_id: 'other' } }, sha)).toBeNull()
+    expect(await savedCopy(home, { ...reader, actor: { ...actor, accountId: 'other' } }, sha)).toBeNull()
     // The person's own file, not the cache's read-only one.
     expect((await stat(target)).mode & 0o200).toBe(0o200)
     expect(await readdir(dirname(target))).toEqual(['saved.bin'])
@@ -658,6 +670,11 @@ describe('what the window reads over the network is kept in this machine\'s file
     const asks = network.mock.calls.length, again = join(home, 'Downloads', 'again.bin')
     expect(await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })).toEqual({ saved: true })
     expect(digest(await readFile(again))).toBe(sha)
+    expect(await savedCopy(home, reader, sha)).toBe(again)
+    await rm(again)
+    expect(await savedCopy(home, reader, sha)).toBeNull()
+    await writeFile(again, 'unrelated')
+    expect(await savedCopy(home, reader, sha)).toBeNull()
     expect(network.mock.calls.length).toBe(asks)
   })
   it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside an edited one', async () => {

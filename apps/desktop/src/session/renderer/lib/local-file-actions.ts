@@ -14,7 +14,7 @@ const PLATFORM = detectPlatform();
 export const REVEAL_LABEL_KEY =
   PLATFORM === 'mac' ? 'fileTree.revealFinder' : PLATFORM === 'windows' ? 'fileTree.revealExplorer' : 'fileTree.revealFileManager';
 
-/** 在系统文件管理器里选中这台电脑上的一个文件(主进程 `shell.showItemInFolder`);失败是看得见的提示,❌ 不静默吞。 */
+/** 在系统文件管理器里选中这台电脑上的一个文件(主进程 `revealFile`);失败是看得见的提示,❌ 不静默吞。 */
 export async function revealPathWithFailureToast(filePath: string): Promise<void> {
   const result = await rpc.app.showItemInFolder(filePath).catch((error: unknown) => ({ success: false as const, error }));
   if (!result.success) {

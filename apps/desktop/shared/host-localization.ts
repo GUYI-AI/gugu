@@ -73,6 +73,11 @@ const HOST_CATALOG = {
       copy: '复制', cite: '引用', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
+    fileActions: {
+      finder: '在访达中显示', explorer: '在文件资源管理器中显示', manager: '在文件管理器中显示',
+      download: '下载', saveAs: '另存为…', open: '打开方式', path: '复制本机路径',
+      unavailable: '暂时无法读取这份文件', changed: '文件已变化，请重新打开菜单',
+    },
     /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
     resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
@@ -126,6 +131,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -272,6 +278,11 @@ const HOST_CATALOG = {
       copy: 'Copy', cite: 'Cite', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
     },
+    fileActions: {
+      finder: 'Show in Finder', explorer: 'Show in File Explorer', manager: 'Show in File Manager',
+      download: 'Download', saveAs: 'Save As…', open: 'Open With', path: 'Copy Local Path',
+      unavailable: 'This file is unavailable', changed: 'The file changed. Open its menu again.',
+    },
     resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {
       closeToTray: {
@@ -311,6 +322,7 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      finderFailed: 'Could not reveal the file. Check that Finder can open.',
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',

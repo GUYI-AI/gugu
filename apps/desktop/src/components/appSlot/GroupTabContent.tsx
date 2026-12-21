@@ -1,7 +1,7 @@
 import { fileLanguage } from '@gugu/session-shared/file-language'
 import { messageForUser } from '@/lib/userFacingError';
 import { toast } from '@renderer/lib/hooks/use-toast'
-import { chatFolderOf } from '@/lib/messages/chatFolder'
+import { showInChatFolder } from '../chat/showInChatFolder'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -26,9 +26,9 @@ import type { AppOrigin } from '../../session/shared/extensions/upgrade'
 import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../appBundle/installOffers'
 import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
-import { folderItem, groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
+import { groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { PageLoading } from '../../lib/loading/PageLoading'
-import { closeChatTab, openPanelItem, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { closeChatTab, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { refusedLine } from '../appBundle/installedHere'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
@@ -149,8 +149,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const back = () => (pane?.navigationOf(tabId)?.index ?? 0) > 0 || (backIsPanel && !mobile) ? pane?.go(tabId, -1) : closeChatTab(chatId, tabId)
   const close = () => closeChatTab(chatId, tabId)
   // 「在群文件夹中显示」: the chat's folder, at the folder holding this file, the file picked (the folder App's `reveal`).
-  const showInFolder = item.itemId ? () => void chatFolderOf(item.itemId!)
-    .then((folder) => openPanelItem(chatId, folderItem(), { from: tabId, viewState: { root: 'chat', folder, reveal: item.itemId } }))
+  const showInFolder = item.itemId ? () => void showInChatFolder(chatId, item.itemId!, tabId)
     .catch((error: unknown) => toast({ title: t('chatArea.filePreview.showInFolderFailed'), description: messageForUser(error), variant: 'destructive' })) : undefined
   const [installingOffer, setInstallingOffer] = useState(false)
   /** Why the offered App did not install, said under the offer: E-05's `refusedLine`, or that it failed. */
