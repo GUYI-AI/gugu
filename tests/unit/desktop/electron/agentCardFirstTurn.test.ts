@@ -121,6 +121,7 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     expect(rendered.origin).toBe('communication')
     expect(turn.chatId).toBe('00000000-0000-4000-8000-000000000001')
     expect(rendered.text).toContain(CARD)
+    expect(rendered.text).toContain('no recap here or in a DM')
     expect(rendered.text).toContain('登录页闪一下，看看为什么')
     // The card names nobody, so the envelope itself says it is the agent's task and where the answer goes.
     expect(rendered.text).toContain(`<message_context><![CDATA[${AGENT_CARD_DISPATCH}\n在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)

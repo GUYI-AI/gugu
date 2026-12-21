@@ -100,6 +100,9 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   // 主人在和你的私聊里发的:怎么回由平台提示词 <gugu_transport> 定(普通 agent 在会话里回,助理用工具说话),信封只陈述这件事实。
   if (route === 'chat' && ownDm) return 'Sent by your owner in your private chat with you; answer it the way <gugu_transport> says for that chat.'
   const hint = `Sent to you through Gugu; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
+  if (route === 'chat' && (chatKind === 'group' || chatKind === 'topic')) {
+    return `${hint} After an acknowledgement, keep working and reply in the same chat. Once the full reply succeeds, stop for this request with no recap here or in a DM. Contact your owner separately only for a private decision or to report a failed or unconfirmed send. Check before retrying.`
+  }
   return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
 }
 

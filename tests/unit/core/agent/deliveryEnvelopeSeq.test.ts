@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildAgentDeliveryEnvelope, foldDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
+import { arrivalHint, buildAgentDeliveryEnvelope, foldDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 // A session's transcript keeps envelopes written before threads were removed: they still read, minus the thread.
 describe('an envelope recorded with a thread', () => {
@@ -35,5 +35,24 @@ describe('delivery envelope seq', () => {
   it('keeps seq when a delivery is folded', () => {
     const envelope = buildAgentDeliveryEnvelope({ ...base, seq: 5 }, new Map(), { publicId: 7, name: 'g', kind: 'group' }, 't')
     expect(readDeliveryEnvelope(foldDeliveryEnvelope(envelope, 1)!)?.segments[0]?.facts?.seq).toBe(5)
+  })
+})
+
+describe('reply guidance for shared conversations', () => {
+  it.each(['group', 'topic'] as const)('distinguishes acknowledgement from completion in a %s', kind => {
+    const hint = arrivalHint('chat', null, kind)
+    expect(hint).toContain('reply with message_send')
+    expect(hint).toContain('After an acknowledgement, keep working')
+    expect(hint).toContain('Once the full reply succeeds')
+    expect(hint).toContain('no recap here or in a DM')
+    expect(hint).toContain('private decision')
+    expect(hint).toContain('failed or unconfirmed send')
+  })
+
+  it('preserves private replies, notices and inter-session routing', () => {
+    expect(arrivalHint('chat', null, 'dm', true)).toContain('gugu_transport')
+    expect(arrivalHint('chat', null, 'dm')).toContain('without repeating the answer')
+    expect(arrivalHint('chat', 'notice', 'group')).not.toContain('keep working')
+    expect(arrivalHint('session-direct')).toContain('reply with session_message')
   })
 })

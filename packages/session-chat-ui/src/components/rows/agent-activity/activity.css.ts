@@ -22,17 +22,17 @@ export const chevron = style({ flex: '0 0 auto', width: metrics.chevron, height:
 
 export const previewButton = style({
   all: 'unset', minWidth: 0, overflow: 'hidden', cursor: 'pointer', pointerEvents: 'auto', color: 'inherit',
-  selectors: { '&:focus-visible': { outline: '2px solid currentColor' } },
+  selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: '2px solid currentColor' } },
 });
 export const preview = style({
   position: 'fixed', inset: 'auto', margin: 0, padding: 8, width: 'min(360px, calc(100vw - 24px))',
   maxHeight: 'min(420px, 65dvh)', overflow: 'auto', overscrollBehavior: 'contain', boxSizing: 'border-box',
   background: vars.bg, color: vars.fg, border: '1px solid ' + vars.border, borderRadius: 14,
-  boxShadow: '0 8px 32px rgb(0 0 0 / 14%)', fontSize: vars.typeChromeTinyFontSize, lineHeight: '1.55',
+  boxShadow: `0 8px 32px color-mix(in srgb, ${vars.fg} 14%, transparent)`, fontSize: vars.typeChromeTinyFontSize, lineHeight: '1.55',
 });
 export const entry = style({
   all: 'unset', display: 'block', boxSizing: 'border-box', width: '100%', padding: '7px 10px',
   cursor: 'pointer', borderRadius: 8, overflowWrap: 'anywhere', whiteSpace: 'normal',
-  ':hover': { background: vars.bgHover }, ':focus-visible': { outline: '1px solid currentColor' },
+  ':hover': { background: vars.bgHover }, selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: '1px solid currentColor' } },
 });
 export const snippet = style({ color: vars.fgMuted, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
