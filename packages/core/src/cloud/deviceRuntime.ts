@@ -1,7 +1,7 @@
 import { DEVICE_ACTION_PROTOCOL_VERSION, type DeviceActionsCapability, type DeviceActionsReadFailure } from '../shared/deviceActions'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile, windowsSystemProgram } from '../local/childProcess'
-import { access, link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { hostname, platform } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -22,11 +22,6 @@ import {
 
 const log = coreLogger('device-runtime')
 import type { DeviceCommandHandlers } from './deviceCommands'
-import {
-  createNodeCommandRunner,
-  type CommandRunner,
-  type CommandRunResult,
-} from '../local/terminal/commandRunner'
 import { isSaidInChat } from '../local/agent/agentInboxReader'
 import {
   deferDeviceCommand,
@@ -51,8 +46,11 @@ import {
 } from './deviceOperationTimeouts'
 
 export interface DeviceCapabilities {
-  terminals: string[]
-  runtimes: string[]
+  /**
+   * The agents people can pick that this computer has, by plugin id: what the dependency manager last found. Absent while
+   * it has not finished its first look; a row is then never written over with a list it does not have (`publishDeviceRow`).
+   */
+  runtimes?: string[]
   // @@@host-runtime-capability (#647) - monotonic level of the host's gugu runtime. Bumped when a host
   host_runtime_capability?: number
   // @@@fleet-version (#663) - build version of the reporting app; kept in sync with the reader-side
@@ -96,32 +94,11 @@ export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   rpc(...args: Parameters<DeviceRegistrationClient['rpc']>): ReturnType<DeviceRegistrationClient['rpc']>
 }
 
-/** One agent the device can run: its plugin id (the name the device publishes) and the executables that mean it is installed. */
-export interface DeviceAgentCommand {
-  id: string
-  commands: readonly string[]
-}
-
-export interface DeviceCapabilityProbe {
-  // @@@agents-from-plugins - the plugin table owns which agents exist; the device publishes each one found under its plugin id.
-  agents: readonly DeviceAgentCommand[]
-  // Test-only runners must honor the provided signal and terminal-settle the run after abort.
-  runner?: CommandRunner
-  platform?: () => string
-  env?: NodeJS.ProcessEnv
-  timeoutMs?: number
-  commandExists?: (command: string, signal?: AbortSignal) => Promise<boolean> | boolean
-  commandSucceeds?: (args: readonly string[], signal?: AbortSignal) => Promise<boolean> | boolean
-  pathExists?: (path: string, signal?: AbortSignal) => Promise<boolean> | boolean
-}
-
-interface DeviceCapabilitiesSourceContext {
-  signal: AbortSignal
-}
-
-export type DeviceCapabilitiesSource =
-  | DeviceCapabilities
-  | ((context: DeviceCapabilitiesSourceContext) => Promise<DeviceCapabilities> | DeviceCapabilities)
+/**
+ * @@@detection-never-holds-the-device - what the device publishes about itself is read at once, as known at that moment. A
+ * registration or heartbeat that waits for the agents to be looked up keeps a slow computer offline (gugu-dev#2902).
+ */
+export type DeviceCapabilitiesSource = DeviceCapabilities | (() => DeviceCapabilities)
 
 export interface DeviceOperationContext {
   signal: AbortSignal
@@ -194,7 +171,6 @@ export interface DeviceHeartbeatOptions {
   deviceId?: string
   nowIso?: () => string
   capabilities: DeviceCapabilitiesSource
-  capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
   label?: () => string
@@ -220,7 +196,6 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   deviceId?: string
   nowIso?: () => string
   capabilities: DeviceCapabilitiesSource
-  capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
   label?: () => string
@@ -273,8 +248,6 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
 export const DEVICE_HEARTBEAT_INTERVAL_MS = 30_000
-const DEVICE_CAPABILITY_TIMEOUT_MS = 10_000
-
 export class LocalDeviceIdUnreadableError extends Error {
   readonly code = 'DEVICE_ID_UNREADABLE'
 
@@ -283,33 +256,6 @@ export class LocalDeviceIdUnreadableError extends Error {
     this.name = 'LocalDeviceIdUnreadableError'
   }
 }
-
-export class DeviceCapabilityTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
-    super(`device capability detection timed out after ${timeoutMs}ms`)
-    this.name = 'DeviceCapabilityTimeoutError'
-  }
-}
-
-type CapabilityProbe =
-  | { name: string; target: string; kind: 'which' | 'exists' }
-  | { name: string; args: readonly string[]; kind: 'run' }
-
-const TERMINAL_PROBES: readonly CapabilityProbe[] = [
-  { name: 'tmux', target: 'tmux', kind: 'which' },
-  { name: 'cmux', target: 'cmux', kind: 'which' },
-  { name: 'kitty', target: 'kitty', kind: 'which' },
-  { name: 'ghostty', target: 'ghostty', kind: 'which' },
-  { name: 'ghostty', target: '/Applications/Ghostty.app', kind: 'exists' },
-  { name: 'wezterm', args: ['wezterm', 'cli', '--prefer-mux', 'list', '--format', 'json'], kind: 'run' },
-  { name: 'iterm2', target: '/Applications/iTerm.app', kind: 'exists' },
-  { name: 'terminal', target: '/System/Applications/Utilities/Terminal.app', kind: 'exists' }
-] as const
-
-const SHELL_RUNTIME_PROBES: readonly CapabilityProbe[] = [
-  { name: 'powershell', target: 'pwsh', kind: 'which' },
-  { name: 'powershell', target: 'powershell', kind: 'which' }
-] as const
 
 // @@@owner-scoped-device-cache - the on-disk cache is a reflection of one logical runtime identity.
 // Keep it isolated by authenticated owner and app tier so an account switch cannot observe the previous
@@ -358,12 +304,14 @@ export function createLocalDeviceIdResolver(options: {
   getAuth: () => Promise<{ accessToken?: string | null; userId?: string | null } | null>
   deviceKind: DeviceKind
   heartbeatClient: (accessToken: string) => DeviceHeartbeatTableClient
-  capabilities: () => Promise<DeviceCapabilities>
+  capabilities: () => DeviceCapabilities
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
   label?: () => string
   env?: NodeJS.ProcessEnv
   machineIdentifier?: DeviceMachineIdentifier
+  /** Settles when `capabilities` has the agents: a registration written before then is written again, once, with them. */
+  runtimesKnown?: Promise<unknown>
   warn: (message: string) => void
 }): LocalDeviceIdResolver {
   const env = options.env ?? process.env
@@ -379,12 +327,18 @@ export function createLocalDeviceIdResolver(options: {
         resolving = (async () => {
           const deviceId = await resolveLocalDeviceId({ userId, deviceKind: options.deviceKind, heartbeatClient, env, machineIdentifier: options.machineIdentifier })
           // @@@5912 心跳不再顺手做 legacy 行清理(清理归宿主的周期闸),这里是一次性的登记写。
-          await syncDeviceHeartbeat(heartbeatClient, {
+          const register = () => syncDeviceHeartbeat(heartbeatClient, {
             userId, deviceKind: options.deviceKind, deviceId, capabilities: options.capabilities, machineIdentifier: options.machineIdentifier,
             ...(options.sessionDigest ? { sessionDigest: options.sessionDigest } : {}),
             ...(options.deviceActions ? { deviceActions: options.deviceActions } : {}),
             ...(options.label ? { label: options.label } : {}),
           }, env)
+          await register()
+          // A host that sends no heartbeats (the headless web host) would otherwise list its agents only at its next start.
+          if (options.runtimesKnown && options.capabilities().runtimes === undefined) {
+            void options.runtimesKnown.then(register).catch((error: unknown) =>
+              options.warn(`device registration with its agents failed: ${(error as Error)?.message ?? String(error)}`))
+          }
           return deviceId
         })()
         byOwner.set(userId, resolving)
@@ -430,7 +384,7 @@ async function resolveLocalDeviceIdentity(
       device_id: deterministicDeviceId(machineId, options.userId, tier),
       machine_id: machineId, tier,
       label: sshName ?? machineDisplayName(), hostname: hostname(), platform: platform(),
-      capabilities: { host_kind: isServer ? 'server' : 'desktop', terminals: [], runtimes: [] },
+      capabilities: { host_kind: isServer ? 'server' : 'desktop', runtimes: [] },
       reserve_only: true,
     }, { signal }),
   )
@@ -471,7 +425,7 @@ async function resolveMachineIdentifier(
     throw new Error('Machine identifier override returned an empty value')
   }
   if (kind === 'server') return serverInstallationId(env, signal)
-  return cachedMachineHardwareIdentifier(signal)
+  return cachedMachineHardwareIdentifier()
 }
 
 // @@@server-install-machine-id (#6264) - 咕咕 server 的「机器」= 这一次安装,❌ 不是 /etc/machine-id。
@@ -510,10 +464,13 @@ function serverInstallationId(env: NodeJS.ProcessEnv, signal: AbortSignal): Prom
 
 // @@@ioreg-once - The hardware UUID does not change while a process is alive;
 // caching avoids forking ioreg/reg/readFile on every 2s runtime tick.
+// One read serves every asker and is not theirs to stop: on a busy computer starting reg.exe can outlast one asker's time
+// limit, and a read stopped there would begin again for the next, never finishing (gugu-dev#2902).
+const MACHINE_ID_READ_TIMEOUT_MS = 60_000
 let cachedMachineId: Promise<string> | null = null
-function cachedMachineHardwareIdentifier(signal: AbortSignal): Promise<string> {
+function cachedMachineHardwareIdentifier(): Promise<string> {
   if (cachedMachineId) return cachedMachineId
-  const flight = machineHardwareIdentifier(signal)
+  const flight = machineHardwareIdentifier(AbortSignal.timeout(MACHINE_ID_READ_TIMEOUT_MS))
   cachedMachineId = flight
   void flight.catch(() => {
     if (cachedMachineId === flight) cachedMachineId = null
@@ -574,7 +531,7 @@ const systemMachineIdIo: MachineIdIo = {
 
 /** 本机硬件标识(macOS IOPlatformUUID / Windows MachineGuid / Linux machine-id),进程内只取一次。 */
 export function resolveMachineHardwareId(): Promise<string> {
-  return cachedMachineHardwareIdentifier(new AbortController().signal)
+  return cachedMachineHardwareIdentifier()
 }
 
 export async function machineHardwareIdentifier(signal: AbortSignal, io: MachineIdIo = systemMachineIdIo): Promise<string> {
@@ -661,103 +618,6 @@ async function readLocalDeviceId(path: string): Promise<string | null> {
   }
 }
 
-export async function detectDeviceCapabilities(
-  probe: DeviceCapabilityProbe
-): Promise<DeviceCapabilities> {
-  const timeoutMs = normalizeCapabilityTimeoutMs(probe.timeoutMs)
-  const runner = probe.runner ?? createNodeCommandRunner()
-  const activeCommandRuns = new Set<Promise<CommandRunResult>>()
-  const trackedRunner: CommandRunner = {
-    run: (args, options) => {
-      const flight = runner.run(args, options)
-      activeCommandRuns.add(flight)
-      void flight.then(
-        () => { activeCommandRuns.delete(flight) },
-        () => { activeCommandRuns.delete(flight) },
-      )
-      return flight
-    },
-    checkOutput: (args) => runner.checkOutput(args),
-    sleep: (seconds) => runner.sleep(seconds),
-  }
-  try {
-    return await withCapabilityTimeout(timeoutMs, async (signal) => {
-      return await detectDeviceCapabilitiesWithin(probe, signal, trackedRunner)
-    })
-  } catch (error) {
-    if (error instanceof DeviceCapabilityTimeoutError) {
-      await Promise.allSettled([...activeCommandRuns])
-    }
-    throw error
-  }
-}
-
-async function detectDeviceCapabilitiesWithin(
-  probe: DeviceCapabilityProbe,
-  signal: AbortSignal,
-  runner: CommandRunner,
-): Promise<DeviceCapabilities> {
-  const currentPlatform = probe.platform ?? platform
-  const commandExists = probe.commandExists ?? defaultCommandExists(runner, currentPlatform)
-  const commandSucceeds = probe.commandSucceeds ?? defaultCommandSucceeds(runner)
-  const pathExists = probe.pathExists ?? defaultPathExists
-  const bundledTmux = (probe.env ?? process.env).GUGU_TMUX_BIN?.trim()
-  const terminalProbes: readonly CapabilityProbe[] = [
-    ...(bundledTmux ? [{ name: 'tmux', target: bundledTmux, kind: 'exists' } satisfies CapabilityProbe] : []),
-    ...(currentPlatform() === 'win32' ? [{ name: 'terminal', target: 'powershell', kind: 'which' } satisfies CapabilityProbe] : []),
-    ...TERMINAL_PROBES,
-  ]
-  const runtimeProbes: readonly CapabilityProbe[] = [
-    ...probe.agents.flatMap(({ id, commands }) => commands.map((target) => ({ name: id, target, kind: 'which' }) satisfies CapabilityProbe)),
-    ...SHELL_RUNTIME_PROBES,
-  ]
-  return {
-    terminals: await collectCapabilities(terminalProbes, commandExists, commandSucceeds, pathExists, signal),
-    runtimes: await collectCapabilities(runtimeProbes, commandExists, commandSucceeds, pathExists, signal),
-    host_runtime_capability: HOST_RUNTIME_CAPABILITY
-  }
-}
-
-function normalizeCapabilityTimeoutMs(timeoutMs: number | undefined): number {
-  const normalized = timeoutMs ?? DEVICE_CAPABILITY_TIMEOUT_MS
-  if (!Number.isFinite(normalized) || normalized <= 0) {
-    throw new Error(`device capability timeout must be a positive finite number, got ${normalized}`)
-  }
-  return normalized
-}
-
-async function withCapabilityTimeout<T>(
-  timeoutMs: number,
-  operation: (signal: AbortSignal) => Promise<T> | T,
-): Promise<T> {
-  const controller = new AbortController()
-  const timeoutError = new DeviceCapabilityTimeoutError(timeoutMs)
-  let timer: ReturnType<typeof setTimeout> | null = null
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(timeoutError)
-      controller.abort(timeoutError)
-    }, timeoutMs)
-  })
-  try {
-    return await Promise.race([
-      Promise.resolve().then(() => operation(controller.signal)),
-      timeout,
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
-}
-
-async function resolveDeviceCapabilities(
-  source: DeviceCapabilitiesSource,
-  timeoutMs: number | undefined,
-): Promise<DeviceCapabilities> {
-  const normalizedTimeoutMs = normalizeCapabilityTimeoutMs(timeoutMs)
-  if (typeof source !== 'function') return source
-  return await withCapabilityTimeout(normalizedTimeoutMs, (signal) => source({ signal }))
-}
-
 /**
  * 摘要是**尽力而为**：取不到就写空数组。
  *
@@ -793,16 +653,14 @@ export async function syncDeviceHeartbeat(
   published: PublishedDeviceRows = new Map(),
 ): Promise<void> {
   const now = (options.nowIso ?? nowIso)()
-  const detectedCapabilities = await resolveDeviceCapabilities(
-    options.capabilities,
-    options.capabilityTimeoutMs,
-  )
+  const detectedCapabilities = typeof options.capabilities === 'function' ? options.capabilities() : options.capabilities
   // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
   // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
   const appVersion = resolveAppVersion(env)
   const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(options.deviceKind, env)
   // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
   const capabilities = {
+    host_runtime_capability: HOST_RUNTIME_CAPABILITY,
     ...detectedCapabilities,
     ...(appVersion ? { app_version: appVersion } : {}),
     ...(appVersion && env.GUGU_BUILD_DISTRIBUTION === 'published' && hostInfo.host_kind === 'desktop'
@@ -916,7 +774,6 @@ export async function runDeviceRuntimeTick(
           ...(input.sessionDigest ? { sessionDigest: input.sessionDigest } : {}),
           ...(input.deviceActions ? { deviceActions: input.deviceActions } : {}),
           ...(input.label ? { label: input.label } : {}),
-          capabilityTimeoutMs: input.capabilityTimeoutMs,
           machineIdentifier: input.machineIdentifier,
           deviceIdCacheWriter: input.deviceIdCacheWriter,
           operationTimeouts: input.operationTimeouts,
@@ -1072,57 +929,6 @@ export async function runDeviceRuntimeTick(
     }
   )
   return { deviceId, heartbeat, commands, recoveredOrphans }
-}
-
-function defaultCommandExists(runner: CommandRunner, currentPlatform: () => string) {
-  return async (command: string, signal?: AbortSignal): Promise<boolean> =>
-    (await runner.run(
-      [currentPlatform() === 'win32' ? windowsSystemProgram('where.exe') : 'which', command],
-      { signal },
-    )).status === 0
-}
-
-function defaultCommandSucceeds(runner: CommandRunner) {
-  return async (args: readonly string[], signal?: AbortSignal): Promise<boolean> =>
-    (await runner.run([...args], { signal })).status === 0
-}
-
-async function defaultPathExists(path: string, signal?: AbortSignal): Promise<boolean> {
-  signal?.throwIfAborted()
-  try {
-    await access(path)
-    signal?.throwIfAborted()
-    return true
-  } catch {
-    signal?.throwIfAborted()
-    return false
-  }
-}
-
-async function collectCapabilities(
-  probes: readonly CapabilityProbe[],
-  commandExists: (command: string, signal?: AbortSignal) => Promise<boolean> | boolean,
-  commandSucceeds: (args: readonly string[], signal?: AbortSignal) => Promise<boolean> | boolean,
-  pathExists: (path: string, signal?: AbortSignal) => Promise<boolean> | boolean,
-  signal: AbortSignal,
-): Promise<string[]> {
-  const found: string[] = []
-  for (const probe of probes) {
-    signal.throwIfAborted()
-    try {
-      const ok =
-        probe.kind === 'which'
-          ? await commandExists(probe.target, signal)
-          : probe.kind === 'run'
-            ? await commandSucceeds(probe.args, signal)
-            : await pathExists(probe.target, signal)
-      if (ok && !found.includes(probe.name)) found.push(probe.name)
-    } catch {
-      signal.throwIfAborted()
-      continue
-    }
-  }
-  return found
 }
 
 function nowIso(): string {
