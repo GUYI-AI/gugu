@@ -149,15 +149,17 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     })()
     return run.finishing
   }, [cancel, failed])
+  /** Asks this account once. The composer or the account may have changed by the time the person answers. */
+  const consent = useCallback(async (userId: string) => {
+    asking.current = true
+    const agreed = await askVoiceConsent(userId).finally(() => { asking.current = false })
+    return agreed && available.current && !document.hidden && getRendererSession()?.user.id === userId
+  }, [])
   const start = useCallback(async () => {
     if (current.current?.editable || current.current?.client?.incomplete) cancel(false)
     if (!available.current || document.hidden || current.current || asking.current) return
     const userId = getRendererSession()?.user.id
-    if (userId && !hasVoiceConsent(userId)) {
-      asking.current = true
-      const agreed = await askVoiceConsent(userId).finally(() => { asking.current = false })
-      if (!agreed || !available.current || document.hidden || getRendererSession()?.user.id !== userId) return
-    }
+    if (userId && !hasVoiceConsent(userId) && !await consent(userId)) return
     const draft = editor.current?.beginDictation(placement)
     if (!draft) return
     const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId, failed: false }
@@ -212,7 +214,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
           void platform.openSystemPermissionSettings('microphone')
         } } : undefined })
     }
-  }, [createAccess, editor, cancel, failed, finish, placement])
+  }, [createAccess, editor, cancel, failed, finish, consent, placement])
   useEffect(() => {
     const online = () => current.current?.client?.reconnectNow()
     const unsubscribe = observeRendererSession(({ session }) => {
