@@ -2,6 +2,7 @@ import { ExternalLink } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
 import { rendererLogger } from '@/lib/log';
+import { useSignInResult } from '@/lib/diagnostics/useProductEvents';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
 import {
@@ -48,6 +49,9 @@ export function AcpAuthenticateSignIn({
   // 登录取消掉重来。
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
+  const failed = startError !== null || view.phase === 'failed';
+  const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
+  const signedIn = useSignInResult(providerId, attempt, failed ? detail?.reason ?? (startError ? 'start-failed' : 'unknown') : null);
 
   useEffect(() => {
     let disposed = false;
@@ -67,6 +71,7 @@ export function AcpAuthenticateSignIn({
           if (acpLoginAttemptSucceeded(state, progress)) {
             binding.dispose(false);
             bindingRef.current = null;
+            signedIn();
             onSuccessRef.current();
             return;
           }
@@ -85,10 +90,8 @@ export function AcpAuthenticateSignIn({
       bindingRef.current?.dispose(true);
       bindingRef.current = null;
     };
-  }, [attempt, methodId, providerId]);
+  }, [attempt, methodId, providerId, signedIn]);
 
-  const failed = startError !== null || view.phase === 'failed';
-  const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
   const failure = detail ? loginFailureText(detail, translate) : null;
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
   const browser = useSignInBrowserLink(link, attempt);

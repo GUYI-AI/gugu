@@ -20,6 +20,7 @@ import {
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { rendererLogger } from '@/lib/log';
+import { useSignInResult } from '@/lib/diagnostics/useProductEvents';
 
 /**
  * #6264 登录发生在**别的机器上**(会话 / 新建框在那台机器上)。窗口还是这一个、绑定也是同一个
@@ -238,6 +239,16 @@ export function LinkSignIn({
   onSuccessRef.current = onSuccess;
   const remoteDeviceId = remote?.deviceId ?? null;
   const inlineMode = inline?.mode;
+  const login = state?.login ?? null;
+  const exit = login?.exit ?? null;
+  const exitedCleanly = exit?.exitCode === 0 && !exit.signal;
+  const failed = startFailure !== null || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
+  const failureReason = () => {
+    if (startFailure) return startFailure.reason ?? 'start-failed';
+    if (login?.outcome?.kind === 'failed') return login.outcome.reason ?? 'unknown';
+    return exitedCleanly ? 'not-signed-in' : 'exited';
+  };
+  const signedIn = useSignInResult(remoteDeviceId ? null : providerId, attempt, failed ? failureReason() : null);
 
   useEffect(() => {
     let disposed = false;
@@ -304,6 +315,7 @@ export function LinkSignIn({
           if (!item && !confirmManagedCodex) {
             binding.dispose(true);
             bindingRef.current = null;
+            signedIn();
             onSuccessRef.current();
             return;
           }
@@ -338,7 +350,7 @@ export function LinkSignIn({
               binding.dispose(false);
               bindingRef.current = null;
             }
-            if (!disposed) onSuccessRef.current();
+            if (!disposed) { signedIn(); onSuccessRef.current(); }
             return;
           } catch (error) {
             rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in could not be confirmed');
@@ -369,11 +381,8 @@ export function LinkSignIn({
       if (item) void settle(false);
       stopInline.current = null;
     };
-  }, [attempt, connectionId, inlineMode, methodId, providerId, remoteDeviceId]);
+  }, [attempt, connectionId, inlineMode, methodId, providerId, remoteDeviceId, signedIn]);
 
-  const login = state?.login ?? null;
-  const exit = login?.exit ?? null;
-  const exitedCleanly = exit?.exitCode === 0 && !exit.signal;
   useEffect(() => {
     if (!exitedCleanly) return;
     const timer = window.setTimeout(() => setExitGraceOver(true), EXIT_GRACE_MS);
@@ -383,7 +392,6 @@ export function LinkSignIn({
   const prompts = login?.inputPromptCount ?? 0;
   const askingAgain = submittedAt !== null && login?.awaitingInput === true && prompts > submittedAt;
   const browser = useSignInBrowserLink(link, attempt);
-  const failed = startFailure !== null || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
   useEffect(() => {
     if (failed) stopInline.current?.();
   }, [failed]);

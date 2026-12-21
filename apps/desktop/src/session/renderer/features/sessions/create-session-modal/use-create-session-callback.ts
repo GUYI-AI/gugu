@@ -4,6 +4,7 @@ import { isCodexStartupFailure } from '../session-input-failure-copy';
 import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
+import { awaitFirstTurn, reportProductEvent, startClock } from '@/lib/diagnostics/productEvents';
 import { useCallback, useRef, useState } from 'react';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import {
@@ -38,6 +39,13 @@ import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, t
 /** The card a send into a chat puts in its place (@@@pending-agent-card): its id is the session's first message's. */
 function pendingCardOf(chatId: string | null | undefined, id: string | undefined, sessionId: string, text: string, agentType: string | null | undefined): Omit<PendingAgentCard, 'createdAt'> | null {
   return chatId && id ? { id, chatId, sessionId, text, ...(agentType ? { agentType } : {}) } : null;
+}
+
+/** Which kind of failure it was, for product events: never its words. */
+function creationFailureReason(error: unknown): string {
+  if (!(error instanceof SessionCreationFailedError)) return 'unknown';
+  const { failure } = error;
+  return failure.kind === 'harness-unavailable' ? `harness-${failure.reason}` : failure.kind === 'raw' ? error.errorType : failure.kind;
 }
 
 export interface CreatedSession {
@@ -443,10 +451,15 @@ export function useCreateSessionCallback({
     };
     let openedOptimistically = false;
     let requested = false;
+    const elapsed = startClock();
+    const creationEnded = (result: 'ok' | 'failed', reason?: string) => reportProductEvent({ event: 'agent_create', result,
+      ...(input.provider ? { engine: input.provider } : {}), ...(reason ? { reason } : {}), duration_ms: elapsed() });
+    let created = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
         giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
         requested = true;
+        awaitFirstTurn(sessionId);
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
@@ -457,6 +470,8 @@ export function useCreateSessionCallback({
             onClose();
           },
         });
+        created = true;
+        creationEnded('ok');
       } catch (error) {
         if (card) removePendingAgentCard(card.id);
         const retryable = error instanceof SessionCreationFailedError && error.failure.kind === 'harness-unavailable' && error.failure.reason === 'install-failed';
@@ -505,6 +520,7 @@ export function useCreateSessionCallback({
       if (!openedOptimistically) onClose();
     }, (error: unknown) => {
       finishSubmission(submission, true);
+      if (!created) creationEnded('failed', creationFailureReason(error));
       if (openedOptimistically && !submission?.created) navigate('new-session');
       const disconnected = onHostLost && remoteErrorCode(error) === 'unreachable';
       const unsentInstall = disconnected && !requested;

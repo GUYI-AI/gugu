@@ -5,6 +5,7 @@ import { db } from '@main/db/client';
 import { events } from '@main/lib/events';
 import { sessionTurnSettledChannel } from '@shared/core/sessions/sessionEvents';
 import { activitySignal } from '../activity/signals';
+import { noteTurnForProductEvents } from '../../../../foundation/product-events-host';
 import { nativePublicationContext } from './native-publication-host';
 import { prepareNativePublicationTurn } from './native-publication-turn';
 import { noteNativeConversationHistory, noteNativeConversationReplies, truncateNativeConversationRead } from './session-conversation-read';
@@ -56,6 +57,7 @@ async function observe({ sessionId, source, turn }: Committed): Promise<void> {
   if (written.inbox) publishNativeConversationInbox();
   if (source !== 'live') return;
   noteSwitchedModelReply(sessionId, turn.outcome);
+  noteTurnForProductEvents(sessionId, turn);
   // The turn is found again by what the agent numbered in it (`identityKeys`): its id is the runtime's, not the record's.
   // A tool call id is the key records keep most alike across harnesses; else whatever the agent numbered first.
   const keys = [...identityKeys(turn)];

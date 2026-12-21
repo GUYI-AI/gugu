@@ -61,7 +61,7 @@ describe('help improve Gugu on the first-run profile page', () => {
       const box = byTestId<HTMLInputElement>(harness.container, 'first-run-help-improve')!
       const continueButton = byTestId(harness.container, 'first-run-profile-continue')!
       expect(box.checked).toBe(true)
-      expect(box.closest('label')!.textContent).toBe('帮助改进咕咕：出错时自动发送错误摘要，不含对话和文件内容')
+      expect(box.closest('label')!.textContent).toBe('帮助改进咕咕：自动发送错误摘要和使用步骤，不含对话和文件内容')
       expect(box.closest('.first-run-foot-start')).not.toBeNull()
       expect(continueButton.closest('.first-run-foot-end')).not.toBeNull()
       expect(box.closest('.first-run-foot')).toBe(continueButton.closest('.first-run-foot'))

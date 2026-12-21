@@ -12,6 +12,7 @@ import { authService } from '../../lib/auth'
 import { finishFirstRun, firstRunDoneHere, readFirstRunProgress, readOccupation, rememberFirstRunDone, writeOccupation } from '../../lib/firstRun'
 import { useAuth, type AuthUser } from '../../store/auth'
 import { rendererLogger } from '../../lib/log'
+import { useStepTracker } from '../../lib/diagnostics/useProductEvents'
 import '../../i18n/registerMainCatalog'
 import { PhoneAgentSetupGate } from '../../mobile/local-agent/PhoneAgentSetupGate'
 import { usePhoneViewport } from '../../mobile/usePhoneViewport'
@@ -75,6 +76,11 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   // The first-run page ends above the keyboard too (@@@phone-keyboard-inset), before the product's shell is mounted.
   usePhoneViewport(useMobileShell())
   const [state, setState] = useState<GateState>({ kind: 'loading' })
+  // Whatever page this shows is a step; the product, its tour and its films come after them.
+  const waiting = state.kind === 'loading' || state.kind === 'unreadable'
+  const finished = state.kind === 'done' || state.kind === 'tour' || state.kind === 'films'
+  const steps = useStepTracker('first_run', waiting || finished ? null : state.kind)
+  useEffect(() => { if (finished) steps.end('completed') }, [finished, steps])
   const tourRun = useRef(0)
   const pendingTourStar = useRef<{ userId: string; offer: Promise<void> } | null>(null)
   const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
