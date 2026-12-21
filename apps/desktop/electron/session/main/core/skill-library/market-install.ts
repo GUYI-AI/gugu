@@ -70,9 +70,13 @@ export function marketFolderName(name: string): string {
   return folder;
 }
 
-/** Write `files` as the skill at `target` (replacing what is there), through the same atomic publication imports use. */
+/**
+ * Write `files` as the skill at `target` (replacing what is there), through the same atomic publication imports use.
+ * An update drops the hidden copy the old link pointed at once the new one is in place.
+ */
 export async function publishMarketSkill(target: string, files: MarketFiles['files']): Promise<void> {
   marketSkillName(files);
+  const old = await disk.realpath(target).catch(() => null);
   await disk.rm(target, { recursive: true, force: true });
   await publishImportedSkill(target, async (temporary) => {
     for (const file of files) {
@@ -81,6 +85,7 @@ export async function publishMarketSkill(target: string, files: MarketFiles['fil
       await disk.writeFile(path, Buffer.from(file.base64, 'base64'));
     }
   });
+  if (old && old !== target && dirname(old) === await disk.realpath(dirname(target))) await disk.rm(old, { recursive: true, force: true });
 }
 
 /** Remove a published market skill: the link and the hidden copy it points at, both inside `root` only. */
