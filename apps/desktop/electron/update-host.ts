@@ -343,7 +343,8 @@ export function createUpdateHost(deps: UpdateHostDeps) {
   // 顺序、看门狗、重复按下这三件事在 ./update-quit 里,连同 #5793 的根因一起写在那个文件的头注释。
   const updateQuit = createUpdateQuit({
     markQuitIntent: noteQuitIntent,
-    // NSIS shows installation progress and relaunches the app when installation finishes.
+    // Windows: not silent, so NSIS shows its progress window; the new installer skips its install-mode and Finish
+    // pages on --updated and relaunches the app itself (build-resources/nsis/in-app-update.nsh).
     handOff: () => {
       emitUpdateStatus({ success: true, status: 'installing', updateInfo: updaterState.current.updateInfo })
       autoUpdater.quitAndInstall(false, true)
