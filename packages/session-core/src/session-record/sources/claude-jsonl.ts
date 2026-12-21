@@ -40,8 +40,8 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读（升哪个号：`turn-fold.ts` @@@version-knobs）。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
-const CLAUDE_RESUME_VERSION = 9;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读（升哪个号：`turn-fold.ts` @@@version-knobs）。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。10: 失败的 `/compact` 按它报错输出那行的 id（`failedCompactionEntries`）。 */
+const CLAUDE_RESUME_VERSION = 10;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
@@ -625,9 +625,10 @@ function failedCompactionEntries(record: Record<string, unknown>, uuid: string, 
   const output = localCommandOutput(record);
   if (output === null) return entries;
   const at = parseTimestamp(record.timestamp);
-  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak).
+  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak). The line that holds them is the
+  // compaction's: live, the adapter names it (its error output's frame carries this uuid), as it names a boundary line.
   const failed: RecordEntry = { key: `claude:${uuid}#compaction`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction',
-    compactionId: messageId ?? uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
+    compactionId: uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
   return [held, failed, boundaryEntry(`claude:${uuid}`, parseTimestamp(record.timestamp), { kind: 'turn_end', stopReason: 'end_turn', ...(messageId ? { messageId } : {}) })];
 }
 
