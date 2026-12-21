@@ -1,0 +1,57 @@
+import { expect, it, vi } from 'vitest'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { ChatWindowCache } from '@/store/chatWindowCache'
+
+function setup() {
+  const listed = new Set(['group', 'topic'])
+  const cache = new ChatWindowCache('me', undefined, undefined, undefined, id => listed.has(id))
+  const stops: string[] = []
+  const enter = (id: string, passive = false, settled = true) => {
+    const listener = vi.fn()
+    const leave = cache.subscribe(id, listener, () => {
+      cache.patchView(id, { openSettled: settled })
+      return () => { stops.push(id) }
+    }, { passive, following: true })
+    return { leave, listener }
+  }
+  return { cache, enter, stops, listed }
+}
+
+it('continues receiving the last room with no reader and starts a fresh opening on return', () => {
+  const { cache, enter, stops } = setup()
+  const { leave, listener } = enter('topic')
+  leave()
+  listener.mockClear()
+  cache.set('topic', [{ id: 'next', chat_id: 'topic', seq: 2, content_type: 'text', content: 'new' } as MessageItem])
+  expect(listener).not.toHaveBeenCalled()
+  expect(cache.isObserved('topic')).toBe(false)
+  expect(cache.isFollowingTail('topic')).toBe(false)
+  expect(stops).toEqual([])
+  expect(cache.view('topic', {}).messageWindow.messages.map(m => m.id)).toEqual(['next'])
+  enter('topic').leave()
+  expect(stops).toEqual(['topic'])
+  cache.releasePrevious()
+  expect(stops).toEqual(['topic', 'topic'])
+})
+
+it('retains only the last listed room and releases it on access loss, removal or cleanup', () => {
+  const { cache, enter, stops, listed } = setup()
+  enter('topic').leave()
+  enter('group').leave()
+  expect(stops).toEqual(['topic'])
+  listed.delete('group')
+  cache.releaseIfUnlisted()
+  expect(stops).toEqual(['topic', 'group'])
+  enter('topic').leave()
+  cache.delete('topic')
+  cache.releasePrevious()
+  expect(stops).toEqual(['topic', 'group', 'topic'])
+})
+
+it('does not retain an unlisted room, preview or unfinished open', () => {
+  const { enter, stops } = setup()
+  enter('private').leave()
+  enter('group', true).leave()
+  enter('topic', false, false).leave()
+  expect(stops).toEqual(['private', 'group', 'topic'])
+})

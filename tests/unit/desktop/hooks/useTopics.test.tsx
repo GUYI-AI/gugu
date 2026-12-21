@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
@@ -24,14 +24,17 @@ const io = vi.hoisted(() => {
 })
 
 vi.mock('@/lib/topics', () => ({ topicService: { listTopicsOfChat: io.list } }))
-vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
 vi.mock('@/lib/messageIngest', () => ({ ingestMessages: io.store }))
 vi.mock('@/lib/replica', () => ({
-  replica: (definition: { read: NonNullable<typeof io.whole.read> }) => {
+  replica: (definition: { read: NonNullable<typeof io.whole.read>; watch: unknown }) => {
     io.whole.read = definition.read
-    return { at: () => ({ set: io.set }), refresh: io.refresh, isFetching: io.fetching }
+    return { watch: definition.watch, at: () => ({ set: io.set }), refresh: io.refresh, isFetching: io.fetching }
   },
-  useReplica: io.read,
+  useReplica(model: { watch: { start: (owner: string, source: string) => () => void } }, args: [string] | null) {
+    const source = args?.[0]
+    useEffect(() => source ? model.watch.start('account', source) : undefined, [model, source])
+    return io.read(model, args)
+  },
 }))
 
 function topic(id: string, name: string): TopicSummary {
