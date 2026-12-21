@@ -38,6 +38,18 @@ it('publishes a market skill in its folder, replaces it on update, and removes t
   await expect(removeMarketSkill(root, join(root, '..', 'elsewhere'), real)).rejects.toThrow(/Refusing to delete outside/);
 });
 
+it('keeps the installed skill when an update fails part way, and removes under a root reached through a link', async () => {
+  const root = await tmp();
+  const target = join(root, 'pdf');
+  await publishMarketSkill(target, [skillMd('name: pdf\ndescription: v1')]);
+  await expect(publishMarketSkill(target, [skillMd('name: pdf\ndescription: v2'), file('../escape.txt', 'x')])).rejects.toThrow(/Unsafe path/);
+  expect(readHarnessSkills(root, [])).toEqual([{ name: 'pdf', description: 'v1', dir: target }]);
+  const linked = join(await tmp(), 'home');
+  await fs.symlink(root, linked);
+  await removeMarketSkill(linked, join(linked, 'pdf'), await fs.realpath(target));
+  expect(await fs.readdir(root)).toEqual([]);
+});
+
 it('refuses a path outside the skill folder and a folder that is not a skill, leaving nothing behind', async () => {
   const root = await tmp();
   await expect(publishMarketSkill(join(root, 'bad'), [skillMd('name: bad\ndescription: d'), file('../escape.txt', 'x')])).rejects.toThrow(/Unsafe path/);

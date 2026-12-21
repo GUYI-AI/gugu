@@ -150,13 +150,15 @@ class SkillLibraryService {
   async installFromMarket(id: string, commit: string, replace = false): Promise<LibrarySkill> {
     const got = await fetchMarketFiles(id, commit);
     const name = marketSkillName(got.files);
-    const same = (await this.list()).filter((skill) => skill.name === name);
+    const target = join(marketSkillsRoot(), marketFolderName(name));
+    // Two names can share a folder (`a/b`, `a-b`): what sits in the target counts as the same skill.
+    const same = (await this.list()).filter((skill) => skill.name === name || skill.dir === target);
     const foreign = same.find((skill) => skill.source.kind !== 'market');
     if (foreign) throw new MarketInstallError('name_taken', `${name} (${foreign.source.kind})`);
     if (!replace && same.some((skill) => skill.source.kind === 'market' && skill.source.id !== id)) throw new MarketInstallError('name_taken', `${name} (market)`);
-    for (const old of same) await this.remove(old.id);
-    const target = join(marketSkillsRoot(), marketFolderName(name));
+    // Publish first: a failed write leaves the installed skill as it was. The one in `target` is replaced by publishing.
     await publishMarketSkill(target, got.files);
+    for (const old of same) if (old.dir !== target) await this.remove(old.id);
     const repo = id.split('/').slice(0, 2).join('/');
     await libraryKV.setOrThrow('market', [...((await libraryKV.get('market')) ?? []).filter((row) => row.dir !== target), { dir: target, id, repo, commit }]);
     const installed = (await this.list()).find((skill) => skill.dir === target);

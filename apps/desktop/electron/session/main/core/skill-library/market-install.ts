@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { egress } from '@gugu/core/shared/egress';
@@ -77,21 +78,26 @@ export function marketFolderName(name: string): string {
 export async function publishMarketSkill(target: string, files: MarketFiles['files']): Promise<void> {
   marketSkillName(files);
   const old = await disk.realpath(target).catch(() => null);
-  await disk.rm(target, { recursive: true, force: true });
-  await publishImportedSkill(target, async (temporary) => {
+  // Staged under a link of its own, then moved onto `target`: until the files are all written, the old skill stays.
+  const link = join(dirname(target), `.gugu-link-${randomUUID()}`);
+  await publishImportedSkill(link, async (temporary) => {
     for (const file of files) {
       const path = join(temporary, safePath(file.path));
       await disk.mkdir(dirname(path), { recursive: true });
       await disk.writeFile(path, Buffer.from(file.base64, 'base64'));
     }
   });
+  await disk.rm(target, { recursive: true, force: true });
+  await disk.rename(link, target);
   if (old && old !== target && dirname(old) === await disk.realpath(dirname(target))) await disk.rm(old, { recursive: true, force: true });
 }
 
 /** Remove a published market skill: the link and the hidden copy it points at, both inside `root` only. */
 export async function removeMarketSkill(root: string, dir: string, real: string): Promise<void> {
-  for (const path of [dir, real]) {
-    if (!path.startsWith(root + sep)) throw new Error(`Refusing to delete outside ${root}: ${path}`);
+  // `real` is a realpath: compare it with the root's own, which differs when GUGU_HOME sits behind a link.
+  const realRoot = await disk.realpath(root);
+  for (const [path, under] of [[dir, root], [real, realRoot]] as const) {
+    if (!path.startsWith(under + sep)) throw new Error(`Refusing to delete outside ${under}: ${path}`);
     await disk.rm(path, { recursive: true, force: true });
   }
 }
