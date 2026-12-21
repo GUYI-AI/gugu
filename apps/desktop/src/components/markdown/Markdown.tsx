@@ -217,10 +217,11 @@ export const Markdown = memo(function Markdown({
 
   // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
   const decorateEmoji = trust === 'chat' && !!message && !sourceLines && mayContainFluentEmoji(content)
-  const html = useMemo(() => {
+  const body = useMemo(() => {
     const input = { content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames }
-    return { __html: message && trust === 'chat' ? messageHtml(message, input) : renderHtml(input) }
+    return message && trust === 'chat' ? messageHtml(message, input) : renderHtml(input)
   }, [message, content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames])
+  const html = useMemo(() => ({ __html: body }), [body])
   // Only what `finish` draws waits for the screen. Words alone do not ask: a page that is covered or comes back would have
   // every message in it drawn again.
   const shown = html.__html.includes('language-') ? use(SurfaceShownContext) : true
@@ -251,7 +252,8 @@ export const Markdown = memo(function Markdown({
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
     }) : undefined
-  }, [html, t, shown])
+  // A source edit can retry a failed renderer even if the normalized markup is unchanged.
+  }, [html, content, t, shown])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
