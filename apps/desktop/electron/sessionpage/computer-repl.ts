@@ -34,15 +34,9 @@ function worker(load: (id: string) => unknown) {
   const target = (opened: unknown) => {
     const { handle, ...facts } = opened as { handle: string; kind: string; title: string }
     const act = (action: object) => ask({ kind: 'act', handle, action })
-    // Where to type: a number, [x, y] (clicked first), or null for the cursor; text alone also goes to the cursor.
-    const atCursor = async (at: Place | null | string | undefined, said: string | undefined, send: (index: number | null, said: unknown) => Promise<unknown>) => {
-      if (typeof at === 'string') {
-        if (said !== undefined) throw new Error('Say where first: a number, [x, y], or null for the cursor')
-        return send(null, at)
-      }
-      if (Array.isArray(at)) { await act({ kind: 'click', at }); return send(null, said) }
-      return send(at ?? null, said)
-    }
+    // Where to type: a number, [x, y], or null for the cursor; the text alone also goes to the cursor. The host checks it all before anything is sent.
+    const atCursor = (at: Place | null | string | undefined, said: string | undefined, send: (index: unknown, said: unknown) => Promise<unknown>) =>
+      typeof at === 'string' && said === undefined ? send(null, at) : send(at ?? null, said)
     return Object.freeze({
       ...facts,
       getAXState: (options: { disableDiffing?: boolean } = {}) => act({ kind: 'ax', full: options.disableDiffing === true }),

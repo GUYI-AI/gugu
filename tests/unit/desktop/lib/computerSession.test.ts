@@ -153,14 +153,22 @@ describe('the js tool’s session', () => {
   it('types at a point or at the cursor however the place is given', async () => {
     const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: { windows: [{ window_id: 3, pid: 44, app_name: 'WeChat', title: 'WeChat', layer: 0, is_on_screen: true }] } }))
     const { js } = session(undefined, use)
-    await js('var chat = await cua.getApp("WeChat"); await chat.typeText("hi"); await chat.typeText([10, 20], "there"); await chat.pressKey([10, 20], "Enter"); await chat.paste(undefined, "end")')
+    await js('var chat = await cua.getApp("WeChat"); await chat.typeText("hi"); await chat.typeText([10, 20], "there"); await chat.pressKey([10, 20], "Enter"); await chat.paste(undefined, "end"); await chat.pressKey("Escape")')
     const target = { pid: 44, window_id: 3 }
+    // A point goes with the input in one call: the driver types only where its click took the focus.
     expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
       ['type_text', { ...target, text: 'hi' }],
-      ['click', { ...target, x: 10, y: 20 }], ['type_text', { ...target, text: 'there' }],
-      ['click', { ...target, x: 10, y: 20 }], ['press_key', { ...target, key: 'return' }],
+      ['type_text', { ...target, x: 10, y: 20, text: 'there' }],
+      ['press_key', { ...target, x: 10, y: 20, key: 'return' }],
       ['type_text', { ...target, text: 'end' }],
+      ['press_key', { ...target, key: 'escape' }],
     ])
+    // Whatever is wrong is said before anything reaches the window.
+    use.mockClear()
+    for (const call of ['chat.typeText([10, 20])', 'chat.pressKey([10, 20], "")', 'chat.typeText([10, 20], 5)']) {
+      expect((await js(`await ${call}`)).error).toMatch(/Invalid|expected/)
+    }
+    expect(use).not.toHaveBeenCalled()
   })
 
   it('never passes on the driver’s offer to bring the window forward', async () => {
@@ -185,6 +193,13 @@ describe('the js tool’s session', () => {
     expect(await told([{ window_id: 3, pid: 44, is_on_screen: false, on_current_space: false }])).toMatch(/「微信的窗口在另一个桌面或全屏里/)
     expect(await told([{ window_id: 3, pid: 44, is_on_screen: false, on_current_space: true }])).toMatch(/「微信的窗口被最小化或隐藏了/)
     expect(await told([{ window_id: 3, pid: 44, is_on_screen: true, on_current_space: true }])).toMatch(/Read it again with getAXState\(\)/)
+    // What the listing does not say is not guessed: read again.
+    expect(await told([{ window_id: 3, pid: 44 }])).toMatch(/Read it again with getAXState\(\)/)
+    expect(await told([{ window_id: 3, pid: 44, is_on_screen: false }])).toMatch(/Read it again with getAXState\(\)/)
+    const silent = vi.fn<ComputerUse>(async (tool, args) => tool === 'click'
+      ? { isError: true, content: [{ type: 'text', text: 'Background input refused (off_space_or_ax_unresolved)' }] }
+      : { content: [], ...('pid' in args ? {} : { structuredContent: { windows: [{ window_id: 3, pid: 44, app_name: '微信', is_on_screen: true }] } }) })
+    expect((await session(undefined, silent).js('var chat = await cua.getApp("微信"); await chat.click([5, 5])')).error).toMatch(/Read it again with getAXState\(\)/)
   })
 
   it('says why there is no software to work, and still lists the tabs', async () => {

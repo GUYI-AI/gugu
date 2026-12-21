@@ -33,10 +33,12 @@ async function said(call: Promise<CallToolResult>) {
 }
 /** Background input reaches only a window that is open on the desktop the person is on. */
 const UNREACHABLE = /off_space_or_ax_unresolved|not among the process's current AXWindows/
-function unreachable(app: string, window: Window | undefined) {
-  const where = !window ? `${app}的窗口关掉了：请先打开它的窗口（点一下程序坞里的${app}）`
-    : window.on_current_space === false ? `${app}的窗口在另一个桌面或全屏里：请把它退出全屏，或移到现在这个桌面`
-      : !window.is_on_screen ? `${app}的窗口被最小化或隐藏了：请把它打开在现在这个桌面` : null
+/** `windows` is the target's windows listed again, or undefined when the listing said nothing: then only a new read can tell. */
+function unreachable(app: string, windows: Window[] | undefined, windowId: number) {
+  const window = windows?.find(one => one.window_id === windowId)
+  const where = windows && !window ? `${app}的窗口关掉了：请先打开它的窗口（点一下程序坞里的${app}）`
+    : window?.on_current_space === false ? `${app}的窗口在另一个桌面或全屏里：请把它退出全屏，或移到现在这个桌面`
+      : window?.on_current_space === true && window.is_on_screen === false ? `${app}的窗口被最小化或隐藏了：请把它打开在现在这个桌面` : null
   return where
     ? `Background input cannot reach this window. Nothing was sent. Tell the person, in these words: 「${where}，我就能在后台接着操作，不占你的前台。」 Then wait for them. Do not open, move or front it yourself.`
     : `Background input cannot reach this window right now; nothing was sent. Read it again with getAXState(). If this repeats, tell the person what you were doing and ask them to open ${app}'s window on this desktop.`
@@ -83,7 +85,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       if (!snapshot) throw new Error('Read getAXState() before using a number')
       return { element_token: `${snapshot}:${place}` }
     }
-    const on = (index: number | null) => index === null ? target : at(index)
+    const on = (index: number | [number, number] | null) => index === null ? target : at(index)
     const key = (said: string) => {
       const parts = said === '+' ? ['+'] : said.toLowerCase().split('+').map(part => part.trim())
       return [...parts.slice(0, -1).map(modifier), keyName(parts.at(-1)!)]
@@ -91,8 +93,8 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     const run = async (tool: string, args: Record<string, unknown>) => {
       const result = await use(tool, args, signal)
       if (result.isError && UNREACHABLE.test(textOf(result))) {
-        const now = windowsIn(await said(use('list_windows', { pid: target.pid }, signal))).find(one => one.window_id === target.window_id)
-        throw new Error(unreachable(window.app_name || window.title || 'This app', now))
+        const listed = (await said(use('list_windows', { pid: target.pid }, signal))).structuredContent as { windows?: unknown } | undefined
+        throw new Error(unreachable(window.app_name || window.title || 'This app', Array.isArray(listed?.windows) ? listed.windows as Window[] : undefined, target.window_id))
       }
       return inOurWords(textOf(await said(Promise.resolve(result))))
     }
