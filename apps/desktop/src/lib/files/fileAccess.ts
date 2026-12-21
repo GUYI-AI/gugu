@@ -248,7 +248,7 @@ export function desktopFileOptions(source: AttachmentSource) {
   if (!ref || !mainKeepsFiles || !getRendererSession()?.user.id) return null
   const actor = fileReader(source.kind === 'message' ? source.as : null)
   const signal = fileReadSignal()
-  return async (pick?: FilePick): Promise<FileOption[]> => {
+  return async (pick?: FilePick | 'menu'): Promise<FileOption[]> => {
     signal.throwIfAborted()
     const options = await native('file-actions', { actor, ref }, { pick })
     signal.throwIfAborted()
