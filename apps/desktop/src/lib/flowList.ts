@@ -12,7 +12,7 @@ import { isDom } from '@shared/dom-realm'
  * 就是一次回跳(owner:「往上滚看历史 ui 有点震荡」)。文档流 + 原生锚定由浏览器在同一次排版里改位置,画出来已经对了;
  * 我们自己动位置的地方(落点、贴底、翻页)也都放在布局之后、绘制之前(layout effect / ResizeObserver 回调)。
  *
- * 贴底先填满视口,绘制后补一屏余量,翻历史时直接预留一屏,滚到边缘再沿同一切片补行,不卸载已挂的行:
+ * 贴底先填满视口,打开结果绘制后或首次滚动前补一屏余量,翻历史时直接预留一屏,滚到边缘再沿同一切片补行,不卸载已挂的行:
  * 一次排出整窗 markdown(代码块、表格)会把第一帧拖慢几十毫秒。补在上方的行由头部插行那一步把正看着的行钉在原处。
  */
 
@@ -50,7 +50,7 @@ function firstSlice(key: Slice['key'], landing: ListLanding, ids: ReadonlyArray<
   return { key, fromId: ids[Math.min(ids.length - 1, Math.max(0, landing.index - 1))], toId: landing.index + FIRST_FRAME_ROWS >= ids.length - 1 ? undefined : ids[landing.index + FIRST_FRAME_ROWS] }
 }
 
-export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing, followTail, atBottomThreshold, onAtBottomChange, handleRef }: {
+export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing, followTail, atBottomThreshold, onAtBottomChange, handleRef, opening = false }: {
   scrollerRef: RefObject<HTMLElement | null>
   contentRef: RefObject<HTMLElement | null>
   resetKey: string | number | undefined
@@ -61,6 +61,8 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   atBottomThreshold: number
   onAtBottomChange?: (atBottom: boolean) => void
   handleRef?: Ref<FlowListHandle>
+  /** Cached rows are on screen while the initial conversation read is outstanding. */
+  opening?: boolean
 }): { start: number; end: number } {
   const atBottomRef = useRef(true)
   const reportedRef = useRef<boolean | null>(null)
@@ -129,13 +131,13 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     key: Slice['key']; id?: string; align: 'start' | 'center' | 'end'; offset: number; behavior?: ScrollBehavior
   } | null>(null)
   const paintedRef = useRef<Slice['key'] | null>(null)
-  // Before the first paint at the tail, leave enough room to scroll out of the bottom zone.
+  // While opening at the tail, leave enough room to scroll out of the bottom zone.
   // A history landing or a user scroll always gets the full screen of headroom.
-  const firstFrame = useRef(true)
+  const bufferingDeferred = useRef(true)
   const grow = useCallback((scroller: HTMLElement, top = scroller.scrollTop) => {
     const range = rangeRef.current, height = scroller.clientHeight
     const gap = scroller.scrollHeight - height - top
-    const pinned = firstFrame.current && range.end === range.rowIds.length && gap <= 0.5 && followRef.current
+    const pinned = bufferingDeferred.current && range.end === range.rowIds.length && gap <= 0.5 && followRef.current
     const above = range.start > 0 && top < height && (!pinned || top <= atBottomThreshold)
     const below = range.end < range.rowIds.length && gap < height
     if (!above && !below) return false
@@ -146,17 +148,31 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     })
     return true
   }, [atBottomThreshold])
-  // Restore the normal buffer proactively. Waiting for the first wheel event loses any
-  // part of a large scroll that exceeds the amount of history already on screen.
+  // Give the opening answer its frame before mounting offscreen history. A reader can scroll
+  // before that answer arrives: provide the full buffer before the browser applies the first input.
   useLayoutEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const expand = () => {
+      bufferingDeferred.current = false
+      grow(scroller)
+    }
+    const prepare = () => { if (bufferingDeferred.current) flushSync(expand) }
+    const release = () => {
+      scroller.removeEventListener('wheel', prepare)
+      scroller.removeEventListener('touchstart', prepare)
+      scroller.removeEventListener('keydown', prepare)
+    }
     const fill = afterPaint(() => {
-      firstFrame.current = false
-      const scroller = scrollerRef.current
-      if (scroller) startTransition(() => { grow(scroller) })
+      release()
+      if (bufferingDeferred.current) startTransition(expand)
     })
-    fill.schedule()
-    return () => { fill.cancel(); firstFrame.current = true }
-  }, [resetKey, scrollerRef, grow])
+    scroller.addEventListener('wheel', prepare, { once: true })
+    scroller.addEventListener('touchstart', prepare, { once: true, passive: true })
+    scroller.addEventListener('keydown', prepare, { once: true })
+    if (!opening) fill.schedule()
+    return () => { fill.cancel(); release(); bufferingDeferred.current = true }
+  }, [resetKey, scrollerRef, grow, opening])
 
   const headKey = rowIds[start]
   // @@@anchor-at-head-change - The anchor only matters when the window's head changes. This render is the last moment the old
