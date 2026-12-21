@@ -44,7 +44,7 @@ vi.mock('@gugu/core/cloud/userSettings', () => ({
   },
 }));
 
-const { createAppFiles } = await import('./app-files-core');
+const { createAppFiles, readPersonalGroupFiles, removePersonalGroupFile } = await import('./app-files-core');
 const { resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices');
 const offering = (...names: string[]) => resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(names) });
 const PERSON = '11111111-1111-4111-8111-111111111111';
@@ -146,6 +146,30 @@ beforeEach(() => {
   backend.document.mockResolvedValue('note');
   backend.settings = { workspace: { show_app_data: false } };
   offering('collab_files');
+});
+
+describe('Personal batch file actions', () => {
+  it('lists only files in the requested chat, excluding app data and protecting other authors', async () => {
+    backend.rpc.mockImplementation((op, args) => op === 'workspace_list_as' ? ok([
+      ...rows, { ...image, id: 'other', created_by: ACTOR }, { ...image, id: 'locked', read_only: true },
+      { ...image, id: 'hidden', path: '.appdata/mail/index.json' }, { ...image, id: 'external', chat_id: TOPIC },
+    ]) : originalRpc(op, args));
+    const items = await readPersonalGroupFiles('test', PERSON, CHAT);
+    expect(items.map(f => f.protectedBy)).toEqual([null, 'policy', 'author', 'readonly']);
+    expect(backend.remove).not.toHaveBeenCalled();
+  });
+  it('requires an exact revision, actor, parent chat, fresh grant and current account', async () => {
+    const [first, blocked] = await readPersonalGroupFiles('test', PERSON, CHAT);
+    for (const args of [[PERSON, CHAT, IMAGE, 'old'], [ACTOR, CHAT, IMAGE, first.revision],
+      [PERSON, TOPIC, IMAGE, first.revision], [PERSON, CHAT, SECOND_IMAGE, blocked.revision]] as const) {
+      expect(await removePersonalGroupFile('test', args[0], args[1], args[2], args[3], () => true)).toBe('changed');
+    }
+    expect(await removePersonalGroupFile('test', PERSON, CHAT, IMAGE, first.revision, () => false)).toBe('changed');
+    expect(backend.rpc.mock.calls.some(([name]) => name === 'workspace_delete_as')).toBe(false);
+    expect(await removePersonalGroupFile('test', PERSON, CHAT, IMAGE, first.revision, () => true)).toBe('removed');
+    expect(backend.rpc).toHaveBeenCalledWith('workspace_delete_as', { p_item_id: IMAGE, p_as_user_id: PERSON });
+    expect(backend.remove).toHaveBeenCalledWith(['test-front-bytes']);
+  });
 });
 
 describe('App workspace file operations', () => {

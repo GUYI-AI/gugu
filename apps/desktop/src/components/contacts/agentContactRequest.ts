@@ -1,4 +1,5 @@
 import { useRosterCells } from '@/lib/rosterChanges'
+import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { useContactsStore } from '../../store/contactsContext'
 import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 
@@ -17,6 +18,12 @@ export function useGroupMemberships(groups: readonly ContactGroupChat[]) {
   return {
     state,
     all: (id: string) => groups.filter(includes(id)),
+    activeListeners: (chatId: string) => {
+      const room = rooms[chatId]
+      return room && room !== 'error'
+        ? room.seats.filter(s => s.type === 'agent' && resolveListenModeDefault(s.listen_mode) === 'active').map(s => s.user_id)
+        : undefined
+    },
     first: (id: string) => groups.find(includes(id)) ?? (state === 'ready' ? null : undefined),
   } as const
 }

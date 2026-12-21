@@ -899,6 +899,7 @@ export default {
   },
   "shell": {
     "contactsMenu": "Contacts",
+    "batchManage": "Batch management",
     "usageMenu": "Usage",
     "titlebar": {
       "menubar": "Application menu",

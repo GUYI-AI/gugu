@@ -4,7 +4,7 @@ import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite'
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, MessageSquare, Plus, Settings, UserRound, Users } from '@/lib/icons'
+import { ChevronLeft, ChevronRight, Gauge, HomeAngle2, Layers, Link, MessageSquare, Plus, Settings, UserRound, Users } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
@@ -39,8 +39,11 @@ import { useTeamSession } from '@/features/team/context'
 import { spaces, useSpaces, type Space } from '@/features/accounts/spaces'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { MeSpaceDialogs, type SpaceDialog } from './MeSpaceDialogs'
+import { platform } from '../../platform'
 import '../Sidebar.css'
 import './MeMenu.css'
+
+const BatchManager = lazy(async () => ({ default: (await import('../batch/BatchManager')).BatchManager }))
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
@@ -349,6 +352,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
+  const [batchOwner, setBatchOwner] = useState<string | null>(null)
   const team = useTeamMenuCredits(open)
   const spending = useSpendingPower(team ? null : user)
   const balance = team ? team.balance : menuCredits(spending)
@@ -393,6 +397,8 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
           {team && <MeRow icon={<Users size={22} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
           <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
             testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
+          {user && platform.kind === 'electron' && <MeRow icon={<Layers size={22} />} label={t('shell.batchManage')}
+            onClick={() => { close(); setBatchOwner(user.id) }} />}
           <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
             testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
           <MeApps showSessions={showSessions} close={close} />
@@ -411,6 +417,9 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
+    {batchOwner && batchOwner === user?.id && <Suspense fallback={null}>
+      <BatchManager key={batchOwner} owner={batchOwner} onClose={() => setBatchOwner(null)} />
+    </Suspense>}
     <UpdateBanner placement="rail" />
     {dialog && <MeSpaceDialogs dialog={dialog} onClose={() => setDialog(null)} />}
   </>)

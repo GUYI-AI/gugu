@@ -952,7 +952,7 @@ async function foundAppFileEntries(runtime: AppFileRuntime, token: string, rows:
 }
 
 /** Bytes behind a row that is gone (or never made it): one left in the bucket is said, not swallowed. */
-async function removeUnusedAppFileBytes(runtime: AppFileRuntime, token: string, pointers: string[], left: string): Promise<void> {
+async function removeUnusedAppFileBytes(runtime: { platform: Pick<FilesPlatform, 'warn'> }, token: string, pointers: string[], left: string): Promise<void> {
   const { platform } = runtime;
   const removed = await storageClient(token).storage.from(WORKSPACE_BUCKET).remove(pointers)
     .catch((thrown: unknown) => ({ error: thrown instanceof Error ? thrown : new Error(String(thrown)) }));
@@ -1471,10 +1471,53 @@ async function removeAppFile(runtime: AppFileRuntime, surface: FileSurface, args
   const { token, userId } = await platform.account();
   const actor = surface.asAgent ?? userId;
   const { row } = await resolve(surface, { token, userId }, args.ref);
+  await removeResolvedItem(runtime.platform, token, actor, row);
+}
+
+async function removeResolvedItem(platform: Pick<FilesPlatform, 'warn'>, token: string, actor: string, row: ItemRow) {
   const gone = await agentRows(token, 'workspace_delete_as', { p_item_id: row.id, p_as_user_id: actor });
   // The rows went first, then the bytes behind them: never a row pointing at nothing.
   const bytes = [...new Set(gone.flatMap((other) => (other.kind === 'file' && other.pointer ? [other.pointer] : [])))];
-  if (bytes.length > 0) await removeUnusedAppFileBytes(runtime, token, bytes, row.kind === 'folder' ? 'a deleted folder left bytes in the bucket' : 'a deleted file left bytes in the bucket');
+  if (bytes.length > 0) await removeUnusedAppFileBytes({ platform }, token, bytes, row.kind === 'folder' ? 'a deleted folder left bytes in the bucket' : 'a deleted file left bytes in the bucket');
+  return gone;
+}
+
+// The desktop batch view acts only as the signed-in person. Metadata only, no file contents.
+function isBatchFile(r: ItemRow, chat: string): boolean {
+  return r.chat_id === chat && r.kind === 'file' && !r.system_role && !!r.path &&
+    !/(^|[\\/])\.appdata([\\/]|$)/i.test(r.path);
+}
+function batchFileRevision(row: ItemRow): string {
+  return JSON.stringify([row.path, row.filename, row.parent_id, row.updated_at, row.epoch, row.size_bytes]);
+}
+
+export async function readPersonalGroupFiles(token: string, userId: string, chat: string) {
+  const rows = await listedRows(token, { p_chat_id: chat, p_as_user_id: userId, p_kind: 'file' });
+  const files = [...new Map(rows.filter(r => isBatchFile(r, chat)).map(r => [r.id, r])).values()];
+  const ids = files.filter(r => r.created_by === userId && r.read_only === false).map(r => r.id);
+  const allowed = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const result = await agentRows(token, 'workspace_deletable_as', { p_item_ids: ids.slice(i, i + 100), p_as_user_id: userId });
+    for (const id of result as unknown as string[]) allowed.add(id);
+  }
+  return files.map(r => ({
+    id: r.id, path: r.path, created: r.created_at ?? '', size: r.size_bytes, revision: batchFileRevision(r),
+    protectedBy: r.read_only !== false ? 'readonly' : r.created_by !== userId ? 'author' : !allowed.has(r.id) ? 'policy' : null,
+  }));
+}
+
+export async function removePersonalGroupFile(
+  token: string, userId: string, chat: string, id: string, revision: string, current: () => boolean,
+): Promise<'changed' | 'removed' | 'cleanup'> {
+  const row = await itemById(token, id, userId);
+  if (!row || row.id !== id || !isBatchFile(row, chat) || row.read_only !== false ||
+      row.created_by !== userId || batchFileRevision(row) !== revision || !current()) return 'changed';
+  const allowed = await agentRows(token, 'workspace_deletable_as', { p_item_ids: [id], p_as_user_id: userId });
+  if (!(allowed as unknown as string[]).includes(id) || !current()) return 'changed';
+  let cleanup = false;
+  const gone = await removeResolvedItem({ warn: () => { cleanup = true; } }, token, userId, row);
+  if (!gone.some(deleted => deleted.id === id)) throw new Error('未收到文件删除回执，请核对群文件');
+  return cleanup ? 'cleanup' : 'removed';
 }
 
 /**
