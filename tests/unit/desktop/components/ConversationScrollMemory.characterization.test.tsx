@@ -54,6 +54,17 @@ describe('conversation scroll memory', () => {
     return viewport;
   };
 
+  it('does not detach a live scroller to finish a restore that never began', async () => {
+    await open('at-end');
+    const viewport = scrolledViewport(document);
+    viewport.scrollTop = 300;
+    await act(async () => { memory.setScrollerRef(viewport); });
+    const ref = memory.setScrollerRef;
+    await act(async () => { memory.forgetSavedPosition(); });
+    expect(memory.setScrollerRef).toBe(ref);
+    expect(memory.isPreservingPosition()).toBe(false);
+  });
+
   it('lets a wheel action settle a reveal before the restore loop can move the reader again', async () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
     const viewport = scrolledViewport(document);
