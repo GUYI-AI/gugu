@@ -18,7 +18,7 @@ const QUOTE_LINE_SLACK = 4;
 export type ConversationQuoteLine = { sender: string | null; text: string };
 
 /** The width the line asks for, so a short reply's bubble widens to show it (up to the bubble's own cap). */
-function quoteLineWidth(line: ConversationQuoteLine, ctx: MeasureCtx, inner: number): number {
+export function quoteLineWidth(line: ConversationQuoteLine, ctx: MeasureCtx, inner: number): number {
   // The host writes the separator in the reader's language (": " or "："); the wider one is kept, so the words are never cut.
   const sender = line.sender ? readableLabel(`${line.sender}：`, ctx, Number.MAX_SAFE_INTEGER, 12, 18, 600).width : 0;
   const words = readableLabel(line.text, ctx, Number.MAX_SAFE_INTEGER, 12, 18).width;

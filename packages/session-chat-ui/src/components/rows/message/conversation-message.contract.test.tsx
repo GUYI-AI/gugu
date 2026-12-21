@@ -981,7 +981,14 @@ it.each(['#1', '12345678', '12345678-1234-4567-9999-555555555555'])('gives the q
     sentReplyTo: reference, sentMessages: [sent], conversationReply: { itemId: reference, text: '', unloaded: true } },
   320, { onQuoteLineMount: mountLine, quoteLineText: format });
   try {
-    expect(mountLine.mock.calls[0]?.[0].sentReply).toEqual({ chatId: 'topic-b', messageId: 'outgoing' });
+    const sentReply = mountLine.mock.calls[0]?.[0].sentReply;
+    expect(sentReply).toMatchObject({ chatId: 'topic-b', messageId: 'outgoing' });
+    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!;
+    const before = bubble.getBoundingClientRect().width;
+    sentReply!.onLine({ text: 'The original sentence is much longer than the reply.', sender: 'Reader' });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(bubble.getBoundingClientRect().width).toBeGreaterThan(before);
+    expect(mountLine).toHaveBeenCalledTimes(1);
     expect(format).not.toHaveBeenCalledWith('');
   } finally { view.dispose(); }
 });
