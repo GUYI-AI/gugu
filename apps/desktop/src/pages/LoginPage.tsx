@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, useRef } from 'react'
+import { useEffect, useState, useSyncExternalStore, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
@@ -86,6 +86,9 @@ export function LoginPage() {
     void otpSend.send(address, intent)
   }
   const otpRequestPending = useSyncExternalStore(subscribeLoginOtpRequests, loginOtpRequestPending)
+  const otpInput = useRef<HTMLInputElement>(null)
+  // Each sent code, first or resent, puts the caret in the code field.
+  useEffect(() => { if (step === 'otp' && otpSend.phase === 'sent') otpInput.current?.focus() }, [step, otpSend.phase])
   const verifying = useRef(false)
   const reduceMotion = usePrefersReducedMotion()
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
@@ -178,7 +181,7 @@ export function LoginPage() {
           {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: otpSend.email })}
         </p>
         <label htmlFor="gugu-auth-otp" className="gugu-auth-label">{t('auth.otpLabel')}</label>
-        <input id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
+        <input ref={otpInput} id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
           value={otpCode} autoComplete="one-time-code" placeholder={t('auth.otpPlaceholder')}
           onChange={(event) => { setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearErrors() }} />
       </>}
