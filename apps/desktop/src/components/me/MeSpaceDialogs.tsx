@@ -8,6 +8,7 @@ import { useAuth } from '@/store/auth'
 import { TeamDialog } from '@/features/team/TeamPrimitives'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
+import { useTeamSession } from '@/features/team/context'
 import type { Space } from '@/features/accounts/spaces'
 import { LoginPage } from '@/pages/LoginPage'
 
@@ -30,8 +31,11 @@ export function MeSpaceDialogs({ dialog, onClose }: { dialog: SpaceDialog; onClo
 
 function TeamSignIn({ initialMode, onPersonal, onClose }: { initialMode: 'sign_in' | 'create'; onPersonal: () => void; onClose: () => void }) {
   const { t } = useTranslation('team')
+  // shuxue msg:6f5aae9c: the admin is most often me, so my personal account's email is filled in, to keep or change.
+  // ❌ A team's own sign-in address (a team shown): it is no one's mailbox.
+  const { user } = useAuth(), personal = useTeamSession().status === 'personal'
   return <TeamDialog title={t(initialMode === 'create' ? 'create' : 'signIn')} onClose={onClose}>
-    <TeamAuthPane googleEnabled={false} initialMode={initialMode} onPersonal={onPersonal} />
+    <TeamAuthPane googleEnabled={false} initialMode={initialMode} initialEmail={personal ? user?.email ?? '' : ''} onPersonal={onPersonal} />
   </TeamDialog>
 }
 

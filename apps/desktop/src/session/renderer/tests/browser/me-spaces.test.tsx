@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { MeCreateOrJoin, MeSpaces } from '@/components/me/MeMenu'
-import { JoinDialog } from '@/components/me/MeSpaceDialogs'
+import { JoinDialog, MeSpaceDialogs } from '@/components/me/MeSpaceDialogs'
 import { spaces } from '@/features/accounts/spaces'
 import { teamInvitation } from '@/features/team/invitation'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
@@ -98,4 +98,14 @@ it('hands a pasted invitation link to the one invitation inbox, and says so when
   await userEvent.click(page.getByTestId('me-space-join-continue'))
   expect(closed).toBe(1)
   expect(teamInvitation.getSnapshot().pending).toBeTruthy()
+})
+
+it('fills the admin email of 创建团队 with my personal account email, to keep or change', async () => {
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <MeSpaceDialogs dialog={{ kind: 'create' }} onClose={() => {}} />, { auth: { id: P, email: 'me@example.test' } })
+  const email = () => document.querySelector<HTMLInputElement>('[role=dialog] input[type=email]')
+  await until('the create dialog is open', () => !!email())
+  expect(email()!.value).toBe('me@example.test')
+  await userEvent.fill(email()!, 'admin@example.test')
+  expect(email()!.value).toBe('admin@example.test')
 })
