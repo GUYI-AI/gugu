@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cdp, page } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { batch } from 'solid-js';
 import { textFilePatch } from '@gugu/session-core/lib';
 import type { ChatItem } from '../model';
@@ -59,14 +59,14 @@ describe('approved A2A activity', () => {
     t.button().click();
     await until('owned artifacts collapse again', () => !t.host.querySelector('[data-slot="file-change-summary"]'));
     expect(t.host.textContent).not.toContain('preview.html');
-    expect(t.head()!.textContent).toContain('Received 2 messages');
+    expect(t.head()!.textContent).toContain('Received 2 · Sent 0');
   });
   it('combines tool-only incoming turns while preserving their original process on open', async () => {
     const records = ['one', 'two'].map((id, seq): TranscriptTurn => ({ ...turn(id, [delivery(`${id}-input`)]), seq, items: [delivery(`${id}-input`),
       { kind: 'mcp-tool-call', id: `${id}-read`, toolCallId: `${id}-read`, seq: 1, title: 'Read history', server: 'gugu', tool: 'message_history', status: 'done', rawInput: '{"chat_id":"group"}', outputText: '[]' }] }));
     const t = await mount(800, records);
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
-    expect(t.head()!.textContent).toContain('Received 2 messages');
+    expect(t.head()!.textContent).toContain('Received 2 · Sent 0');
     const before = t.scroll().scrollHeight;
     t.button().click();
     await until('both original inputs are visible', () => !!t.host.querySelector('[data-user-card="one-input"]') && !!t.host.querySelector('[data-user-card="two-input"]'));
@@ -84,7 +84,7 @@ describe('approved A2A activity', () => {
     const t = await mount(800, records);
     expect(t.host.querySelector('[data-slot="turn-outcome"]')).toBeNull();
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
-    expect(t.head()!.textContent).toContain('Received 3 messages');
+    expect(t.head()!.textContent).toContain('Received 3 · Sent 0');
     expect(t.host.textContent).not.toContain('paused to take a new message');
   });
   it('still says a turn the person stopped was stopped', async () => {
@@ -119,7 +119,7 @@ describe('approved A2A activity', () => {
 
   it.each([390, 1280])('defaults closed with centered 44px semantic action and original bubbles on manual open (%i)', async width => {
     const t = await mount(width);
-    expect(t.head()!.textContent).toContain('Received 1 message from d3');
+    expect(t.head()!.textContent).toContain('Received 1 · Sent 0');
     expect(t.button().getAttribute('aria-expanded')).toBe('false');
     // Includes title, aria-label, previews and copy controls in the closed subtree.
     expect(t.host.innerHTML).not.toContain('Agent update');
@@ -127,7 +127,7 @@ describe('approved A2A activity', () => {
     expect(t.host.querySelector('[data-agent-conversation-message="incoming"]')).toBeNull();
     const row = t.head()!.getBoundingClientRect();
     expect(row.height).toBe(44);
-    const inline = t.head()!.lastElementChild!.getBoundingClientRect();
+    const inline = t.head()!.querySelector("[data-activity-preview]")!.parentElement!.getBoundingClientRect();
     expect(Math.abs((inline.left + inline.right) / 2 - (row.left + row.right) / 2)).toBeLessThan(1);
     t.button().click();
     await until('original agent input visible', () => !!t.host.querySelector('[data-agent-conversation-message="incoming"]'));
@@ -139,9 +139,55 @@ describe('approved A2A activity', () => {
     expect(t.host.innerHTML).not.toContain('Agent update');
     expect(t.host.querySelector('[data-agent-conversation-message="Panel answer"]')).not.toBeNull();
   });
-  it('navigates an agent name independently of expanding the record', async () => {
+  it('groups by source room and opens the selected original without expanding', async () => {
+    const room = '33333333-3333-4333-8333-333333333333';
+    const topic = '44444444-4444-4444-8444-444444444444';
+    const source = (id: string, chat: string, body: string) => {
+      const item = delivery(id, body);
+      item.text = item.text.replace('chat_kind="group"', `chat_kind="${chat === topic ? 'topic' : 'group'}" source_link="gugu-chat://${chat}/${id}"`);
+      return item;
+    };
+    const first = source(me, room, 'First update');
+    const second = source(peer.slice(5), room, 'Second update');
+    second.text = second.text.replace(peer, 'user:' + topic);
+    const third = source(room, topic, 'Topic update');
+    const t = await mount(390, [turn('in', [first, second, third])]);
+    const row = t.head()!;
+    expect(row.textContent).toBe('Received 3 · Sent 0 · 2 spaces');
+    row.querySelector<HTMLElement>('[data-activity-preview]')!.click();
+    expect(row.querySelectorAll('[data-activity-target]')).toHaveLength(2);
+    row.querySelector<HTMLElement>(`[data-activity-target="${room}"]`)!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    const messages = row.querySelectorAll<HTMLElement>('[data-activity-message]');
+    expect(messages).toHaveLength(2);
+    expect(messages[0].textContent).toContain('First update');
+    messages[1].click();
+    expect(t.open).toHaveBeenCalledWith({ kind: 'chat', chatId: room, messageId: peer.slice(5) });
+    expect(row.textContent).not.toContain('update');
+    expect(t.button().getAttribute('aria-expanded')).toBe('false');
+  });
+  it('previews on hover and dismisses on Escape without expanding', async () => {
     const t = await mount(800);
+    const trigger = t.head()!.querySelector<HTMLElement>('[data-activity-preview]')!;
+    await userEvent.hover(trigger);
+    await until('preview shows the latest message', () => !!t.head()?.querySelector(':popover-open')?.textContent?.includes('Agent update'));
+    await userEvent.keyboard('{Escape}');
+    await until('preview contents removed', () => !t.head()?.textContent?.includes('Agent update'));
+    expect(t.button().getAttribute('aria-expanded')).toBe('false');
+    expect(t.open).not.toHaveBeenCalled();
+  });
+  it('opens the full exchange from the preview', async () => {
+    const t = await mount(800);
+    t.head()!.querySelector<HTMLElement>('[data-activity-preview]')!.click();
+    t.head()!.querySelector<HTMLElement>('[popover] > button:last-child')!.click();
+    await until('original input opens', () => !!t.host.querySelector('[data-user-card="incoming"]'));
+  });
+  it('navigates an agent name independently of expanding the record', async () => {
+    const direct = delivery('direct');
+    direct.text = direct.text.replace('chat_kind="group"', 'chat_kind="dm"');
+    const t = await mount(800, [turn('in', [direct])]);
+    t.head()!.querySelector<HTMLButtonElement>('[data-activity-preview]')!.click();
     t.head()!.querySelector<HTMLButtonElement>('[data-activity-target]')!.click();
+    t.head()!.querySelector<HTMLButtonElement>('[data-activity-message]')!.click();
     expect(t.open).toHaveBeenCalledWith({ kind: 'sender', userId: peer.slice(5) });
     expect(t.button().getAttribute('aria-expanded')).toBe('false');
   });
@@ -247,12 +293,12 @@ describe('approved A2A activity', () => {
     t.state.transcript.activeTurn.set(running, 'generating');
     await until('live semantic state', () => t.head()?.getAttribute('data-live') === 'true');
     expect(t.head()).toBe(head);
-    expect(t.head()!.textContent).toContain('Received 1 message');
+    expect(t.head()!.textContent).toContain('Received 1 · Sent 0');
     expect(t.host.querySelector('[data-user-card="send:sent:6417511d-8f36-4cbc-8cbb-81ce9f97df73"]')).toBeNull();
     const finished: TranscriptTurn = { ...running, outcome: { kind: 'done' }, items: [{ ...call, status: 'done',
       outputText: 'sent (id=msg:6417511d-8f36-4cbc-8cbb-81ce9f97df73)' }] };
     batch(() => { t.state.transcript.history.seed([turn('base', [delivery('incoming')]), finished]); t.state.transcript.activeTurn.set(null); });
-    await until('settled confirmed count', () => !!t.head()?.textContent?.includes('Exchanged 2 messages'));
+    await until('settled confirmed count', () => !!t.head()?.textContent?.includes('Received 1 · Sent 1'));
     expect(t.head()).toBe(head);
     expect(t.head()!.getAttribute('data-live')).toBe('false');
     expect(t.host.innerHTML).not.toContain('Real reply content');
@@ -265,11 +311,13 @@ describe('approved A2A activity', () => {
     const question = ordinary('The owner asks in the panel.', 'user');
     const t = await mount(800, [turn('ask', [question]), turn('reply', [base])]);
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
-    expect(t.head()!.textContent).toContain('Replied to you in gugu');
+    expect(t.head()!.textContent).toContain('Received 0 · Sent 1');
     expect(t.button().getAttribute('aria-expanded')).toBe('false');
     expect(t.host.innerHTML).not.toContain('I answered your question.');
     expect(t.host.querySelector(`[data-user-card="${question.id}"]`)?.textContent).toContain(question.text);
+    t.head()!.querySelector<HTMLButtonElement>('[data-activity-preview]')!.click();
     t.head()!.querySelector<HTMLElement>('[data-activity-target="group"]')!.click();
+    t.head()!.querySelector<HTMLButtonElement>('[data-activity-message]')!.click();
     expect(t.open).toHaveBeenCalledWith({ kind: 'chat', chatId: 'group', messageId: 'receipt' });
     t.button().click();
     await until('the original reply opens inside the activity', () => !!t.host.textContent?.includes('I answered your question.'));
@@ -286,14 +334,14 @@ describe('approved A2A activity', () => {
     t.state.transcript.activeTurn.set(running, 'generating');
     // The send closed its segment: the process line and the agent's last words stay on screen, the send is the A2G row.
     await until('the running process is drawn', () => !!t.host.textContent?.includes('Waiting for sleep'));
-    expect(t.host.textContent).toContain('Replied to you in gugu');
+    expect(t.host.textContent).toContain('Received 0 · Sent 1');
     expect(t.host.innerHTML).not.toContain('I answered your card.');
     batch(() => {
       t.state.transcript.history.seed([turn('in', [delivery('incoming')]), { ...running, outcome: { kind: 'done' } }]);
       t.state.transcript.activeTurn.set(null);
     });
     await until('the ended turn folds into its group reply', () => !t.host.textContent?.includes('Waiting for sleep'));
-    expect(t.host.textContent).toContain('Replied to you in gugu');
+    expect(t.host.textContent).toContain('Received 0 · Sent 1');
     expect(t.host.innerHTML).not.toContain('I answered your card.');
   });
   it('keeps the running process of a turn an agent delivery started in sight, and folds it once the turn ends', async () => {
@@ -354,7 +402,7 @@ describe('approved A2A activity', () => {
         recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
     const t = await mount(800, [turn('a', [delivery('incoming')]), turn('reply', [base])]);
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
-    expect(t.head()!.textContent).toContain('Exchanged 2 messages');
+    expect(t.head()!.textContent).toContain('Received 1 · Sent 1');
     expect(t.host.innerHTML).not.toContain('I answered your question.');
   });
   it('keeps the owner question and a direct send to the owner visible', async () => {

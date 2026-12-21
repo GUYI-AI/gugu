@@ -27,6 +27,7 @@ function groupQueries(group: DisplayTurnGroup) {
     if (message.role !== 'user') continue;
     for (const part of (message.guguDelivery ?? readDeliveryEnvelope(message.text))?.segments ?? []) {
       if (part.facts?.fromId) actors.add(part.facts.fromId);
+      if (part.facts?.chat && !part.facts.sourceLink && (part.facts.chatKind === 'group' || part.facts.chatKind === 'topic')) chats.add(part.facts.chat);
     }
     if (message.text.includes('gugu-file://')) normalizeMessage(message, undefined, id => { pictures.add(id); return undefined; });
   }

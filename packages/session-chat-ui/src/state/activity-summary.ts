@@ -39,3 +39,29 @@ export function activitySummary(group: AgentActivityGroup, t: ChatTranslator, na
 }
 
 export const activitySummaryText = (parts: readonly ActivitySummaryPart[]) => parts.map(part => typeof part === 'string' ? part : part.name).join('');
+
+export function activitySpaces(group: AgentActivityGroup) {
+  const spaces = new Map<string, { space: ActivityActor; rows: { sent: boolean; text: string; target: ActivityActor['target'] }[] }>();
+  for (const event of group.events) {
+    if (event.direction === 'sending') continue;
+    const entries = event.messages ?? (event.group ? [event.group] : event.actors).map(space => ({ space, text: '' }));
+    for (const { space, text } of entries) {
+      const key = space.target.kind === 'chat' ? 'chat:' + space.target.chatId : space.id;
+      let entry = spaces.get(key);
+      if (!entry) spaces.set(key, entry = { space, rows: [] });
+      entry.rows.push({ sent: event.direction === 'sent', text, target: space.target });
+    }
+  }
+  return [...spaces.values()];
+}
+
+export function activityTotals(group: AgentActivityGroup, t: ChatTranslator) {
+  let received = 0, sent = 0;
+  for (const event of group.events) {
+    if (event.direction === 'received') received += event.count;
+    if (event.direction === 'sent') sent += event.count;
+  }
+  if (!received && !sent) return t('transcript.activityPending');
+  const spaces = activitySpaces(group).length;
+  return t(spaces === 1 ? 'transcript.activityTotalOne' : 'transcript.activityTotals', { received, sent, spaces });
+}

@@ -14,14 +14,25 @@ export const inline = style({
   position: 'relative', display: 'inline-flex', alignItems: 'center', gap: metrics.gap, maxWidth: '100%',
   minWidth: 0, boxSizing: 'border-box', pointerEvents: 'none', padding: `${metrics.paddingY}px ${metrics.paddingX}px`,
 });
-export const label = style({ display: 'block', flex: '0 1 auto', minWidth: 0, overflow: 'hidden' });
 export const line = style({ display: 'flex', height: metrics.lineHeight, whiteSpace: 'pre', alignItems: 'baseline' });
-export const word = style({ flexShrink: 0, whiteSpace: 'pre' });
 export const hanging = style({ flex: '0 0 0px', width: 0, overflow: 'hidden', whiteSpace: 'pre' });
-export const name = style({
-  all: 'unset', flexShrink: 0, cursor: 'pointer', pointerEvents: 'auto', borderRadius: 2,
-  ':hover': { textDecoration: 'underline' }, selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.fgMuted}` } },
-});
 export const icon = style({ flex: '0 0 auto', width: metrics.icon, height: metrics.icon });
 export const chevron = style({ flex: '0 0 auto', width: metrics.chevron, height: metrics.chevron, transition: 'transform 200ms ease',
   '@media': { '(prefers-reduced-motion: reduce)': { transition: 'none' } } });
+
+export const previewButton = style({
+  all: 'unset', minWidth: 0, overflow: 'hidden', cursor: 'pointer', pointerEvents: 'auto', color: 'inherit',
+  selectors: { '&:focus-visible': { outline: '2px solid currentColor' } },
+});
+export const preview = style({
+  position: 'fixed', inset: 'auto', margin: 0, padding: 8, width: 'min(360px, calc(100vw - 24px))',
+  maxHeight: 'min(420px, 65dvh)', overflow: 'auto', overscrollBehavior: 'contain', boxSizing: 'border-box',
+  background: vars.bg, color: vars.fg, border: '1px solid ' + vars.border, borderRadius: 14,
+  boxShadow: '0 8px 32px rgb(0 0 0 / 14%)', fontSize: vars.typeChromeTinyFontSize, lineHeight: '1.55',
+});
+export const entry = style({
+  all: 'unset', display: 'block', boxSizing: 'border-box', width: '100%', padding: '7px 10px',
+  cursor: 'pointer', borderRadius: 8, overflowWrap: 'anywhere', whiteSpace: 'normal',
+  ':hover': { background: vars.bgHover }, ':focus-visible': { outline: '1px solid currentColor' },
+});
+export const snippet = style({ color: vars.fgMuted, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });

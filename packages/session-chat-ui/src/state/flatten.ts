@@ -363,7 +363,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
         activityEvent = output.reply
           ? outgoingActivity(output.reply.id.replace(/:sent:[^:]+$/, ''), output.reply.sentAddresses, ctx,
             output.reply.sentAttachments?.length ? new Set(output.reply.sentAttachments.map(file => file.messageId)).size : 1,
-            /:sent:([^:]+)$/.exec(output.reply.id)?.[1]) ?? undefined
+            /:sent:([^:]+)$/.exec(output.reply.id)?.[1], output.reply.text) ?? undefined
           : pendingActivity(block.items as TranscriptItem[], sendInputs!, ctx) ?? inputActivity;
         // A successful send closes its segment before the trailing silence.
         // Keep that empty tail with its proven A2A owner, not a new process.

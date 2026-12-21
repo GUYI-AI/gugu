@@ -57,7 +57,7 @@ describe('a process line left outside the A2A fold keeps a bubble (#2593)', () =
     expect(host.innerHTML).not.toContain('Real reply content');
     // The incoming delivery above, the line and its words, then the send folded into its own row below them.
     const rows = [...host.querySelectorAll<HTMLElement>('[data-agent-activity]')];
-    expect(rows.map(row => row.textContent)).toEqual(['Received 1 message from d3', 'Sent 1 message in gugu']);
+    expect(rows.map(row => row.textContent)).toEqual(['Received 1 · Sent 0 · 1 space', 'Received 0 · Sent 1 · 1 space']);
     const words = [...host.querySelectorAll<HTMLElement>('[data-conversation-part="body"]')].find(el => el.textContent?.includes('Committing'))!;
     expect(words.getBoundingClientRect().bottom).toBeLessThanOrEqual(rows[1]!.getBoundingClientRect().top);
   });
@@ -74,7 +74,7 @@ describe('a process line left outside the A2A fold keeps a bubble (#2593)', () =
   it('keeps an opened line\'s steps inside the one A2A fold and shows them when the fold opens', async () => {
     const host = await mount([turn('in', [delivery('incoming'), said, command('fine', 'done'), send])], ['in:process']);
     const rows = () => [...host.querySelectorAll<HTMLElement>('[data-agent-activity]')];
-    expect(rows().map(row => row.textContent)).toEqual(['Exchanged 2 messages with gugu, d3']);
+    expect(rows().map(row => row.textContent)).toEqual(['Received 1 · Sent 1 · 1 space']);
     const shownSteps = () => [...host.querySelectorAll<HTMLElement>('[data-process-step]')].filter(el => el.getBoundingClientRect().height > 0);
     expect(shownSteps()).toHaveLength(0);
     rows()[0]!.querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();

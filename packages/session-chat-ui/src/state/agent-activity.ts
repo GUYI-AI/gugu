@@ -1,15 +1,20 @@
+import { HELD_BODY_CHARS } from '@gugu/session-core/session-record/transport-trim';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { sendAddressesOf, type SendAddresses } from '@gugu/session-core/session-record/send-addresses';
 import { keepUnchangedUnits, presentedField, withUnitFields, type RenderUnit, type SegmentCtx } from '../core/units';
 import type { ChatMessage, TranscriptItem, TurnCompletionItem } from '../model';
-import type { MessageSenderTarget } from '../lib/sender-target';
+import { messageSenderTarget, type MessageSenderTarget } from '../lib/sender-target';
+
+// Keep previews identical before and after the complete turn is loaded.
+const snippet = (text: string) => text.slice(0, HELD_BODY_CHARS).replace(/[\uD800-\uDBFF]$/, '');
 
 export type ActivityActor = { id: string; name: string; target: MessageSenderTarget };
 export type AgentActivityEvent = {
   id: string;
   direction: 'received' | 'sent' | 'sending';
   actors: readonly ActivityActor[];
+  messages?: readonly { space: ActivityActor; text: string }[];
   group?: ActivityActor;
   /** A confirmed group send that names the viewer: the agent answered the viewer there (A2G, folded like any other). */
   toViewer?: true;
@@ -49,17 +54,29 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   })) return null;
   const actors = segments.map(part => actor(part.facts!.fromId!, ctx, part.facts!.from));
   if (actors.some(value => !value)) return null;
-  return { id: item.id, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
+  const messages = segments.map(({ facts, body }, i) => {
+    const source = messageSenderTarget(facts);
+    const chatId = facts?.chat;
+    const target = source?.kind === 'chat' ? source
+      : chatId && !facts.sourceLink && (facts.chatKind === 'group' || facts.chatKind === 'topic') && ctx.chatKind?.(chatId) === facts.chatKind
+        ? { kind: 'chat' as const, chatId } : undefined;
+    const space = target?.kind === 'chat'
+      ? presentedField<ActivityActor, 'name', Parameters<typeof groupName>>({ id: target.chatId, name: '', target },
+          'name', groupName, [target.chatId, (ctx.rowPresentation ?? ctx).chatName, (ctx.rowPresentation ?? ctx).translate])
+      : actors[i]!;
+    return { space, text: snippet(body) };
+  });
+  return { id: item.id, messages, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
 }
 
-function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
+function sentGroup(addresses: SendAddresses, ctx: ActivityContext, messageId?: string) {
   const target = addresses.target;
   if (target.kind !== 'chat' || target.whisper) return;
   const id = target.conversationId || target.chatId;
   if (!id) return;
   const kind = addresses.chatKind ?? ctx.chatKind?.(id);
   if (kind !== 'group' && kind !== 'topic') return;
-  return presentedField<ActivityActor, 'name', Parameters<typeof groupName>>({ id, name: '', target: { kind: 'chat', chatId: id } },
+  return presentedField<ActivityActor, 'name', Parameters<typeof groupName>>({ id, name: '', target: { kind: 'chat', chatId: id, ...(messageId ? { messageId } : {}) } },
     'name', groupName, [id, (ctx.rowPresentation ?? ctx).chatName, (ctx.rowPresentation ?? ctx).translate]);
 }
 
@@ -69,13 +86,12 @@ function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
  * exact message. A known, unaddressed group is A2A.
  */
 export function outgoingActivity(id: string, addresses: SendAddresses | undefined | null, ctx: ActivityContext, count = 1,
-  sentMessageId?: string): AgentActivityEvent | null {
+  sentMessageId?: string, text = ''): AgentActivityEvent | null {
   if (!addresses) return null;
-  const group = sentGroup(addresses, ctx);
+  const group = sentGroup(addresses, ctx, sentMessageId);
   const viewer = ctx.viewerId?.replace(/^user:/, '');
   if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
-    const target = sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
-    return { id, direction: 'sent', actors: [], group: withUnitFields(group, { target }), toViewer: true, count, live: false };
+    return { id, direction: 'sent', actors: [], group, messages: [{ space: group, text: snippet(text) }], toViewer: true, count, live: false };
   }
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
   if (!recipients || !recipients.length && !group) return null;
@@ -83,6 +99,7 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
   const actors = recipients.map(address => actor(address, ctx));
   if (actors.some(value => !value)) return null;
   return { id, direction: addresses.confirmed ? 'sent' : 'sending', actors: actors as ActivityActor[],
+    messages: (group ? [group] : actors as ActivityActor[]).map(space => ({ space, text: snippet(text) })),
     ...(group ? { group } : {}), count: addresses.confirmed ? count : 0, live: !addresses.confirmed };
 }
 
