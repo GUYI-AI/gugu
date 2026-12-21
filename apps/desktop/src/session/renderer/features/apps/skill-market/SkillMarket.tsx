@@ -228,6 +228,17 @@ function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; readi
   </div>
 }
 
+/** 「同一仓库的其他技能」: up to six, marked where this computer has them (`library`; none on the phone). */
+function MoreFromRepo({ siblings, library, onOpen }: { siblings: MarketSkill[]; library?: readonly LibrarySkill[]; onOpen: (id: string) => void }) {
+  const { translate } = useSessionMessages()
+  if (!siblings.length) return null
+  return <section className="mk-dsec"><h3>{translate('skillMarket.more')}</h3>
+    <ul className="mk-market-list">{siblings.slice(0, 6).map((other) =>
+      <MarketRow key={other.id} testId={`skill-more-${other.id}`} name={other.name} description={other.source} icon={<SkillFace skill={other} />}
+        trailing={<InstallCount n={other.installs} />} status={installedAs(library, other) === 'same' ? translate('apps.installedMark') : undefined}
+        onOpen={() => onOpen(other.id)} />)}</ul></section>
+}
+
 /**
  * One skill's page, laid out as an App's (icon, name, source, facts, the action, the text). `hostKey`: the computer the
  * main button installs on; `pick` (the phone): the button asks which computers instead, after the same check.
@@ -293,11 +304,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
       <div className="mk-dbody">
         {detail.description && <section className="mk-dsec"><h3>{translate('skillMarket.about')}</h3><Fold>{detail.description}</Fold></section>}
         {!gone && detail.skillMd && <SkillMd text={detail.skillMd} />}
-        {onOpen && detail.siblings.length > 0 && <section className="mk-dsec"><h3>{translate('skillMarket.more')}</h3>
-          <ul className="mk-market-list">{detail.siblings.slice(0, 6).map((other) =>
-            <MarketRow key={other.id} testId={`skill-more-${other.id}`} name={other.name} description={other.source} icon={<SkillFace skill={other} />}
-              trailing={<InstallCount n={other.installs} />} status={!pick && installedAs(mine, other) === 'same' ? translate('apps.installedMark') : undefined}
-              onOpen={() => onOpen(other.id)} />)}</ul></section>}
+        {onOpen && <MoreFromRepo siblings={detail.siblings} library={pick ? undefined : mine} onOpen={onOpen} />}
       </div>
     </div>
   )
