@@ -26,13 +26,13 @@ export async function folderFileActions(target: string): Promise<ContentMenuEntr
 
 /** Programs go into the App's existing Open With submenu. Reveal stays at the top level. */
 export function addFolderFileActions(items: ContentMenuEntry[], desktop: ContentMenuEntry[]): ContentMenuEntry[] {
-  const open = items.findIndex(item => item.type !== 'separator' && item.items)
-  if (open < 0) return [...desktop, ...items]
+  const open = items.findIndex(item => item.type !== 'separator' && item.id === 'app:open-in')
+  if (!desktop.length || open < 0) return items
   const nested = items[open]!
   if (nested.type === 'separator' || !nested.items) return items
   const programs = desktop.find(item => item.type !== 'separator' && item.id === 'file:programs')
   const more = programs?.type !== 'separator' ? programs?.items : undefined
   const menu = more?.length ? { ...nested, items: [...nested.items, { type: 'separator' as const }, ...more] } : nested
   const [reveal, ...other] = desktop.filter(item => item !== programs)
-  return [...items.slice(0, open), ...reveal ? [reveal] : [], menu, ...other, ...items.slice(open + 1)]
+  return [...items.slice(0, open), ...(reveal ? [reveal] : []), menu, ...other, ...items.slice(open + 1)]
 }

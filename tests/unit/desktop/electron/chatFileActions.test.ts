@@ -57,3 +57,17 @@ describe('chat file menu', () => {
     expect(h.programs).not.toHaveBeenCalled()
   })
 })
+
+it('keeps window commands and merges programs into the named submenu only', async () => {
+  const { addFolderFileActions } = await import('../../../../apps/desktop/electron/session/main/core/apps/folder-file-actions')
+  const another = { id: 'app:else', label: 'Elsewhere', items: [{ id: 'app:0', label: 'Item' }] }
+  const beside = { id: 'app:beside', label: 'Open beside' }
+  const open = { id: 'app:open-in', label: 'Open with', items: [beside] }
+  const reveal = { id: 'file:reveal0', label: 'Show in Finder' }
+  const player = { id: 'file:open0', label: 'Player' }
+  const programs = { id: 'file:programs', label: 'Programs', items: [player] }
+  expect(addFolderFileActions([another, open], [reveal, programs])).toEqual([
+    another, reveal, { ...open, items: [beside, { type: 'separator' }, player] },
+  ])
+  expect(addFolderFileActions([another], [reveal, programs])).toEqual([another])
+})

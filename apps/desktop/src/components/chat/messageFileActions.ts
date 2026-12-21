@@ -40,6 +40,10 @@ export function useMessageFileHandlers() {
     }
   }
   return {
+    showInFolder: (chatId: string, itemId: string) => {
+      void import('./showInChatFolder').then(folder => folder.showInChatFolder(chatId, itemId))
+        .catch((error: unknown) => report(t('chatArea.filePreview.showInFolderFailed'), error))
+    },
     failed: (error: unknown) => { report(t('chatArea.downloadFailed'), error) },
     copy: (read: () => Promise<Blob>) => { void copyImage(read) },
   }
@@ -51,6 +55,7 @@ export function useMessageFileHandlers() {
  */
 export type MenuFile = {
   source?: AttachmentSource
+  chatId?: string
   fileName: string
   mimeType?: string | null
   read?: () => Promise<Blob>
@@ -67,7 +72,7 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
   if (!row || !media) return null
   const present = media.source.kind !== 'gone'
   return {
-    source: media.source, fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
+    source: media.source, chatId: row.chat_id, fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
     ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]) } : {}),
   }
 }
@@ -76,20 +81,23 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
  * Downloads and image operations shared by chat and tasks. The desktop also resolves the file's system actions.
  * Its click opens it, so there is no Open row. A press anywhere else, and the toolbar's menu, is the message's.
  */
-export function messageFileActions(file: MenuFile | null, { hasWords, mobile, failed, close, copy }: {
-  hasWords: boolean; mobile: boolean;
+export function messageFileActions(file: MenuFile | null, { hasWords, mobile, group, showInFolder, failed, close, copy }: {
+  hasWords: boolean; mobile: boolean; group?: boolean;
+  showInFolder?: (chatId: string, itemId: string) => void
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
-}): Pick<MessageActionTarget, 'about' | 'fileSource' | 'onDownload'> & {
+}): Pick<MessageActionTarget, 'about' | 'fileSource' | 'onDownload' | 'onShowInFolder' | 'folderKind'> & {
   copyAttachment?: () => void
   stickerSource?: MessageStickerSource
 } {
   if (!file) return {}
-  const { read, download } = file
+  const { read, download, source, chatId } = file
+  const itemId = source?.kind === 'item' && !mobile && globalThis.window?.electronAPI ? source.itemId : null
   const image = isRenderableImage(file.fileName, file.mimeType)
   // On phones, only an image with no words needs the extra message actions.
   const about: MessageMenuAbout = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? 'message' : 'file'
   return {
-    about, fileSource: read && !mobile ? file.source : undefined,
+    about, fileSource: read && !mobile ? source : undefined, folderKind: group ? 'group' : 'chat',
+    onShowInFolder: itemId && chatId && showInFolder ? () => showInFolder(chatId, itemId) : undefined,
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
     onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,

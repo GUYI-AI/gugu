@@ -2530,7 +2530,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
     ...(head ? [] : [{ text: t.open, run: () => (folder ? enterFolder(entry.id) : openFile(entry)) }]),
     // A chat folder's folder has nowhere else to open.
-    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
+    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn, systemPrograms: true }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
@@ -4181,7 +4181,7 @@ async function sharedPick(x, y, items, file, fileRow) {
     const id = String(picks.push(item) - 1)
     const nested = typeof item.children === 'function' ? item.children() : item.children
     return {
-      id, label: item.text,
+      id: fileRow && item.systemPrograms ? 'open-in' : id, label: item.text,
       ...(item.disabled ? { enabled: false } : {}),
       ...(item.checked === undefined ? {} : { checked: item.checked }),
       ...(item.ask || item.danger ? { danger: true } : {}),
@@ -4850,7 +4850,7 @@ function toggleMenu(anchor, items, { file, ...context } = {}) {
   void sharedPick(at.x, at.y, items, file, context.fileRow).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
-    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
+    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], { ...context, fileRow: undefined })
     try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
   }, (error) => showBanner(failureText(error), 'error', false, error))
 }
