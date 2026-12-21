@@ -29,6 +29,7 @@ const language = getLocaleSnapshot().preference
 let root: Root | undefined, host: HTMLDivElement | undefined
 afterEach(() => {
   modalStore.closeModal(); root?.unmount(); host?.remove(); microphone.mockClear()
+  document.documentElement.removeAttribute('data-phone-root')
   publishRendererSession('SIGNED_OUT', null); applyLocalePreference(language, false)
 })
 
@@ -42,6 +43,7 @@ it.each([
   const editor = createRef<PromptEditorRef>()
   host = document.body.appendChild(document.createElement('div'))
   if (mobile) host.setAttribute('data-phone-shell', '')
+  document.documentElement.toggleAttribute('data-phone-root', mobile)
   host.style.cssText = 'position:fixed;inset:auto 12px 8px;'
   root = createRoot(host)
   root.render(<SessionLocalizationProvider>
@@ -56,6 +58,9 @@ it.each([
   mic()!.click()
   const dialog = page.getByRole('dialog', { name: title })
   await expect.element(dialog).toBeVisible()
+  // A key hint such as Ctrl+Enter is for a keyboard: none on a phone.
+  const hint = dialog.element().querySelector<HTMLElement>('[data-slot="shortcut"]')!
+  expect(hint.getClientRects().length > 0).toBe(!mobile)
   await dialog.getByRole('button', { name: no, exact: true }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   expect(microphone).not.toHaveBeenCalled()
