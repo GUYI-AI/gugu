@@ -48,7 +48,7 @@ const asLine = (turn: TranscriptTurn) => decodeJournalTurn(encodeJournalTurn(tur
 it('journals a recorded agent\'s turn under its own name, what its agent numbered as references', async () => {
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: committed({ [UNRECORDED_PROMPT]: true }) });
   const [head, ...lines] = await v2Lines();
-  expect(head).toMatchObject({ k: 'head', v: 3, sessionId: 'S' });
+  expect(head).toMatchObject({ k: 'head', v: 4, sessionId: 'S' });
   expect(head).not.toHaveProperty('prefix');
   // The record its references are into is named first, and the turn refers to it.
   expect(lines.map((line) => line.k === 'turn' ? [line.key, line.src] : line.k)).toEqual(['source', ['S:turn:7@1000', 0]]);
@@ -425,6 +425,31 @@ it('holds a turn that refers to its record, and fills what the record lacked fro
   expect(await heldTurnKeys('S')).toEqual([]);
 });
 
+// @@@fill-kept: a later line of a turn is written from the turn as drawn, which refers again to what a fill of it wrote
+// whole: the fill stays, in every later line, a second fill's line and a restarted host's commit too.
+it('keeps what a fill wrote whole in the turn\'s later lines, a second fill and a restarted host\'s commit too', async () => {
+  const { fillJournalTurn, journalCommittedTurn } = await import('./session-journal');
+  const base = committed(undefined);
+  const two = { ...base, items: [...base.items, { kind: 'message', id: 'S:turn:7:message:a2', seq: 2, role: 'assistant', text: 'And two more.' }] } as TranscriptTurn;
+  const commit = (turn: TranscriptTurn, source = 'live') => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source, turn });
+  const drawn = async () => (await turnLines()).at(-1)!.turn.items.map((element) => 'o' in element ? (element.o as { text?: string }).text : element.r);
+  await commit(two);
+  await fillJournalTurn('S', 'S:turn:7@1000', ['message:a1/text']);
+  // A revision of it (a terminal it started exited): its line, written from the turn as drawn, holds the fill.
+  await commit({ ...two, endedAt: 6000 }, 'revision');
+  expect(await drawn()).toEqual([goalLine, 'Here are ten places.', 'message:a2']);
+  // The revision is held too; a second fill of it keeps the first one's.
+  await fillJournalTurn('S', 'S:turn:7@1000', ['message:a2/text']);
+  expect(await drawn()).toEqual([goalLine, 'Here are ten places.', 'And two more.']);
+  // A restarted host reads what the journal holds whole of the turn before it writes the turn again.
+  vi.resetModules();
+  await (await import('./session-journal')).journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: { ...two, endedAt: 7000 } });
+  expect(await drawn()).toEqual([goalLine, 'Here are ten places.', 'And two more.']);
+  // Another turn's line is not touched by it.
+  await commit({ ...two, id: 'S:turn:9', startedAt: 9000 });
+  expect(await drawn()).toEqual([goalLine, 'message:a1', 'message:a2']);
+});
+
 const sourceLines = async () => (await v2Lines()).filter((line) => line.k === 'source');
 // @@@held-turn-copy: a restart's history replaces the journal whole, its records unnamed (`keepHistoryAcrossRestart`).
 // A copy held before it names a record the journal no longer does: kept whole by when it ran, and the next record's
@@ -527,7 +552,7 @@ describe('a journal of format 2 (@@@journal-v3-migration)', () => {
     mocks.row = ROW;
     await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'R', source: 'live', turn: committed(undefined) });
     const [head, base, source, migrated, ...after] = await v2Lines();
-    expect(head).toMatchObject({ k: 'head', v: 3 });
+    expect(head).toMatchObject({ k: 'head', v: 4 });
     expect(base).toEqual(BASE);
     expect(source).toEqual({ k: 'source', seq: 0, at: expect.any(Number), harness: 'codex', providerSessionId: 'R', path: '/r/R.jsonl' });
     expect(migrated).toEqual(asV3(turns[0]!));
@@ -558,10 +583,59 @@ describe('a journal of format 2 (@@@journal-v3-migration)', () => {
     const turns = await lay();
     await ensureJournal('S');
     const [head, base, migrated, ...rest] = await v2Lines();
-    expect(head).toMatchObject({ k: 'head', v: 3 });
+    expect(head).toMatchObject({ k: 'head', v: 4 });
     expect(base).toEqual(BASE);
     const { src: _src, ...unnamed } = asV3(turns[0]!);
     expect(migrated).toEqual(unnamed);
     expect(rest).toEqual([]);
+  });
+});
+
+describe('a journal of format 3 (@@@journal-v3-migration, @@@fill-kept)', () => {
+  const recorded = { ...committed(undefined), items: [...committed(undefined).items, { kind: 'background-command-done-tool-call', id: 'S:turn:7:done', seq: 2, toolCallId: 'call-1', status: 'done', title: 'sleep', outputText: 'bg-finished' }] } as TranscriptTurn;
+  const line = (turn: TranscriptTurn, whole: string[] = []) => JSON.stringify({ k: 'turn', key: 'S:turn:7@1000', at: 1000, src: 0, turn: encodeJournalTurn(turn, true, new Set(whole)) });
+  const lay = async (lines: string[]) => {
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    const head = JSON.stringify({ k: 'head', v: 3, journalId: 'J', sessionId: 'S', createdAt: 1 });
+    const source = JSON.stringify({ k: 'source', seq: 0, at: 1, harness: 'codex', providerSessionId: 'T' });
+    await writeFile(journalFile(), [head, source, ...lines].map((one) => `${one}\n`).join(''));
+  };
+  const drawnOf = (one: Extract<JournalV2Line, { k: 'turn' }>) => one.turn.items.map((element) => 'o' in element ? (element.o as { kind: string }).kind : element.r);
+
+  it('holds whole again what a later line of a turn wrote over of its fill, once', async () => {
+    // As written: the turn, its fill (the record held neither the reply nor the command's end), then a revision that
+    // referred to both again.
+    await lay([line(recorded), line(recorded, ['message:a1/text', 'done:call-1']), line({ ...recorded, endedAt: 6000 })]);
+    await ensureJournal('S');
+    const lines = await v2Lines();
+    expect(lines[0]).toMatchObject({ k: 'head', v: 4 });
+    const turns = lines.filter((one): one is Extract<JournalV2Line, { k: 'turn' }> => one.k === 'turn');
+    expect(turns.map(drawnOf)).toEqual([
+      ['message', 'message:a1', 'done:call-1'],
+      ['message', 'message', 'background-command-done-tool-call'],
+      ['message', 'message', 'background-command-done-tool-call'],
+    ]);
+    // The revision's own fields stay; what it holds whole is as the fill drew it.
+    expect(turns[2]!.turn.endedAt).toBe(6000);
+    expect((turns[2]!.turn.items[2] as { o: { outputText?: string } }).o.outputText).toBe('bg-finished');
+    const migrated = await readFile(journalFile(), 'utf8');
+    vi.resetModules();
+    await (await import('./session-journal')).ensureJournal('S');
+    expect(await readFile(journalFile(), 'utf8')).toBe(migrated);
+  });
+
+  it('leaves a turn no fill of which was written over as it was', async () => {
+    const lines = [line(recorded), line(recorded, ['message:a1/text'])];
+    await lay(lines);
+    await ensureJournal('S');
+    expect((await readFile(journalFile(), 'utf8')).trim().split('\n').slice(2)).toEqual(lines);
+  });
+
+  it('throws on a line it cannot read, and leaves the journal as it was, with no file of its own left', async () => {
+    await lay([line(recorded), '{"k":"turn","key":']);
+    const before = await readFile(journalFile(), 'utf8');
+    await expect(ensureJournal('S')).rejects.toThrow(SyntaxError);
+    expect(await readFile(journalFile(), 'utf8')).toBe(before);
+    expect((await readdir(join(mocks.userData, 'session-journal'))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 });
