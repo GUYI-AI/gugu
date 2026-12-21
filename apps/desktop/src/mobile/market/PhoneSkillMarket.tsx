@@ -23,7 +23,7 @@ import { ShelfSkeleton } from '@renderer/features/apps/panel/app-skeletons'
 import { librarySkills, skillFile } from '@renderer/features/apps/installed/use-skill-library'
 import { skillIcon } from '@renderer/features/apps/installed/InstalledSkills'
 import {
-  catalogFailure, checkAndInstall, InstallCount, SkillFace, SkillMd, SkillPage, skillCategoryChoices,
+  catalogFailure, checkAndInstall, HeaderLink, InstallCount, SkillFace, SkillMd, SkillPage, skillCategoryChoices,
 } from '@renderer/features/apps/skill-market/SkillMarket'
 import {
   installedAs, marketSkillDetail, removeLibrarySkill, skillFace, useMoreOnScroll, useSkillCatalog, type MarketSkill,
@@ -178,7 +178,7 @@ function InstalledSkillBody({ skill, from, device, onClose, onMarket }: {
     <AppProductBack label={t('phoneMarket.installed')} onBack={onClose} testId="phone-skill-back" />
     <header className="mk-dh">
       <AppProductHeader name={skill.name} publisher={from} facts={[{ value: machine, caption: translate('skillMarket.installedOn') }]}
-        links={onMarket && <button type="button" className="mk-ext" onClick={onMarket}>{translate('skillMarket.viewInMarket')}</button>}
+        links={onMarket && <HeaderLink onClick={onMarket}>{translate('skillMarket.viewInMarket')}</HeaderLink>}
         icon={<span className="mk-icon is-hero"><AppMonogram name={skill.name} iconDataUrl={skill.source.kind === 'market' ? skillFace(skill.source.repo) : undefined} /></span>}>
         {removable && <div className="mk-acts"><Button variant="secondary" className="skill-wide" onClick={() => void remove()} data-testid="phone-skill-remove">{t('installedManager.remove')}</Button></div>}
       </AppProductHeader>

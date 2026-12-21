@@ -172,8 +172,11 @@ export function SkillMd({ text }: { text: string }) {
   )
 }
 
+/** A link in a skill page's header row (GitHub, skills.sh, 「在市场查看」). */
+export const HeaderLink = ({ title, onClick, children }: { title?: string; onClick: () => void; children: ReactNode }) =>
+  <button type="button" className="mk-ext" title={title} onClick={onClick}>{children}</button>
 const Out = ({ href, children }: { href: string; children: ReactNode }) =>
-  <button type="button" className="mk-ext" title={href} onClick={() => openWebLink(href, 'app')}>{children}<ExternalLink className="size-3" /></button>
+  <HeaderLink title={href} onClick={() => openWebLink(href, 'app')}>{children}<ExternalLink className="size-3" /></HeaderLink>
 const providers = (names: string[], language: string) => new Intl.ListFormat(language, { type: 'conjunction' }).format(names)
 const day = (iso: string, language: string) => new Intl.DateTimeFormat(language, {
   ...(new Date(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), month: 'short', day: 'numeric',
