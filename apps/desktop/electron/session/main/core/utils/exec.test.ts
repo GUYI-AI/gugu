@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveGitBin } from './exec';
 
@@ -80,5 +81,11 @@ describe('resolveGitBin never searches PATH', () => {
     const resolved = resolveGitBin({ PATH: '/net/share/bin:/home/u/.local/bin' }, () => null, undefined, 'linux');
     expect(resolved).toBe('git');
     expect(touched.filter((file) => file.startsWith('/net/') || file.startsWith('/home/u/'))).toEqual([]);
+  });
+
+  it('on Windows with no git at a fixed location, a missing absolute path, never a bare name for spawn to search PATH', () => {
+    vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+    const env = { PATH: '\\\\10.255.255.1\\tools\\bin', ProgramW6432: 'C:\\Program Files' };
+    expect(resolveGitBin(env, () => null, undefined, 'win32')).toBe(path.join('C:\\Program Files', 'Git', 'cmd', 'git.exe'));
   });
 });

@@ -44,9 +44,9 @@ export function resolveGitBin(
   platform: NodeJS.Platform = process.platform
 ): string {
   const registeredGit =
-    process.platform === 'win32' ? gitForWindowsInstallPath(env) : null;
+    platform === 'win32' ? gitForWindowsInstallPath(env) : null;
   const windowsGit =
-    process.platform === 'win32'
+    platform === 'win32'
       ? [env.ProgramW6432, env.ProgramFiles, env['ProgramFiles(x86)']]
           .filter(Boolean)
           .map((directory) => path.join(directory as string, 'Git', 'cmd', 'git.exe'))
@@ -73,7 +73,11 @@ export function resolveGitBin(
       missingStubTarget ??= target;
     } catch {}
   }
-  return missingStubTarget ?? 'git';
+  // @@@windows-git-no-bare-name - on Windows, no git at a fixed location reads as the first one, missing: Node's spawn
+  // searches PATH for a bare `git` synchronously on the main thread, and a PATH entry on a network share that does not
+  // answer held it 16 s per spawn in a CPU profile. A missing absolute path fails at once as "Git is not installed";
+  // a git found only on PATH arrives through the dependency probe's override.
+  return missingStubTarget ?? windowsGit[0] ?? 'git';
 }
 
 /**
