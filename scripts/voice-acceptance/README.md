@@ -28,7 +28,9 @@ Each case runs on one connection. The clip is fed only once that connection is r
 `session.update` with `session.updated` on the connection the client holds then. The client opens another connection
 when one is not ready in 15 s, and a receipt for one it gave up does not count. The clip is fed in 100 ms chunks at
 real-time pace, as the capture worklet does, and then finished. A case fails if the connection is refused, never
-starts, or is not ready within 20 s, even when its clip is silent. The runner only observes the socket.
+starts, or is not ready within 20 s, even when its clip is silent. It also fails when the connection it was ready on
+closes, or the client opens another, before it has finished (`connect:reconnected after ready`): the clip is not fed
+again on the new one, so ready, every frame and the finish must be on one connection for a case to pass. The runner only observes the socket.
 
 Output per case:
 - `PASS`/`FAIL`;

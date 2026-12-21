@@ -30,8 +30,11 @@ const body = (request: IncomingMessage) => new Promise<Record<string, unknown>>(
   request.on('data', chunk => { text += chunk }).on('end', () => resolve(text ? JSON.parse(text) : {}))
 })
 
-/** How the realtime service answers each connection's session.update (1 = the first): readies it at once, after `after` ms, or never. */
-type Readies = (connection: number) => { after: number } | null
+/**
+ * How the realtime service answers each connection's session.update (1 = the first): readies it after `after` ms, or
+ * never; with `closeAfter`, closes it that long after readying it.
+ */
+type Readies = (connection: number) => { after: number; closeAfter?: number } | null
 
 /**
  * The script against a local service: the access endpoint refuses, or issues a ticket for a realtime service (wss, the
@@ -52,7 +55,10 @@ async function acceptance(service: { refuse: true } | { readies: Readies }, clip
       const event = JSON.parse(data.toString()) as { type: string }
       received.push(event.type)
       const ready = event.type === 'session.update' && 'readies' in service ? service.readies(connection) : null
-      if (ready) timers.push(setTimeout(() => socket.send(JSON.stringify({ type: 'session.updated' })), ready.after))
+      if (ready) timers.push(setTimeout(() => {
+        socket.send(JSON.stringify({ type: 'session.updated' }))
+        if (ready.closeAfter !== undefined) timers.push(setTimeout(() => socket.close(), ready.closeAfter))
+      }, ready.after))
       if (event.type === 'input_audio_buffer.commit') {
         socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }))
         socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-1', content_index: 0, transcript: '语音输入。' }))
@@ -156,4 +162,14 @@ test('the first connection\'s session.updated, sent after the client gave it up,
   expect(events).toHaveLength(2)
   expect(appends(events[0]!)).toBe(0)
   expect(code).toBe(0)
+}, 60_000)
+
+test('a connection the service closes after it was ready fails the case, though the client is on a new ready one', async () => {
+  // Connection 1 is readied, then closed 500 ms into a 3 s clip; the client opens connection 2, which is readied too.
+  const { events, output, code } = await acceptance({ readies: connection => ({ after: 0, ...(connection === 1 && { closeAfter: 500 }) }) }, wav(3, true))
+  expect(output, output).toMatch(/connection: ready on connection 1 \(session\.updated\) → fed ([1-9]|[12]\d) frame\(s\) \(sent up: \d+ on connection 1(, \d+ on connection 2)?\) → finished on connection [12]/)
+  expect(output).toMatch(/client failure connect:reconnected after ready \(ready on connection 1, (it closed|connection 2 opened)\)/)
+  expect(output).toContain('FAIL clip')
+  expect(events.length).toBeGreaterThanOrEqual(1)
+  expect(code).toBe(1)
 }, 60_000)

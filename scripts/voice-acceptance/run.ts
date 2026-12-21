@@ -89,6 +89,10 @@ async function transcribe(item: Case) {
   let attempted = false
   const sockets: object[] = []
   let readyOn = 0
+  // The connection a case passes on is the one it was ready on: lost while the clip was fed or finished (closed, or the
+  // client on another), the clip did not all reach one connection. The script does not feed it again on the next one.
+  let finishing = false, dropped = false
+  const reconnected = () => readyOn > 0 && (dropped || sockets.length !== readyOn)
   let ready: (on: number) => void = () => {}
   const readied = new Promise<number>(resolve => { ready = resolve })
   let refusedFirst: () => void = () => {}
@@ -99,8 +103,11 @@ async function transcribe(item: Case) {
       try {
         const opened = await access.connect()
         refused = ''
-        const on = sockets.push(opened.socket)
-        opened.socket.addEventListener('message', event => {
+        // The client types it as its VoiceSocket; here it is the WebSocket above (voice-access makes it with `new WebSocket`).
+        const socket = opened.socket as unknown as WebSocket
+        const on = sockets.push(socket)
+        socket.addEventListener('close', () => { if (on === readyOn && !finishing) dropped = true })
+        socket.addEventListener('message', event => {
           if (on !== sockets.length || typeof event.data !== 'string') return
           if ((JSON.parse(event.data) as { type?: string }).type === 'session.updated') { readyOn ||= on; ready(on) }
         })
@@ -131,7 +138,7 @@ async function transcribe(item: Case) {
       // Real time, in the worklet's 100 ms chunks: follow the audio clock, including the time spent processing each frame.
       const audio = pcm(item.dir, item.file)
       let frames = 0
-      for (let at = 0; at < audio.length && !failures.length; at += CHUNK) {
+      for (let at = 0; at < audio.length && !failures.length && !reconnected(); at += CHUNK) {
         const frame = audio.subarray(at, at + CHUNK)
         const due = start + (at + frame.length) / 48
         await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())))
@@ -141,7 +148,12 @@ async function transcribe(item: Case) {
       const up = sockets.map((socket, index) => `${appended.get(socket) ?? 0} on connection ${index + 1}`).join(', ')
       connection.push(`fed ${frames} frame(s) (sent up: ${up})`)
     }
+    if (reconnected()) failures.push(`connect:reconnected after ready (ready on connection ${readyOn}, ${dropped ? 'it closed' : `connection ${sockets.length} opened`})`)
+    finishing = true
     await client.finish()
+    if (reconnected() && !failures.some(failure => failure.startsWith('connect:reconnected after ready'))) {
+      failures.push(`connect:reconnected after ready (ready on connection ${readyOn}, connection ${sockets.length} opened while finishing)`)
+    }
     connection.push(sockets.length ? `finished on connection ${sockets.length}` : 'finished')
   } finally { clearTimeout(timer); client.dispose(); access.dispose() }
   const lost = refused && !failures.includes(`connect:${refused}`) ? [`connect:${refused}`] : []
