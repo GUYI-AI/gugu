@@ -62,7 +62,7 @@ function Rails({ line }: { line: Line }) {
   )
 }
 
-// @@@map-node-memo - 一个 agent 变了只重画那一个节点(同 AgentContactRow @@@agent-row-memo):节点的 props 只有它自己的数据、
+// @@@map-node-memo - 一个 agent 变了只重画那一个节点:节点的 props 只有它自己的数据、
 // 布尔,和两份身份稳定的函数(onSelect / menuFor 由调用方用 useStableHandler 给)。右键菜单的内容在弹出那一刻才算
 // (menuFor),❌ 每次渲染给每个节点一个新的菜单对象 —— 那会让设备心跳、改一个名字都重画整页。
 type NodeProps = {

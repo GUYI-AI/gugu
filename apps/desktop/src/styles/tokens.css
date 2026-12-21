@@ -1728,14 +1728,10 @@ body.barcode-scanner-active #root {
    上面叠一层 hover/press 叠色,正好等于「当前态再深一档」。不透明底与半透明底都成立。 */
 @media (hover: hover) { .gg-row:is([data-selected], [data-popup-open]):hover { background-image: linear-gradient(var(--hover), var(--hover)); } }
 .gg-row:is([data-selected], [data-popup-open]):active { background-image: linear-gradient(var(--press), var(--press)); }
-/* #3253 行内 hover 动作钮（删除）是行的 DOM 同级 —— 行本身是 <button>，按钮不能嵌按钮。
-   指针一移到钮上，行自身的 :hover 就假掉、底色闪一下；由外层 host 接管补上。
-   selected 用 :not() 显式让开，别靠特异度赛跑去猜谁赢。 */
-@media (hover: hover) { .gg-row-host:hover > .gg-row:not([data-selected]):not([data-popup-open]) { background: var(--hover); } }
 /* @@@contacts-offscreen-rows 通讯录分组页(ContactsSectionPane)里的人行 / 群行:屏幕外的跳过布局与绘制(content-visibility)。
    auto 记住画过的实际高度,没画过的按 48px(头像 32 + 上下内距 8,通讯录行一律单行)占位。paint containment 会裁掉框外的东西:
    键盘焦点环画在框外 4px(outline 2 + offset 2),用 overflow-clip-margin 让出来,外观不变。 */
-.gg-c-sec-body .gg-row-host, .gg-c-sec-body .gg-c-grid > .gg-row { content-visibility: auto; contain-intrinsic-size: auto 48px; overflow-clip-margin: 4px; }
+.gg-c-sec-body .gg-c-grid > .gg-row { content-visibility: auto; contain-intrinsic-size: auto 48px; overflow-clip-margin: 4px; }
 
 /* Ghost 图标钮:导航轨/composer 图标/消息工具条/关闭钮。「开」态挂 data-on;菜单 Trigger 菜单开着时 Base UI 挂 data-popup-open,同一个开态。
    图标色只在 faint-fg → muted-fg → fg 三档内移动,不引入色相。 */

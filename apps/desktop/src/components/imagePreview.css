@@ -130,6 +130,34 @@
   bottom: calc(env(safe-area-inset-bottom) + 16px);
 }
 
+/* An unsent photo's Original choice: the count's capsule, its whole 44px height to press. */
+.pswp.gg-image-viewer .gg-image-viewer__original {
+  position: absolute;
+  inset-inline-start: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  transform: translateX(-50%);
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-capsule);
+  pointer-events: auto;
+  background: var(--bg-overlay-modal);
+  color: var(--color-white);
+  font-size: var(--font-body);
+}
+.gg-image-viewer__original > span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.gg-image-viewer__original[aria-checked='true'] > span { border-color: var(--live-light); background: var(--live-light); }
+.gg-image-viewer__original > span > svg { width: 12px; height: 12px; }
+
+.gg-image-viewer__read:has(+ .gg-image-viewer__original) { bottom: calc(env(safe-area-inset-bottom) + 68px); }
+
 /* PhotoSwipe 自带的加载圈住在顶栏、默认贴左:挪到正中,且不挡手势 */
 .pswp.gg-image-viewer .pswp__top-bar {
   inset: 0;

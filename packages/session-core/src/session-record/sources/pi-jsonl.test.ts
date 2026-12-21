@@ -80,3 +80,24 @@ it('keeps running after a truncated tool block and forwards the next recorded fa
     } },
   ]);
 });
+
+it('ends a turn when Pi wrote the finished reply, not when its model call began', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pi-jsonl-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'session.jsonl');
+  const asked = Date.parse('2026-12-20T16:32:00.000Z');
+  const called = asked + 20;
+  const written = '2026-12-20T16:32:41.000Z';
+  await writeFile(path,
+    line({ type: 'session', version: 3, id: 'timing', cwd: root, timestamp: new Date(asked).toISOString() })
+    + line({ type: 'message', id: 'user', parentId: null, timestamp: new Date(asked).toISOString(), message: { role: 'user', content: 'what can you do?', timestamp: asked } })
+    + line({ type: 'message', id: 'reply', parentId: 'user', timestamp: written, message: {
+      role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'A long answer.' }], timestamp: called, durationMs: 40_980,
+    } }));
+  const source = createPiJsonlSource({ harness: 'pi', providerSessionId: path, roots: [root] });
+  cleanups.push(() => source.stop());
+  const entries: RecordEntry[] = [];
+  await source.start({ onEntries: batch => entries.push(...batch), onReset() {} });
+  expect(entries.find(entry => entry.event?.kind === 'message' && entry.event.role === 'assistant')).toMatchObject({ at: called });
+  expect(entries.filter(entry => entry.boundary)).toMatchObject([{ key: 'pi:reply#end', at: Date.parse(written), boundary: { kind: 'turn_end' } }]);
+});

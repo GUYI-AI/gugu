@@ -117,8 +117,6 @@ export const AUTOMATION_TEST_IDS = {
   contactCtxPin: 'contact-ctx-pin',
   contactCtxNotif: 'contact-ctx-notif',
   contactCtxRemove: 'contact-ctx-remove',
-  // #3253 联系人行 hover 浮出的删除钮
-  contactRowRemove: 'contact-row-remove',
   // #992 额度 pane
   settingsQuotaInviteCopyButton: 'settings-quota-invite-copy-button',
   // #1749 设备 pane

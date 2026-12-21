@@ -66,7 +66,7 @@
   gap: 12px;
 }
 .gg-partners .gg-partners-list .gg-list-row-leading { width: 32px; height: 32px; flex: none; }
-.gg-partners :is(.gg-partners-navrow:not(:last-child), .gg-row-host:not(:last-child), .gg-list-row:has(+ .gg-list-row))::after {
+.gg-partners :is(.gg-partners-navrow:not(:last-child), .gg-list-row:has(+ .gg-list-row))::after {
   content: '';
   position: absolute;
   left: 44px;
@@ -78,7 +78,6 @@
   pointer-events: none;
 }
 .gg-partners .gg-partners-navrow:not(:last-child)::after { left: 32px; }
-.gg-partners .gg-partners-list .gg-row-host:has(+ .gg-section-label)::after { display: none; }
 
 [data-phone-shell] .gg-partner-page {
   display: flex;
