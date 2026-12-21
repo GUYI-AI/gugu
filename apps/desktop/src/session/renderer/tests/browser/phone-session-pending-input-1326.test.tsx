@@ -59,10 +59,12 @@ it('clears an unknown incoming marker when the phone already has its native bubb
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('confirmed agent delivery is folded without its unknown receipt', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
-  await userEvent.click(harness.container.querySelector('[data-agent-activity] button[data-collapse-id]')!);
-  await until('the matched native bubble renders without an unresolved marker', () => !!harness.container.querySelector('[data-user-card="native-echo"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
-  expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
-  expect(harness.container.querySelector('[data-user-card="native-echo"]')).not.toBeNull();
+  await userEvent.click(harness.container.querySelector('[data-activity-preview]')!);
+  await until('the confirmed delivery appears once in the space preview', () => !!harness.container.querySelector('[data-activity-target]'));
+  expect(harness.container.querySelectorAll('[data-activity-target]')).toHaveLength(1);
+  expect(harness.container.querySelector('[data-activity-target]')?.textContent).toContain('Incoming phone instruction');
+  expect(harness.container.querySelector('[data-agent-activity]')?.getAttribute('data-activity-read-ids')).toBe('["native-echo"]');
+  expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(0);
   expect(harness.container.textContent).toContain('Remote sender');
   expect(harness.container.querySelector('[data-send-state="unknown"]')).toBeNull();
   expect(resend).not.toHaveBeenCalled();
@@ -163,10 +165,13 @@ it('never draws an unknown receipt at the tail while its older page is unread, a
   const older = { id: 'older', seq: 1, initiator: 'agent' as const, items: [{ kind: 'message' as const, id: 'older-native', seq: 0, role: 'user' as const, text }], outcome: { kind: 'done' as const } };
   await renderWithAppProviders(harness, view({ ...timeline, hasOlder: false, turns: [older, latest] }), { contacts: {} });
   await until('the older confirmed agent delivery is folded without an unresolved marker', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
-  await userEvent.click(harness.container.querySelector('[data-agent-activity] button[data-collapse-id]')!);
-  await until('the older native bubble is drawn', () => !!harness.container.querySelector('[data-user-card="older-native"]'));
-  expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(2);
-  expect(harness.container.querySelector('[data-user-card="older-incoming"]')).toBeNull();
+  await userEvent.click(harness.container.querySelector('[data-activity-preview]')!);
+  await until('the confirmed delivery appears once in the space preview', () => !!harness.container.querySelector('[data-activity-target]'));
+  expect(harness.container.querySelectorAll('[data-activity-target]')).toHaveLength(1);
+  expect(harness.container.querySelector('[data-activity-target]')?.textContent).toContain('Older incoming instruction');
+  expect(harness.container.querySelector('[data-agent-activity]')?.getAttribute('data-activity-read-ids')).toBe('["older-native"]');
+  expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
+  expect(harness.container.textContent).toContain('Remote sender');
   expect(harness.container.querySelector('[data-send-state="unknown"]')).toBeNull();
 });
 

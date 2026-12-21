@@ -19,7 +19,7 @@ const turn = (id: string, items: ChatMessage[]): TranscriptTurn => ({ id, seq: 0
 const cleanup: Array<() => void> = [];
 afterEach(async () => { while (cleanup.length) cleanup.pop()?.(); await cdp().send('Emulation.setEmulatedMedia', { features: [] }); });
 
-async function mount(width: number, records = [turn('in', [delivery('incoming')]), turn('panel', [ordinary('Panel answer')])]) {
+async function mount(width: number, records = [turn('in', [delivery('incoming')]), turn('panel', [ordinary('Panel answer')])], navigation = false) {
   await page.viewport(Math.max(width, 390), 720);
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', agentConversation: true, userGutter: 0 },
     actor: id => id === peer ? { id, type: 'agent', name: 'd3' } : null,
@@ -29,12 +29,12 @@ async function mount(width: number, records = [turn('in', [delivery('incoming')]
   const host = document.body.appendChild(document.createElement('div'));
   host.style.cssText = `position:fixed;top:0;left:0;width:${width}px;height:600px`;
   const open = vi.fn();
-  const create = () => createChatView({ context, state, parent: host, commands: { onOpenSender: open } });
+  const create = () => createChatView({ context, state, parent: host, commands: navigation ? { onOpenSender: open } : {} });
   let view = create();
   view.scrollToTop();
   cleanup.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
   const head = () => host.querySelector<HTMLElement>('[data-agent-activity]');
-  const button = () => head()!.querySelector<HTMLButtonElement>('[data-collapse-id]')!;
+  const button = () => head()!.querySelector<HTMLButtonElement>(navigation ? '[data-activity-preview]' : '[data-collapse-id]')!;
   await until('activity header mounted', () => !!head());
   await untilStable('initial geometry settled', () => [host.querySelector('[data-chat-canvas]')?.getBoundingClientRect().height]);
   return { host, state, head, button, open, get view() { return view; },
@@ -150,12 +150,14 @@ describe('approved A2A activity', () => {
     const first = source(me, room, 'First update');
     const second = source(peer.slice(5), room, 'Second update');
     second.text = second.text.replace(peer, 'user:' + topic);
-    const third = source(room, topic, 'Topic update');
-    const t = await mount(390, [turn('in', [first, second, third])]);
+    const third = source(room, topic, `Try [Topic update](gugu-chat://${topic})`);
+    const t = await mount(390, [turn('in', [first, second, third])], true);
     const row = t.head()!;
     expect(row.textContent).toBe('Received 3 · Sent 0 · 2 spaces');
     row.querySelector<HTMLElement>('[data-activity-preview]')!.click();
     expect(row.querySelectorAll('[data-activity-target]')).toHaveLength(2);
+    expect(row.textContent).toContain('Try Topic update');
+    expect(row.textContent).not.toContain('gugu-chat://');
     row.querySelector<HTMLElement>(`[data-activity-target="${room}"]`)!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
     const messages = row.querySelectorAll<HTMLElement>('[data-activity-message]');
     expect(messages).toHaveLength(2);
@@ -166,7 +168,7 @@ describe('approved A2A activity', () => {
     expect(t.button().getAttribute('aria-expanded')).toBe('false');
   });
   it('previews on hover and dismisses on Escape without expanding', async () => {
-    const t = await mount(800);
+    const t = await mount(800, undefined, true);
     const trigger = t.head()!.querySelector<HTMLElement>('[data-activity-preview]')!;
     await userEvent.hover(trigger);
     await until('preview shows the latest message', () => !!t.head()?.querySelector(':popover-open')?.textContent?.includes('Agent update'));
@@ -175,16 +177,25 @@ describe('approved A2A activity', () => {
     expect(t.button().getAttribute('aria-expanded')).toBe('false');
     expect(t.open).not.toHaveBeenCalled();
   });
-  it('opens the full exchange from the preview', async () => {
-    const t = await mount(800);
-    t.head()!.querySelector<HTMLElement>('[data-activity-preview]')!.click();
-    t.head()!.querySelector<HTMLElement>('[popover] > button:last-child')!.click();
-    await until('original input opens', () => !!t.host.querySelector('[data-user-card="incoming"]'));
+  it('opens only space summaries from the chevron, then jumps without expanding the transcript', async () => {
+    const t = await mount(800, undefined, true);
+    const row = t.head()!;
+    const arrow = row.querySelector('svg:last-child')!.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    await userEvent.click(row, { position: { x: arrow.left + arrow.width / 2 - box.left, y: box.height / 2 } });
+    expect(row.querySelector('[data-collapse-id]')).toBeNull();
+    expect(row.querySelector(':popover-open [data-activity-target]')?.textContent).toContain('Agent update');
+    expect(row.querySelector('[data-activity-message]')).toBeNull();
+    expect(t.host.querySelector('[data-user-card="incoming"]')).toBeNull();
+    row.querySelector<HTMLElement>('[data-activity-target]')!.click();
+    row.querySelector<HTMLElement>('[data-activity-message]')!.click();
+    expect(t.open).toHaveBeenCalledExactlyOnceWith({ kind: 'chat', chatId: 'group' });
+    expect(t.head()!.dataset.expanded).toBe('false');
   });
   it('navigates an agent name independently of expanding the record', async () => {
     const direct = delivery('direct');
     direct.text = direct.text.replace('chat_kind="group"', 'chat_kind="dm"');
-    const t = await mount(800, [turn('in', [direct])]);
+    const t = await mount(800, [turn('in', [direct])], true);
     t.head()!.querySelector<HTMLButtonElement>('[data-activity-preview]')!.click();
     t.head()!.querySelector<HTMLButtonElement>('[data-activity-target]')!.click();
     t.head()!.querySelector<HTMLButtonElement>('[data-activity-message]')!.click();
@@ -289,7 +300,7 @@ describe('approved A2A activity', () => {
     const dm = delivery('dm', 'Private question', 'human');
     dm.text = dm.text.replace('chat_kind="group"', 'chat_kind="dm"');
     const t = await mount(800, [exchange('one', 'Why ski?', 1), exchange('two', 'Anything else?', 2),
-      { ...turn('private', [dm, ordinary('Private answer')]), seq: 3 }]);
+      { ...turn('private', [dm, ordinary('Private answer')]), seq: 3 }], true);
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
     expect(t.head()!.textContent).toBe('Received 2 · Sent 2 · 1 space');
     expect(t.host.querySelector('[data-slot="turn-process"]')).toBeNull();
@@ -297,10 +308,12 @@ describe('approved A2A activity', () => {
     expect(t.host.textContent).toContain('Private question');
     expect(t.host.textContent).toContain('Private answer');
     t.button().click();
-    await until('full group conversation restored', () => !!t.host.textContent?.includes('Recap two'));
-    expect(t.host.textContent).toContain('Why ski?');
-    expect(t.host.textContent).toContain('Group answer one');
-    expect(t.host.textContent).toContain('Anything else?');
+    expect(t.head()!.querySelectorAll('[data-activity-target]')).toHaveLength(1);
+    t.head()!.querySelector<HTMLElement>('[data-activity-target]')!.click();
+    expect(t.head()!.querySelectorAll('[data-activity-message]')).toHaveLength(4);
+    expect(t.host.querySelector('[data-user-card="one"]')).toBeNull();
+    expect(t.host.textContent).not.toContain('Recap two');
+    expect(t.head()!.dataset.expanded).toBe('false');
   });
   it.each([true, false])('reads a framed Codex reply only with a real receipt (success=%s)', async success => {
     const receipt = '6417511d-8f36-4cbc-8cbb-81ce9f97df73';
@@ -310,7 +323,7 @@ describe('approved A2A activity', () => {
       rawInput: JSON.stringify({ chat_id: 'group', reply_to_message_id: 'msg:question', text: 'On the slopes' }),
       outputText: 'Wall time: 0.2262 seconds\nOutput:\n' + JSON.stringify([{ type: 'text', text }]) };
     const t = await mount(800, [{ ...turn('shared', []), items: [delivery('question', 'Why ski?', 'human'),
-      call, ordinary('Closing note')] as TranscriptTurn['items'] }]);
+      call, ordinary('Closing note')] as TranscriptTurn['items'] }], true);
     expect(t.head()!.textContent).toBe(`Received 1 · Sent ${success ? 1 : 0} · 1 space`);
     expect(t.host.textContent?.includes('Closing note')).toBe(!success);
     if (success) {
@@ -357,7 +370,7 @@ describe('approved A2A activity', () => {
       sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
         recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
     const question = ordinary('The owner asks in the panel.', 'user');
-    const t = await mount(800, [turn('ask', [question]), turn('reply', [base])]);
+    const t = await mount(800, [turn('ask', [question]), turn('reply', [base])], true);
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
     expect(t.head()!.textContent).toContain('Received 0 · Sent 1');
     expect(t.button().getAttribute('aria-expanded')).toBe('false');
@@ -367,8 +380,7 @@ describe('approved A2A activity', () => {
     t.head()!.querySelector<HTMLElement>('[data-activity-target="group"]')!.click();
     t.head()!.querySelector<HTMLButtonElement>('[data-activity-message]')!.click();
     expect(t.open).toHaveBeenCalledWith({ kind: 'chat', chatId: 'group', messageId: 'receipt' });
-    t.button().click();
-    await until('the original reply opens inside the activity', () => !!t.host.textContent?.includes('I answered your question.'));
+    expect(t.host.textContent).not.toContain('I answered your question.');
     expect(t.state.transcript.state.committedTurns[1].items).toHaveLength(1);
   });
   it('keeps the running process in sight after a group reply to the viewer, and folds it once the turn ends', async () => {

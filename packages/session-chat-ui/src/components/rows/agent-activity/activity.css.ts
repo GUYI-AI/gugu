@@ -11,7 +11,7 @@ export const toggle = style({
   selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.fgMuted}`, outlineOffset: -2 } },
 });
 export const inline = style({
-  position: 'relative', display: 'inline-flex', alignItems: 'center', gap: metrics.gap, maxWidth: '100%',
+  display: 'inline-flex', alignItems: 'center', gap: metrics.gap, maxWidth: '100%',
   minWidth: 0, boxSizing: 'border-box', pointerEvents: 'none', padding: `${metrics.paddingY}px ${metrics.paddingX}px`,
 });
 export const line = style({ display: 'flex', height: metrics.lineHeight, whiteSpace: 'pre', alignItems: 'baseline' });
@@ -22,7 +22,10 @@ export const chevron = style({ flex: '0 0 auto', width: metrics.chevron, height:
 
 export const previewButton = style({
   all: 'unset', minWidth: 0, overflow: 'hidden', cursor: 'pointer', pointerEvents: 'auto', color: 'inherit',
-  selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: '2px solid currentColor' } },
+  selectors: {
+    '&:focus-visible:not([data-pointer-focus])': { outline: '2px solid currentColor' },
+    '[data-navigate="true"] &::after': { content: '""', position: 'absolute', inset: 0 },
+  },
 });
 export const preview = style({
   position: 'fixed', inset: 'auto', margin: 0, padding: 8, width: 'min(360px, calc(100vw - 24px))',
@@ -33,6 +36,17 @@ export const preview = style({
 export const entry = style({
   all: 'unset', display: 'block', boxSizing: 'border-box', width: '100%', padding: '7px 10px',
   cursor: 'pointer', borderRadius: 8, overflowWrap: 'anywhere', whiteSpace: 'normal',
-  ':hover': { background: vars.bgHover }, selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: '1px solid currentColor' } },
+  ':hover': { background: vars.bgHover },
+  selectors: {
+    '&:focus-visible:not([data-pointer-focus])': { outline: '1px solid currentColor' },
+    '&[data-activity-message]': { display: 'flex', gap: 8, alignItems: 'baseline' },
+    '&[aria-expanded="true"]': { background: vars.bgHover },
+  },
 });
 export const snippet = style({ color: vars.fgMuted, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
+
+export const hint = style({ padding: '4px 10px 6px', color: vars.fgMuted });
+export const heading = style({ display: 'flex', justifyContent: 'space-between', gap: 8, whiteSpace: 'nowrap' });
+export const spaceName = style({ overflow: 'hidden', textOverflow: 'ellipsis' });
+export const direction = style({ color: vars.fgMuted, flexShrink: 0 });
+export const excerpt = style({ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' });

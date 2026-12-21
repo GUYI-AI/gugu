@@ -35,7 +35,7 @@ const fallbackMessages = {
   'transcript.activityOut': "Sent",
   'transcript.activityIn': "Received",
   'transcript.activityPreview': "Preview exchanges",
-  'transcript.activityDetails': "Message details",
+  'transcript.activityPreviewHint': "Preview a space, then select a message to open it",
   'transcript.activityPending': "Sending…",
   'transcript.activityTotalOne': "Received {received} · Sent {sent} · {spaces} space",
   'transcript.activityTotals': "Received {received} · Sent {sent} · {spaces} spaces",
