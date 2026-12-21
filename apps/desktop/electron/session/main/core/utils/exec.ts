@@ -5,39 +5,6 @@ import { execFileSync, windowsSystemProgram } from '@gugu/core/local/childProces
 import { parseRegExportValue } from '@gugu/core/local/windowsRegistry';
 import { MAC_DEVELOPER_TOOL_STUBS } from '@gugu/session-core/deps/runtime';
 
-function windowsExecutableExtensions(env: NodeJS.ProcessEnv): string[] {
-  const pathExt = env.PATHEXT || '.COM;.EXE;.BAT;.CMD';
-  return pathExt
-    .split(';')
-    .map((extension) => extension.trim().toLowerCase())
-    .filter(Boolean)
-    .map((extension) => (extension.startsWith('.') ? extension : `.${extension}`));
-}
-
-function findExecutableOnPath(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  const pathValue = env.PATH;
-  if (!pathValue) return null;
-
-  const extensions =
-    process.platform === 'win32' && !path.extname(name)
-      ? ['', ...windowsExecutableExtensions(env)]
-      : [''];
-
-  for (const directory of pathValue.split(path.delimiter)) {
-    if (!directory) continue;
-
-    for (const extension of extensions) {
-      const candidate = path.join(directory, `${name}${extension}`);
-      try {
-        fs.accessSync(candidate, fs.constants.X_OK);
-        return candidate;
-      } catch {}
-    }
-  }
-
-  return null;
-}
-
 function readGitForWindowsInstallPath(env: NodeJS.ProcessEnv): string | null {
   const reg = windowsSystemProgram('reg.exe', env);
   for (const root of ['HKLM', 'HKCU']) {
@@ -76,7 +43,6 @@ export function resolveGitBin(
   macDeveloperDir = readMacDeveloperDir,
   platform: NodeJS.Platform = process.platform
 ): string {
-  const pathGit = findExecutableOnPath('git', env);
   const registeredGit =
     process.platform === 'win32' ? gitForWindowsInstallPath(env) : null;
   const windowsGit =
@@ -87,7 +53,6 @@ export function resolveGitBin(
       : [];
   const candidates = [
     (env.GIT_PATH || '').trim(),
-    pathGit,
     registeredGit && path.join(registeredGit, 'cmd', 'git.exe'),
     ...windowsGit,
     '/opt/homebrew/bin/git',
@@ -111,7 +76,13 @@ export function resolveGitBin(
   return missingStubTarget ?? 'git';
 }
 
-/** Initial fallback path for Git before the host dependency probe completes. */
+/**
+ * Initial fallback path for Git before the host dependency probe completes.
+ * @@@git-no-sync-path-walk - no PATH search here: this runs when the module loads, on the main thread, and a sync
+ * stat of a PATH entry on a network share that does not answer blocks until the SMB timeout (50.6 s in one CPU
+ * profile on Windows, the event loop stopped). The dependency probe searches PATH asynchronously and sets the
+ * override (`setGitExecutableOverride`); until then a git found only on PATH runs as `git`.
+ */
 const GIT_EXECUTABLE = resolveGitBin();
 
 let localGitExecutableOverride: string | null = null;

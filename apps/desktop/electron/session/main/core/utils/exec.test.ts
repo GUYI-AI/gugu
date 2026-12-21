@@ -65,3 +65,20 @@ describe('resolveGitBin on macOS', () => {
     expect(ran()).toEqual([]);
   });
 });
+
+// A PATH entry on a network share that does not answer blocks a sync stat until the SMB timeout; this runs on the
+// main thread when the module loads (50.6 s stall in a Windows CPU profile). The PATH search belongs to the
+// dependency probe, which is asynchronous.
+describe('resolveGitBin never searches PATH', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('touches no PATH directory, even one holding git', () => {
+    const touched: string[] = [];
+    const record = (file: fs.PathLike) => { touched.push(String(file)); return false; };
+    vi.spyOn(fs, 'existsSync').mockImplementation(record);
+    vi.spyOn(fs, 'accessSync').mockImplementation((file) => { record(file); throw new Error('ENOENT'); });
+    const resolved = resolveGitBin({ PATH: '/net/share/bin:/home/u/.local/bin' }, () => null, undefined, 'linux');
+    expect(resolved).toBe('git');
+    expect(touched.filter((file) => file.startsWith('/net/') || file.startsWith('/home/u/'))).toEqual([]);
+  });
+});
