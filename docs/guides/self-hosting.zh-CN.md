@@ -8,7 +8,8 @@
 
 - Git、[`.node-version`](../../.node-version) 指定的 Node 和 [`package.json`](../../package.json) 指定的 pnpm。
 - macOS 上的 Xcode 命令行工具，用于编译原生模块。
-- 自己账号下全新、专用的 Supabase 项目，以及用于登录验证码的 SMTP 发信服务。
+- Linux 需要 `make`、`g++`、Python 3 和 `curl`。给类型检查留足内存。一次在限制为 7 GB 的容器中构建时内存不足，具体用量随代码版本与并行任务变化。
+- 专用的 Supabase Cloud 项目或[装有 Docker 的 Linux 服务器](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md)。在本机测试以外使用时，还需配置 SMTP 发送登录验证码。
 - 本机安装并登录的 Claude Code、Codex 等 Agent CLI，或自己的模型 API 配置。
 
 ## 安装社区后端
@@ -20,7 +21,7 @@ git clone --branch dev https://github.com/GUYI-AI/gugu.git
 git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
 ```
 
-按后端的[自部署指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
+使用 Docker 时，按 [Linux 安装指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md) 运行安装命令并加上 `--client-dir ../gugu`，然后继续安装客户端。使用 Cloud 时，按后端的[自部署指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
 
 ```sh
 cd gugu-supabase
@@ -79,6 +80,28 @@ GUGU_SITE_ORIGIN=
 没有网站的构建不显示条款与隐私那一行,没有发布说明,也没有 Google 登录(邮箱验证码照常可用)。分享与二维码链接用 App 自己的链接形式(`gugu://open/j/?<码>`):App 里的扫码和粘贴都认它,装了 App 的手机能直接打开;邀请码不经过任何网站。
 
 自己有网站时,设 `GUGU_SITE_ORIGIN=https://你的网站`(https 的源,不带路径)。网站要提供分享链接的 `/j/`,以及 `/zh/terms.html`、`/zh/privacy.html`、`/en/privacy.html`。Google 登录另外要两件事都做到:在 `/zh/auth/callback/` 提供把登录码交给 App 的回跳页(行为照官方网站那一页),并在你的 Supabase 项目里开启 Google、把这个地址加进允许的回跳地址。登录页按构建决定显示与否,不向后端请求,所以第一帧就显示(#5209)。
+
+## 自建远程隧道中转
+
+不配置中转时，通过远程隧道添加的机器可以聊天。要使用远程终端、浏览器和转发端口，请为自己的后端运行一台 `frps`。构建桌面端及其安装的服务端之前，都要在构建环境中导出相同的 `GUGU_RELAY_URL`。更换中转后，重新构建两端。
+
+- 通过 WebSocket 反向代理时，使用 `frp+wss://<令牌>@<主机>`，默认端口为 443，也可以指定其他端口。
+- 在内网测试时，可用 `frp://<令牌>@<主机>:<端口>` 连接 frps 的 TCP 端口。
+
+中转令牌随构建产物分发，请单独设置，不要使用管理凭据，也不要把令牌提交到仓库。详见[环境示例](../../.envs/example.env)。
+
+## Android 调试包
+
+准备 JDK 21 和 Android SDK Platform 36，设置 `JAVA_HOME`、`ANDROID_HOME`。构建[手机运行时](../../apps/mobile/runtime/README.md)还需要在 `PATH` 中提供 ICU 工具（`icupkg`、`derb`、`genrb`、`uconv`）和 LLVM 工具（`clang`、`ld.lld`、`llvm-readelf`、`llvm-objcopy`）。
+
+远端后端请使用 HTTPS。若在本机模拟器上测试，且 `.envs/local.env` 中的后端是 `http://127.0.0.1:18000`，可把模拟器端口转到开发机，在仓库根目录构建。将 `<serial>` 换成模拟器序列号，端口与当前后端保持一致。
+
+```sh
+adb -s "<serial>" reverse tcp:18000 tcp:18000
+GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android:build
+```
+
+该开关只适用于本地调试构建，限 `localhost`、`127.0.0.1`、`[::1]` 和 [Android 模拟器访问宿主回环的别名](https://developer.android.com/studio/run/emulator-networking-address) `10.0.2.2`。Release 和标记为 published 的构建仍要求 HTTPS。把生成的 `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` 安装到测试模拟器上。
 
 ## 文件与可选服务
 
