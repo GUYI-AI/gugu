@@ -69,7 +69,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
-import { createDesktopAccountProcessHost, keychainSeal } from './account-process/account-process-host'
+import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
 import { serveAccountAuth } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
@@ -510,7 +510,7 @@ ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ??
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
 ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
 // Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
-const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'), keychainSeal)
+const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
