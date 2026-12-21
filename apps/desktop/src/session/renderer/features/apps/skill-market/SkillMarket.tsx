@@ -228,6 +228,18 @@ function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; readi
   </div>
 }
 
+/** Below the header: the description, SKILL.md (not when the source is gone) and the repository's other skills. */
+function SkillBody({ detail, gone, library, onOpen }: {
+  detail: MarketSkillDetail; gone: boolean; library?: readonly LibrarySkill[]; onOpen?: (id: string) => void
+}) {
+  const { translate } = useSessionMessages()
+  return <div className="mk-dbody">
+    {detail.description && <section className="mk-dsec"><h3>{translate('skillMarket.about')}</h3><Fold>{detail.description}</Fold></section>}
+    {!gone && detail.skillMd && <SkillMd text={detail.skillMd} />}
+    {onOpen && <MoreFromRepo siblings={detail.siblings} library={library} onOpen={onOpen} />}
+  </div>
+}
+
 /** 「同一仓库的其他技能」: up to six, marked where this computer has them (`library`; none on the phone). */
 function MoreFromRepo({ siblings, library, onOpen }: { siblings: MarketSkill[]; library?: readonly LibrarySkill[]; onOpen: (id: string) => void }) {
   const { translate } = useSessionMessages()
@@ -301,11 +313,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
       {operation.done && had === 'same' && <div className="mk-banner" role="status" data-testid="skill-done"><Check className="size-3.5 shrink-0" />{translate('skillMarket.done')}</div>}
       <StopBanner detail={detail} stop={had === 'taken' ? 'name_taken' : stop} />
       {detail.audits === null && <p className="mk-note" data-testid="skill-checks-unread">{translate('skillMarket.checksUnread')}</p>}
-      <div className="mk-dbody">
-        {detail.description && <section className="mk-dsec"><h3>{translate('skillMarket.about')}</h3><Fold>{detail.description}</Fold></section>}
-        {!gone && detail.skillMd && <SkillMd text={detail.skillMd} />}
-        {onOpen && <MoreFromRepo siblings={detail.siblings} library={pick ? undefined : mine} onOpen={onOpen} />}
-      </div>
+      <SkillBody detail={detail} gone={gone} library={pick ? undefined : mine} onOpen={onOpen} />
     </div>
   )
 })
