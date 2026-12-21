@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,7 +108,6 @@ beforeEach(() => {
     distDir: dist,
     execPath: process.execPath,
     app: { path: '/opt/Gugu/resources/app.asar', version: '9.8.7', packaged: true },
-    seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
     env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '' },
@@ -130,28 +129,25 @@ const session = (account: string) => path.join(dir(account), 'server-session.enc
 const signedOutRecord = (account: string) => path.join(deps.userData, 'account-sign-outs', account)
 
 describe('account processes', () => {
-  it('starts the account in its own directory with its sealed key, grants it when it asks, and is ready when it reports so', async () => {
+  it('starts the account in its own directory, grants it when it asks, and is ready when it reports so', async () => {
     const running = await processes.ensure(A, mint)
     expect(running.socket).toBe(`/run/${A}.sock`)
-    const line = firstLine(A)
-    expect(Object.keys(line).sort()).toEqual(['account', 'directory', 'key'])
-    expect(line).toMatchObject({ account: A, directory: path.join(deps.userData, 'accounts', A) })
+    // No key is handed over: the process keeps its own beside its credentials (electron-shim.ts @@@host-secret-key).
+    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A) })
     expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
-    expect(Buffer.from(line.key, 'base64')).toHaveLength(32)
-    expect(readFileSync(path.join(deps.userData, 'account-keys', `${A}.enc`), 'utf8')).toBe(`sealed:${line.key}`)
+    expect(existsSync(path.join(deps.userData, 'account-keys'))).toBe(false)
     const launch = JSON.parse(readFileSync(path.join(dir(A), 'launch.json'), 'utf8'))
     expect(launch).toMatchObject({ argv: ['desktop-account'], runAsNode: '1', home: path.join(deps.userData, 'account-processes'), app: ['/opt/Gugu/resources/app.asar', '9.8.7', '1'] })
   })
 
-  it('reuses a running process, and restarts a stopped one with the same key and no new grant', async () => {
+  it('reuses a running process, and restarts a stopped one with no new grant', async () => {
     const first = await processes.ensure(A, mint)
     expect((await processes.ensure(A, mint)).pid).toBe(first.pid)
-    const key = firstLine(A).key
     await processes.stop(A)
     expect(processes.running()).toEqual([])
     const again = await processes.ensure(A, mint)
     expect(again.pid).not.toBe(first.pid)
-    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), key })
+    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A) })
     expect(mints).toBe(1)
   })
 
@@ -300,13 +296,12 @@ describe('account processes', () => {
     expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
   })
 
-  // Review (P2): a run that never started (no keychain) leaves nothing that answers a later run with its old error.
-  it('refuses without the system keychain, and starts once it is there', async () => {
-    let keychain = false
-    deps.seal = { ...deps.seal, available: () => keychain }
-    const guarded = createAccountProcesses(deps)
-    await expect(guarded.ensure(A, mint)).rejects.toThrow('keychain')
-    keychain = true
+  // Review (P2): a run that never started (its directory not made) leaves nothing that answers a later run with its old error.
+  it('refuses while its directory cannot be made, and starts once it can', async () => {
+    let made = false
+    const guarded = createAccountProcesses({ ...deps, makeDirectory: () => { if (!made) throw new Error('the directory is not made') } })
+    await expect(guarded.ensure(A, mint)).rejects.toThrow('the directory is not made')
+    made = true
     await expect(guarded.ensure(A, mint)).resolves.toMatchObject({ socket: `/run/${A}.sock` })
     await guarded.stopAll()
   })
@@ -421,8 +416,7 @@ describe('account processes', () => {
       import path from 'node:path'
       import { createAccountProcesses } from ${JSON.stringify(path.resolve('apps/desktop/electron/account-process/account-processes'))}
       const deps = JSON.parse(process.env.PARENT_DEPS!)
-      const processes = createAccountProcesses({ ...deps, env: process.env, log: { info: () => undefined, error: () => undefined }, makeDirectory: () => undefined,
-        seal: { available: () => true, encrypt: (plain: string) => Buffer.from('sealed:' + plain), decrypt: (sealed: Buffer) => sealed.toString().slice(7) } })
+      const processes = createAccountProcesses({ ...deps, env: process.env, log: { info: () => undefined, error: () => undefined }, makeDirectory: () => undefined })
       await processes.ensure('${A}', async () => ({ deviceCode: 'grant-old' }))
       process.env.FAKE_SIGNOUT_DELAY_MS = '1500'
       void processes.signOut('${A}').catch(() => undefined)
@@ -715,7 +709,6 @@ describe('the window following its sign-in', () => {
     await slow.stopAll()
   })
 
-  // Without a keychain the account does not run, and the person is told why on the window, not only in the log.
   // Review: ready and the device row are reported apart. One that serves and never reports its device gets the start's
   // budget, then nothing waits for it.
   it('says the account\'s process will not serve when it serves but reports no device in time', async () => {
@@ -736,7 +729,7 @@ describe('the window following its sign-in', () => {
 
   it('says the account\'s process will not serve when it cannot start, so nothing waits for it', async () => {
     const { createAccountProcessHost } = await hostModule()
-    deps.seal = { ...deps.seal, available: () => false }
+    deps.makeDirectory = () => { throw new Error('the directory is not made') }
     const homes: unknown[] = []
     const host = createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, () => undefined, (home) => homes.push(home))
     await host.accountChanged()
@@ -745,7 +738,7 @@ describe('the window following its sign-in', () => {
 
   it('shows on the window why an account cannot run', async () => {
     const { createAccountProcessHost, showAccountProcessFailure } = await hostModule()
-    deps.seal = { ...deps.seal, available: () => false }
+    deps.makeDirectory = () => { throw new Error('the directory is not made') }
     const failures: unknown[] = []
     await createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, (_account, error) => failures.push(error)).accountChanged()
     expect(failures).toHaveLength(1)
@@ -756,7 +749,7 @@ describe('the window following its sign-in', () => {
     showAccountProcessFailure(failures[0], { window: () => window as never, copy: () => copy, dialog: dialog as never })
     showAccountProcessFailure(new Error('no report within 60000 ms'), { window: () => window as never, copy: () => copy, dialog: dialog as never })
     expect(shown).toEqual([
-      { type: 'error', message: copy.title, detail: copy.keychainUnavailable },
+      { type: 'error', message: copy.title, detail: 'the directory is not made' },
       { type: 'error', message: copy.title, detail: 'no report within 60000 ms' },
     ])
   })
@@ -767,4 +760,56 @@ describe('the window following its sign-in', () => {
 it('makes an account\'s directory before its process starts', async () => {
   await processes.ensure(A, mint)
   expect(made[0]).toEqual([A, false])
+})
+
+// An account first started by a build that sealed its key with the system keychain (account-keys/<id>.enc, handed to
+// the process) keeps that key: carried once into the process's own key file, so the sign-in it encrypted still opens.
+describe('the key an earlier build sealed', () => {
+  const unseal = (sealed: Buffer) => Buffer.from(sealed.toString().replace(/^sealed:/, ''), 'base64').toString()
+  async function carry() {
+    vi.resetModules()
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: unseal }, dialog: {} }))
+    return (await import('../../../../apps/desktop/electron/account-process/account-process-host')).carrySealedKey
+  }
+  const key = Buffer.alloc(32, 7)
+  const keyFile = () => path.join(dir(A), 'task-host-secret.key')
+  const sealedFile = () => path.join(deps.userData, 'account-keys', `${A}.enc`)
+  const sealedSignIn = () => path.join(deps.userData, 'page-sign-ins', `${A}.enc`)
+  beforeEach(() => {
+    mkdirSync(dir(A), { recursive: true })
+    mkdirSync(path.dirname(sealedFile()), { recursive: true })
+    mkdirSync(path.dirname(sealedSignIn()), { recursive: true })
+    writeFileSync(sealedFile(), `sealed:${Buffer.from(key.toString('base64')).toString('base64')}`)
+    writeFileSync(sealedSignIn(), 'sealed:old')
+  })
+  afterEach(() => { vi.doUnmock('electron'); vi.resetModules() })
+
+  it('becomes the process\'s own key file, and the sealed copies go', async () => {
+    const carrySealedKey = await carry()
+    carrySealedKey(deps.userData, A)
+    expect(readFileSync(keyFile())).toEqual(key)
+    expect(statSync(keyFile()).mode & 0o777).toBe(0o600)
+    expect(existsSync(sealedFile())).toBe(false)
+    expect(existsSync(sealedSignIn())).toBe(false)
+    carrySealedKey(deps.userData, A)
+    expect(readFileSync(keyFile())).toEqual(key)
+  })
+
+  it('cut short after the key was written, runs again to the same end', async () => {
+    const carrySealedKey = await carry()
+    writeFileSync(keyFile(), key, { mode: 0o600 })
+    carrySealedKey(deps.userData, A)
+    expect(readFileSync(keyFile())).toEqual(key)
+    expect(existsSync(sealedFile())).toBe(false)
+    expect(existsSync(sealedSignIn())).toBe(false)
+  })
+
+  it('fails the start while the sealed key does not open, and leaves it for the next', async () => {
+    vi.resetModules()
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: () => { throw new Error('the keychain was reset') } }, dialog: {} }))
+    const { carrySealedKey } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    expect(() => carrySealedKey(deps.userData, A)).toThrow('the keychain was reset')
+    expect(existsSync(keyFile())).toBe(false)
+    expect(existsSync(sealedFile())).toBe(true)
+  })
 })

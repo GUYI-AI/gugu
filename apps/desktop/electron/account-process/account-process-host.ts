@@ -1,19 +1,12 @@
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { app, dialog, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
 import type { RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
-import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses, type Seal } from './account-processes'
-
-/** What the window keeps per account (account keys, page sign-ins) is sealed by the system keychain, as the app's own
- * secrets are (encrypted-app-secrets-store.ts): Linux's plain-text backend is no keychain. */
-export const keychainSeal: Seal = {
-  available: () => safeStorage.isEncryptionAvailable()
-    && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
-  encrypt: (plain) => safeStorage.encryptString(plain),
-  decrypt: (sealed) => safeStorage.decryptString(sealed),
-}
+import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, checkedAccountId, createAccountProcesses, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
 
@@ -164,7 +157,7 @@ export function showAccountProcessFailure(
   void dialogApi.showMessageBox(win, {
     type: 'error',
     message: text.title,
-    detail: error instanceof KeychainUnavailableError ? text.keychainUnavailable : error instanceof Error ? error.message : String(error),
+    detail: error instanceof Error ? error.message : String(error),
   }).catch(() => undefined)
 }
 
@@ -179,6 +172,24 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
     if (signedIn && signedIn.userId !== account) throw new Error(`The sign-in this account process was started for is not ${account}'s`)
     return signedIn
   }
+}
+
+// @@@sealed-key-carry - Earlier builds kept each account's key sealed by the system keychain in `account-keys/<id>.enc`
+// and handed it to the process; the process now keeps its own key file beside its credentials (electron-shim.ts
+// @@@host-secret-key). An account started by such a build has its key carried there once, so its stored sign-in still
+// opens; the sealed copy and the sealed page sign-in (page-sign-ins.ts now keeps a plain one) go. The key file is whole or
+// absent (renamed into place), so a carry cut short runs again. A sealed key that no longer opens (the keychain was reset)
+// fails this account's start loudly, as it did before: the credentials it encrypted are gone with it.
+export function carrySealedKey(userData: string, accountId: string): void {
+  const sealed = path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
+  if (!existsSync(sealed)) return
+  const keyFile = path.join(accountDirectory(userData, accountId), 'task-host-secret.key')
+  if (!existsSync(keyFile)) {
+    writeFileSync(`${keyFile}.next`, Buffer.from(safeStorage.decryptString(readFileSync(sealed)), 'base64'), { mode: 0o600 })
+    renameSync(`${keyFile}.next`, keyFile)
+  }
+  rmSync(path.join(userData, 'page-sign-ins', `${accountId}.enc`), { force: true })
+  rmSync(sealed)
 }
 
 /** The window's account process host: null unless GUGU_ACCOUNT_PROCESS_MODE=1. */
@@ -200,9 +211,11 @@ export function createDesktopAccountProcessHost(options: {
     distDir: __dirname,
     execPath: process.execPath,
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
-    seal: keychainSeal,
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
-    makeDirectory: (accountId) => { makeAccountDirectory(app.getPath('userData'), accountId) },
+    makeDirectory: (accountId) => {
+      makeAccountDirectory(app.getPath('userData'), accountId)
+      carrySealedKey(app.getPath('userData'), accountId)
+    },
     deviceReported: () => {
       host.deviceReported()
       options.deviceReported()

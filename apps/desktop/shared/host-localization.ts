@@ -30,7 +30,6 @@ const HOST_CATALOG = {
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
-      keychainUnavailable: '这台电脑没有可用的系统钥匙串，咕咕无法安全保管这个账号的密钥，所以不会在这台电脑上运行它的任务。在 Linux 上请安装并解锁 GNOME Keyring 或 KWallet，然后重新打开咕咕。',
     },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
@@ -237,7 +236,6 @@ const HOST_CATALOG = {
     teamPaymentTitle: 'Team credit payment',
     accountProcess: {
       title: "This account's tasks could not start",
-      keychainUnavailable: "This computer has no system keychain available, so Gugu cannot keep this account's key safe and will not run its tasks here. On Linux, install and unlock GNOME Keyring or KWallet, then reopen Gugu.",
     },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',

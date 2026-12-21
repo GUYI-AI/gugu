@@ -136,12 +136,11 @@ describe('the desktop account process control channel', () => {
     await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got sign-out')
   })
 
-  it('reads the window\'s first line: an account process with its key, or a sign-out process that needs none', () => {
+  it('reads the window\'s first line: an account process, or a sign-out process with its generation', () => {
     const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toEqual({ account: 'acct-a', directory, key: 'k' })
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, key: null, generation: 'g1' })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toEqual({ account: 'acct-a', directory, signOut: null })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, signOut: { generation: 'g1' } })
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toThrow('names its generation')
-    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not the account\'s session directory')
   })
 })
