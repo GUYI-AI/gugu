@@ -1,3 +1,5 @@
+import { createContext, startTransition, useContext, useEffect, useState, type ReactNode } from 'react'
+import { afterPaint } from '@/lib/afterPaint'
 import { useTranslation } from 'react-i18next'
 import { Search, Star, StarFilled } from '@/lib/icons'
 import { openGlobalSearch } from '@renderer/features/global-search/search-session'
@@ -6,7 +8,26 @@ import { useMessageStarActions } from './useMessageStarActions'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 
+const ShowStars = createContext(true)
+
+// One gate per keyed viewport. Opening a cached chat must paint the incoming messages
+// before any timestamp attaches the account's star feed. A user-opened menu reads immediately.
+export function MessageStars({ ready, children }: { ready: boolean; children: ReactNode }) {
+  const [painted, setPainted] = useState(false)
+  useEffect(() => {
+    if (!ready || painted) return
+    const frame = afterPaint(() => startTransition(() => setPainted(true)))
+    frame.schedule()
+    return frame.cancel
+  }, [ready, painted])
+  return <ShowStars.Provider value={painted}>{children}</ShowStars.Provider>
+}
+
 export function MessageStarButton({ message }: { message: StarMessage }) {
+  return useContext(ShowStars) ? <StarButton message={message} /> : null
+}
+
+function StarButton({ message }: { message: StarMessage }) {
   const { t } = useTranslation('messaging')
   const { starred, onStar } = useMessageStarActions(message)
   if (!starred) return null
