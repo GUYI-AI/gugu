@@ -48,7 +48,8 @@ export function useFollowingTail({
     isAtBottomRef.current = following
     // @@@chat-window (#504) - tell the store whether we're pinned to the tail so it can trim the window.
     setFollowingTail(following)
-  }, [following, isPreservingPosition, isAtBottomRef, setFollowingTail])
+  // A confirmed pin can report the same level again after the history window stopped following.
+  }, [level, following, isPreservingPosition, isAtBottomRef, setFollowingTail])
   // Only this viewport's reading is withdrawn; another reader may still protect the head.
   useEffect(() => () => setFollowingTail(undefined), [setFollowingTail])
   return { viewportAtBottom, onAtBottomChange }
@@ -61,7 +62,7 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
   resetKey: string
   messages: readonly FeedItem[]
   enabled: boolean
-  messageWindow: Pick<HistoryWindow, 'hasNewer' | 'loading' | 'navigation' | 'navigationVersion'> | undefined
+  messageWindow: Pick<HistoryWindow, 'hasNewer' | 'loading' | 'navigation' | 'navigationVersion' | 'newMessageCount'> | undefined
   scrollerRef: RefObject<HTMLElement | null>
   listRef: RefObject<FlowListHandle | null>
   isAtBottomRef: RefObject<boolean>
@@ -80,14 +81,15 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
     baselineRef.current = true
   }
 
+  const confirmPosition = !!messageWindow?.newMessageCount
   const scrollToBottom = useCallback(() => {
     const list = listRef.current
-    if (list) { list.autoscrollToBottom(); return }
+    if (list) { list.autoscrollToBottom(confirmPosition); return }
     // Keep the pre-mount pin when the viewport exists before the list handle.
     const el = scrollerRef.current
     if (!el || isPreservingPosition() || !isAtBottomRef.current) return
     el.scrollTop = el.scrollHeight
-  }, [listRef, scrollerRef, isPreservingPosition, isAtBottomRef])
+  }, [listRef, scrollerRef, isPreservingPosition, isAtBottomRef, confirmPosition])
 
   const pinToBottom = useCallback(() => {
     forgetSavedPosition()
