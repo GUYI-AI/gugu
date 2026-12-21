@@ -96,7 +96,7 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
       run={{ 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<>{mobile && pinned && <PinnedMark />}<TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} /></>} />
+      mark={<><TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} />{mobile && pinned && <PinnedMark />}</>} />
     {preview.card}
   </>
 }

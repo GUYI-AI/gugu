@@ -257,7 +257,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
               <Archive />
             </SidebarRowQuickAction>}
           </span>
-          <span className={cn(sidebarRowRestActionsClass, 'mr-1 gap-1')}>{topic.is_pinned ? <PinnedMark /> : null}{unread}</span>
+          <span className={cn(sidebarRowRestActionsClass, 'mr-1 gap-1')}>{unread}{topic.is_pinned ? <PinnedMark /> : null}</span>
         </span>
       </SidebarMenuRow>
       {preview.card}
