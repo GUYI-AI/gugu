@@ -58,6 +58,7 @@ export type ServerSshInstallFailureReason =
   | 'noExec'
   /** 下载站给的 server 包连的是另一个后端(自建后端的桌面没有指到自己的 server 包);重试不会变。 */
   | 'otherBackend'
+  | 'noDownloadSite'
   | 'desktopDownloadFailed'
   | 'uploadFailed'
   | 'installFailed'
@@ -190,7 +191,8 @@ export type ServerSshInstallState = {
   log: string[]
 }
 
-export type ServerSshInstallInfo = {
+/** null when the desktop needs a self-hosted server download site. */
+export type ServerSshInstallInfo = null | {
   /** curl 版的一行命令。 */
   installCommand: string
   /** 没有 curl 的机器用的 wget 版。 */

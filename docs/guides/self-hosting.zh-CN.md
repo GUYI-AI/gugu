@@ -43,11 +43,11 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 登录并完成引导后，沿用本机 CLI 的登录，或在设置 → 订阅中连接自己的认证，再创建本地 Agent。
 
-## 无界面 server(经 SSH 添加机器)
+## 无界面 server
 
-设置 → 设备 → 添加 server 会经 SSH 在另一台机器上装咕咕 server。一个 server 安装包是为一个后端构建的,只能登录构建它时连的那个后端。官方下载站只提供连官方后端的包,所以自建的咕咕要有自己的 server 安装包。安装程序在启用任何东西之前会核对这一点:下载站给的包连的是别的后端,就停下来并提示「下载站提供的咕咕 server 连的是另一个后端」,那台机器上什么都不改。
+在「设置 → 设备 → 添加一台机器」中，可以选择远程 SSH 自动安装，也可以选择远程隧道，把界面中的命令复制到目标机器上运行。两种方式都要用为当前后端构建的咕咕 server 安装包。安装脚本会在启用安装包和登录之前核对后端地址。如果地址不一致，安装就会停止，保留当前版本。
 
-托管自己的安装包:
+官方下载站只提供连接官方后端的安装包。自建后端还没有配置下载站时，远程隧道页面会显示配置说明。请按以下步骤构建和托管安装包。
 
 1. 选一个放安装包的静态 HTTPS 地址,比如 `https://downloads.example.com/gugu/server`,构建客户端时导出它:`export GUGU_SERVER_DOWNLOAD_BASE=https://downloads.example.com/gugu/server`。构建会把它和后端地址一起烘进去;桌面从这里装,装好的 server 也从这里取更新。
 2. 连着你的后端构建:`GUGU_DB_TARGET=local pnpm build:app`。
@@ -55,7 +55,8 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 4. 按下面的布局放到这个地址下。连官方生产后端以外任何后端的构建都用 `beta` 通道:
 
    ```text
-   <地址>/beta/install.sh                      scripts/gugu-server/install.sh 的副本
+   <地址>/install.sh                           scripts/gugu-server/install.sh（远程隧道）
+   <地址>/beta/install.sh                      同一脚本的副本（远程 SSH）
    <地址>/beta/<系统>-<架构>.txt               一行:<版本> <sha256> <安装包地址>
    <地址>/<版本>/<系统>-<架构>.txt             同一行,钉在这一版上
    <地址>/<版本>/gugu-server-<版本>-<系统>-<架构>.tar.gz
@@ -63,7 +64,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
    `<系统>-<架构>` 是 `linux-x64`、`linux-arm64` 或 `darwin-arm64`。发新版时先传这一版的文件,再改通道那一行;装好的 server 从那里取到它。
 
-没有自己的安装包,连你后端的桌面就不能经 SSH 添加 server。被添加的机器也要能访问你的后端地址。没有后端标识的 server 包(0.3.1 以前的版本)核对不了,桌面不会装它;请发布用当前源码构建的包。
+请用当前源码的安装脚本更新这两个位置，再启动重新构建的桌面端。远程隧道的 curl 和 wget 命令都会把下载站地址（`GUGU_SERVER_DOWNLOAD_BASE`）和桌面端的后端地址（`GUGU_SERVER_BACKEND`）传给安装脚本。目标机器必须能访问后端，手动安装时还须能访问下载站。安装脚本会拒绝缺少后端标识的旧包。
 
 ## 你的网站(分享链接、Google 登录、条款页)
 

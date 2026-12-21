@@ -33,7 +33,8 @@ export const ENV_REGISTRY_DIR: string = '.envs'
 // Both native ESM build tooling and Playwright's CommonJS config loader consume this value. Keep the
 // literal at their existing format-neutral boundary so safety checks share one fact without crossing
 // the loader boundary.
-export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || 'db.gugu.nextmind.space'
+const OFFICIAL_DB_HOST = 'db.gugu.nextmind.space'
+export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || OFFICIAL_DB_HOST
 
 export function registryFileFor(target: string): string {
   return `${ENV_REGISTRY_DIR}/${target}.env`
@@ -177,9 +178,16 @@ export function activateDbEnv(rootDir: string = process.cwd(), env: Record<strin
 // 烘的是共享测试库(gugu-dev 两条出包道各自的 environment)。开发构建的 tier 默认也是 production,按 tier 选会让
 // 连测试库的开发版装上连生产库的 server,测试账号的登录码被送去生产库(10-28 真机撞到)。
 // 生产库以外一律 Beta:自建的库没有发布过的包,构建时用 GUGU_SERVER_DOWNLOAD_BASE 把下载站烘成放自己打的包的地方(server-download.ts)。
-// 烘进产物的只有通道名:❌ 把生产库 host 烘进主进程 —— verifyDistBake 靠在产物里找这个 host 判断库地址烘进去了没有。
+// 这里只烘进通道名和是否有官方安装包:❌ 把生产库 host 烘进主进程 —— verifyDistBake 靠在产物里找这个 host 判断库地址烘进去了没有。
 export function serverChannelForDb(url: string | null | undefined): 'stable' | 'beta' {
   return hostOf(url ?? '') === PRODUCTION_DB_HOST ? 'stable' : 'beta'
+}
+
+// Beta also includes self-hosted builds. Only the two exact official backend URLs have published packages.
+export function hasOfficialServerPackages(url: string): boolean {
+  if (!URL.canParse(url)) return false
+  const backend = new URL(url).href.replace(/\/+$/, '')
+  return backend === `https://${OFFICIAL_DB_HOST}` || backend === `https://dev${OFFICIAL_DB_HOST}`
 }
 
 // vite 的 cascade 顺序（弱 → 强）。这是 vite 内部 getEnvFilesForMode 的顺序，不是文档转述；

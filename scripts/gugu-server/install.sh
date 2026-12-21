@@ -5,7 +5,7 @@
 #   wget -qO- …/install.sh | sh                                # 没有 curl 的机器
 #   sh install.sh --package 包.tar.gz --version V --sha256 S   # 用现成的包(那台机器上不了网时,桌面下好经 SSH 传过来)
 #   sh install.sh --version V [--keep-current]                 # 准备指定版本;--keep-current 只装不切
-#   GUGU_SERVER_BACKEND=<后端地址> sh install.sh …              # 包连的后端不是它就不装(桌面经 SSH 装时带上自己的后端)
+#   GUGU_SERVER_BACKEND=<后端地址> sh install.sh …              # 包连的后端不是它就不装(桌面生成的命令和 SSH 安装都带上自己的后端)
 #
 # 不要 root、不要事先装任何东西:只用 sh + (curl 或 wget) + tar + gzip + sha256 校验工具,busybox 也行。
 # 装到 ~/.gugu-server/versions/<版本>,current 软链指向在用的版本,~/.local/bin/gugu-server 启动 current。

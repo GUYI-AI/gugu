@@ -7,6 +7,9 @@ import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
 import { CommandBlock } from './CommandBlock'
+import { SelfHostingGuide } from './SelfHostingGuide'
+import { InlineAction } from './InlineAction'
+import { messageForUser } from '@/lib/userFacingError'
 import { MachineLimitNotice } from './MachineLimitNotice'
 import { recentMachineLimitRefusals } from './machineLimitReplicas'
 import { newlyAppearedDevices } from './addServerFormat'
@@ -28,7 +31,8 @@ const sshInstallInfo = replica({
   name: 'sshInstallInfo',
   scope: 'device',
   read: async () => await desktopIpc()!.rpc['server-ssh-install:info'](),
-  persist: { maxBytes: 512, maxEntries: 1 },
+  // A different build can open the same profile with a different backend or download site.
+  keep: 0,
 })
 
 /** 起点往前放一点:库的钟与这台电脑的钟差个几十秒也不漏。 */
@@ -58,7 +62,7 @@ export function OneLineInstall({
   if (known.current === null) known.current = new Set(devices.map((d) => d.device_id))
   const appeared = newlyAppearedDevices(known.current, devices).at(0)
   // #6264 那台机器在确认页点「允许」时、或领取登录结果时,库因为机器上限拒了它:这里就地停下说清楚,❌ 一直转圈等。
-  const check = useReplica(recentMachineLimitRefusals, appeared ? null : [since.current])
+  const check = useReplica(recentMachineLimitRefusals, !info || appeared ? null : [since.current])
   const refusal = check.state === 'value' ? check.value : null
   // 问不到不打断添加流程:接着等、下一拍再问,只在等待那行下面说一句。
   const checkFailed = refreshFailure(check) !== null
@@ -81,16 +85,27 @@ export function OneLineInstall({
     if (!active || active === doc.body || active === panel) button.focus()
   }, [command])
 
+  if (infoReading.state === 'unknown') return <LoadingIndicator size="inline" />
+  if (infoReading.state === 'error') {
+    return <div className={text} role="alert">
+      {messageForUser(infoReading.error)}{' '}
+      {infoReading.retry && <InlineAction onClick={infoReading.retry}>{t('devices.retry')}</InlineAction>}
+    </div>
+  }
+  if (!info) {
+    return <div className={text} data-testid="add-server-one-line">
+      {t('devices.addServer.reasons.noDownloadSite')}{' '}<SelfHostingGuide />
+    </div>
+  }
+
   return (
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
       <div className={cn(text, 'text-[var(--fg)]')}>{t('devices.addServer.oneLine.runThis')}</div>
       {command && <CommandBlock command={command} testId="add-server-install-command" copyButtonRef={copyRef} />}
       <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>
-      {info?.installCommandWget && (
-        <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
-          {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
-        </Button>
-      )}
+      <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
+        {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
+      </Button>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className={cn(text, 'flex items-center gap-2')} aria-live="polite" data-testid="add-server-one-line-status">

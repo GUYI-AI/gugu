@@ -18,9 +18,7 @@ import {
   type ServerSshInstallState,
 } from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
-import { serverDownloadBase } from '../server-download'
-import { backendIdentity } from '../server-package-environment.mts'
-import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { serverInstallTarget } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
 import { downloadServerOnDesktop } from './desktop-download'
 import { oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
@@ -74,10 +72,14 @@ export function registerServerSshInstallIpc(options: {
   }
 
   // 连不上 SSH 的机器用一行安装命令，按桌面自己的通道拼好。
-  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => ({
-    installCommand: oneLineInstallCommand(serverDownloadBase(), options.channel),
-    installCommandWget: oneLineInstallCommand(serverDownloadBase(), options.channel, 'wget'),
-  }))
+  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => {
+    const { backend, downloadBase } = serverInstallTarget()
+    if (!downloadBase) return null
+    return {
+      installCommand: oneLineInstallCommand(downloadBase, backend, options.channel),
+      installCommandWget: oneLineInstallCommand(downloadBase, backend, options.channel, 'wget'),
+    }
+  })
 
   ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.listHosts, () => readSshConfigHosts())
 
@@ -111,7 +113,6 @@ export function registerServerSshInstallIpc(options: {
         workspace = await openAskpassWorkspace(prompts.handler)
         const workDir = workspace.dir
         env = { ...process.env, ...workspace.env }
-        const base = serverDownloadBase()
         const packageDir = workDir
         const shared = options.sharedControlPath?.() ?? null
         controlPath = shared ?? workspaceControlPath(workDir)
@@ -131,8 +132,7 @@ export function registerServerSshInstallIpc(options: {
           },
           controlPath,
           ...(keepConnection ? { controlPersist: SHARED_CONTROL_PERSIST } : {}),
-          downloadBase: base,
-          backend: backendIdentity(getSupabaseUrl()),
+          ...serverInstallTarget(),
           channel: options.channel,
           signal: abort.signal,
         })

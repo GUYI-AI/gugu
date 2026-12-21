@@ -669,11 +669,11 @@ export function installScriptUrl(base: string, channel: string): string {
 }
 
 /**
- * 两条安装路(那台机器自己下、本机下好传过去)给 install.sh 的同一组环境变量:
+ * 手动命令、SSH 下载与上传共用的安装环境:
  *  - GUGU_SERVER_BACKEND:桌面登着的后端,install.sh 拿它核包(连别的后端的包不装)。用环境变量不用选项:
  *    下载站上更早的 install.sh 不认识的选项会整个拒绝,环境变量它只是不看;
- *  - GUGU_SERVER_DOWNLOAD_BASE:下载站不是正式站时带上,install.sh 记进 download-base,那台机器上的 server
- *    以后自动升级也去那里取。正式站不带,install.sh 自己知道。
+ *  - GUGU_SERVER_DOWNLOAD_BASE:install.sh 记进 download-base,以后自动升级也去那里取。
+ *    手动命令显式指定站点,不受远端环境影响。SSH 用正式站时省略。
  */
 function installEnv(backend: string, downloadBase: string | null | undefined): string {
   return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}`
@@ -770,12 +770,11 @@ export function installFromUploadScript(options: {
   ].join('\n')
 }
 
-/** 连不上 SSH 时给人自己敲的那一行(与 install.sh 抬头写的同一条)。 */
-export function oneLineInstallCommand(downloadBase: string, channel: string, fetcher: 'curl' | 'wget' = 'curl'): string {
-  const pipe = channel === 'stable' ? 'sh' : `sh -s -- --channel ${channel}`
-  return fetcher === 'wget'
-    ? `wget -qO- ${downloadBase}/install.sh | ${pipe}`
-    : `curl -fsSL ${downloadBase}/install.sh | ${pipe}`
+/** 管道右边的 sh 要同时知道安装包从哪里取、应该连哪个后端。 */
+export function oneLineInstallCommand(downloadBase: string, backend: string, channel: 'stable' | 'beta', fetcher: 'curl' | 'wget' = 'curl'): string {
+  const fetch = fetcher === 'wget' ? 'wget -qO-' : 'curl -fsSL'
+  const shell = channel === 'stable' ? 'sh' : 'sh -s -- --channel beta'
+  return `${fetch} ${quoteShellArg(`${downloadBase}/install.sh`)} | ${installEnv(backend, downloadBase)}${shell}`
 }
 
 /** 第四步:注册常驻服务。 */
