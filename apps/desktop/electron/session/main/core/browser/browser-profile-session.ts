@@ -4,7 +4,7 @@ import type { AppSettings } from '@shared/core/app-settings';
 import { applyLocalDevelopmentCorsRelaxation, localDevelopmentCorsRelaxationRequest } from './browser-cors-relaxation';
 import { browserLoopbackRequest } from './remote-loopback-requests';
 import type { PageTarget } from './server-session-browser';
-import { isPreviewPageUrl } from './webview-security';
+import { isPreviewPageUrl } from '@shared/preview/preview-url';
 
 let relaxCorsForLocalDevelopment = false;
 

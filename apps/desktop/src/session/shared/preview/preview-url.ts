@@ -22,6 +22,16 @@
 
 export const PREVIEW_SCHEME = 'gugu-preview';
 
+/** `gugu-preview://<id>/…`: a preview address (has an id, parses). Its origin is that preview's own, never the app's. */
+export function isPreviewPageUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === `${PREVIEW_SCHEME}:` && !!url.hostname;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 注册给 `registerSchemesAsPrivileged` 的那一条。**住在这个零依赖模块里是有原因的**:
  * 宿主 `main.ts` 必须在 `app ready` 之前注册 scheme,而它一旦在顶层 import 会话页主进程那边
