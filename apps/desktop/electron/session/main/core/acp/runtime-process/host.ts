@@ -299,8 +299,11 @@ const acpWorker = lazyWorker(
           publishNativeMessagePreviewChanged();
           // A restarted worker has no surviving adapter processes or session records.
           void releaseEmdashPlatformSession(null);
-          // Nor the turns it was running: they never commit.
-          void commitLeftRunningTurns().catch((error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
+          // Nor the turns it was running: they never commit. A session starts on the restarted worker only after
+          // (`acpWorkerLease`): a turn of it read before the line of the turn that died would have that turn stored
+          // from its record alone, and drawn twice once the line came (`TurnFold.awaitsLine`).
+          leftTurnsCommitted = commitLeftRunningTurns().then(() => {},
+            (error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
         })
       );
       // 起来之后才告诉订阅者:订阅者会再 `get()`,那要等这里返回 ⇒ 只排出去、❌ 在这里 await。
@@ -324,6 +327,8 @@ export function onAcpRuntimeSpawned(listener: (runtime: object) => void): () => 
 }
 
 let rendererWireDispose: (() => void) | null = null;
+/** The running turns of the worker before the last restart, committed (`commitLeftRunningTurns`). */
+let leftTurnsCommitted: Promise<void> = Promise.resolve();
 
 export async function initializeAcpRuntimeProcess(): Promise<AcpRuntimeHandle> {
   rendererWireDispose ??= exposeRendererWire();
@@ -342,11 +347,13 @@ type AcpWorkerLease = {
 
 /**
  * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper), whether its process is
- * running now, and the two facts that end every session it hosts — a restart, or an exit without restart.
+ * running now, and the two facts that end every session it hosts — a restart, or an exit without restart. After a
+ * restart it is handed out once the old worker's running turns are committed.
  */
 export async function acpWorkerLease(): Promise<AcpWorkerLease> {
   rendererWireDispose ??= exposeRendererWire();
   const handle = await acpWorker.get();
+  await leftTurnsCommitted;
   return {
     client: handle.client as AcpRuntimeProcessClient,
     running: () => handle.process.pid !== undefined,
