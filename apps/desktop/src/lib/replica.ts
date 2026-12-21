@@ -1,4 +1,4 @@
-import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
+import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { link } from './connection/link'
@@ -919,7 +919,7 @@ function readingOfState(state: { data: unknown; error: Error | null } | undefine
 const readingOf = <V>(result: UseQueryResult<V>, key: QueryKey): Reading<V> => readingOfState(result, result.isStale, key, result.isPlaceholderData)
 
 /** No subject: asks nothing, and nothing of the model is asked about it (its functions of the arguments have none to go by). */
-const IDLE: { queryKey: QueryKey } = { queryKey: ['read-model:idle'] }
+const IDLE = { queryKey: ['read-model:idle'], subscribed: false }
 
 /**
  * The reading for these arguments; `null` = no subject (`unknown`, nothing requested). Account models read only while the session is live.
@@ -1001,9 +1001,8 @@ export function replicaAccount(): AccountState { return account }
 /** Whether a read of this model's entry (arguments left out match any) is on its way now: e.g. a check running. */
 export function useReplicaFetching<A extends unknown[], V>(model: Replica<A, V>, args: Partial<A> | null): boolean {
   useSyncExternalStore(subscribeAccount, accountSnapshot)
-  const owner = model.key(...([] as unknown as A))?.[1] ?? null
-  return useIsFetching({
-    queryKey: [model.name],
-    predicate: (query) => args !== null && owner !== null && query.queryKey[1] === owner && argsMatch(query.queryKey, args),
-  }, queryClient) > 0
+  // A cache-wide fetching observer queues a timer for every unrelated row mounting or unmounting.
+  // Subscribe to changes in this model only. The same argument mask applies to the snapshot.
+  const subscribe = (changed: () => void) => args === null ? () => {} : model.subscribe(args, changed)
+  return useSyncExternalStore(subscribe, () => args !== null && model.entries(...args).some(entry => entry.fetching))
 }
