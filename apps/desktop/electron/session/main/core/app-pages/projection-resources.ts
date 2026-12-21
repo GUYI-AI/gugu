@@ -133,7 +133,7 @@ export class AppProjections {
   }
 
   connect(principal: ProjectionPrincipal, id: string, connection: ProjectionConnection): {
-    receive(packet: unknown): Promise<void>; close(): void; disconnect(): Promise<void>;
+    receive(packet: unknown): Promise<void>; close(reason?: string): void; disconnect(): Promise<void>;
   } {
     this.authorize(principal);
     principal = { ...principal };
@@ -238,7 +238,7 @@ export class AppProjections {
           throw new ProjectionInputFailure(error instanceof Error ? error.message : String(error), started);
         } finally { signal.removeEventListener('abort', abort); }
       },
-      close: () => viewer.close('Viewer closed'),
+      close: (reason = 'Viewer closed') => viewer.close(reason),
       // The direct-media authority must release held native input before its lease.
       // Keep the uncaught cleanup result even though the resource queue handles failure.
       disconnect: async () => { viewer.close('Viewer closed'); await disconnected; },

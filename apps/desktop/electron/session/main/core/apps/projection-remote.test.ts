@@ -171,6 +171,19 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     for (const viewer of viewers) viewer.close();
   });
 
+  it('a picture too large for the broadcast ends the watch there, saying why, instead of never arriving', async () => {
+    const c = twoComputers();
+    const packets: ProjectionHostPacket[] = [];
+    await watch(packets, c.resource.id);
+    c.resource.publish({ sequence: 1, width: 1280, height: 720, mime: 'image/png', data: 'A'.repeat(3100 * 1024) });
+    await tick();
+    expect(packets.filter(p => p.type === 'frame')).toEqual([]);
+    expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed', reason: 'This picture (3100 KB) is too large to show on another device' });
+    expect(c.pushed.some(event => JSON.stringify(event).length > 3000 * 1024)).toBe(false);
+    expect(c.host.size()).toBe(0);
+    expect(c.source.disconnect).toHaveBeenCalled();
+  });
+
   it('the asking connection going away ends its viewers there', async () => {
     const c = twoComputers();
     await watch([], c.resource.id);
