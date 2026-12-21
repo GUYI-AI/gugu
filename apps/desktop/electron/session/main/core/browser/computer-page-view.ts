@@ -19,8 +19,8 @@ export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('value'), index, text }).strict(),
   z.object({ kind: z.literal('select'), index, text, prefix: text.optional(), suffix: text.optional(),
     selection: z.enum(['text', 'cursor_before', 'cursor_after']).default('text') }).strict(),
-  z.object({ kind: z.literal('type'), index: index.nullable(), text }).strict(),
-  z.object({ kind: z.literal('key'), index: index.nullable(), key: z.string().min(1).max(60) }).strict(),
+  z.object({ kind: z.literal('type'), index: place.nullable(), text }).strict(),
+  z.object({ kind: z.literal('key'), index: place.nullable(), key: z.string().min(1).max(60) }).strict(),
   z.object({ kind: z.literal('navigate'), url: z.string().min(1).max(16_384) }).strict(),
   z.object({ kind: z.literal('history'), go: z.enum(['back', 'forward', 'reload']) }).strict(),
   z.object({ kind: z.literal('wait'), text: z.string().min(1).max(1_000), gone: z.boolean().default(false), timeoutMs: z.number().int().min(0).max(60_000).default(10_000) }).strict(),
@@ -270,11 +270,11 @@ export function computerPageView(page: WebContents, options: {
         if (!found) throw new Error(`Element ${action.index} does not contain that text`)
       },
       type: async action => {
-        if (action.index !== null) await focus(action.index)
+        if (action.index !== null) await into(action.index)
         await cdp('Input.insertText', { text: action.text })
       },
       key: async action => {
-        if (action.index !== null) await focus(action.index)
+        if (action.index !== null) await into(action.index)
         await key(action.key)
       },
       navigate: async action => {
@@ -289,6 +289,8 @@ export function computerPageView(page: WebContents, options: {
         await cdp('Page.navigateToHistoryEntry', { entryId: entry.id })
       },
     }
+    /** Where typed text goes: the element of that number, or what a click at that point leaves focused. */
+    const into = (at: Place) => typeof at === 'number' ? focus(at) : acting.click({ kind: 'click', at, button: 'left', count: 1 })
     if (action.kind in reading) return (reading[action.kind as keyof typeof reading] as Do)(action)
     await (acting[action.kind as keyof typeof acting] as Do)(action)
     await settle(signal)
