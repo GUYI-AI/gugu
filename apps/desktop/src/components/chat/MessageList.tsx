@@ -650,7 +650,7 @@ export function MessageList({
       <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
         <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
           {start === 0 ? header : null}
-          <MessageStars ready={windowReady}>
+          <MessageStars ready={windowReady && shown && !hidden}>
             {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
           </MessageStars>
           {end >= rows.length ? footer : null}

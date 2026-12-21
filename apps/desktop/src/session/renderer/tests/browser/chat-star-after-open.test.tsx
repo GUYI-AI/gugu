@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, useLayoutEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/chat/MessageList'
 import { readOnlyRowProps } from '@/components/chat/readOnlyRowProps'
@@ -19,16 +19,31 @@ const frame = () => act(async () => {
   await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve)))
 })
 
+function AtCommit({ observe }: { observe: () => void }) {
+  useLayoutEffect(() => { observe() }, [observe])
+  return null
+}
+
 it('paints new messages before starting star readers, including when switching back', async () => {
   ui = createReactHarness()
-  const show = async (chat: string, ready: boolean) => {
+  const show = async (chat: string, ready: boolean, pendingAnchor = false) => {
+    const atCommit: number[] = []
     const messages = (ready ? [1, 2] : [1]).map(seq => message({ id: chat + seq, chat_id: chat, seq, content: chat + ' row ' + seq }))
     const rows = messages.map(item => ({ type: 'message' as const, message: item }))
     const rowProps = readOnlyRowProps({ rows, messages, isRoomChat: true, memberProfiles: {}, topicAnchors: undefined })
     await renderWithAppProviders(ui, <div style={{ height: 380, width: 500, display: 'flex', flexDirection: 'column' }}>
-      <MessageList rows={rows} rowProps={rowProps} resetKey={chat} windowReady={ready} />
+      <MessageList rows={rows} rowProps={rowProps} resetKey={chat} windowReady={ready}
+        initialTopMostItemIndex={pendingAnchor ? null : { index: 'LAST', align: 'end' }} />
+      <AtCommit observe={() => atCommit.push(reads.mock.calls.length)} />
     </div>)
+    expect(atCommit[0]).toBe(0)
   }
+  await show('restoring', true, true)
+  await frame()
+  await frame()
+  expect(reads).not.toHaveBeenCalled()
+  await show('restoring', true)
+  await until('star appears after the saved landing', () => !!ui.container.querySelector('[data-testid="message-star"]'))
   for (const chat of ['room', 'topic', 'room']) {
     reads.mockClear()
     await show(chat, false)
