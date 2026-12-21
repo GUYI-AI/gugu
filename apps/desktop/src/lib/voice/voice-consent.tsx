@@ -19,11 +19,11 @@ const agreed = (config: Record<string, unknown> | undefined) => config?.[KEY] ==
 let agreedHere: string | undefined
 
 /**
- * Reading the policy answers nothing: the page opens outside and the question stays. A build without a site has no link.
+ * Reading the policy answers nothing: its voice section opens outside and the question stays. A build without a site has no link.
  * Focus starts on the sentence, not on the link: Enter right after the question appears opens no page.
  */
 function consentBody() {
-  const policy = sitePage(`${i18n.language === 'zh-CN' ? 'zh' : 'en'}/privacy.html`)
+  const policy = sitePage(`${i18n.language === 'zh-CN' ? 'zh' : 'en'}/privacy.html#voice`)
   return <>
     <p data-autofocus tabIndex={-1} className="outline-none">{translate('voice.consentBody')}</p>
     {policy ? <a href={policy} target="_blank" rel="noopener noreferrer" className="self-start underline underline-offset-2">{translate('voice.consentPolicy')}</a> : null}

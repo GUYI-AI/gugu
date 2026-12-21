@@ -61,7 +61,7 @@ it('asks before the first recording, and nothing listens, connects or uploads un
   expect(fakes.ask.mock.calls[0][1]).toMatchObject({ title: '开始语音输入？', confirmLabel: '开始', variant: 'default' })
   const body = document.createElement('div'); body.innerHTML = renderToStaticMarkup(fakes.ask.mock.calls[0][1].description)
   expect(body.querySelector('p')!.textContent).toBe('说的话会转成文字，咕咕不保存录音。')
-  expect([body.querySelector('a')!.textContent, body.querySelector('a')!.href]).toEqual(['查看《隐私政策》', 'https://gugu.nextmind.space/zh/privacy.html'])
+  expect([body.querySelector('a')!.textContent, body.querySelector('a')!.href]).toEqual(['查看《隐私政策》', 'https://gugu.nextmind.space/zh/privacy.html#voice'])
   expect([recordings(), connect.mock.calls.length, network.mock.calls.length, fakes.dictation.mock.calls.length]).toEqual([0, 0, 0, 0])
   await answer('onSuccess')
   expect(recordings()).toBe(1)

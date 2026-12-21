@@ -34,8 +34,8 @@ afterEach(() => {
 })
 
 it.each([
-  ['zh-CN', false, '开始语音输入？', '取消', '开始', '查看《隐私政策》', '/zh/privacy.html'],
-  ['en-US', true, 'Start voice input?', 'Cancel', 'Start', 'Privacy Policy', '/en/privacy.html'],
+  ['zh-CN', false, '开始语音输入？', '取消', '开始', '查看《隐私政策》', '/zh/privacy.html#voice'],
+  ['en-US', true, 'Start voice input?', 'Cancel', 'Start', 'Privacy Policy', '/en/privacy.html#voice'],
 ] as const)('asks once in %s (phone=%s), then records at the caret without focusing the editor', async (locale, mobile, title, no, yes, policy, path) => {
   await page.viewport(mobile ? 390 : 1024, 844)
   applyLocalePreference(locale, false)
@@ -67,7 +67,7 @@ it.each([
   const opened: string[] = []
   const outside = (event: MouseEvent) => {
     const link = (event.target as HTMLElement).closest('a')
-    if (link && !event.defaultPrevented && link.target === '_blank') { event.preventDefault(); opened.push(new URL(link.href).pathname) }
+    if (link && !event.defaultPrevented && link.target === '_blank') { event.preventDefault(); const url = new URL(link.href); opened.push(url.pathname + url.hash) }
   }
   window.addEventListener('click', outside)
   await dialog.getByRole('link', { name: policy, exact: true }).click()
