@@ -1,7 +1,7 @@
 import { err, ok } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { IExecutionContext } from '../../exec/execution-context';
-import { PathLookupIncompleteError } from '../../exec/types';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import { HostDependencyManager } from './host-dependency-manager';
 import { createReplicaLedger, EMPTY_MANAGED_INSTALL_DIRS } from './ledger';
 import type { InstallMethodDetector } from './method-detection';

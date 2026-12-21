@@ -1,5 +1,5 @@
 import type { IExecutionContext } from '../../exec/execution-context';
-import { PathLookupIncompleteError } from '../../exec/types';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import type { Platform, WindowsRegisteredPath } from '../capability';
 import { toPlatform } from './install-options';
 import type { DependencyStatus, ProbeResult } from './types';

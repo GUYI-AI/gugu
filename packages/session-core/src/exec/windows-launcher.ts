@@ -7,7 +7,7 @@ import { windowsSystemProgram } from '../../../core/src/local/childProcess.ts';
 // 无扩展名的值导入在那边解析不到,桥当场 exit 1(类型导入会被擦掉,所以从前没事)。
 import { readShimEnv, type WindowsShimReader } from './windows-node-entry.ts';
 import cmdEscape from 'cross-spawn/lib/util/escape.js';
-import { PathLookupIncompleteError } from './types.ts';
+import { PathLookupIncompleteError } from './path-lookup-error.ts';
 
 /**
  * Windows 上「已经解析出一个程序路径，现在要直接把它 spawn 起来」这件事的**唯一一份**做法。

@@ -1,7 +1,7 @@
 import semver from 'semver';
 import { Emitter, err, ok, type Result } from '@gugu/session-shared';
 import type { IExecutionContext } from '../../exec/execution-context';
-import { PathLookupIncompleteError } from '../../exec/types';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import { consoleLogger, type Logger } from '../../lib/logger';
 import type { InstallMethod, InstallOption, InstallTarget, Platform } from '../capability';
 import { resolveInstallOptions, pickInstallOption, toPlatform } from './install-options';
