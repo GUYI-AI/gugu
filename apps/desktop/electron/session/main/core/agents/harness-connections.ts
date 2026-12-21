@@ -44,7 +44,7 @@ import { migrateCustomModelConnections } from './custom-models';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { nativeConfigRoot } from './native-config-root';
-import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
+import { nativeCodexApiKey, nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
 import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
@@ -383,6 +383,9 @@ async function applyHarnessSelection(
 ): Promise<void> {
   const target = await registry.getAccount(namespace(providerId), connectionId);
   if (!target || target.meta?.harnessConnection?.removed && !(providerId === 'antigravity' && connectionId === 'native')) throw new Error('Connection no longer exists');
+  if (connectionId === 'native' && target.meta?.harnessConnection?.signInSource === 'terminal') {
+    await assertTerminalSignInAvailable(providerId);
+  }
   if (providerId === 'claude' && target.meta?.harnessConnection?.kind !== 'api-key') {
     const paths = claudeSlotPaths(nativeEnv);
     paths.allowEmptyNative = target.meta?.harnessConnection?.signInSource === 'terminal';
@@ -406,7 +409,9 @@ export async function assertHarnessConnectionSelectable(
   await ensureNative(providerId);
   const target = await registry.getAccount(namespace(providerId), connectionId);
   if (!target || target.meta?.harnessConnection?.removed && !(providerId === 'antigravity' && connectionId === 'native')) throw new Error('Connection no longer exists');
-  if (connectionId === 'native' && target.meta?.harnessConnection?.signInSource === 'terminal') return;
+  if (connectionId === 'native' && target.meta?.harnessConnection?.signInSource === 'terminal') {
+    return assertTerminalSignInAvailable(providerId);
+  }
   if (providerId === 'antigravity') {
     if (connectionId === 'native' || await antigravitySignInSaved(antigravityVaultRoot(connectionId))) return;
     throw new Error('The selected Antigravity account has no saved sign-in; sign in to it again');
@@ -542,6 +547,20 @@ export async function assertNativeSignOutAllowed(provider: string) {
   }
 }
 
+// A saved preference alone says nothing about whether the terminal is still signed in.
+// Check the same source when opting in, before stopping sessions, and on direct selection.
+async function assertTerminalSignInAvailable(provider: string): Promise<void> {
+  if (provider === 'codex') {
+    const env = { ...process.env, ...loginShellEnv() };
+    await assertCodexFileCredentialStore(nativeConfigRoot('codex', env));
+    if (!await codexTerminalSignedIn(env)) throw new Error('Sign in to Codex in the terminal first.');
+  } else if (provider === 'claude' || provider === 'antigravity') {
+    await resolveTerminalProfile(provider, {});
+  } else {
+    throw new Error('Terminal sign-in is unavailable for this CLI.');
+  }
+}
+
 const changingSource = new Set<string>();
 
 /** Changing a sign-in never selects another account or runs a login, logout or import. */
@@ -552,15 +571,7 @@ export async function setNativeSignInSource(provider: SourceProvider, source: 't
     const { liveSessions } = await import('@main/core/sessions/subscription-migration');
     if (liveSessions(provider).length) throw new Error('Close running sessions for this CLI before changing sign-in source.');
     await ensureNative(provider);
-    if (source === 'terminal') {
-      if (provider === 'codex') {
-        const env = { ...process.env, ...loginShellEnv() };
-        await assertCodexFileCredentialStore(nativeConfigRoot('codex', env));
-        if (!await codexTerminalSignedIn(env)) throw new Error('Sign in to Codex in the terminal first.');
-      } else {
-        await resolveTerminalProfile(provider, {});
-      }
-    }
+    if (source === 'terminal') await assertTerminalSignInAvailable(provider);
     if (source === 'gugu' && provider !== 'codex' && await explicitSource(provider) === 'terminal') {
       await detachTerminalProfile(provider, terminalRoot(provider));
     }
@@ -582,7 +593,7 @@ async function codexUsesTerminal(): Promise<boolean> {
 /** First run: whether the terminal holds a Codex sign-in that the native connection could use as it is. Reads only. */
 export async function codexTerminalSignedIn(env: Record<string, string | undefined>): Promise<boolean> {
   const auth = await readNativeCodexOAuth(nativeConfigRoot('codex', env));
-  return Boolean(usableCodexIdentity(auth)) || typeof auth?.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY.trim() !== '';
+  return Boolean(usableCodexIdentity(auth) || nativeCodexApiKey(auth));
 }
 
 function codexSlotPaths(_env?: Record<string, string | undefined>): CodexAuthSlotPaths {

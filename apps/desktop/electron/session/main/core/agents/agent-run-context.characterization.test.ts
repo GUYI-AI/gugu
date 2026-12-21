@@ -305,3 +305,17 @@ it('rereads the installed Codex comparison on each real creation or startup, not
   expect(io.resolveCli.mock.calls).toEqual([['codex', true], ['codex'], ['codex', true], ['codex', true]]);
   expect(io.install).not.toHaveBeenCalled();
 });
+
+it.each(['codex', 'claude', 'antigravity'])('uses the %s custom model without resolving an unrelated subscription', async provider => {
+  io.resolveConnection.mockRejectedValue(new Error('Terminal signed out'));
+  io.resolveCustomModel.mockResolvedValue({
+    customModel: { endpoint: 'https://model.invalid', model: 'example' }, connectionId: 'custom',
+    credentialEnv: { MODEL_CREDENTIAL: 'fixture' }, unsetEnv: ['TERMINAL_SETTING'],
+  });
+  const context = await resolveLocalAgentRunContext(provider, { role: 'acp', sessionId: 'fork', sourceSessionId: 'source' });
+  expect(context).toMatchObject({
+    connectionId: 'custom', credentialEnv: { MODEL_CREDENTIAL: 'fixture' }, unsetEnv: ['TERMINAL_SETTING'],
+    configRootEnv: { HOME_LAYER: 'provider' },
+  });
+  expect(io.resolveConnection).not.toHaveBeenCalled();
+});

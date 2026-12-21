@@ -91,14 +91,18 @@ function endpoint(): Promise<{ server: Server; endpoint: string }> {
   return started;
 }
 
+/** Preflight and launch must agree when an old key remains after a change of mode. */
+export function nativeCodexApiKey(auth: Record<string, unknown> | null): string | undefined {
+  const mode = auth?.auth_mode ?? (auth?.OPENAI_API_KEY != null ? 'apikey' : 'chatgpt');
+  if (mode === 'apikey' && typeof auth?.OPENAI_API_KEY === 'string') return auth.OPENAI_API_KEY.trim() || undefined;
+  return undefined;
+}
+
 /** Register a path/identity reference, not a copy of OAuth credentials. No refresh happens here. */
 export async function nativeCodexAuthEnvironment(root: string, userEnv: Record<string, string>): Promise<Record<string, string> | null> {
   const auth = await readNativeCodexOAuth(root);
-  const mode = auth?.auth_mode ?? (auth?.OPENAI_API_KEY != null ? 'apikey' : 'chatgpt');
-  if (mode === 'apikey' && typeof auth?.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY.trim()) {
-    // The existing native connection can change mode. Never trap a valid key behind an old OAuth reference.
-    return { OPENAI_API_KEY: auth.OPENAI_API_KEY.trim() };
-  }
+  const key = nativeCodexApiKey(auth);
+  if (key) return { OPENAI_API_KEY: key };
   const identity = codexOAuthIdentity(auth);
   if (!identity) return null;
   const source = await realpath(root);

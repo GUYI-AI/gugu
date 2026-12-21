@@ -19,7 +19,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       ? Promise.reject(Object.assign(new Error('draft still open'), { code: 'EBUSY' }))
       : fs.rm(path, options) };
 });
-vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ running: () => [] }) }));
+const rotate = vi.hoisted(() => vi.fn(async (_held: string[], change: () => Promise<void>) => change()));
+vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ running: () => [], rotate }) }));
+vi.mock('@main/core/sessions/session-life-forks', () => ({ runtimeForksOf: () => [] }));
+vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({
   ptySessionRegistry: { listActiveSessions: () => state.working
     ? [{ ptySessionId: 'project:default:old', metadata: { providerId: 'codex' } }]
@@ -910,4 +913,48 @@ it.skipIf(process.platform === 'darwin')('refuses a redirected reference directo
   await expect(setNativeSignInSource('claude', 'terminal')).rejects.toThrow(/must not be a link/i);
   expect(await accessAt(terminal)).toBe('personal');
   expect((await resolveHarnessConnection('claude')).configRootEnv).toBeUndefined();
+});
+
+it('does not accept a leftover API key when the selected Codex login mode is signed out', async () => {
+  const terminal = process.env.CODEX_HOME!;
+  await writeAuthAt(terminal, JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: 'unused-key' }));
+  await expect(setNativeSignInSource('codex', 'terminal')).rejects.toThrow(/terminal/i);
+  expect((await listHarnessConnections('codex'))[0].signInSource).toBeUndefined();
+});
+
+it('rejects a signed-out Codex terminal before stopping sessions or changing the working default', async () => {
+  const { switchSubscription } = await import('../sessions/subscription-switch');
+  const { stopExactSessionpageSession } = await import('../sessions/session-transport-stop');
+  const terminal = process.env.CODEX_HOME!;
+  await writeAuthAt(terminal, chatgptAuth('personal'));
+  await setNativeSignInSource('codex', 'terminal');
+  const work = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(work.id), chatgptAuth('work'));
+  await selectHarnessConnection('codex', work.id);
+  const before = await sessionAuth();
+  expect(before).toMatchObject({ connectionId: work.id, token: 'access-work-r1' });
+  await rm(join(terminal, 'auth.json'));
+  state.working = true;
+  rotate.mockClear();
+  vi.mocked(stopExactSessionpageSession).mockClear();
+  await expect(switchSubscription('codex', 'native', {}, { stopBusySessions: true })).rejects.toThrow(/terminal/i);
+  expect(rotate).not.toHaveBeenCalled();
+  expect(stopExactSessionpageSession).not.toHaveBeenCalled();
+  await expect(selectHarnessConnection('codex', 'native')).rejects.toThrow(/terminal/i);
+  expect(await sessionAuth()).toEqual(before);
+  expect((await listHarnessConnections('codex')).find(row => row.current)?.id).toBe(work.id);
+});
+
+it.skipIf(process.platform === 'darwin').each(terminalCases)('revalidates $provider before switching to a missing terminal login', async ({ provider, key, directory, file }) => {
+  const root = join(state.home, 'terminal', directory);
+  vi.stubEnv(key, root);
+  const path = join(root, file);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify(provider === 'claude'
+    ? { claudeAiOauth: { accessToken: 'fake' } } : { token: { refresh_token: 'fake' } }));
+  await setNativeSignInSource(provider, 'terminal');
+  await assertHarnessConnectionSelectable(provider, 'native');
+  await rm(path);
+  await expect(assertHarnessConnectionSelectable(provider, 'native')).rejects.toThrow(/terminal/i);
+  await expect(selectHarnessConnection(provider, 'native')).rejects.toThrow(/terminal/i);
 });

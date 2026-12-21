@@ -16,6 +16,9 @@ import { composeAgentSpawnEnv, type AgentRunContext } from '@gugu/session-core/a
 import type { AgentConfigRuntimeContract } from '@gugu/session-core/workspace-server';
 import type { ContractClient } from '@gugu/session-wire/api';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
+import { customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { sessions } from '@main/db/schema';
+import { releaseCustomModelForwarders } from '@main/core/agents/custom-model-forwarder';
 
 const state = vi.hoisted(() => ({
   fixture: null as RegistryFixture | null,
@@ -303,4 +306,33 @@ it.skipIf(process.platform === 'darwin')('routes a native CLI through the select
   expect(state.switches).toEqual([]);
   expect(await host.setSignInSource({ providerId, source: 'gugu' })).toMatchObject({ success: true });
   expect(readFileSync(file, 'utf8')).toBe(credentials);
+});
+
+it('launches a custom Codex session after terminal logout and still refuses an unconfigured subscription', async () => {
+  const providerId = 'codex';
+  const personal = join(state.userHome, '.codex');
+  vi.stubEnv('CODEX_HOME', personal);
+  await mkdir(personal, { recursive: true });
+  const file = join(personal, 'auth.json');
+  await writeFile(file, JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'fixture-personal' }));
+  expect(await host.setSignInSource({ providerId, source: 'terminal' })).toMatchObject({ success: true });
+  const saved = await host.saveCustomModel({ name: 'Independent', apiKey: 'fixture-custom', preset: null,
+    endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.invalid/v1' }], models: [{ id: 'm1' }] });
+  if (!saved.success) throw new Error('save failed');
+  const model = customModelOptionId({ connectionId: saved.data.id, modelId: 'm1' });
+  state.fixture!.sqlite.exec("INSERT INTO projects (id, name, path) VALUES ('project','Project','/repo')");
+  state.fixture!.db.insert(sessions).values({ id: 'custom', projectId: 'project', provider: providerId,
+    runtime: 'acp', config: { version: '1', type: 'acp', model } }).run();
+  await rm(file);
+  try {
+    const ctx = await resolveLocalAgentRunContext(providerId, { role: 'acp', sessionId: 'custom' });
+    expect(ctx.connectionId).toBe(saved.data.id);
+    expect(ctx.customModel).toMatchObject({ model: 'm1', endpoint: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/) });
+    const key = composeAgentSpawnEnv(ctx).OPENAI_API_KEY;
+    expect(key).toBeTruthy();
+    expect(key).not.toBe('fixture-personal');
+    await expect(resolveLocalAgentRunContext(providerId, { role: 'acp', sessionId: 'subscription' })).rejects.toThrow(/terminal/i);
+  } finally {
+    releaseCustomModelForwarders();
+  }
 });
