@@ -17,6 +17,8 @@ export type ConversationViewport = { chatId?: string | null; passive?: boolean; 
 type Listener = (rows: MessageItem[]) => void
 /** A seat of the account's roster: its join point and read where the server sends them (list_rosters' sixth and seventh). */
 type HeldSeat = { user_id: string; joined_seq: number; last_read_seq: number }
+// A → B → C → A needs A and B receiving while C is on screen. Never join a channel speculatively.
+const PREVIOUS_ROOM_LIMIT = 2
 const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeqs: Object.freeze({}) })
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
@@ -213,17 +215,25 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     }
   }
 
-  // @@@previous-line - only the previous room's existing channel survives. Its viewport, read positions
-  // and roster seed follow the ordinary close path even while events keep the message store current.
-  private previous: { id: string; stop: () => void } | null = null
+  // @@@previous-line - keep only the existing message channels of recently visited rooms. Viewports and
+  // roster seeds follow the ordinary close path. Returning removes the entry before a new opening starts.
+  private readonly previous = new Map<string, () => void>()
   releaseIfUnlisted(): void {
-    if (this.previous && !this.keepCurrent(this.previous.id)) this.releasePrevious()
+    for (const id of this.previous.keys()) if (!this.keepCurrent(id)) this.releasePrevious(id)
   }
-  releasePrevious(chatId = this.previous?.id): void {
-    if (!this.previous || chatId !== this.previous.id) return
-    const { stop } = this.previous
-    this.previous = null
-    stop()
+  releasePrevious(chatId?: string): void {
+    if (chatId === undefined) {
+      for (const id of this.previous.keys()) this.releasePrevious(id)
+      return
+    }
+    const stop = this.previous.get(chatId)
+    this.previous.delete(chatId)
+    stop?.()
+  }
+
+  private keepLine(chatId: string, stop: () => void): void {
+    this.previous.set(chatId, stop)
+    if (this.previous.size > PREVIOUS_ROOM_LIMIT) this.releasePrevious(this.previous.keys().next().value!)
   }
 
   private close(chatId: string, settled: boolean): void {
@@ -232,8 +242,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // this opening's line wrote it, otherwise the one it was kept with (@@@seed-seat: a version moves only with the seats).
     const roster = (history?.written ? this.rosterOf(chatId) : this.seedRosters.get(chatId)) ?? null
     if (settled && history?.stopReading && this.keepCurrent(chatId)) {
-      this.releasePrevious()
-      this.previous = { id: chatId, stop: history.stopReading }
+      this.keepLine(chatId, history.stopReading)
     } else history?.stopReading?.()
     history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
     const rows = this.get(chatId)

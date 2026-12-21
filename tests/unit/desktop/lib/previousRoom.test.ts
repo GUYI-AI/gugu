@@ -3,7 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { ChatWindowCache } from '@/store/chatWindowCache'
 
 function setup() {
-  const listed = new Set(['group', 'topic'])
+  const listed = new Set(['group', 'topic', 'another'])
   const cache = new ChatWindowCache('me', undefined, undefined, undefined, id => listed.has(id))
   const stops: string[] = []
   const enter = (id: string, passive = false, settled = true) => {
@@ -35,18 +35,30 @@ it('continues receiving the last room with no reader and starts a fresh opening 
   expect(stops).toEqual(['topic', 'topic'])
 })
 
-it('retains only the last listed room and releases it on access loss, removal or cleanup', () => {
+it('keeps two rooms receiving during a three-room switch and evicts the least recently visited', () => {
+  const { enter, stops, cache } = setup()
+  enter('topic').leave()
+  enter('group').leave()
+  expect(stops).toEqual([])
+  enter('topic').leave()
+  expect(stops).toEqual(['topic'])
+  enter('another').leave()
+  expect(stops).toEqual(['topic', 'group'])
+  cache.releasePrevious()
+  cache.releasePrevious()
+  expect(stops).toEqual(['topic', 'group', 'topic', 'another'])
+})
+
+it('releases each room independently when its group leaves or its cache is deleted', () => {
   const { cache, enter, stops, listed } = setup()
   enter('topic').leave()
   enter('group').leave()
-  expect(stops).toEqual(['topic'])
   listed.delete('group')
   cache.releaseIfUnlisted()
-  expect(stops).toEqual(['topic', 'group'])
-  enter('topic').leave()
+  expect(stops).toEqual(['group'])
   cache.delete('topic')
   cache.releasePrevious()
-  expect(stops).toEqual(['topic', 'group', 'topic'])
+  expect(stops).toEqual(['group', 'topic'])
 })
 
 it('does not retain an unlisted room, preview or unfinished open', () => {
