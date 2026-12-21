@@ -1593,7 +1593,8 @@ describe('MainLayout: opening a topic on the desktop', () => {
     chatStoreMock.setActiveChatId.mockClear()
     sessionPageViewRequests.openChat.mockClear()
     const filters = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
-    ;(window as unknown as Record<string, unknown>)[filters] = ['group']
+    // The notification replaces this global with ['unread']. Restore it with the other stubs after the case.
+    vi.stubGlobal(filters, ['group'])
     await act(async () => { notificationClicks.listener!({ chatId: null, unread: true }) })
     expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['unread'])
     expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
