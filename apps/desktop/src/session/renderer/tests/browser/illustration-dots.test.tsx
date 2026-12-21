@@ -12,6 +12,8 @@ const NAMES = ['no-messages', 'new-task', 'no-tasks', 'expert-empty', 'no-agents
 let host: HTMLElement;
 let root: Root | undefined;
 let frames = 0;
+/** Frames asked for that have not run (nor been cancelled) yet. */
+const pending = new Set<number>();
 
 beforeEach(async () => {
   await page.viewport(400, 600);
@@ -19,8 +21,16 @@ beforeEach(async () => {
   host = document.createElement('div');
   document.body.append(host);
   frames = 0;
+  pending.clear();
   const request = window.requestAnimationFrame.bind(window);
-  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => { frames += 1; return request(run); });
+  const cancel = window.cancelAnimationFrame.bind(window);
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+    frames += 1;
+    const id = request((time) => { pending.delete(id); run(time); });
+    pending.add(id);
+    return id;
+  });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { pending.delete(id); cancel(id); });
 });
 
 afterEach(() => {
@@ -35,11 +45,8 @@ const canvas = () => host.querySelector('canvas')!;
 const pixels = () => canvas().toDataURL();
 const drawn = () => canvas().getContext('2d')!.getImageData(0, 0, canvas().width, canvas().height).data.some(value => value > 0);
 const rest = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-/** No frame was asked for in the last 80 ms. */
-async function settled() {
-  let before = -1;
-  while (before !== frames) { before = frames; await rest(80); }
-}
+/** The drawing asks for no next frame: it only stops asking once it has settled, however slow the machine. */
+const settled = () => until('the drawing to settle', () => pending.size === 0);
 
 async function open(name: (typeof NAMES)[number], onAction = () => {}) {
   root = createRoot(host);
