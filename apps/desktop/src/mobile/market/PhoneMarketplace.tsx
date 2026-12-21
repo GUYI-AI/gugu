@@ -21,9 +21,10 @@ import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
 import { usePanelScroll } from '@/hooks/usePanelScroll'
+import { lastSkillComputer, PhoneSkillInstalled, PhoneSkillMarket } from './PhoneSkillMarket'
 import './phone-market.css'
 
-const AREAS = ['agents', 'apps', 'connectors'] as const
+const AREAS = ['agents', 'apps', 'connectors', 'skills'] as const
 type Area = typeof AREAS[number]
 
 interface Props {
@@ -56,6 +57,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
           appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
           onHandledAppDetail={onHandledAppDetail} onCloseRequestedDetail={requestedApp ? () => setRequestedApp(undefined) : undefined} />}
         {area === 'connectors' && <PhoneMarketConnections mode="market" devices={desktopDevices} installedDeviceId={null} />}
+        {area === 'skills' && <PhoneSkillMarket devices={desktopDevices} />}
       </MarketAreas>
     </div>
     {installedOpen && <InstalledMarket initialArea={area} devices={desktopDevices} thisPhone={thisPhone}
@@ -88,9 +90,9 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
 }) {
   const { t } = useTranslation('main')
   const [area, setArea] = useState(initialArea)
-  const [deviceId, setDeviceId] = useState('')
+  const [deviceId, setDeviceId] = useState(initialArea === 'skills' ? lastSkillComputer.deviceId : '')
   const [detail, setDetail] = useState<SettingsDetailState>(null)
-  const selected = devices.find(device => device.device_id === deviceId)
+  const selected = devices.find(device => device.device_id === deviceId) ?? (area === 'skills' ? devices[0] : undefined)
   const scope = selected?.device_id ?? (area === 'connectors' && deviceId !== 'this-phone' ? 'account' : 'this-phone')
   const selectedId = scope === 'account' ? null : selected?.device_id ?? thisPhone?.device_id ?? null
   const attachScroll = usePanelScroll(JSON.stringify([scope, area, detail?.key]))
@@ -103,7 +105,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
         {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">
           {t('phoneMarket.device')}
           <MachinePicker selectedId={scope} onSelect={setDeviceId} offlineSelectable twoLineRows
-            machines={[{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' }, ...devices.map(machineChoiceFromDevice)]}
+            machines={[...(area === 'skills' ? [] : [{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' as const }]), ...devices.map(machineChoiceFromDevice)]}
             account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
         </div>}
         <SettingsDetailNavigation.Provider value={setDetail}>
@@ -114,6 +116,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
             {area === 'apps' && (selected
               ? <PhoneMarketRemoteApps key={selected.device_id} device={selected} devices={devices} />
               : <MobileAppsSection mode="installed" devices={devices} />)}
+            {area === 'skills' && selected && <PhoneSkillInstalled key={selected.device_id} device={selected} devices={devices} />}
             {area === 'connectors' && <PhoneMarketConnections key={selectedId} mode="installed" devices={devices}
               installedDeviceId={selectedId} />}
           </MarketAreas>

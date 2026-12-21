@@ -6,11 +6,15 @@ import type { LibrarySkill, ProjectSkill } from '@shared/skill-library';
 import { listPlugins } from '../agents/plugin-registry';
 import { harnessSkillDirs, readHarnessSkills } from '../agents/skill-dirs';
 import type { SkillFolder } from '../agents/skill-folders';
-import { importGroupOf, importedSkillsRoot, planLibrarySkills, sharedByDefault } from './plan';
+import { fetchMarketFiles, MarketInstallError, marketFolderName, marketSkillName, publishMarketSkill, removeMarketSkill } from './market-install';
+import { importGroupOf, importedSkillsRoot, marketSkillsRoot, planLibrarySkills, sharedByDefault } from './plan';
 
 type Imported = { dir: string; from: string; path: string };
+type FromMarket = { dir: string; id: string; repo: string; commit: string };
 /** `enabled`: the main list's switches, per skill. `shareAll`: each Imported source's switch (every agent, or only its own). */
-const libraryKV = new KV<{ enabled: Record<string, boolean>; folders: string[]; imported: Imported[]; shareAll: Record<string, boolean> }>('skill-library');
+const libraryKV = new KV<{
+  enabled: Record<string, boolean>; folders: string[]; imported: Imported[]; market: FromMarket[]; shareAll: Record<string, boolean>;
+}>('skill-library');
 const SKILL_FILE_LIMIT = 1024 * 1024;
 
 const real = (path: string) => fs.realpath(path).catch(() => path);
@@ -67,6 +71,12 @@ class SkillLibraryService {
       const record = imported.find((row) => row.dir === folder.dir);
       await put(folder, { kind: 'imported', from: record?.from ?? 'unknown', path: record?.path ?? folder.dir });
     }
+    const market = (await libraryKV.get('market')) ?? [];
+    for (const folder of readHarnessSkills(marketSkillsRoot(), [], this.onProblem)) {
+      const record = market.find((row) => row.dir === folder.dir);
+      if (record) await put(folder, { kind: 'market', id: record.id, repo: record.repo, commit: record.commit });
+      else this.onProblem(`market skill without its record: ${folder.dir}`);
+    }
     // The source is known once every reader of a folder is in (a shared home folder is found once per harness).
     return [...rows.values()].map((row) => {
       const group = importGroupOf(row.source);
@@ -116,6 +126,9 @@ class SkillLibraryService {
     if (skill.source.kind === 'folder') {
       const path = skill.source.path;
       await libraryKV.setOrThrow('folders', ((await libraryKV.get('folders')) ?? []).filter((one) => one !== path));
+    } else if (skill.source.kind === 'market') {
+      await removeMarketSkill(marketSkillsRoot(), skill.dir, skill.id);
+      await libraryKV.setOrThrow('market', ((await libraryKV.get('market')) ?? []).filter((row) => row.dir !== skill.dir));
     } else {
       const root = importedSkillsRoot();
       if (!skill.dir.startsWith(root + '/') && !skill.dir.startsWith(root + '\\')) throw new Error(`Refusing to delete outside ${root}: ${skill.dir}`);
@@ -126,6 +139,29 @@ class SkillLibraryService {
       }
       await libraryKV.setOrThrow('imported', ((await libraryKV.get('imported')) ?? []).filter((row) => row.dir !== skill.dir));
     }
+  }
+
+  /**
+   * Install skills.sh skill `id` at `commit` (the version the person looked at) from the skill market: this computer
+   * fetches the files itself and publishes them under the market root. The same skill again (another commit) is an
+   * update; another market skill of the same name is replaced only with `replace`; a same-named skill from anywhere
+   * else is never touched (`name_taken`).
+   */
+  async installFromMarket(id: string, commit: string, replace = false): Promise<LibrarySkill> {
+    const got = await fetchMarketFiles(id, commit);
+    const name = marketSkillName(got.files);
+    const same = (await this.list()).filter((skill) => skill.name === name);
+    const foreign = same.find((skill) => skill.source.kind !== 'market');
+    if (foreign) throw new MarketInstallError('name_taken', `${name} (${foreign.source.kind})`);
+    if (!replace && same.some((skill) => skill.source.kind === 'market' && skill.source.id !== id)) throw new MarketInstallError('name_taken', `${name} (market)`);
+    for (const old of same) await this.remove(old.id);
+    const target = join(marketSkillsRoot(), marketFolderName(name));
+    await publishMarketSkill(target, got.files);
+    const repo = id.split('/').slice(0, 2).join('/');
+    await libraryKV.setOrThrow('market', [...((await libraryKV.get('market')) ?? []).filter((row) => row.dir !== target), { dir: target, id, repo, commit }]);
+    const installed = (await this.list()).find((skill) => skill.dir === target);
+    if (!installed) throw new Error(`Installed skill is not in the library: ${target}`);
+    return installed;
   }
 
   /** Data import records where a copy came from, so the row can say it. */
