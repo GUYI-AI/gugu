@@ -25,6 +25,7 @@ const thread = { ...page, threadRootId: 'thread', toSeq: 120 }
 
 it('extends only the last main range when it holds the whole page at a known view', async () => {
   const ask = async (ranges: ImMessageRange[], n: number, viewV: number | null = 0) => {
+    mock.rpc.mockClear()
     mock.coverage.mockResolvedValue({ ranges, viewV })
     mock.window.mockReturnValue(Array.from({ length: n }, (_, i) => ({ seq: 79 - i })))
     mock.rpc.mockResolvedValue({ data: { ...sample, latest: null, changed: [], people: [], latest_seq: 79, view_v: 0 } })
@@ -38,7 +39,11 @@ it('extends only the last main range when it holds the whole page at a known vie
   ])
   expect((await ask([{ ...page, fromSeq: 1 }], 2)).p_ranges[0].extend_tail).toBe(true)
   expect((await ask([page], 29)).p_ranges[0]).not.toHaveProperty('extend_tail')
-  expect((await ask([page], 30, null)).p_ranges[0]).not.toHaveProperty('extend_tail')
+  const fresh = await ask([page], 30, null)
+  expect(mock.rpc).toHaveBeenCalledTimes(2)
+  expect(mock.rpc.mock.calls[0][1].p_ranges).toEqual([{ from_seq: 50, to_seq: 79, ev: 80 }])
+  expect(fresh.p_ranges).toEqual([])
+  expect(fresh.p_tail_seq).toBe(0)
   expect((await ask([thread], 30)).p_tail_seq).toBe(0)
   expect((await ask([], 0)).p_ranges).toEqual([])
 })
