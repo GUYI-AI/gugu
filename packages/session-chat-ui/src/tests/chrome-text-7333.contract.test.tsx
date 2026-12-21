@@ -108,9 +108,12 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, outcome(detail), open(), (host): Record<string, number> => {
       const band = host.querySelector<HTMLElement>('[data-slot="turn-outcome-detail"]')
       if (!band) return { band: 0 }
+      const action = host.querySelector<HTMLElement>('[data-slot="turn-outcome-action"]')!
       const style = getComputedStyle(band)
       return {
         band: 1,
+        actionHeight: Math.round(action.getBoundingClientRect().height),
+        actionGap: Math.round(action.getBoundingClientRect().top - band.getBoundingClientRect().bottom),
         size: px(style.fontSize),
         leading: Math.round(px(style.lineHeight)),
         mono: /JetBrains Mono/.test(style.fontFamily) ? 1 : 0,
@@ -125,7 +128,11 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     expect({ size: read.size, leading: read.leading, mono: read.mono }).toEqual({ ...CODE, mono: 1 })
     expect(read.height, 'the band is not lines × 20 + its padding').toBe(lines * CODE.leading + 2 * DETAIL_PAD_Y)
     expect(reading.dom, `measure()=${reading.computed} but the DOM is ${reading.dom}`).toBe(reading.computed)
-    expect(reading.computed).toBe(4 + lines * CODE.leading + 2 * DETAIL_PAD_Y)
+    // The long preview takes the full width. Its restore action stays below when expanded.
+    expect(read.actionHeight).toBe(28)
+    if (lines === 6) expect(read.actionGap).toBe(4)
+    else expect(read.actionGap).toBeLessThan(0)
+    expect(reading.computed).toBe(4 + lines * CODE.leading + 2 * DETAIL_PAD_Y + (lines === 6 ? 4 + 28 : 0))
     expect(read.chars, 'the verbatim detail lost characters').toBe(detail.length)
     expect(read.scrolls, lines === 6 ? 'nine lines did not scroll inside six' : 'a short detail scrolls').toBe(lines === 6 ? 1 : 0)
     expect(read.selectable).toBe(1)

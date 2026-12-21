@@ -140,15 +140,15 @@ describe('the transcript\'s small text in the master\'s tiers (#7333 母版补�
     expect(reading.inspected.after, 'the action does not follow the label').toBeGreaterThanOrEqual(0)
   })
 
-  it.each([296, 960])('keeps the last line of a multiline start failure inside its row at %ipx', async width => {
-    const text = 'Start failed while waiting for the engine to initialize. ACP connection closed\nsignal=SIGTERM'
+  it.each([[296, '\n'], [960, '\n'], [960, '\r\n']] as const)('keeps the last line of a multiline start failure inside its row at %ipx (%j)', async (width, newline) => {
+    const text = 'Start failed while waiting for the engine to initialize. ACP connection closed' + newline + 'signal=SIGTERM'
     const reading = await renderAndMeasureUnit(sessionConditionUnitDef, {
       kind: 'session-condition', id: 'start-error', code: 'start-failed', label: text, detail: text,
       hasVisibleHistory: true, actions: [{ label: 'Retry' }],
     }, makeContractCtx({ width }), host => {
       const row = host.querySelector<HTMLElement>('[data-slot="session-condition"]')!
       const label = host.querySelector<HTMLElement>('[data-slot="session-condition-label"]')!
-      expect(label.textContent).toMatch(/closed\nsignal=SIGTERM$/)
+      expect(label.textContent?.endsWith('closed' + newline + 'signal=SIGTERM')).toBe(true)
       expect(row.querySelectorAll('button')).toHaveLength(1)
       return { overflow: label.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom }
     })

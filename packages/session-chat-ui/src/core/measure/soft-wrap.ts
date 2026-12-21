@@ -9,7 +9,7 @@
  * offsets the breaks landed on; `applySoftWraps` turns those offsets into real
  * newlines for the renderer.
  *
- * Two consumers today — the execute command body and the tool-call payload
+ * Consumers include readable labels, the execute command body and the tool-call payload
  * panel — and they must agree, because a break point measured by one formula
  * and painted under another is exactly the class of 8px height drift documented
  * in execute.css.
@@ -89,7 +89,7 @@ export function measureSoftWrap(text: string, width: number, font: string): Soft
   const softWrapOffsets = wrapCandidates.filter(
     (offset, index, offsets) =>
       offset > 0 && offset < text.length && offset !== offsets[index - 1]
-      && text[offset - 1] !== '\n' && text[offset] !== '\n',
+      && !/[\r\n]/.test(text[offset - 1]) && !/[\r\n]/.test(text[offset]),
   );
   return { visualLineCount: Math.max(1, visualLineCount), softWrapOffsets };
 }
