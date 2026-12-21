@@ -49,11 +49,16 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const signedOut = status?.kind === 'unauthenticated';
   const expired = signedOut && status.reason === 'expired';
   const choosable = multiple || native || provider === 'antigravity';
+  // Antigravity's built-in row has kind 'account'. Older hosts omit the source flag.
+  const terminal = connection.id === 'native' ? connection.terminal ?? (native ? true : undefined) : undefined;
+  const current = choosable && !!connection.current && !signedOut && !paysOutsidePlan;
+  const accountInTitle = connection.name || (provider === 'antigravity' || (native && !plan?.plan) ? signedIn?.account : undefined);
   const description = refreshFailure(reading)
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
     // An unnamed row is titled by its plan (defaultName): the line then says only the product, not the plan twice.
-    : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
-      current={choosable && !!connection.current && !signedOut && !paysOutsidePlan} signedOut={signedOut} expired={expired} />;
+    : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} terminal={terminal}
+      account={current && signedIn?.account !== accountInTitle ? signedIn?.account : undefined}
+      current={current} signedOut={signedOut} expired={expired} />;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
     account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && !paysOutsidePlan}>
     {(quota, brand) => <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`} data-coding-provider={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} leading={<AccountMark agent={agent.id} />}
@@ -82,12 +87,13 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
 }
 
 /** The row's one line: the product (or its plan), where it came from, and whether it is in use or signed out. */
-function ConnectionLine({ id, product, plan, native, current, signedOut, expired }: {
-  id: string; product: string; plan: string | undefined; native: boolean; current: boolean; signedOut: boolean; expired: boolean;
+function ConnectionLine({ id, product, plan, terminal, account, current, signedOut, expired }: {
+  id: string; product: string; plan: string | undefined; terminal: boolean | undefined; account?: string; current: boolean; signedOut: boolean; expired: boolean;
 }) {
   const { translate } = useSessionMessages();
   const name = !plan ? product : plan.toLowerCase().includes(product.toLowerCase()) ? plan : `${product} · ${plan}`;
-  return <>{name}{native && ` · ${translate('subscriptions.connections.fromTerminal')}`}
+  return <>{name}{terminal !== undefined && ` · ${translate(terminal ? 'subscriptions.connections.fromTerminal' : 'subscriptions.connections.fromGugu')}`}
+    {account && <> · <span className="break-all">{account}</span></>}
     {current && <> · <span data-testid={`model-current-${id}`}>{translate('subscriptions.connections.current')}</span></>}
     {signedOut && <> · <span className={expired ? 'gg-model-expired' : undefined}>{translate(`subscriptions.connections.${expired ? 'expired' : 'signedOut'}`)}</span></>}</>;
 }

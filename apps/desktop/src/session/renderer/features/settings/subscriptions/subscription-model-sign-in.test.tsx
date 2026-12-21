@@ -53,7 +53,21 @@ function render(kind: 'native' | 'account') {
 }
 
 it('leaves an authenticated saved account in its normal state', () => {
-  expect(render('account').html).not.toContain('subscriptions.connections.signInAgain');
+  const { html } = render('account');
+  expect(html).not.toContain('subscriptions.connections.signInAgain');
+  expect(html).not.toContain('subscriptions.connections.from');
+});
+
+it.each(['codex', 'claude', 'antigravity'])('shows the current %s account and its actual sign-in source', id => {
+  for (const terminal of [false, true]) {
+    const html = renderToStaticMarkup(<SubscriptionModelRows agent={{ ...agent, id }} machine={null} busy={false}
+      connections={[{ id: 'native', kind: id === 'antigravity' ? 'account' : 'native', name: 'My account', current: true, terminal }]}
+      onSignIn={vi.fn()} onRemove={vi.fn()} removable={() => false} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
+    expect(html).toContain('subscriptions.connections.current');
+    expect(html).toContain('fixture-account');
+    expect(html.includes('subscriptions.connections.fromTerminal')).toBe(terminal);
+    expect(html.includes('subscriptions.connections.fromGugu')).toBe(!terminal);
+  }
 });
 it('lets the current saved account re-login when the runtime reports expiry despite the local auth file', () => {
   fixture.expired = true;
