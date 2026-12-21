@@ -118,33 +118,15 @@ class HeadlessApp extends EventEmitter {
 export const app = new HeadlessApp()
 
 let cachedKey: Buffer | null = null
-let warnedAboutKeyFile = false
 
 /**
- * @@@host-secret-key - The desktop's account process gets its key from the desktop window, which keeps it sealed by the
- * system keychain: it lives only in this process's memory, so nothing on disk opens the account's credentials. Set
- * before anything encrypts; the key file below is the server's own way and is then never read or written.
+ * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its credentials are encrypted
+ * with in its own directory (`task-host-secret.key`, 0600), as the human sign-in and the agents' tokens beside it are
+ * kept: no system keychain is asked, so an account runs on any computer, a Linux one without a keyring included.
  */
-export function useHostSecretKey(key: Buffer): void {
-  if (key.length !== 32) throw new Error('The host secret key must be 32 bytes')
-  if (cachedKey !== null) throw new Error('A secret key is already in use')
-  cachedKey = key
-}
-
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey
   const keyPath = path.join(userDataDir(), 'task-host-secret.key')
-  if (!warnedAboutKeyFile) {
-    warnedAboutKeyFile = true
-    process.stderr.write(
-      [
-
-      '[无头任务宿主] 注意:凭据没有进系统钥匙串,而是用本地密钥文件加密的(AES-256-GCM)。\n' +
-        `密钥文件:${keyPath}\n` +
-        '拿到这个文件的人就能解开所有已保存的凭据,请按凭据本身的等级保护它。'
-      ].join(' ') + '\n'
-    )
-  }
   if (fs.existsSync(keyPath)) {
     cachedKey = fs.readFileSync(keyPath)
   } else {

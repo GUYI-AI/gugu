@@ -202,7 +202,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       </Button>
     </div>
     {showEmpty ? <div className="grid min-h-0 flex-1 place-items-center px-4 pb-4" data-testid="notification-list">
-      <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? 'w-[104px]' : 'w-[88px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
+      <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? undefined : 'w-[116px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
     </div> : <div ref={setScroller} data-testid="notification-list" data-notification-scroll="" data-phone-nav-clearance="" data-growing-list="" role="listbox" aria-label={title} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
       {/* The rows carry their own 8 px; what the list says about itself starts in the same column as the title and rows. */}
       <div className="px-2">
