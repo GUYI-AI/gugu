@@ -256,10 +256,13 @@ export function sentMessageReceipt(item: McpToolCall): { id: string; chatId?: st
       // (floodNotice). Those are not part of the receipt.
       const sent = /^(?:sent|replied) \(id=(?:msg:)?([a-f0-9-]{36})(?:, link=([^\s)]+))?\)/.exec(raw);
       if (sent) return linked(sent[1]!, sent[2]);
-      try { return parse(JSON.parse(raw)); } catch { return null; }
+      // Codex may retain the entire MCP block list as one framed string on replay.
+      const payload = raw.replace(/^Wall time: [0-9.]+ seconds\r?\nOutput:\r?\n/, '');
+      try { return parse(JSON.parse(payload)); } catch { return null; }
     }
+    if (Array.isArray(raw)) return parse({ content: raw });
     const value = asRecord(raw);
-    if (!value || value.isError === true) return null;
+    if (!value || value.isError === true || value.ok === false || value.status === 'error' || value.status === 'failed') return null;
     if (typeof value.message_id === 'string') return linked(value.message_id, value.source_link);
     if (Array.isArray(value.content)) {
       for (const entry of value.content as readonly unknown[]) {

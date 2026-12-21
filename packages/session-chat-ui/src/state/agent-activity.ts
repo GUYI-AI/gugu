@@ -12,6 +12,7 @@ const snippet = (text: string) => text.slice(0, HELD_BODY_CHARS).replace(/[\uD80
 export type ActivityActor = { id: string; name: string; target: MessageSenderTarget };
 export type AgentActivityEvent = {
   id: string;
+  sharedInput?: true;
   direction: 'received' | 'sent' | 'sending';
   actors: readonly ActivityActor[];
   messages?: readonly { space: ActivityActor; text: string }[];
@@ -45,7 +46,10 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   // Host custody must not expose a proven Agent input before its native echo arrives.
   if (item.role !== 'user' || (item.sendStatus && item.sendStatus.state !== 'receiving')) return null;
   const segments = (item.guguDelivery ?? readDeliveryEnvelope(item.text))?.segments;
-  if (!segments?.length || segments.some(part => {
+  if (!segments?.length) return null;
+  const sharedInput = segments.every(({ facts }) => facts?.route === 'chat' && facts.fromId
+    && (facts.chatKind === 'group' || facts.chatKind === 'topic'));
+  if (!sharedInput && segments.some(part => {
     const facts = part.facts;
     if (!facts?.fromId) return true;
     // Legacy session-direct envelopes omit from_type. The existing identity directory/roster
@@ -66,7 +70,7 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
       : actors[i]!;
     return { space, text: snippet(body) };
   });
-  return { id: item.id, messages, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
+  return { id: item.id, messages, ...(sharedInput ? { sharedInput: true as const } : {}), direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
 }
 
 function sentGroup(addresses: SendAddresses, ctx: ActivityContext, messageId?: string) {
@@ -80,18 +84,28 @@ function sentGroup(addresses: SendAddresses, ctx: ActivityContext, messageId?: s
     'name', groupName, [id, (ctx.rowPresentation ?? ctx).chatName, (ctx.rowPresentation ?? ctx).translate]);
 }
 
-/**
- * Any human/unknown addressee keeps the output visible, except the viewer reached in a group: that answer lives in
- * the group, so here it is A2G activity like any other group send. `sentMessageId` lets its group name open that
- * exact message. A known, unaddressed group is A2A.
- */
+// Local narration reuses the trigger ID. It is not a second delivery, nor an owner notification.
+export function replyActivityFor(reply: ChatMessage, ctx: ActivityContext, input: AgentActivityEvent | undefined, keepVisible: boolean) {
+  if (input?.sharedInput && !keepVisible && !reply.sentAddresses && !reply.sentTo && !reply.ownerNotification
+    && !reply.id.includes(':sent:') && !reply.publicationFailed) return input;
+  const count = reply.sentAttachments?.length ? new Set(reply.sentAttachments.map(file => file.messageId)).size : 1;
+  return outgoingActivity(reply.id.replace(/:sent:[^:]+$/, ''), reply.sentAddresses, ctx, count,
+    /:sent:([^:]+)$/.exec(reply.id)?.[1], reply.text, input?.sharedInput) ?? undefined;
+}
+
+function sharedReply(group: ActivityActor, id: string, text: string, count: number, toViewer: boolean): AgentActivityEvent {
+  return { id, direction: 'sent', actors: [], group, messages: [{ space: group, text: snippet(text) }],
+    ...(toViewer ? { toViewer: true } : {}), count, live: false };
+}
+
 export function outgoingActivity(id: string, addresses: SendAddresses | undefined | null, ctx: ActivityContext, count = 1,
-  sentMessageId?: string, text = ''): AgentActivityEvent | null {
+  sentMessageId?: string, text = '', sharedInput = false): AgentActivityEvent | null {
   if (!addresses) return null;
   const group = sentGroup(addresses, ctx, sentMessageId);
-  const viewer = ctx.viewerId?.replace(/^user:/, '');
-  if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
-    return { id, direction: 'sent', actors: [], group, messages: [{ space: group, text: snippet(text) }], toViewer: true, count, live: false };
+  if (group && addresses.confirmed) {
+    const viewer = ctx.viewerId?.replace(/^user:/, '');
+    const toViewer = Boolean(viewer && addresses.recipients?.includes(`user:${viewer}`));
+    if (sharedInput || toViewer) return sharedReply(group, id, text, count, toViewer);
   }
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
   if (!recipients || !recipients.length && !group) return null;

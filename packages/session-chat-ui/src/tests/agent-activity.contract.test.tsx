@@ -23,7 +23,7 @@ async function mount(width: number, records = [turn('in', [delivery('incoming')]
   await page.viewport(Math.max(width, 390), 720);
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', agentConversation: true, userGutter: 0 },
     actor: id => id === peer ? { id, type: 'agent', name: 'd3' } : null,
-    selfIdentity: () => ({ userId: me, displayName: 'Owner', guguNumber: null }), chatName: () => 'gugu', chatKind: () => 'group' });
+    selfIdentity: () => ({ userId: me, displayName: 'Owner', guguNumber: null }), chatName: () => 'gugu', chatKind: id => id === 'topic' ? 'topic' : 'group' });
   const state = createChatState(context);
   state.transcript.history.seed(records);
   const host = document.body.appendChild(document.createElement('div'));
@@ -275,11 +275,59 @@ describe('approved A2A activity', () => {
     expect(card.bottom).toBeLessThanOrEqual(viewport.bottom + 1);
     expect(card.top).toBeGreaterThanOrEqual(viewport.top - 1);
   });
-  it('keeps human deliveries and the final panel reply visible between the A2A regions', async () => {
-    const t = await mount(800, [turn('t', [delivery('a'), ordinary('First panel text'), ordinary('Second panel text'), delivery('human', 'Human group message', 'human'), delivery('b')])]);
-    expect(t.host.querySelector('[data-user-card="First panel text"]')).toBeNull();
-    expect(t.host.querySelector('[data-agent-conversation-message="Second panel text"]')).not.toBeNull();
-    expect(t.host.querySelector('[data-user-card="human"]')?.textContent).toContain('Human group message');
+  it.each(['group', 'topic'])('folds consecutive human %s turns including steps and recaps, then stops at a DM', async kind => {
+    const exchange = (id: string, text: string, index: number): TranscriptTurn => {
+      const input = delivery(id, text, 'human');
+      input.text = input.text.replaceAll('group', kind);
+      const reply = { ...ordinary(`send-${id}:sent:receipt${index}`), text: 'Group answer ' + id, seq: 2,
+        sentAddresses: { target: { kind: 'chat' as const, conversationId: kind, whisper: false },
+          recipients: [`user:${me}`], confirmed: true, chatKind: kind as 'group' | 'topic', replyTo: null } };
+      return { ...turn(id, []), seq: index, items: [input,
+        { kind: 'execute-tool-call', id: id + '-step', seq: 1, toolCallId: id, title: 'Read', status: 'done', command: 'pwd' },
+        reply, { ...ordinary('note-' + id), text: 'Recap ' + id, seq: 3 }] as TranscriptTurn['items'] };
+    };
+    const dm = delivery('dm', 'Private question', 'human');
+    dm.text = dm.text.replace('chat_kind="group"', 'chat_kind="dm"');
+    const t = await mount(800, [exchange('one', 'Why ski?', 1), exchange('two', 'Anything else?', 2),
+      { ...turn('private', [dm, ordinary('Private answer')]), seq: 3 }]);
+    expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
+    expect(t.head()!.textContent).toBe('Received 2 · Sent 2 · 1 space');
+    expect(t.host.querySelector('[data-slot="turn-process"]')).toBeNull();
+    for (const text of ['Why ski?', 'Anything else?', 'Group answer', 'Recap']) expect(t.host.innerHTML).not.toContain(text);
+    expect(t.host.textContent).toContain('Private question');
+    expect(t.host.textContent).toContain('Private answer');
+    t.button().click();
+    await until('full group conversation restored', () => !!t.host.textContent?.includes('Recap two'));
+    expect(t.host.textContent).toContain('Why ski?');
+    expect(t.host.textContent).toContain('Group answer one');
+    expect(t.host.textContent).toContain('Anything else?');
+  });
+  it.each([true, false])('reads a framed Codex reply only with a real receipt (success=%s)', async success => {
+    const receipt = '6417511d-8f36-4cbc-8cbb-81ce9f97df73';
+    const text = success ? `replied (id=msg:${receipt})` : 'delivery timed out';
+    const call: ChatItem = { kind: 'mcp-tool-call', id: 'call', seq: 1, toolCallId: 'call', title: 'Send',
+      server: 'gugu', tool: 'message_send', status: 'done',
+      rawInput: JSON.stringify({ chat_id: 'group', reply_to_message_id: 'msg:question', text: 'On the slopes' }),
+      outputText: 'Wall time: 0.2262 seconds\nOutput:\n' + JSON.stringify([{ type: 'text', text }]) };
+    const t = await mount(800, [{ ...turn('shared', []), items: [delivery('question', 'Why ski?', 'human'),
+      call, ordinary('Closing note')] as TranscriptTurn['items'] }]);
+    expect(t.head()!.textContent).toBe(`Received 1 · Sent ${success ? 1 : 0} · 1 space`);
+    expect(t.host.textContent?.includes('Closing note')).toBe(!success);
+    if (success) {
+      t.head()!.querySelector<HTMLElement>('[data-activity-preview]')!.click();
+      t.head()!.querySelector<HTMLElement>('[data-activity-target]')!.click();
+      const messages = t.head()!.querySelectorAll<HTMLElement>('[data-activity-message]');
+      expect(messages).toHaveLength(2);
+      messages[1].click();
+      expect(t.open).toHaveBeenCalledWith({ kind: 'chat', chatId: 'group', messageId: receipt });
+    }
+  });
+  it('keeps direct human deliveries and panel replies outside activity', async () => {
+    const direct = delivery('human', 'Human DM', 'human');
+    direct.text = direct.text.replace('chat_kind="group"', 'chat_kind="dm"');
+    const t = await mount(800, [turn('t', [delivery('a'), direct, ordinary('Panel text'), delivery('b')])]);
+    expect(t.host.querySelector('[data-agent-conversation-message="Panel text"]')).not.toBeNull();
+    expect(t.host.querySelector('[data-user-card="human"]')?.textContent).toContain('Human DM');
     expect(t.host.querySelector('[data-user-card="a"]')).toBeNull();
     expect(t.host.querySelector('[data-user-card="b"]')).toBeNull();
   });
@@ -363,7 +411,7 @@ describe('approved A2A activity', () => {
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
   });
   it('keeps the run live while its last item is a group send, whoever the send names', async () => {
-    const send = (id: string, recipients: string[]): ChatMessage => ({ ...ordinary(`${id}:sent:receipt`), text: `${id} text`,
+    const send = (id: string, recipients: string[]): ChatMessage => ({ ...ordinary(`send-${id}:sent:receipt`), text: `${id} text`,
       sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
         recipients, confirmed: true, chatKind: 'group', replyTo: null } });
     const liveLine = (t: Awaited<ReturnType<typeof mount>>) => !!t.host.querySelector('[data-slot="turn-process"][data-live="true"], [data-conversation-process][data-live="true"]');

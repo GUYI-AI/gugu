@@ -5,7 +5,7 @@ import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
 import { planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
-import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
+import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, pendingActivity, replyActivityFor,
   type AgentActivityEvent, type AgentActivityGroup } from './agent-activity';
 /**
  * Flatten committed and active turns independently. ChatRoot reuses committed units across streaming updates
@@ -361,9 +361,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
       function projectActivity(block: ConversationSegment, output: ReturnType<typeof conversationOutput>, ops: EmitOp[]) {
         activityEvent = output.reply
-          ? outgoingActivity(output.reply.id.replace(/:sent:[^:]+$/, ''), output.reply.sentAddresses, ctx,
-            output.reply.sentAttachments?.length ? new Set(output.reply.sentAttachments.map(file => file.messageId)).size : 1,
-            /:sent:([^:]+)$/.exec(output.reply.id)?.[1], output.reply.text) ?? undefined
+          ? replyActivityFor(output.reply, ctx, inputActivity, mustStayVisible(block))
           : pendingActivity(block.items as TranscriptItem[], sendInputs!, ctx) ?? inputActivity;
         // A successful send closes its segment before the trailing silence.
         // Keep that empty tail with its proven A2A owner, not a new process.
@@ -409,7 +407,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           if (!outputs) return;
           const start = out.length;
           processItem(outputs, undefined, owner);
-          if (activityEvent?.toViewer) for (const unit of out.slice(start)) unit.activityPinned = true;
+          if (activityEvent?.toViewer && !inputActivity?.sharedInput) for (const unit of out.slice(start)) unit.activityPinned = true;
         };
         const emitArtifacts = () => {
           if (activityEvent && !ctx.active) for (const item of block.items) artifactItems.add(item.id);
