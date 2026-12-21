@@ -8,6 +8,7 @@ import { AppWindow, Copy, Download, FolderOpen } from '@/lib/icons'
 import { desktopFileOptions } from '@/lib/fileAccess'
 import { messageForUser } from '@/lib/userFacingError'
 import { useToast } from '../toastContext'
+import type { MessageActionItem } from './messageActionItems'
 import { Unknown } from '../ui/Unknown'
 import { MenuItem, MenuSeparator, MenuSubmenu } from '../ui/Menu'
 
@@ -26,36 +27,35 @@ function fileIcon(pick: FilePick) {
   return <Icon size={15} />
 }
 
-/** The file host supplies Download or Reveal. Keep the ordinary Download for every other surface. */
-export function otherFileActions<T extends { key: string }>(source: AttachmentSource | undefined, items: T[]): T[] {
-  return source && globalThis.window?.electronAPI && attachmentFileRef(source) ? items.filter(item => item.key !== 'download') : items
+type MenuOptions = {
+  close?: () => void
+  items?: MessageActionItem[]
+  children?: (items: MessageActionItem[]) => ReactNode
 }
-
-type MenuOptions = { close?: () => void; children?: ReactNode }
 
 /** Lives inside an open menu. The preview and the message use the same actions, including file links. */
 export function DesktopFileMenu({ source, ...props }: MenuOptions & { source?: AttachmentSource }) {
   const ref = source && attachmentFileRef(source)
-  if (!source || !ref || !globalThis.window?.electronAPI) return props.children ?? null
+  if (!source || !ref || !globalThis.window?.electronAPI) return props.children?.(props.items ?? []) ?? null
   const as = source.kind === 'message' ? source.as : undefined
   return <FileRows key={JSON.stringify([fileRefKey(ref), as])} source={source} {...props} />
 }
 
-function FileRows({ source, close, children }: MenuOptions & { source: AttachmentSource }) {
+function FileRows({ source, close, items = [], children }: MenuOptions & { source: AttachmentSource }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const reading = useReplica(fileMenu, [source])
   const request = desktopFileOptions(source)
-  if (!request) return children ?? null
+  if (!request) return children?.(items) ?? null
   // Publish the menu in one pass. Inserting file rows above a live Reply can change the target under the pointer.
   if (reading.state === 'unknown') return <>
     <MenuItem disabled><Unknown className="w-32" /></MenuItem>
     <MenuItem disabled><Unknown /></MenuItem>
   </>
-  if (reading.state === 'error' || reading.error || !reading.value.length) return <>
-    <MenuItem disabled>{t('linkPill.fileUnavailable')}</MenuItem>
-    {children}
-  </>
+  const unavailable = <MenuItem disabled>{t('linkPill.fileUnavailable')}</MenuItem>
+  if (reading.state === 'error' || reading.error || !reading.value.length) return children?.(items) ?? unavailable
+  // Only an actual Download or Reveal replaces the surface's download.
+  const primary = reading.value.some(row => 'pick' in row && (row.pick.action === 'download' || row.pick.action === 'reveal'))
   const run = (pick: FilePick) => {
     close?.()
     void request(pick).catch((error: unknown) => toast(messageForUser(error), 'error'))
@@ -69,6 +69,6 @@ function FileRows({ source, close, children }: MenuOptions & { source: Attachmen
           icon={fileIcon(row.pick)}
           onClick={() => run(row.pick)}>{row.label}</MenuItem>)}
     {children && <MenuSeparator />}
-    {children}
+    {children?.(primary ? items.filter(item => item.key !== 'download') : items)}
   </>
 }

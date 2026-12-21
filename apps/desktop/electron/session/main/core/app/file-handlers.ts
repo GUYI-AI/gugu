@@ -96,7 +96,8 @@ function dedupe(list: FileHandler[]): FileHandler[] {
 
 const FINDER_RUNNING = `
 ObjC.import('AppKit')
-if (!$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder').count) throw Error('Finder unavailable')
+const running = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder')
+if (!(Number(running.count) > 0)) throw Error('Finder unavailable')
 `;
 
 const MAC_SCRIPT = `

@@ -35,14 +35,20 @@ export async function rememberSave(home: string, context: FileContext, sha: stri
 }
 
 export async function savedCopy(home: string, context: FileContext, sha: string): Promise<string | null> {
-  const text = await readFile(await saveReceipt(home, context), 'utf8').catch(missing)
-  if (!text) return null
-  const saved = JSON.parse(text) as { path: string; sha: string; stamp: string }
-  if (saved.sha !== sha || !isAbsolute(saved.path)) return null
-  const file = await inspect(saved.path)
-  if (!file?.isFile() || stamp(file) !== saved.stamp) return null
-  await requireAgentFileAccess(saved.path)
-  return saved.path
+  // A receipt is only evidence for Reveal. Losing it or access to its destination cannot prevent a new save.
+  try {
+    const text = await readFile(await saveReceipt(home, context), 'utf8').catch(missing)
+    if (!text) return null
+    const saved = JSON.parse(text) as { path: string; sha: string; stamp: string } | null
+    if (saved?.sha !== sha || typeof saved.path !== 'string' || !isAbsolute(saved.path)) return null
+    const file = await inspect(saved.path)
+    if (!file?.isFile() || stamp(file) !== saved.stamp) return null
+    await requireAgentFileAccess(saved.path)
+    return saved.path
+  } catch (error) {
+    coreLogger('open-file').warn({ code: code(error) }, 'Cannot verify the last saved copy')
+    return null
+  }
 }
 
 // Origins also include uploads. Only an external open that linked its own staged inode issues a receipt.
