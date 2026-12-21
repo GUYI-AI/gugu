@@ -35,6 +35,8 @@ export type FoldClient = {
    * or the process did; the feed is stale from then on, and its reader opens the session again.
    */
   open(request: FoldRequest, options: { hostEnds?: HostTurnEnds; failed(error: Error): void }): Promise<FoldFeed>;
+  /** The session's archive, the folder of `checkpoint`, removed by the process between the session's folds; it alone removes it. */
+  drop(checkpoint: string): Promise<void>;
   /** The session's v1 journal converted and checked in the fold process (`journal-convert.ts`): the verdict. */
   convert(request: FoldRequest, conversion: Conversion): Promise<ConversionVerdict>;
   dispose(): Promise<void>;
@@ -123,7 +125,6 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     return child;
   }
   const post = (message: FoldMessage) => {
-    if ('close' in message) feeds.delete(message.feed);
     const own = running;
     if (!own) return;
     void own.then((process) => process.send(message)).catch((error: unknown) => warn('sessionTimeline: fold process unreachable', { error: String(error) }));
@@ -155,7 +156,15 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       });
     });
   }
-  const link = { post, call: (feed: number, call: FeedCall) => ask((id) => ({ id, feed, call }), null) };
+  // A process that ended writes nothing more: its feed closes as it is (that exit failed the feed already).
+  const close = async (feed: number) => {
+    feeds.delete(feed);
+    if (!running) return;
+    await ask((id) => ({ id, feed, close: true }), null).catch((error: unknown) => {
+      if (!(error instanceof FoldProcessError)) throw error;
+    });
+  };
+  const link = { post, call: (feed: number, call: FeedCall) => ask((id) => ({ id, feed, call }), null), close };
   return {
     async fold(request, lane) {
       await ask((id) => ({ id, fold: request, lane }), request.sessionId);
@@ -168,6 +177,10 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       const feed = new FoldFeed(opened.feed, opened, link, options.hostEnds);
       feeds.set(feed.id, { feed, sessionId: request.sessionId, failed: options.failed });
       return feed;
+    },
+    async drop(checkpoint) {
+      // Started if it is not running: only it removes a session's archive, in the session's queue.
+      await ask((id) => ({ id, drop: checkpoint }), null);
     },
     async dispose() {
       const own = running;

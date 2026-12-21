@@ -99,9 +99,14 @@ export function retireFlatArchive(sessionId: string): Promise<void> {
 export async function dropTimelineArchive(sessionId: string): Promise<void> {
   const folder = folderFor(sessionId);
   if (!folder) return;
-  flatRetired.delete(sessionId);
   await rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
     log.warn('A session\'s timeline checkpoint folder could not be removed: it stays on disk', { sessionId, folder, error: String(error) });
   });
-  await retireFlatArchive(sessionId);
+  await retireFlatArchiveAgain(sessionId);
+}
+
+/** The flat archive an older build wrote for the session, looked for again (its archive was just removed) and retired. */
+export function retireFlatArchiveAgain(sessionId: string): Promise<void> {
+  flatRetired.delete(sessionId);
+  return retireFlatArchive(sessionId);
 }

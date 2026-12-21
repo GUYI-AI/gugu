@@ -11,7 +11,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { Switch } from '@/components/ui/Switch'
 import { SearchInput } from '@renderer/lib/ui/search-input'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
-import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list'
 import type { InstalledItem, InstalledSection } from './installed-item'
 
 /** The page scroller the list sits in (the Apps page's own): how far down the list is, is how far down it is. */

@@ -66,6 +66,24 @@ async function flushDrains(): Promise<void> {
 }
 
 describe('SessionCell prompts', () => {
+  it('limits voice guidance to messages from the active call', async () => {
+    const { cell, agent } = makeCell();
+    const requestText = () => vi.mocked(agent.prompt).mock.lastCall?.[0].prompt.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : '').join(' ');
+    try {
+      cell.setVoiceCallActive(true, 'call', '先用一句话说结论。');
+      expect((await cell.prompt({ text: 'status', clientMessageId: 'voice:call:1' })).success).toBe(true);
+      expect(requestText()).toContain('Current interaction mode: voice call');
+      expect(requestText()).toContain('先用一句话说结论。');
+      expect((await cell.prompt({ text: 'follow-up' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      cell.setVoiceCallActive(false);
+      expect(requestText()).not.toContain('先用一句话说结论。');
+      expect((await cell.prompt({ text: 'later' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      expect(cell.history().committed.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : [])).toEqual(['status', 'follow-up', 'later']);
+    } finally { cell.dispose(); }
+  });
+
   it('timestamps only an explicit live quota update, never replay or a later ordinary usage event', () => {
     const { cell } = makeCell();
     const clock = vi.spyOn(Date, 'now');
@@ -387,7 +405,7 @@ describe('SessionCell prompts', () => {
       .mockResolvedValueOnce({ stopReason: 'end_turn' });
 
     const first = cell.prompt({ text: 'first', origin: 'typed' });
-    const second = await cell.prompt({ text: 'second', origin: 'typed' });
+    const second = await cell.prompt({ text: 'second', origin: 'typed', sentAt: 1000 });
 
     expect(second).toEqual({ success: true, data: { queued: true } });
     expect(cell.sessionState.queuedPrompts).toHaveLength(1);
@@ -397,6 +415,9 @@ describe('SessionCell prompts', () => {
 
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(cell.sessionState.queuedPrompts).toHaveLength(0);
+    const [previous, queued] = cell.history().committed;
+    expect(queued.startedAt).toBe(1000);
+    expect(queued.openedAt).toBeGreaterThanOrEqual(previous.endedAt!);
   });
 
   it('never publishes a dequeued prompt as absent from both queue and transcript', async () => {

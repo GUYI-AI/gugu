@@ -84,7 +84,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     notify,
     changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
       warn: message => createLogger('password-vault').warn({}, message),
-      topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }),
+      topic: `gugu:user:${ownerId}:events`, event: 'vault', said: 'Password vault', onChanged: changed }),
     atMachine: (listener) => {
       const stop = appPresence.subscribe(present => { if (present) listener() })
       powerMonitor.on('unlock-screen', listener)

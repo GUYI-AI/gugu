@@ -302,7 +302,6 @@ function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
 export type {
   ChatView,
   ChatCommands,
-  ChatViewCommandId,
   ChatContext,
   ChatState,
   TranscriptTurn,

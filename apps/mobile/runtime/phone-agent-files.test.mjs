@@ -407,6 +407,51 @@ test('a retry after a refused send names the file already placed: no second plac
   } finally { await fx.close() }
 })
 
+test('several files at once go up side by side (at most four), each placed once; the send keeps their order', async () => {
+  const fx = await fixture()
+  try {
+    const names = ['1.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg', '6.jpg']
+    const paths = []
+    for (const name of names) {
+      const path = join(fx.root, name), content = Buffer.from(`bytes of ${name}`)
+      await writeFile(path, content)
+      const file = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name, mime_type: 'image/jpeg',
+        size: content.length, sha256: createHash('sha256').update(content).digest('hex'), groups: ['photos'] } })
+      paths.push(file.file_path)
+    }
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    let inFlight = 0, maxInFlight = 0
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => {
+      if (!String(url).includes('/put')) return endpoint.fetch(url, options)
+      inFlight++
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await new Promise(resolve => setTimeout(resolve, 30))
+      inFlight--
+      return endpoint.fetch(url, options)
+    } })
+    const send = phoneFileSender({ access: createPhoneChatAccess({ agent, cloud: fx.cloud, store: fx.store }), agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined })
+    const group = { id: 'b8f0c7a2-2d3e-4f5a-8b6c-7d8e9f0a1b2c', size: names.length }
+    const sent = await send.group(paths.map((file_path) => ({ chat_id: chatId, file_path, sendGroup: group })))
+    assert.deepEqual(sent.map(({ file_name }) => file_name), names)
+    assert.equal(fx.requests.filter(([url]) => url.endsWith('/place')).length, 6)
+    assert.equal(fx.requests.filter(([url]) => url.endsWith('/share')).length, 1)
+    assert.equal(maxInFlight, 4)
+  } finally { await fx.close() }
+})
+
+test('a file that names no one is refused in the database\'s own words, nothing more', async () => {
+  const fx = await fixture()
+  try {
+    const words = 'Name the members you need a response from in to_user_ids; to just inform without waking anyone, pass [].'
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => String(url).endsWith('/attachments/share')
+      ? new Response(JSON.stringify({ error: 'recipients_required', message: words }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+      : endpoint.fetch(url, options) })
+    await assert.rejects(sender(fx, async () => undefined).execute('first', { chat_id: chatId, file_path: fx.artifact.data.file_path }),
+      (error) => error.message === words)
+  } finally { await fx.close() }
+})
+
 test('download_file takes one file or message link; anything else queries nothing', async () => {
   const fx = await fixture()
   try {

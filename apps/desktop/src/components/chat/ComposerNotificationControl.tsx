@@ -15,8 +15,10 @@ function Face({ member, size = 20 }: { member: NotificationMember; size?: number
   return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} />
 }
 
-export function ComposerNotificationControl({ preview, status, userId, mentionMenuOpen, phone, onMention }: {
-  preview: ComposerNotification | null; status: 'pending' | 'error' | null; userId: string | null | undefined; mentionMenuOpen: boolean; phone?: boolean; onMention: (member: NotificationMember) => void
+export function ComposerNotificationControl({ preview, status, coming, userId, mentionMenuOpen, phone, onMention }: {
+  preview: ComposerNotification | null; status: 'pending' | 'error' | null
+  /** The phone's line is being looked up, for a draft that names its recipients or for an open one. */
+  coming: 'directed' | 'open' | null; userId: string | null | undefined; mentionMenuOpen: boolean; phone?: boolean; onMention: (member: NotificationMember) => void
 }) {
   const { t } = useTranslation('messaging')
   const prefs = useDevicePreferences()
@@ -37,25 +39,25 @@ export function ComposerNotificationControl({ preview, status, userId, mentionMe
   }, [phone])
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
-  // The phone draws no line for the moment of the lookup: it would raise the card and drop it again.
-  if (phone && status === 'pending') return null
+  // The phone says nothing for the moment of the lookup, but holds the line's row: the card rises once, with the first
+  // character, and stays up while a change of recipients is looked up, however long that takes.
+  if (phone && status === 'pending') return coming && prefs.composerMentionHint && (prefs.composerListeningHint || coming === 'directed')
+    ? <div className="composer-notification" data-slot="composer-notification" ref={place} data-testid="composer-notification-pending" /> : null
   if (status) return prefs.composerListeningHint || prefs.composerMentionHint
-    ? <div className="composer-notification" ref={place} role="status" data-testid="composer-notification-status">
+    ? <div className="composer-notification" data-slot="composer-notification" ref={place} role="status" data-testid="composer-notification-status">
       <span className="composer-notification-label composer-notification-status">{copy(status)}</span>
     </div> : null
   if (!preview || !(preview.kind === 'listening' ? prefs.composerListeningHint : prefs.composerMentionHint)) return null
   const { kind, recipients, active, agents } = preview
   const intro = kind === 'listening' && !introSeen && !open
-  // The phone steady state has no routine audience strip. First-run education,
-  // an open chooser and delivery exceptions are not drawn in that reference.
-  if (phone && !intro && !open && preview.blockedCount === 0 && (kind === 'listening' || kind === 'passive')) return null
   const filteredEveryone = kind === 'everyone' && !preview.everyoneAccepted
-  const label = kind === 'everyone' ? filteredEveryone ? copy('listening', { count: recipients.filter(member => member.type === 'agent').length }) : copy('everyone')
-    : kind === 'passive' ? copy(preview.blockedCount > 0 ? 'noAgents' : 'passive')
+  const toldAgents = recipients.filter(member => member.type === 'agent').length
+  const label = kind === 'everyone' ? !filteredEveryone ? copy('everyone') : toldAgents ? copy('listening', { count: toldAgents }) : copy('noAgents')
+    : kind === 'passive' ? copy(phone || preview.blockedCount > 0 ? 'noAgents' : 'passive')
     : kind === 'listening' ? copy('listening', { count: recipients.length }) : recipients.length === 1
       ? copy('one', { name: recipients[0].name }) : copy(kind, { count: recipients.length })
   const title = kind === 'passive' ? copy(!agents.length ? 'noAgentsTitle' : preview.rawActiveCount ? 'filteredPassiveTitle' : 'passiveTitle')
-    : kind === 'everyone' ? filteredEveryone ? copy('filteredEveryoneTitle', {count: recipients.filter(member => member.type === 'agent').length}) : copy('everyoneTitle')
+    : kind === 'everyone' ? !filteredEveryone ? copy('everyoneTitle') : toldAgents ? copy('filteredEveryoneTitle', { count: toldAgents }) : copy('noAgentsTitle')
     : copy(kind === 'listening' ? 'listeningTitle' : kind === 'mentions' ? 'mentionsTitle' : 'directedTitle', { count: recipients.length })
   const rows = kind === 'passive' ? agents : recipients
   const seen = () => { if (userId && !introSeen) markComposerNotificationIntroSeen(userId) }
@@ -65,7 +67,7 @@ export function ComposerNotificationControl({ preview, status, userId, mentionMe
       onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{member.name}</span>
       <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></ButtonPrimitive>
   </div>
-  return <div className="composer-notification" ref={place} data-testid="composer-notification" data-kind={kind}>
+  return <div className="composer-notification" data-slot="composer-notification" ref={place} data-testid="composer-notification" data-kind={kind}>
     <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
       {recipients.length > 0 && kind !== 'everyone' && <div className="composer-notification-stack" aria-label={title}>
         {recipients.slice(0, 5).map((member, index) => <Tooltip.Root key={member.id}>

@@ -3,11 +3,13 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
 import { placeAttachment, sendAttachments, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { namesNoOneRefusal } from '../../../packages/core/src/cloud/recipientsRequired.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { confirmedStickerReceipt } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
+import { mapWithConcurrency } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { phoneTextWriteTool } from './phone-agent-file-write.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
@@ -133,6 +135,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
         ...(entry.caption.trim() ? { caption: entry.caption } : {}),
         ...(isSticker ? { is_sticker: true } : {}),
         ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
+        .catch((error) => { const namesNoOne = namesNoOneRefusal(error); throw namesNoOne ? new Error(namesNoOne) : error })
       due.forEach(({ messageId, entry }, index) => {
         if (messages[index]?.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
         const sticker = confirmedStickerReceipt(messages[index])
@@ -156,11 +159,8 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const [sent] = await deliver([entry])
     return result(sent)
   }
-  send.group = async (argsList) => {
-    const placed = []
-    for (const args of argsList) placed.push(await place(args))
-    return await deliver(placed)
-  }
+  // The files are placed side by side (each its own outbox entry; the store's saves queue); the send keeps their order.
+  send.group = async (argsList) => await deliver(await mapWithConcurrency(argsList, (args) => place(args)))
   return send
 }
 

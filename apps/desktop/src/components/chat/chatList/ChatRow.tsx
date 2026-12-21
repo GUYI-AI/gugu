@@ -22,7 +22,7 @@ import { AgentHostStaleBadge } from '../../AgentHostStaleBadge'
 import { chatActivityAt, chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { chatIsAgent } from './chatListRowModel'
+import { useConversationPeer } from '@/lib/messages/conversationPeer'
 
 // ── Chat row ───────────────────────────────────────────────────
 
@@ -79,8 +79,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
   const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
-  const peerIdentity = identitiesById[chat.peer_user_id ?? '']
-  const isAgentChat = chatIsAgent(chat, peerIdentity)
+  const { identity: peerIdentity, isAgent: isAgentChat } = useConversationPeer(chat, identitiesById)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
   // 写 kind === 'group' 的后果:话题落进私聊分支 → peer_user_id 为 null → resolveOrLoud 在正式包
   // 返回空串 ⇒ 会话列表里话题是**一行没有名字的空行**,还每渲染一次刷一条 console.error。
@@ -123,7 +122,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
             size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
             isAgent={isAgentChat}
-            agentStatus={agentStatus}
+            agentStatus={isAgentChat ? agentStatus : undefined}
             variant={isRoom ? 'group' : 'default'}
           /></AvatarUnread>
         }

@@ -243,6 +243,7 @@ const zh = {
   capBulkHint: '对已选 {{count}} 位成员设置相同月上限。', capInvalid: '请输入不小于 0 的积分上限', capSaved: '成员上限已更新。',
   forbidden: '此操作仅管理员可用。', unavailable: '团队服务暂时不可用，请稍后重试。', invalidResponse: '团队数据未能读取，请重试。',
   invalidCode: '验证码不正确，请重新输入。', expiredVerification: '验证已过期，请重新发送验证码。', rateLimited: '操作太频繁，请稍后重试。',
+  noTeamMembership: '这个邮箱尚未加入任何团队。你可以创建团队，或请团队管理员邀请你加入。',
   memberDisabled: '团队账号已停用，请联系管理员。', signInRequired: '请重新登录团队账号。', regionMismatch: '请在所属区域登录团队账号。',
   conflict: '数据已更新，请刷新后重试。', duplicate: '相同操作的内容已改变，请重新确认。', notFound: '没有找到该记录。',
   
@@ -501,6 +502,7 @@ const en: Record<keyof typeof zh, string> = {
   capBulkHint: 'Set the same monthly cap for {{count}} selected members.', capInvalid: 'Enter a credit cap of zero or more', capSaved: 'Member caps updated.',
   forbidden: 'Only administrators can do this.', unavailable: 'Team service is temporarily unavailable. Try again later.', invalidResponse: 'Could not read team data. Retry.',
   invalidCode: 'Incorrect verification code. Try again.', expiredVerification: 'Verification expired. Request a new code.', rateLimited: 'Too many attempts. Try again later.',
+  noTeamMembership: 'This email isn’t part of any team. You can create a team or ask a team administrator for an invitation.',
   memberDisabled: 'This team account is disabled. Contact an administrator.', signInRequired: 'Sign in to the team again.', regionMismatch: 'Use the sign-in for your team’s region.',
   conflict: 'The data changed. Refresh and try again.', duplicate: 'The operation changed. Review it again.', notFound: 'Record not found.',
   

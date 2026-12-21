@@ -52,20 +52,8 @@ export function useAuiCopy() {
   }
 }
 
-export type AuiCopy = ReturnType<typeof useAuiCopy>
-
 /** 工具分组折叠行的「N 次工具调用」。数字进插值，❌ 不用字符串拼 —— 各语言语序不同。 */
 export function useToolGroupLabel(count: number): string {
   const { t } = useTranslation('main')
   return t('assistantUi.tool.groupCount', { count })
-}
-
-/** 审批选项的兜底名字：provider 自己给了 label 就用它的，没给才落到这套。 */
-export function approvalOptionLabels(c: AuiCopy): Record<string, string> {
-  return {
-    'allow-once': c.allowOnce,
-    'allow-always': c.allowAlways,
-    'reject-once': c.rejectOnce,
-    'reject-always': c.rejectAlways,
-  }
 }

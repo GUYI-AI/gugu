@@ -25,14 +25,13 @@ const message: AgentInboxUnreadRow = {
   createdAt: '2026-11-05T08:26:10Z',
 };
 
-it('an accepted message whose read receipt failed says nothing in the chat and is marked read by the next pull', async () => {
+it('an accepted message whose read receipt failed is handed to the agent once, says nothing in the chat and is marked read by the next pull', async () => {
   const read = new Set<string>();
   let receiptFails = true;
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
     accessToken: 'fixture',     fetchUnread: async () => read.has(message.id) ? [] : [message],
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
-    queuesInbox: () => true,
     inject: async input => {
       life.enqueue({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });
       return 'enqueued';
@@ -47,9 +46,10 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: row => markInboxRowsRead(AGENT, row.sources, deps), letGo: async () => {}, reportFailure: async () => {},
-    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
 
-  await pullAgentInbox(AGENT, deps);
+  // The pull ends once the row is in the queue: a later read-receipt failure cannot fail the delivery.
+  await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'enqueued' });
   const [queued] = lifeStore.unaccepted('s');
   expect(queued!.state).toBe('queued');
   // The busy agent takes it; writing its read receipt fails.
@@ -59,7 +59,8 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   expect(read.size).toBe(0);
   expect(postDisclosure).not.toHaveBeenCalled();
 
-  // The next pull refetches the still-unread message; the duplicate retries the read receipt instead of being dropped.
+  // The next pull refetches the still-unread message and hands it over again; the queue finds the row it already
+  // holds for that source, so the agent is not given it a second time and only the read receipt is retried.
   receiptFails = false;
   await pullAgentInbox(AGENT, deps);
   await until('the refetch writes the read receipt', () => [...read], ids => ids.length === 1);
@@ -67,4 +68,5 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   await until('the row is settled', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 0);
   expect(lifeStore.unaccepted('s')).toHaveLength(0);
   expect(postDisclosure).not.toHaveBeenCalled();
+  expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id = 's'").get()).toEqual({ n: 1 });
 });

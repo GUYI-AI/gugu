@@ -2,6 +2,7 @@ import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
 import { leasePageProtocol } from './leased-page-protocol'
+import { cssPixelScreenshot } from './css-pixel-screenshot'
 
 const index = z.number().int().positive()
 const place = z.union([index, z.tuple([z.number().min(0).max(16_384), z.number().min(0).max(16_384)])])
@@ -326,14 +327,9 @@ export function computerPageView(page: WebContents, options: {
     return [`${page.getTitle()} — ${page.getURL()}`, ...(lines.length ? lines : ['No changes.'])].join('\n')
   }
 
-  /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale. */
+  /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale (@@@css-pixel-picture). */
   async function picture(cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>): Promise<string> {
-    type View = { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
-    const { cssLayoutViewport: { pageX: x, pageY: y, clientWidth: width, clientHeight: height }, layoutViewport } =
-      await cdp('Page.getLayoutMetrics') as { cssLayoutViewport: View; layoutViewport: View }
-    const scale = width / layoutViewport.clientWidth
-    const { data } = await cdp('Page.captureScreenshot', { format: 'png', ...(scale === 1 ? {} : { clip: { x, y, width, height, scale } }) }) as { data: string }
-    return data
+    return (await cssPixelScreenshot(cdp, { format: 'png' })).data
   }
 
   return {

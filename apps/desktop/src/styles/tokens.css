@@ -221,6 +221,7 @@
   --phone-drawer-motion: cubic-bezier(.32, .72, 0, 1);
   --phone-drawer-slide: 340ms var(--phone-drawer-motion);
   --phone-drawer-fade: 280ms var(--phone-drawer-motion);
+  --phone-topic-slide: 380ms var(--phone-drawer-motion);
   --phone-drawer-grip: rgb(255 255 255 / 25%);
   --phone-drawer-field: rgb(255 255 255 / 6.5%);
   --phone-drawer-shade: rgb(0 0 0 / 44%);
@@ -228,6 +229,12 @@
   --phone-drawer-status: var(--live-light);
   --phone-drawer-key: rgb(42 42 45 / 84%);
   --phone-drawer-key-shadow: 0 0 0 .5px rgb(255 255 255 / 16%), 0 6px 20px rgb(0 0 0 / 36%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  /* Behind a topic's drawer: the stage, and the conversation it came from, drawn back on it. */
+  --phone-topic-stage: #000;
+  --phone-topic-stage-fall: transparent;
+  --phone-topic-behind-rim: rgb(255 255 255 / 22%);
+  --phone-topic-behind-shade: rgb(0 0 0 / 36%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 5%);
 }
 :root[data-theme='light'] {
   --phone-drawer-grip: rgb(10 10 10 / 18%);
@@ -237,6 +244,11 @@
   --phone-drawer-status: #2563eb; /* 5.2:1 on white: --live-light is 3.7:1, too faint for words this small */
   --phone-drawer-key: rgb(255 255 255 / 92%);
   --phone-drawer-key-shadow: 0 0 0 .5px rgb(0 0 0 / 11%), 0 3px 10px rgb(0 0 0 / 6%), inset 0 1px 0 rgb(255 255 255 / 72%);
+  --phone-topic-stage: #dcdfe5;
+  --phone-topic-stage-fall: rgb(15 23 42 / 7%);
+  --phone-topic-behind-rim: rgb(0 0 0 / 11%);
+  --phone-topic-behind-shade: rgb(15 23 42 / 8%);
+  --phone-topic-behind-sheen: rgb(255 255 255 / 35%);
 }
 
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this
@@ -1716,14 +1728,10 @@ body.barcode-scanner-active #root {
    上面叠一层 hover/press 叠色,正好等于「当前态再深一档」。不透明底与半透明底都成立。 */
 @media (hover: hover) { .gg-row:is([data-selected], [data-popup-open]):hover { background-image: linear-gradient(var(--hover), var(--hover)); } }
 .gg-row:is([data-selected], [data-popup-open]):active { background-image: linear-gradient(var(--press), var(--press)); }
-/* #3253 行内 hover 动作钮（删除）是行的 DOM 同级 —— 行本身是 <button>，按钮不能嵌按钮。
-   指针一移到钮上，行自身的 :hover 就假掉、底色闪一下；由外层 host 接管补上。
-   selected 用 :not() 显式让开，别靠特异度赛跑去猜谁赢。 */
-@media (hover: hover) { .gg-row-host:hover > .gg-row:not([data-selected]):not([data-popup-open]) { background: var(--hover); } }
 /* @@@contacts-offscreen-rows 通讯录分组页(ContactsSectionPane)里的人行 / 群行:屏幕外的跳过布局与绘制(content-visibility)。
    auto 记住画过的实际高度,没画过的按 48px(头像 32 + 上下内距 8,通讯录行一律单行)占位。paint containment 会裁掉框外的东西:
    键盘焦点环画在框外 4px(outline 2 + offset 2),用 overflow-clip-margin 让出来,外观不变。 */
-.gg-c-sec-body .gg-row-host, .gg-c-sec-body .gg-c-grid > .gg-row { content-visibility: auto; contain-intrinsic-size: auto 48px; overflow-clip-margin: 4px; }
+.gg-c-sec-body .gg-c-grid > .gg-row { content-visibility: auto; contain-intrinsic-size: auto 48px; overflow-clip-margin: 4px; }
 
 /* Ghost 图标钮:导航轨/composer 图标/消息工具条/关闭钮。「开」态挂 data-on;菜单 Trigger 菜单开着时 Base UI 挂 data-popup-open,同一个开态。
    图标色只在 faint-fg → muted-fg → fg 三档内移动,不引入色相。 */
@@ -2342,8 +2350,8 @@ body.barcode-scanner-active #root {
 .gg-chip[data-tone='ok'] { background: var(--ok-tint); color: var(--ok-fg); }
 .gg-chip[data-tone='warn'] { background: var(--warn-tint); color: var(--warn-fg); }
 .gg-chip[data-appearance='plain'] { background: transparent; }
-/* 计数徽标:同一 chip 的圆形变体(未读数) */
-.gg-chip[data-shape='count'] { min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
+/* 计数徽标:同一 chip 的圆形变体(未读数)。数是整的:❌ 跟着 chip 收窄、按容器宽截断 —— 铃铛 32px 宽,「99+」被夹成「9…」。 */
+.gg-chip[data-shape='count'] { flex: none; max-width: none; min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
 /* 小灰点:同一 chip 的无数字变体 —— 有新消息、没有叫到你(#2548)。装饰色 --faint-fg:非文字的指示 ≥3:1(WCAG 1.4.11)。
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */

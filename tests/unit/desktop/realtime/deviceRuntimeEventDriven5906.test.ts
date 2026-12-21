@@ -104,7 +104,7 @@ function startedHost(
     resolveDeviceId: resolverFor(env, client),
     runtimeBridge: {
       create: async () => {},
-      injectAgentInbox: async () => 'accepted' as const,
+      injectAgentInbox: async () => 'enqueued' as const,
       stop: async () => {},
     },
     subscribeCommandWake: ({ onCommand, onSubscribed, onSubscriptionLost }) => {
@@ -166,6 +166,30 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(client.count(LEASE)).toBe(0)
     expect(client.count(FETCH)).toBe(0)
     await expect(host.tickOnce()).resolves.toEqual({ skipped: true })
+  })
+
+  // Q-0166: the product's own relaunch after the first sign-in stops this host while its first tick is still registering
+  // the device. The stop reads the owner and the device once that tick has landed, so the device is marked offline;
+  // ❌ "no device published", with this instance's row left behind keeping the next process from saying offline.
+  test('a stop that comes while the first tick registers the device still marks the device offline', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-stop-registering-')
+    const client = newClient()
+    const resolving = Promise.withResolvers<void>()
+    const registered = Promise.withResolvers<void>()
+    const resolve = resolverFor(env, client)
+    const warn = vi.fn()
+    const { host } = startedHost(env, client, {
+      resolveDeviceId: async (input) => { resolving.resolve(); await registered.promise; return resolve(input) },
+      warn,
+    })
+    host.start()
+    await resolving.promise
+    const stopping = host.stop()
+    registered.resolve()
+    await stopping
+
+    expect(client.offlineUpdates.map(({ deviceId }) => deviceId)).toEqual([DEVICE_ID])
+    expect(warned(warn, 'offline on stop')).toBe(0)
   })
 
   test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
@@ -381,7 +405,7 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     const env = await isolatedGuguEnv('gugu-silent-delivery-')
     await createTestLocalAgent(env, {}, { cache: { acp_engine_id: 'codex' }, status: 'active' })
     const client = newClient()
-    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'accepted' })
+    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'enqueued' })
     const plan = vi.fn(async () => ({ nextDueAtMs: null }))
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const { host } = startedHost(env, client, {

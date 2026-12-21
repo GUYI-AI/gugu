@@ -128,6 +128,11 @@ export const electronPlatform: AppPlatform = {
     if (!api?.subscribeHostCloudAnswers) throw unavailable('Host cloud answers subscription')
     return api.subscribeHostCloudAnswers(listener)
   },
+  subscribeHostAuthRenewal(listener) {
+    const api = electronApi()
+    if (!api?.onHumanAuthRenewal) throw unavailable('Host auth renewal subscription')
+    return api.onHumanAuthRenewal(listener)
+  },
   subscribeAppActive(listener) {
     const api = electronApi()
     if (!api?.subscribeAppActive) throw unavailable('App active subscription')

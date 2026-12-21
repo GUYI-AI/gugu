@@ -179,6 +179,23 @@ it('pushes a remote task on mobile without changing the underlying chat', async 
   }
 })
 
+it('says the phone shows the agent while its draft is still on the way', async () => {
+  mocks.findSession.mockResolvedValue({ kind: 'remote', deviceId: 'fixture-device', session: { projectId: 'remote-project', conversationId: 'remote-session' } })
+  const handed = Promise.withResolvers<void>()
+  mocks.compose.mockReturnValue(handed.promise)
+  store.drafts[chatId] = 'left here'
+  await render(owner, true)
+  const receipt = { shown: vi.fn(), resolve: vi.fn() }
+  await act(async () => { expect(open(chatId, agent.id, undefined, undefined, undefined, receipt)).toBe(true) })
+  expect(mocks.compose, 'positive control: there is a draft to hand over').toHaveBeenCalledOnce()
+  expect(receipt.shown).toHaveBeenCalledOnce()
+  expect(receipt.resolve).not.toHaveBeenCalled()
+  // A failure after that is told to the person: nobody else is asked to.
+  await act(async () => handed.reject(new Error('no composer')))
+  expect(receipt.resolve).not.toHaveBeenCalled()
+  expect(mocks.notice).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error' }))
+})
+
 // Clicking the same sidebar entry again must raise its existing native window even when main navigation is unchanged.
 it('raises the existing Agent window without changing the main selection', async () => {
   mocks.raiseWindow.mockReturnValue(true)

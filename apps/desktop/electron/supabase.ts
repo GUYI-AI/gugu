@@ -8,10 +8,35 @@ import { withTeamPublish } from '../shared/team-realtime'
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await next(input, init)
   for (const listener of cloudResponseListeners) listener(response.status)
+  const refused = response.status === 401 && await refusedAsExpired(response) ? bearerOf(init) : null
+  if (refused) for (const listener of expiredTokenListeners) listener(refused)
   return response
 }) as typeof globalThis.fetch
 
+/** PostgREST's answer to an expired JWT (PGRST303). Read from a copy: the caller still reads the body. */
+async function refusedAsExpired(response: Response): Promise<boolean> {
+  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null
+  return body?.code === 'PGRST303'
+}
+
+function bearerOf(init: RequestInit | undefined): string | null {
+  return new Headers(init?.headers).get('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? null
+}
+
 const cloudResponseListeners = new Set<(status: number) => void>()
+const expiredTokenListeners = new Set<(accessToken: string) => void>()
+
+/** The backend refused a main-process cloud request because its token (`accessToken`) had expired. */
+export function onElectronAccessTokenExpired(listener: (accessToken: string) => void): () => void {
+  expiredTokenListeners.add(listener)
+  return () => { expiredTokenListeners.delete(listener) }
+}
+
+/** Which build sends: Kong logs it, so the backend's answers can be told apart by client version. */
+function clientAgent(): Record<string, string> {
+  const version = process.env.GUGU_APP_VERSION?.trim()
+  return version ? { 'User-Agent': `gugu/${version}` } : {}
+}
 
 /** The backend answered a main-process cloud request, whatever the status: the network is there. */
 export function onElectronCloudResponse(listener: (status: number) => void): () => void {
@@ -115,7 +140,7 @@ export function makeIdentityClient(accessToken: string) {
   return createGuguSupabaseClient({
     schema: 'identity',
     wrapFetch: observeCloudAnswers,
-    headers: { Authorization: `Bearer ${accessToken}` }
+    headers: { Authorization: `Bearer ${accessToken}`, ...clientAgent() }
   })
 }
 

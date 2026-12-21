@@ -10,31 +10,36 @@ export class CaptureReplyTimeout extends Error {
   }
 }
 
-type Viewport = { frame: string; loader: string; width: number; height: number; x: number; y: number; scale: number };
+/** One `Page.screencastFrame` event's parameters, as Chrome sends them. */
+export type ScreencastFrame = {
+  data: string; sessionId: number;
+  metadata: { deviceWidth: number; deviceHeight: number; pageScaleFactor: number };
+};
 
-async function viewport(send: CaptureCommand, document: CaptureDocument): Promise<Viewport> {
-  const tree = await send('Page.getFrameTree', undefined, document) as { frameTree: { frame: { id: string; loaderId: string } } };
-  const metrics = await send('Page.getLayoutMetrics', undefined, document) as {
-    cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number; scale: number };
-  };
-  const view = metrics.cssVisualViewport;
-  if (!view || ![view.clientWidth, view.clientHeight, view.pageX, view.pageY, view.scale].every(Number.isFinite)
-    || view.clientWidth <= 0 || view.clientHeight <= 0 || view.scale <= 0 || !tree.frameTree.frame.loaderId) {
-    throw new Error('The task browser viewport is unavailable');
-  }
-  return { frame: tree.frameTree.frame.id, loader: tree.frameTree.frame.loaderId,
-    width: view.clientWidth, height: view.clientHeight, x: view.pageX, y: view.pageY, scale: view.scale };
-}
+/**
+ * CSS pixels per side at most, as the page's pictures were when they were requested one by one. Chrome's screencast
+ * measures this in CSS pixels: a page within it comes at the scale Chrome was started with (1600 × that scale pixels at
+ * most), a larger one is scaled down to fit (measured on Chrome 155).
+ */
+const SCREENCAST_MAX_SIDE = 1600;
 
-/** A requested screenshot, rather than an older queued screencast picture, carries stable feedback.
- * Chromium versions without a monotonic screencast timestamp use the same page/session and capture API.
- * One capture is in flight across stop/start; late results cannot publish into a new viewing generation.
+/**
+ * @@@page-frames - The page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the next
+ * one once this one is acknowledged, and nothing while the page stands still. Scrolling and typing are seen as Chrome
+ * draws them. (Requesting a screenshot every 250 ms instead showed ~4 pictures a second, and none while the page was
+ * scrolling, because each was dropped when the layout moved during its capture.)
+ *
+ * Feedback decorates a frame only when it did not change between the previous frame and this one, so a cursor is never
+ * drawn on a picture taken before the action that put it there. A change restarts the screencast, and Chrome paints the
+ * current page at once, so a static page still gets its decorated picture.
+ * Starting again waits for Chrome to confirm the previous screencast stopped: the pipe is ordered, so every frame of the
+ * previous one has arrived (and was dropped) before the new one is listened to.
  */
 export class SessionAppPageCapture {
   private generation = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private tail: Promise<void> = Promise.resolve();
-  private captureFailed = false;
+  private receive: ((frame: ScreencastFrame) => void) | undefined;
+  private stopping: Promise<unknown> = Promise.resolve();
+  private offFeedback = () => {};
 
   constructor(private readonly send: CaptureCommand, private readonly currentDocument: () => CaptureDocument,
     private readonly feedback: BrowserPageFeedback,
@@ -44,40 +49,48 @@ export class SessionAppPageCapture {
     this.stop();
     const generation = this.generation;
     const live = () => generation === this.generation && this.available();
-    const capture = async () => {
+    await this.stopping;
+    if (!live()) return;
+    const document = this.currentDocument();
+    let before = this.feedback.snapshot();
+    let restarting = false;
+    this.offFeedback = this.feedback.subscribe(() => {
+      if (restarting) return;
+      restarting = true;
+      void Promise.resolve().then(() => { if (live()) void this.start(publish); });
+    });
+    this.receive = frame => {
+      void this.send('Page.screencastFrameAck', { sessionId: frame.sessionId }, document).catch(() => {});
       if (!live()) return;
-      const document = this.currentDocument();
-      const signal = document.controller.signal;
-      let delay = 250;
-      try {
-        const before = this.feedback.snapshot();
-        const first = await viewport(this.send, document);
-        if (!live()) return;
-        const picture = await this.send('Page.captureScreenshot', { format: 'jpeg', quality: 70, fromSurface: true,
-          captureBeyondViewport: false, clip: { x: first.x, y: first.y, width: first.width, height: first.height,
-            scale: Math.min(1, 1600 / Math.max(first.width, first.height)) } }, document) as { data: string };
-        const last = await viewport(this.send, document);
-        if (!live() || signal.aborted || JSON.stringify(first) !== JSON.stringify(last)) return;
-        const width = Math.round(first.width), height = Math.round(first.height);
-        const feedback = browserFrameFeedback(before, this.feedback.snapshot(), width, height);
-        if (feedback && first.scale !== 1) delete feedback.cursor;
-        publish({ data: picture.data, width, height, ...(feedback ? { feedback } : {}) });
-        this.captureFailed = false;
-      } catch (error) {
-        if (error instanceof CaptureReplyTimeout) {
-          // The expired request has already been logged and removed from the pipe's pending replies.
-          delay = 0;
-        } else if (live() && !signal.aborted && !this.captureFailed) { this.captureFailed = true; this.failed(error); }
-      } finally {
-        if (live()) {
-          this.timer = setTimeout(() => { this.tail = this.tail.then(capture); }, delay);
-          this.timer.unref?.();
-        }
-      }
+      const width = Math.round(frame.metadata.deviceWidth), height = Math.round(frame.metadata.deviceHeight);
+      if (!(width > 0 && height > 0)) return;
+      const after = this.feedback.snapshot();
+      const feedback = browserFrameFeedback(before, after, width, height);
+      before = after;
+      if (feedback && frame.metadata.pageScaleFactor !== 1) delete feedback.cursor;
+      publish({ data: frame.data, width, height, ...(feedback ? { feedback } : {}) });
     };
-    this.tail = this.tail.then(capture);
-    await this.tail;
+    try {
+      await this.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: SCREENCAST_MAX_SIDE,
+        maxHeight: SCREENCAST_MAX_SIDE, everyNthFrame: 1 }, document);
+    } catch (error) {
+      if (!live()) return;
+      // The expired request was logged and removed from the pipe's pending replies: ask again.
+      if (error instanceof CaptureReplyTimeout) { void this.start(publish); return; }
+      // A navigation aborts the document's commands; its invalidated feedback restarts the screencast on the new one.
+      if (!document.controller.signal.aborted) { this.receive = undefined; this.failed(error); }
+    }
   }
 
-  stop(): void { this.generation++; clearTimeout(this.timer); this.timer = undefined; }
+  /** A `Page.screencastFrame` from the page's session. */
+  frame(frame: ScreencastFrame): void { this.receive?.(frame); }
+
+  stop(): void {
+    this.generation++;
+    this.offFeedback();
+    this.offFeedback = () => {};
+    if (!this.receive) return;
+    this.receive = undefined;
+    if (this.available()) this.stopping = this.send('Page.stopScreencast', {}, this.currentDocument()).catch(() => {});
+  }
 }

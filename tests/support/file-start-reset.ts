@@ -1,5 +1,6 @@
 import { afterAll, vi } from 'vitest'
 import { populateGlobal } from 'vitest/environments'
+import { cancelPendingFromEarlierFiles } from './cancelPendingFromEarlierFiles'
 
 // @@@file-start-reset — test files share a worker (@@@shared-worker in vitest.config.ts) and start here from the state a
 // new worker gave them. Packages under node_modules stay loaded; re-importing them for every file was most of a run's time.
@@ -23,8 +24,7 @@ const tracked = Symbol.for('gugu.file-start-reset.tracked')
 
 // Timers the files before left pending would fire in this file (a dying worker took them along), and the listeners their
 // modules put on window or document would hear this file's events (both recorded at the end of this file).
-for (const undo of start.pending) undo()
-start.pending.clear()
+cancelPendingFromEarlierFiles()
 
 // Undo what vitest recorded first: its unstubs write back the values they saw, which the restores below then correct.
 vi.unstubAllGlobals()
@@ -88,6 +88,10 @@ if (globals && jsdom) {
 // The caller is the first frame above the recorder that is not vitest's spy: a call made while a file spies on
 // window.addEventListener (or setTimeout) passes through the spy, and judging the spy's own frame filed the repo listeners
 // as a package's (appBridgeGestureB4 spied while importing a preload, and its keydown listener fired in later files).
+//   ❌ A file that puts its own function in place of a scheduler and calls the real one from it is that first frame for
+//   every call while it stands, a package's included: jsdom's animation-frame timer was cancelled as that file's, with a
+//   package's frame callback still waiting, and no frame ran again in the worker (Q-0167). Watch a scheduler with
+//   vi.spyOn, which passes through.
 const fromNodeModules = () => new Error().stack!.split('\n').slice(3)
   .find(frame => !frame.includes('/node_modules/@vitest/spy/'))?.includes('/node_modules/')
 

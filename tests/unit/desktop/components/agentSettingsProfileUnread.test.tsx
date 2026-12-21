@@ -13,6 +13,11 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', async (original)
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({ ...await original<object>(),
   openedImRepository: async () => ({ putIdentities: async (rows: unknown[]) => people.held(rows) }) }))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
+// The agent's detail page also reads whether it answers people it cannot reply to (identity.users): off here.
+vi.mock('../../../../apps/desktop/src/lib/contacts', async (original) => {
+  const module = await original<typeof import('../../../../apps/desktop/src/lib/contacts')>()
+  return { ...module, contactsService: { ...module.contactsService, readAgentFailureAutoReply: async () => false } }
+})
 
 const who = { id: 'agent-1', display_name: 'Helper', type: 'agent', owner_user_id: 'owner-1' } as const
 const read = contactWithProfile({ ...who, bio: 'Reads the tests' })

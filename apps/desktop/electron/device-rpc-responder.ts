@@ -147,18 +147,17 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
     const unsubscribe = await subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, rpcChannel, {
       label: `device-rpc:${deviceId}`,
       createChannel: createRpcChannel,
+      onJoined: () => {
+        rpcSubscribed = active
+        if (hostHandlers && !announced) {
+          announced = true
+          void Promise.resolve(publishEvent({ type: SESSION_HOST_READY_EVENT })).catch((error: unknown) => {
+            warn(`[device-rpc] host ready announce failed: ${(error as Error)?.message ?? String(error)}`)
+          })
+        }
+      },
       onStatus: (status, err) => {
         const name = subscribeStatusName(status)
-        if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-          rpcSubscribed = active
-          if (hostHandlers && !announced) {
-            announced = true
-            void Promise.resolve(publishEvent({ type: SESSION_HOST_READY_EVENT })).catch((error: unknown) => {
-              warn(`[device-rpc] host ready announce failed: ${(error as Error)?.message ?? String(error)}`)
-            })
-          }
-          return
-        }
         if (!isSubscribeFailure(status) || !active) return
         rpcSubscribed = false
         warn(`[device-rpc] subscribe failed: ${name}${err ? ` ${(err as Error).message}` : ''}`)
@@ -216,16 +215,14 @@ function createTopicPublisher<TChannel>({
   void subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, createChannel(), {
     label: `topic-publisher:${topic}`,
     createChannel,
+    onJoined: () => {
+      joined = true
+      flush()
+    },
     onStatus: (status, err) => {
-      const name = subscribeStatusName(status)
-      if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-        joined = true
-        flush()
-        return
-      }
       if (isSubscribeFailure(status)) {
         joined = false
-        if (!closed) warn(`[topic-publisher] subscribe failed on ${topic}: ${name}${err ? ` ${err.message}` : ''}`)
+        if (!closed) warn(`[topic-publisher] subscribe failed on ${topic}: ${subscribeStatusName(status)}${err ? ` ${err.message}` : ''}`)
       }
     },
     reconnectOnStatus: (status) => isSubscribeFailure(status)

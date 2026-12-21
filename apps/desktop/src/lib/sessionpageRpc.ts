@@ -48,6 +48,7 @@ import type {
   SessionpageSessionCreateModels,
   SessionpageSessionCreateOptions,
   SessionpageSessionView,
+  SessionpageSessionCancelResult,
   SessionpageSessionCreateRequest,
   SessionpageSessionCreateResult,
   SessionpageProjectSummary,
@@ -260,7 +261,7 @@ export function fetchOlder(deviceId: string, sessionId: string, beforeTurnId: st
   return value(rpc(deviceId).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true, lean, until }))
 }
 
-export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<unknown> {
+export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage) {
   return value(rpc(deviceId).sessionTimeline.sessionSubscribe({ conversationId: sessionId, subscriptionId, cursor, trim: true, terminalPatch: true, lean }))
 }
 
@@ -288,8 +289,8 @@ export function readOpenedFileChunk(deviceId: string, request: SessionpageOpened
 }
 
 /** 停掉正在飞的一轮。受理即返回,停没停下来看时间线。 */
-export function cancelSessionTurn(deviceId: string, sessionId: string): Promise<{ cancelled: boolean }> {
-  return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId }))
+export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string): Promise<SessionpageSessionCancelResult> {
+  return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId, ...(turnId !== undefined && { turnId }) }))
 }
 
 /**

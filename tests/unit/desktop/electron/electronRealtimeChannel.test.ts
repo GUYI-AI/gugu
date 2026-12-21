@@ -74,3 +74,21 @@ it('discards authentication completed while paused and subscribes a replacement 
   await dispose()
   expect(client.removeChannel).toHaveBeenCalledExactlyOnceWith(replacement)
 })
+
+it('calls onJoined on the first join and again after every rejoin, never on a failed join', async () => {
+  const client = realtimeClient()
+  let dropFirst: StatusCallback | undefined
+  const first = physicalChannel(callback => { dropFirst = callback; callback('SUBSCRIBED') })
+  const replacement = physicalChannel(callback => callback('SUBSCRIBED'))
+  const onJoined = vi.fn()
+  const dispose = await subscribeAuthenticatedElectronRealtimeChannel(client, first, {
+    label: 'persistent', createChannel: () => replacement, onJoined,
+  })
+  expect(onJoined).toHaveBeenCalledExactlyOnceWith(false)
+  dropFirst?.('CHANNEL_ERROR', new Error('socket dropped'))
+  expect(onJoined).toHaveBeenCalledOnce()
+  await reconnectElectronRealtimeChannels()
+  expect(replacement.subscribe).toHaveBeenCalledOnce()
+  expect(onJoined.mock.calls).toEqual([[false], [true]])
+  await dispose()
+})

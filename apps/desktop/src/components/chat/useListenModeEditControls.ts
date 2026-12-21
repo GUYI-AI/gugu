@@ -4,6 +4,7 @@ import type { GroupChatSettings, ListenMode } from '@gugu/core/shared/types/chat
 import { chatService } from '../../lib/chat'
 import { rendererLogger } from '../../lib/log'
 import { canEditAgentListenMode } from '../../lib/groupMemberPermissions'
+import { isGroupBot } from './useGroupBots'
 import type { MemberProfileCardModel, MemberProfileEditControls } from '../MemberProfileCard'
 
 const listenLog = rendererLogger('chat/listen-mode')
@@ -12,7 +13,7 @@ const listenLog = rendererLogger('chat/listen-mode')
  * @@@1241 — listen-mode edit wiring for the member-profile popovers users actually open
  * (message-area avatar + right-rail + 成员行上的档位钮).
  *
- * The agent owner and current source-group managers may edit listen mode.
+ * The agent owner and current source-group managers may edit listen mode; a group bot's, the managers only.
  * The database enforces the same rule through set_agent_listen_mode_as.
  *
  * Scope is intentionally listen-only: role/remove editing is NOT surfaced from these
@@ -52,7 +53,7 @@ export function useListenModeEditControls(opts: {
   }, [onReload, onAuthorityReload])
 
   return useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {
-    if (!chatId || !canEditAgentListenMode(profile, currentUserId, settings)) return undefined
+    if (!chatId || !canEditAgentListenMode(profile, currentUserId, settings, isGroupBot(profile.id))) return undefined
     return {
       onChangeListenMode: (mode: ListenMode) =>
         runMutation({ chatId, agentId: profile.id }, () => chatService.setAgentListenMode(chatId, profile.id, mode)),

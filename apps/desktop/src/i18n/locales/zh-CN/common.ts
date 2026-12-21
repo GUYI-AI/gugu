@@ -39,7 +39,8 @@ export default {
       "provision_incomplete": "开通未完成，请重试。",
       "wake_incomplete": "准备未完成，请稍后重试。",
       "sleep_incomplete": "操作未完成，请稍后重试。",
-      "close_incomplete": "关闭未完成，请重试。"
+      "close_incomplete": "关闭未完成，请重试。",
+      "computer_lost": "云服务商已回收你的咕咕，原有数据无法恢复。"
     }
   },
   "machineNotice": {

@@ -22,7 +22,12 @@ const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
 // retried, that keeps the place unread for seconds).
 const settingsRead = vi.hoisted(() => ({ read: async (): Promise<Record<string, unknown>> => ({}) }))
-vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read() }))
+// Picking a folder remembers it in the same row: the row as the server saves it, on what was read.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read(),
+  updateUserSettingsKey: async (_client: unknown, _user: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
+    const config: Record<string, unknown> = await settingsRead.read().catch(() => ({}))
+    return { scope, config: { ...config, [key]: edit(config[key]) }, updated_at: new Date(0).toISOString() }
+  } }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
   ...(await original<object>()),
   placeFolderFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
@@ -48,13 +53,8 @@ vi.mock('../../../apps/desktop/src/components/RemoteFolderPicker', async () => {
     'data-testid': 'browse-pick-folder', onClick: () => onSelect('/work/build'),
   }, 'build') }
 })
-// Which computers a page asked to wake (the hook wakes a cloud computer asleep when it mounts for it).
-const woken = vi.hoisted(() => [] as string[])
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
-  useCloudComputerWake: (device: { device_id: string; cloud_computer?: string } | null) => {
-    if (device?.cloud_computer === 'asleep' && !woken.includes(device.device_id)) woken.push(device.device_id)
-    return { issue: null, dropped: false, retry: vi.fn() }
-  },
+  useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
 vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async () => {
   const { createElement } = await import('react')
@@ -96,7 +96,6 @@ const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0],
 let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
-  woken.length = 0
   settingsRead.read = async () => ({})
   store.error = null
   store.loading = false
@@ -203,24 +202,25 @@ describe('phone first-send host readiness', () => {
     expect(document.querySelector('[data-testid="phone-task-folder-card"]')).toBeNull()
   })
 
-  // Review 12-18: a cloud computer asleep with no folder is still somewhere to start. The send asks for the folder; the
-  // menu wakes the computer (the desktop picker's rule, canBrowseFolders), lists its folders once it is up, and the
-  // folder picked sends the draft there.
-  it('a cloud computer asleep and no folder: send wakes it, its folders are listed, and the one picked sends', async () => {
+  // Q-0165: the menu never holds the cloud computer (visibleMachines leaves it out), so a computer that is off is off. One
+  // that goes offline while its folders are open is said offline: ❌ a wake, ❌ a 「连接中」 that never ends. Back online,
+  // its folders are listed again and the one picked sends the draft there.
+  it('a computer that goes offline while its folders are open is said offline, and its folders come back with it', async () => {
     prepareCodex(true)
-    const sleepy: Device = { ...remote, device_id: 'sleepy', is_online: false, status: 'offline', cloud_computer: 'asleep' }
-    await harness.render(pageOn(sleepy, { onCreated: vi.fn() }))
-    expect(document.querySelector('[data-testid="phone-task-folder-missing"]')).toBeNull()
+    const computer: Device = { ...remote, device_id: 'bare-computer' }
+    await harness.render(pageOn(computer, { onCreated: vi.fn() }))
     await write('Find the next failing test')
     await act(async () => { send().click() })
-    await until('the menu wakes the computer', () => !!document.querySelector('[data-testid="phone-task-folder-waking"]'))
-    expect(woken).toContain('sleepy')
-    expect(document.querySelector('[data-testid="browse-pick-folder"]')).toBeNull()
-    await harness.render(pageOn({ ...sleepy, is_online: true, status: 'online', cloud_computer: 'awake' }, { onCreated: vi.fn() }))
     await until('its folders are listed', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
+    await harness.render(pageOn({ ...computer, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
+    await until('said offline', () => !!document.querySelector('[data-testid="phone-task-folder-offline"]'))
+    expect(document.querySelector('[data-testid="phone-task-folder-offline"] [data-testid="connection-status"]')?.getAttribute('data-state')).toBe('device_offline')
+    expect(document.querySelector('[data-testid="browse-pick-folder"]')).toBeNull()
+    await harness.render(pageOn(computer, { onCreated: vi.fn() }))
+    await until('its folders are listed again', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!.click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('sleepy', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
   })
 
   // The desktop's rule for a remembered folder that could not be read: said, with a retry; ❌ read as "nothing

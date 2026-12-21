@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
   type ActivityQuery } from '../../../../foundation/activity-contract';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
-import { sessionName } from '../sessions/session-name';
+import { listedSessionRows } from '../sessions/session-row-readers';
 import { ATTENTION_CURSOR_AHEAD, type AttentionEvent } from '@shared/core/sessions/attentionEvents';
 
 type Row = { seq: number; data: string };
@@ -136,7 +136,8 @@ export class ActivityJournal {
       .map(event => ({ since: event.occurred_at!, until: event.sleep_until_at!, source: event.sleep_source! }));
     return {
       events,
-      session_titles: Object.fromEntries(named.map(row => [row.id, sessionName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
+      // Through the one listing source: a session this home cannot name has no title here (@@@session-outside-home).
+      session_titles: Object.fromEntries(listedSessionRows(named.map(row => ({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } }))).map(({ row, name }) => [row.id, name])),
       next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: events.at(-1)!.sequence, high })).toString('base64url') : null,
       order: 'observation_sequence',
       coverage: { scope: 'this_machine', queried_at: this.now(), collector_running: this.segmentId !== null,

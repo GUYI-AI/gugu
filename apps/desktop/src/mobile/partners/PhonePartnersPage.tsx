@@ -7,15 +7,12 @@ import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
 import { ContactDetail } from '@/components/contacts/ContactDetail'
 import { ContactsGroupSectionState, ContactsSectionState } from '@/components/contacts/ContactsSectionState'
-import { AgentContactRow } from '@/components/contacts/AgentContactRow'
 import { AgentFamilies } from '@/components/contacts/AgentFamilies'
 import { buildAgentForest, useAgentParents } from '@/components/contacts/contactsAgentTree'
 import { ContactsSectionRow } from '@/components/contacts/ContactsDeviceSections'
 import { ModalBack } from '@/components/ui/ModalClose'
 import { useStableHandler } from '@/hooks/useStableHandler'
-import { useAgentRowActions } from '@/hooks/useAgentRowActions'
 import { useReadContacts } from '@/hooks/useReadContacts'
-import { useReadShownProfiles } from '@/hooks/useReadShownProfiles'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
@@ -32,7 +29,6 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import type { AuthUser } from '@/store/auth'
 import { useContactsStore, type ContactsContextValue } from '@/store/contactsContext'
 import { usePartnerDirectory } from './usePartnerDirectory'
-import { partnerGroupAgents } from './partnersModel'
 import './partners.css'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
@@ -113,11 +109,12 @@ export function PhonePartnersPage({
   const { t: ct } = useTranslation('contacts')
   const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
-  const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
   const [requestingAgentId, setRequestingAgentId] = useState<string | null>(null)
   const [groupInviteJoin, setGroupInviteJoin] = useState<{ publicId: number; joinToken?: string; token: number } | null>(null)
   const top = stack.at(-1) ?? null
+  // An agent of someone else's opened from a group (externalContact) is found in my groups' rosters, read while its page is open.
+  const sharedGroupAgents = useSharedGroupAgents(active && top?.kind === 'friend')
 
   const push = useCallback((page: PartnersPage) => navigateMobile(() => setStack((current) => [...current, page]), 'push'), [])
   const pop = useCallback(() => navigateMobile(() => setStack((current) => current.slice(0, -1)), 'pop'), [])
@@ -139,14 +136,10 @@ export function PhonePartnersPage({
   }, [scanSeed])
 
   const { friends, devices, rest } = usePartnerDirectory(active, contacts, groupChats, user.id)
-  const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
-  const contactsEmpty = friends.length === 0 && groupAgents.length === 0 && devices.every(({ agents }) => agents.length === 0)
+  const contactsEmpty = friends.length === 0 && devices.every(({ agents }) => agents.length === 0)
   const roomsEmpty = rest.length === 0 && devices.every(({ groups }) => groups.length === 0)
   const parents = useAgentParents()
   const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
-  // This page lives in the pager behind the other tabs: it opens when its tab is the one shown (@@@profile-read-on-show).
-  const shownAgentIds = useMemo(() => (active ? groupAgents.map((agent) => agent.id) : []), [active, groupAgents])
-  useReadShownProfiles(shownAgentIds)
   const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
   const requestAgent = useCallback(async (agent: ContactUser) => {
@@ -159,7 +152,6 @@ export function PhonePartnersPage({
     }
   }, [requestingAgentId, sendRequest])
 
-  const groupAgentActions = useAgentRowActions({ onSelect: (agent) => push({ kind: 'friend', contactId: agent.id }) })
   const openAgent = useStableHandler((agent: ContactUser) => push({ kind: 'friend', contactId: agent.id }))
   const noAgentMenu = useStableHandler(() => undefined)
   const openDevice = useCallback((key: string) => push({ kind: 'device', key }), [push])
@@ -244,10 +236,6 @@ export function PhonePartnersPage({
               })}
               {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
               {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
-              {groupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: groupAgents.length })}</SectionLabel> : null}
-              {groupAgents.map(agent => (
-                <AgentContactRow key={agent.id} contact={agent} mobile avatarSize={32} selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
-              ))}
             </div>
           </div>
         </Pane>

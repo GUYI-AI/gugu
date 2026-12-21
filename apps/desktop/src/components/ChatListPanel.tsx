@@ -8,7 +8,7 @@ import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
 import { MessageCircle, Plus, SquarePen } from '@/lib/icons'
 import { Sheet } from './ui/Sheet'
-import { useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
+import { scrollingAncestor, useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
 import { DropdownMenu } from './ui/Menu'
 import { PaneEmptyState } from './ui/PaneEmptyState'
 import { ContactsSectionState } from './contacts/ContactsSectionState'
@@ -112,13 +112,6 @@ const SIDEBAR_ENTRY_ESTIMATE = 58
 const lineStyle = (top: number): React.CSSProperties => ({ position: 'absolute', top, left: 0, width: '100%', transitionProperty: 'none' })
 const chatIdOf = (chat: ChatItem) => chat.id
 
-/** The element whose scrolling moves this node: in the shell that is the sidebar's one scroller (@@@sidebar-single-scroller). */
-function scrollingAncestor(node: HTMLElement): HTMLElement {
-  for (let element = node.parentElement; element; element = element.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(element).overflowY)) return element
-  }
-  return document.documentElement
-}
 const NO_JOINED_GROUPS: readonly JoinedGroup[] = []
 
 /** A line of the desktop sidebar's list: a conversation, or a task just created whose conversation is not here yet (#2304). */
@@ -362,7 +355,8 @@ export function ChatListPanel({
   const [sidebarScroller, setSidebarScroller] = useState<HTMLElement | null>(null)
   const windowRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (inSidebar && listboxRef.current) setSidebarScroller(scrollingAncestor(listboxRef.current))
+    // In the shell that is the sidebar's one scroller (@@@sidebar-single-scroller).
+    if (inSidebar && listboxRef.current) setSidebarScroller(scrollingAncestor(listboxRef.current) ?? document.documentElement)
   }, [inSidebar])
   // Where the lines start inside the shared scroller moves with everything above them (sections, the lead row).
   const windowMargin = useOffsetInScroller(windowRef, sidebarScroller, [hasSidebarLines])

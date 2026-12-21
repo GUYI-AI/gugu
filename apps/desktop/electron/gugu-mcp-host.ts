@@ -453,7 +453,12 @@ export class GuguMcpHost<TContext> {
           }
         } finally {
           stopKeepalive?.()
-          if (request.method === 'DELETE') {
+          // A client that leaves ends its MCP session. DELETE says so; the MCP SDK client's close() and Codex only drop
+          // the standalone GET stream they hold for the session's whole life. Kept, each such session's McpServer
+          // stayed until the grant was revoked, and a grant that sees a fresh session every few seconds (the staging
+          // probe) grew the main heap to its limit. A refused GET (409 for a second stream, 405, 406) never opened one.
+          const streamEnded = request.method === 'GET' && response.headersSent && response.statusCode === 200
+          if (request.method === 'DELETE' || streamEnded) {
             record.clientsByMcpSession.delete(mcpSessionId)
             await this.closeClient(runtime)
           }

@@ -83,7 +83,7 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, endedDelivery, inputTakenOver, latestVisibleTurnId, withHeldDeliveries, pageRowsMemory, withPageRows, type HeldDeliveryCache } from './state/pending-prompt';
+import { activeTurnWithInputs, endedDelivery, inputTakenOver, latestVisibleTurnId, startingInsert, withHeldDeliveries, pageRowsMemory, withPageRows, type HeldDeliveryCache } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
@@ -775,16 +775,17 @@ export function ChatRoot(props: ChatRootProps) {
     const build = (withBackground: boolean) => {
       const full = segmentCtx(true);
       const ctx = withBackground ? full : { ...full, backgroundTasks: () => null };
-      if (!at && !pendingPrompt && !pendingMessages.length) {
+      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns)
+        ?? (state().session.state.turnStarting ? startingInsert(projectedCommitted().at(-1)) : null);
+      if (!activeTurn) {
         if (!condition && !withBackground) return [] as ReturnType<typeof flattenTier>;
         return flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
       }
       // An incoming delivery the host settled as failed or unknown is not here: it is a committed turn at its send time.
-      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns);
       // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
       const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
       const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'awaiting-choice' || endedDelivery(input));
-      const body = activeTurn ? flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1)) : [];
+      const body = flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
       // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
       if (!failedPending) return body;
       return [...body, ...flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, body.at(-1)?.kind ?? prevKind, committedBuild()!.dayKey, lastConversationMessage(body), trailingActivity(body), body.at(-1))];
@@ -1155,6 +1156,25 @@ export function ChatRoot(props: ChatRootProps) {
     lastVisibleStart = start;
     lastVisibleEnd = visEnd;
     return sizedRows(virt, start, visEnd);
+  }
+
+  /**
+   * The parse cache keeps what was on screen most recently: tell it which rows are on screen when that changes, and
+   * that none are when this view shows another conversation or goes.
+   */
+  let seen: { from: number; to: number; units: unknown; state: ChatState | null } = { from: -1, to: -1, units: null, state: null };
+  onCleanup(() => seen.state?.parseCaches.seeRows(new Set()));
+  function seeRows(): void {
+    const us = units(), current = state(), from = lastVisibleStart, to = Math.min(us.length - 1, lastVisibleEnd);
+    if (seen.from === from && seen.to === to && seen.units === us && seen.state === current) return;
+    if (seen.state && seen.state !== current) seen.state.parseCaches.seeRows(new Set());
+    seen = { from, to, units: us, state: current };
+    const ids = new Set<string>();
+    for (let i = from; i <= to; i++) {
+      const unit = us.at(i);
+      if (unit) for (const id of unitItemIds(unit)) ids.add(id);
+    }
+    current.parseCaches.seeRows(ids);
   }
 
   /**
@@ -1602,6 +1622,7 @@ export function ChatRoot(props: ChatRootProps) {
     };
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
+    seeRows();
 
     // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
     emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);

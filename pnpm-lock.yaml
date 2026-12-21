@@ -112,6 +112,9 @@ importers:
       drizzle-orm:
         specifier: ^0.32.1
         version: 0.32.2(@types/better-sqlite3@7.6.13)(@types/react@19.2.17)(better-sqlite3@13.2.0)(pg@8.16.3)(react@19.2.7)
+      eventsource-parser:
+        specifier: 3.1.0
+        version: 3.1.0
       file-uri-to-path:
         specifier: ^1.0.0
         version: 1.0.0
@@ -654,9 +657,6 @@ importers:
       '@aiden0z/pptx-renderer':
         specifier: 1.2.4
         version: 1.2.4(pdfjs-dist@5.6.205)
-      '@assistant-ui/core':
-        specifier: 0.3.17
-        version: 0.3.17(@assistant-ui/store@0.3.12(@assistant-ui/tap@0.9.16(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react@19.2.7))(@assistant-ui/tap@0.9.16(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(assistant-cloud@0.1.43)(react@19.2.7)
       '@assistant-ui/react':
         specifier: ^0.15.18
         version: 0.15.18(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@10.2.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(use-sync-external-store@1.6.0(react@19.2.7))

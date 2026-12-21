@@ -48,7 +48,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const { toast } = useToast()
   const line = useChatStore('identitiesById', 'messages', 'messageWindow', 'loadingMessages', 'messagesError', 'refreshMessages', 'unreadEntry',
     'setFollowingTail', 'loadMessageAnchor', 'loadOlderMessages', 'loadNewerMessages', 'returnToLatestMessages')
-  const { rows, listedMessages } = useChatRows(line.messages)
+  const { rows, listedMessages } = useChatRows(line.messages, undefined, user?.id, chat)
   const listRef = useRef<FlowListHandle | null>(null)
   const isAtBottomRef = useRef(true)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)

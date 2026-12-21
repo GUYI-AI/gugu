@@ -103,3 +103,68 @@ it('rejects a failed response', async () => {
   await expect(transcribe([second()], '', recording.signal)).rejects.toThrow()
   expect(await transcribe([second()], '', recording.signal)).toBe('完整')
 })
+it('opens the connection at the start of a recording only after four idle minutes, and never waits for it', async () => {
+  vi.resetModules()
+  vi.useFakeTimers()
+  const { segmentTranscriber: fresh, WARM_AFTER_IDLE_MS, WARM_UP_FORMAT } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  const invoke = vi.fn(async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  }))
+  const request = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', request)
+  const record = async () => { const recording = new AbortController(); await fresh('fixture', {}, invoke).open(recording.signal); recording.abort() }
+  await record()
+  expect(request).toHaveBeenCalledOnce()
+  const [url, init] = request.mock.calls[0]
+  expect(url).toBe('https://relay.example.test/v1/audio/transcriptions')
+  expect((init.body as FormData).get('response_format')).toBe(WARM_UP_FORMAT)
+  expect((init.body as FormData).get('model')).toBe('gpt-transcribe')
+  expect(((init.body as FormData).get('file') as File).size).toBe(44)
+  expect(init.signal!.aborted).toBe(true)
+  vi.advanceTimersByTime(WARM_AFTER_IDLE_MS - 1)
+  await record()
+  expect(request).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(WARM_AFTER_IDLE_MS)
+  await record()
+  expect(request).toHaveBeenCalledTimes(2)
+})
+it.each([
+  ['offline', async () => { throw new TypeError('offline') }],
+  ['refused', async () => new Response('{"error":{}}', { status: 400 })],
+  ['unreadable', async () => ({ body: { cancel: async () => { throw new Error('gone') } } }) as unknown as Response],
+])('starts the recording and transcribes as usual when the warm-up is %s, and never retries it', async (_case, warmUp) => {
+  vi.resetModules()
+  const { segmentTranscriber: fresh } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  const unhandled = vi.fn()
+  process.on('unhandledRejection', unhandled)
+  const request = vi.fn(warmUp)
+  vi.stubGlobal('fetch', request)
+  const invoke = async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  })
+  const recording = new AbortController()
+  const transcriber = fresh('fixture', {}, invoke)
+  await expect(transcriber.open(recording.signal)).resolves.toMatchObject({ token: 'fixture' })
+  request.mockImplementation(async () => Response.json({ text: '完整' }))
+  expect(await transcriber.transcribe([second()], '', recording.signal)).toBe('完整')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  process.off('unhandledRejection', unhandled)
+  expect(unhandled).not.toHaveBeenCalled()
+  expect(request).toHaveBeenCalledTimes(2)
+})
+it('sends one warm-up when two recordings open at the same moment', async () => {
+  vi.resetModules()
+  const { segmentTranscriber: fresh, WARM_UP_FORMAT } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  const request = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', request)
+  const invoke = async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  })
+  const recording = new AbortController()
+  await Promise.all([fresh('fixture', {}, invoke).open(recording.signal), fresh('fixture', {}, invoke).open(recording.signal)])
+  expect(request.mock.calls.filter(([, init]) => (init.body as FormData).get('response_format') === WARM_UP_FORMAT)).toHaveLength(1)
+  recording.abort()
+})

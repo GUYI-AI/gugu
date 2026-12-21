@@ -11,6 +11,11 @@ describe('browser launch compatibility', () => {
       expect(standaloneBrowserLaunchFlags({ platform, credentialStore: 'mock-keychain' })).toEqual([]);
     }
   });
+  it('starts Chrome at the display scale the desktop gives, and refuses a scale no display has', () => {
+    expect(standaloneBrowserLaunchFlags({ deviceScaleFactor: 2 })).toEqual(['--force-device-scale-factor=2']);
+    expect(standaloneBrowserLaunchFlags({ deviceScaleFactor: 1.5 })).toEqual(['--force-device-scale-factor=1.5']);
+    for (const factor of [0, Number.NaN, 8]) expect(() => standaloneBrowserLaunchFlags({ deviceScaleFactor: factor })).toThrow('Invalid display scale');
+  });
   it('sets the requested automation flag only on opt-in', () => {
     expect(standaloneBrowserLaunchFlags({ automationControlled: false })).toEqual(['--disable-blink-features=AutomationControlled']);
     expect(standaloneBrowserLaunchFlags({})).toEqual([]);

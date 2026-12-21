@@ -29,7 +29,7 @@ type JournalRefType = 'thinking' | 'text';
  * transcript holds fewer of count as missing (D4); `final` nothing more
  * will be filled in for it.
  */
-export type JournalRef = { r: string; t?: JournalRefType; from?: number; to?: number; len?: number; final?: true };
+type JournalRef = { r: string; t?: JournalRefType; from?: number; to?: number; len?: number; final?: true };
 
 export type JournalElement = { o: TranscriptItem } | (JournalRef & { s: TranscriptItem });
 
@@ -87,7 +87,7 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
 export const REF_META = 'guguRef';
 
 /** The reference an item shell stands for, if it is one. */
-export function refOf(item: object): JournalRef | undefined {
+function refOf(item: object): JournalRef | undefined {
   const ref = (item as { _meta?: Record<string, unknown> })._meta?.[REF_META];
   return ref && typeof ref === 'object' && typeof (ref as JournalRef).r === 'string' ? ref as JournalRef : undefined;
 }
@@ -336,7 +336,7 @@ const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
  * What the fold saw, said as seen (owner 12-17: a line names no cause, only what was looked for and not found): no
  * transcript file; the file without this item; or the item with fewer words than were drawn.
  */
-export function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPlace, short?: { had: number; drawn: number }): TranscriptSessionNotice {
+function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPlace, short?: { had: number; drawn: number }): TranscriptSessionNotice {
   const path = place.path ?? '';
   const detail = !place.read
     ? `transcript file not found: ${path}`

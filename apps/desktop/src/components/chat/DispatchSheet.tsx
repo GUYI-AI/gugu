@@ -7,6 +7,7 @@ import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '@/session/shared/extensions/hos
 import type { DispatchPicked } from '@/session/shared/extensions/app-dispatch-core'
 import { RESOURCE_TEMPLATES, type ResourceTemplate } from '@/session/shared/resource-actions'
 import { Button } from '../ui/Button'
+import { Expand, Minimize } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { appendToDraft } from '@/store/chatDraftWrites'
 import { useChatStore } from '../../store/chatContext'
@@ -59,6 +60,8 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const [text, setText] = useState('')
   const [visible, setVisible] = useState(false)
   const [spawnDevice, setSpawnDevice] = useState<string | null>(null)
+  // The text, opened over the rows to read or write it whole (the corner button); closed, it is a few lines under them.
+  const [textOpen, setTextOpen] = useState(false)
   const open = useRef<DispatchAsked | null>(null)
   // What goes is written in the composer's own editor (NoteEditor): it starts with the App's words, theirs to change.
   // The editor comes up after the sheet does (and its handle again once TipTap is ready): it is started once per ask, when it can take the words.
@@ -93,6 +96,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
     setText(next.text)
     setVisible(next.visible)
     setSpawnDevice(next.spawnOn ?? null)
+    setTextOpen(false)
   }), [])
   // It waits on a person, as an install's consent does; main's clock (ipc-bridge) is the longer one.
   useEffect(() => {
@@ -133,7 +137,10 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const preselected = asked.preselect !== null && listedAgents.some((agent) => personId(agent.id) === asked.preselect)
   const shown = preselected ? selected : new Set([...selected].filter((id) => id !== `agent:${asked.preselect}`))
   const [picked] = shown
-  const listHidden = !asked.pick && !!picked && !query.trim()
+  // Someone picked, or the text opened, the rows give it their room; typing a name brings them back.
+  const listHidden = !asked.pick && !query.trim() && (!!picked || textOpen)
+  // Opened is what shows. A search brings the rows back over an opened text, and hides the button: it could not hide them.
+  const textShownOpen = textOpen && listHidden
   const toMember = picked?.startsWith('member:') === true
   const said = text.trim()
   const pickedTarget = (): NonNullable<DispatchPicked>['to'] | null => {
@@ -153,10 +160,18 @@ export const DispatchSheet = observer(function DispatchSheet() {
       <p className="m-0 mt-1 text-[var(--text-secondary)]">{pick.body}</p>
     </div>
   ) : (
-    <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', listHidden ? 'min-h-0 flex-1' : 'shrink-0')} data-testid="dispatch-preview">
-      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
-        <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
-          placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
+    <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', 'min-h-0', listHidden && 'flex-1')} data-testid="dispatch-preview">
+      <div className={cn('relative flex min-h-0 flex-col', listHidden && 'flex-1')}>
+        {/* Under the rows a few lines; with them hidden (someone picked, or the text opened) it takes their room. */}
+        <div className={cn('min-h-[4.5rem] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] py-1 pl-2 pr-9', listHidden ? 'flex-1' : 'max-h-[7.5rem]')} data-testid="dispatch-text">
+          <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
+            placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
+        </div>
+        {/* Someone picked, the rows are away already; a name typed, the rows stay: no button. */}
+        {!query.trim() && (!listHidden || textOpen) && <Button variant="ghost" size="icon" className="absolute top-0.5 right-0.5" aria-expanded={textShownOpen} data-testid="dispatch-text-open"
+          aria-label={translate(textShownOpen ? 'composer.collapseEditor' : 'composer.expandEditor')} onClick={() => setTextOpen(!textShownOpen)}>
+          {textShownOpen ? <Minimize size={16} /> : <Expand size={16} />}
+        </Button>}
       </div>
       {asked.resource && <div className="flex flex-wrap gap-1" data-testid="dispatch-templates">
         {(RESOURCE_TEMPLATES[asked.resource.kind] as readonly ResourceTemplate[]).filter(template => template.requires?.every(fact => asked.resource?.facts?.includes(fact)) ?? true).map(template => (

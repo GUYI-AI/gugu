@@ -11,8 +11,9 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
-import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument } from './server-session-app-page-capture';
+import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument, type ScreencastFrame } from './server-session-app-page-capture';
 import { SessionAppPageViewport } from './session-page-viewport';
+import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFailure } from './session-page-load-error';
 import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
 import { PageWindows } from './standalone-browser-window-targets';
@@ -355,7 +356,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       }),
     } : undefined);
   }
-  private captureScreenshot(params: Record<string, unknown> = {}, document = this.captureDocument): Promise<unknown> {
+  private captureScreenshot(params: Record<string, unknown> = {}): Promise<unknown> {
+    const document = this.captureDocument;
     return this.viewport.withStableLayout(() => this.captureCommand('Page.captureScreenshot', params, document));
   }
   setZoomFactor(factor: number): Promise<void> { return this.viewport.zoom(factor); }
@@ -400,9 +402,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   title = '';
   url = 'about:blank';
   private readonly capture = new SessionAppPageCapture(
-    (method, params, document) => this.standalone && method === 'Page.captureScreenshot'
-      ? this.captureScreenshot(params, document)
-      : this.captureCommand(method, params, document),
+    (method, params, document) => this.captureCommand(method, params, document),
     () => this.captureDocument, this.feedback,
     () => !this.destroyed && !!this.watchSession, error => this.emit('screen-error', error),
   );
@@ -497,6 +497,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
    */
   private onWatch(message: CdpMessage) {
     const params = message.params ?? {};
+    if (message.method === 'Page.screencastFrame') { this.capture.frame(params as ScreencastFrame); return; }
     if (this.onRequestTarget(message.method, params)) return;
     if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
     if (this.onFrameEvent(message.method, params)) return;
@@ -658,8 +659,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   agentListening() { return this.agentPage && this.session !== null; }
 
   /**
-   * The page as the person on another computer sees it (#1607 node 5): requested JPEG frames in its CSS pixel space.
-   * The same capture cadence as native task pages also refreshes feedback on static pages. On the host's own session.
+   * The page as the person sees it, here or on another computer (#1607 node 5): JPEG frames whenever Chrome paints it,
+   * in its CSS pixel space (@@@page-frames). On the host's own session.
    */
   async startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
@@ -881,9 +882,9 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     const target = read.result?.value;
     if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
     if (!control.capture) return { target };
-    const format = { format: 'png' };
-    const capture = await (this.standalone ? this.captureScreenshot(format)
-      : this.connection.send('Page.captureScreenshot', format, session)) as { data?: string };
+    // The comment's picture goes to the agent: CSS pixels, as its own pictures (@@@css-pixel-picture).
+    const capture = await cssPixelScreenshot((method, params = {}) => this.standalone && method === 'Page.captureScreenshot'
+      ? this.captureScreenshot(params) : this.connection.send(method, params, session), { format: 'png' });
     if (!capture.data || this.url !== target.url) throw new Error('The page changed during selection');
     return { target, screenshot: `data:image/png;base64,${capture.data}` };
   }
@@ -1007,6 +1008,7 @@ export function createServerSessionBrowser(options: {
     executable: { path: string; version: string };
     credentialStore?: 'mock-keychain';
     automationControlled?: false;
+    deviceScaleFactor?: number;
     /** Opaque desktop profile identifier for lifecycle logs. Never a URL or profile path. */
     traceProfile?: string;
     /** Browser-scoped CDP events are forwarded to the host; transport does not choose policy. */

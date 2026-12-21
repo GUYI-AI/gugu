@@ -14,7 +14,7 @@ const KERNEL_ERRORS = {
   failed: 'browserSettings.kernelInstallFailed',
 } as const;
 
-export function browserKernelSize(bytes: number): string {
+function browserKernelSize(bytes: number): string {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(bytes / 1_000_000)} MB`;
 }
 

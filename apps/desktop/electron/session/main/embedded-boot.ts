@@ -188,7 +188,7 @@ import './core/sessions/subscription-migration' // load order only: used by ./bo
 import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
+import { hasPendingSessionNames, loadSessionNames, reportSessionsOutsideHome, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
@@ -407,6 +407,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadSessionNames()
+  await reportSessionsOutsideHome()
   await loadAcpForkHandshakes()
   await initializeSessionHostProxy()
 
@@ -417,7 +418,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
     installPlatformCheckpointFeed, onAgentStatus, openLink,
     installAppAgentChangeFeed: () => installAppAgentChangeFeed(heardAgentEvent, notifyAppAgentsChanged),
-    ensureEmdashSession, cancelEmdashTurn,
+    ensureEmdashSession, cancelSessionTurn,
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
@@ -460,10 +461,10 @@ export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
 }
 
-const { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
+const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
 })
-export { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
+export { cancelSessionTurn, ensureEmdashSession, announceEmdashSession }
 
 // `reloadEmdashSession` and its helpers live in core/sessions/session-reload.ts (imported above).
 export { reloadEmdashSession, type ReloadNativeSession }

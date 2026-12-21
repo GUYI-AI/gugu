@@ -6,6 +6,7 @@ import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
 import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
@@ -13,10 +14,10 @@ import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
-import { readFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
-import { basename, isAbsolute, resolve as resolvePath } from 'node:path'
+import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
@@ -34,6 +35,7 @@ import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
+import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../../packages/core/src/cloud/recipientsRequired'
 import { accountAttachmentsEndpoint, AttachmentsError, attachmentSizeLimit, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
@@ -46,6 +48,8 @@ import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
+import { createGroupBots } from '../../../../packages/core/src/cloud/groupBots'
+import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIdentityRemoval'
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
@@ -438,6 +442,11 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
+  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-supabase
+  // 20261220120000): the database's own words say what to pass, so they go to the agent as they are, the one place that
+  // sentence is written.
+  const namesNoOne = namesNoOneRefusal(error)
+  if (namesNoOne) return new Error(namesNoOne)
   // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
   // same information through its existing recipient_not_member response.
   const viaAttachments = error instanceof AttachmentsError
@@ -720,8 +729,9 @@ async function resolveChatIdInput(chatId, deps) {
   // owner, and every topic under it, named no chat by number though its UUID worked.
   const rows = await deps.restRpc('chat_facts', { p_chat_id: publicId, p_as_user_id: deps.context.agentId })
   const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
+  // A number no chat has, or one this agent cannot read, is refused by the database with its reason (GCR01).
   if (row && UUID_RE.test(String(row.id))) return row.id
-  throw new Error(`chat_id ${publicId}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use the chat= value of your gugu_delivery envelope or an id from message_conversations`)
+  throw new Error(`chat_facts answered public_id ${publicId} without a chat`)
 }
 
 /**
@@ -951,14 +961,8 @@ function summarizeWorkspaceItem(item) {
  */
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
-  if (!Array.isArray(rows) || !rows.length) {
-    // The service lists a chat's active members only when this agent or its owner sits in it: an empty list means neither
-    // does (or no chat has this id), not that the chat is empty.
-    throw new Error(
-      `Could not read the member list of chat ${chatId}. Neither you nor your owner holds a seat in a chat with this ID. `
-      + 'Check that it is the whole chat ID from your delivery context or message_conversations, and that you are still in it.'
-    )
-  }
+  // A chat this agent cannot read is refused by the database with its reason (GCR01); a readable one has members.
+  if (!Array.isArray(rows) || !rows.length) throw new Error(`list_member_ids answered chat ${chatId} without members`)
   return rows
 }
 /** Only an existing group/topic shared by the caller and its owner can receive a private approval. */
@@ -1270,12 +1274,10 @@ async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
     if (!deps.state.chatFacts) deps.state.chatFacts = new Map()
     const rows = await deps.restRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
     const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
-    // ⚠️ @@@5856 找茬第九轮:**只缓存真拿到的那一行**。这条 RPC 对「此刻还读不到这条线的人」如实回 0 行,
-    // 而它恰恰会在 agent 还没被拉进某话题时被调到。把那个 null 记进 Map 就是**终身**的:
-    // 这个会话余生里这条线都是 unknown ⇒ topic_invite 永远抛「不是一条话题」、handleMessage 的
-    // isGroupOrTopic 恒假(@ 一致性闸与裸名闸整条跳过,而那道闸在话题里更重要)、可点名集合按非话题算窄。
-    // 「我这一读没拿到」不是「它不存在」——❌ 不把不知道写成知道。
-    if (row !== null) deps.state.chatFacts.set(chatId, row)
+    // 读不到的 chat 由库拒(GCR01,chat.history_floor,gugu-supabase 20261220150000),那句原因原样给 agent;
+    // 抛错就不进缓存,agent 进了这条线以后再读就拿得到。读得到的 chat 一定有这一行。
+    if (row === null) throw new Error(`chat_facts answered chat ${chatId} without a row`)
+    deps.state.chatFacts.set(chatId, row)
     return row
   }
   return deps.state.chatFacts.get(chatId)
@@ -1321,8 +1323,8 @@ function parseJoinContext(rows, chatId) {
 // 「我这一读没拿到」不是「它是 null」——❌ 不把不知道写成知道。
 async function chatKindOf(deps, chatId) {
   if (deps.state.chatKinds.has(chatId)) return deps.state.chatKinds.get(chatId)
-  const kind = (await chatFactsOf(deps, chatId))?.kind ?? null
-  if (kind !== null) deps.state.chatKinds.set(chatId, kind)
+  const { kind } = await chatFactsOf(deps, chatId)
+  deps.state.chatKinds.set(chatId, kind)
   return kind
 }
 
@@ -1336,7 +1338,7 @@ async function assertIsTopic(args, deps, toolName) {
   const kind = await chatKindOf(deps, chatId)
   if (kind !== 'topic') {
     throw new Error(
-      `${toolName}: chat_id ${chatId} is not a topic (kind=${kind ?? 'unknown'}). `
+      `${toolName}: chat_id ${chatId} is not a topic (kind=${kind}). `
       + 'This action works only in a topic. Find the topic\'s own chat_id with topic_list (pass the chat_id of the chat it grew from) and try again.'
     )
   }
@@ -1347,8 +1349,6 @@ async function assertIsTopic(args, deps, toolName) {
 async function folderChatIdOf(deps, chatId) {
   if (deps.state.folderChats.has(chatId)) return deps.state.folderChats.get(chatId)
   const row = await chatFactsOf(deps, chatId)
-  // 读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
-  if (!row) return chatId
   const folderChatId = (row.kind === 'topic' ? row.source_chat_id : null) ?? chatId
   deps.state.folderChats.set(chatId, folderChatId)
   return folderChatId
@@ -1627,7 +1627,8 @@ async function commitStickerIntent(request, retryable, messageId) {
     try { return { value: await request() } }
     catch (error) {
       if (!retryable(error)) {
-        if (!uncertain) throw error
+        // A refusal of whom it goes to is the same on every try of this send: none of them was sent.
+        if (!uncertain || namesNoOneRefusal(error)) throw error
         break
       }
       uncertain = true
@@ -1704,7 +1705,7 @@ async function handleMessage(args, deps) {
     const topicKind = await chatKindOf(deps, topicId)
     if (topicKind !== 'topic') {
       throw new Error(
-        `topic_invite: chat_id ${topicId} is not a topic (kind=${topicKind ?? 'unknown'}). ` +
+        `topic_invite: chat_id ${topicId} is not a topic (kind=${topicKind}). ` +
         'Naming someone brings them in only in a topic; for a group invitation use message_invite. Find the topic\'s chat_id with topic_list and try again.'
       )
     }
@@ -1770,7 +1771,11 @@ async function handleMessage(args, deps) {
         chatKindOf(deps, chatId),
         memberRowsOfMyChat(chatId, deps),
         isReply ? replySourceOf(deps, chatId, replyToMessageId) : null,
-      ])
+      ]).catch(async (error) => {
+        // #84 主人与好友的私聊 agent 读不到:指去代发,那里只读不写。其余读不到的,库里那句原因原样给 agent。
+        const friendId = isNotReadable(error) ? await ownerFriendOfDm(deps, chatId) : null
+        throw friendId ? ownerFriendDmWriteError(chatId, friendId, 'message_send', 'message_send_as_owner') : error
+      })
       assertStickerReuseGroup(kind, reuseSticker)
       const delivery = resolveReplyDelivery({ senderUserId: deps.context.agentId, source, toUserIds: requestedRecipients, whisper: args.whisper })
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
@@ -1781,16 +1786,7 @@ async function handleMessage(args, deps) {
       row.to_user_ids = toUserIds.length || addressesNoOneExplicitly ? toUserIds : null
       if (isWhisper) row.is_whisper = true
       else delete row.is_whisper
-      // #84 名单里没有本 agent 的私聊(list_member_ids 在主人是成员时也给名单):是主人与好友的私聊就指去代发,
-      // 那里只读不写。复用上面这次名单,agent 在的线零额外读取;放在这一次尝试里,鉴权失效随整条发送换令牌重放。
-      if (kind === 'dm' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
-        const friendId = await ownerFriendAmong(deps, new Set(memberRows.map((row) => String(row.user_id))))
-        if (friendId) throw ownerFriendDmWriteError(chatId, friendId, 'message_send', 'message_send_as_owner')
-      }
       await assertNotTerminalOwnerChat(deps, chatId, memberRows, writerToolName)
-      if (kind === 'group' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
-        throw new Error(`message_send: you are not a member of group ${chatId}. Reply in your own session or use session_message to contact another session.`)
-      }
       if (kind === 'dm' && isReply && !toUserIds?.length) {
         const memberIds = [...new Set(memberRows.map((row) => String(row.user_id)))]
         const peerIds = memberIds.filter((userId) => userId !== deps.context.agentId)
@@ -2061,23 +2057,29 @@ async function ownerFriendDms(deps) {
 
 /**
  * 这条会话是不是主人与好友的私聊(见 ownerFriendDms):是就回那位好友的 id,否则 null。
- * 不是私聊的零额外读取(kind 本就记忆化);本 agent 自己在里面的私聊也不是。
+ * agent 自己读得到的会话不是(它在里面)。读不到的才按**主人本人**读 kind 和名单 —— #84 的读法,主人是成员;
+ * ❌ 不靠库里「主人在就借给 agent」的可见域,那条已收掉(gugu-supabase 20261220150000)。
  */
 async function ownerFriendOfDm(deps, chatId) {
-  if (await chatKindOf(deps, chatId) !== 'dm') return null
-  // 私聊的两位成员建好就定了:本 agent 在里面的私聊记一次,这个会话里不再为它多读名单。
-  // ❌ 记「是主人的好友私聊」—— 好友会被删,那一半每次现判。
-  if (!deps.state.agentDms) deps.state.agentDms = new Set()
-  if (deps.state.agentDms.has(chatId)) return null
-  // 名单按 agent 判(list_member_ids:agent 在或主人在都给);❌ 主人令牌直读 chat_members —— agent 和别人的私聊
-  // 主人不在,读回空,这里就记不住,每次都白读一遍名单和好友表。两人都不在 ⇒ 空 ⇒ 不是。
-  const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
-  const memberIds = new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.user_id)))
-  if (memberIds.has(deps.context.agentId)) {
-    deps.state.agentDms.add(chatId)
+  try {
+    await chatKindOf(deps, chatId)
     return null
+  } catch (error) {
+    if (!isNotReadable(error)) throw error
   }
-  return ownerFriendAmong(deps, memberIds)
+  // 主人也读不到 ⇒ 不是主人的私聊;回 null,调用方照常以 agent 身份读,拿到的是 agent 自己那句 GCR01。
+  const facts = await deps.restRpc('chat_facts', { p_chat_id: chatId }).catch((error) => {
+    if (isNotReadable(error)) return []
+    throw error
+  })
+  if ((Array.isArray(facts) ? facts[0] : null)?.kind !== 'dm') return null
+  const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId })
+  return ownerFriendAmong(deps, new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.user_id))))
+}
+
+/** The database's refusal of a read the actor cannot make (GCR01, chat.history_floor): it already says why and what to do. */
+function isNotReadable(error) {
+  return error instanceof RpcHttpError && /chat_not_readable/.test(error.detail ?? '')
 }
 
 /** 一条私聊的成员里:主人在、本 agent 不在、另一位是主人当前的人类好友 ⇒ 那位好友的 id;否则 null。 */
@@ -2239,17 +2241,15 @@ async function listConversationRows(deps) {
 
 async function readConversationRules(args, deps) {
   const chatId = await requireChat(args, deps)
-  const rows = await deps.restGet(
-    `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
-  )
+  // 按 agent 自己的座位读(chat_facts):读不到的 chat 库拒(GCR01)。❌ 不拿主人的令牌直读 chats —— 那是主人的可见域,
+  // 主人在、agent 不在的群会读出群规,agent 在、主人不在的群反而读成 null。群名等其余资料见 group_info。
+  const { id, public_id: publicId, kind, group_prompt: raw } = await chatFactsOf(deps, chatId, { fresh: true })
   // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
-  const raw = rows[0]?.group_prompt
   const own = typeof raw === 'string' && raw.trim() ? raw : ''
-  const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
-  const chat = rows[0]
-    ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
-    : null
-  if (chat?.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
+  const effective = kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
+  const chat = { id, public_id: publicId, kind, group_prompt: raw ?? null,
+    ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
+  if (chat.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
     // This RPC is the join gate's fact source. The in-memory bit prevents repeated rules calls
     // in one MCP session from repeating a one-time prompt; it never guesses from message times.
     const joinRows = await deps.restRpc(
@@ -2297,16 +2297,13 @@ function handleConv(args, deps) {
   return Promise.reject(new Error(`gugu_conv: unknown action ${args.action}`))
 }
 
-// ── topic_ ── 话题:从一条已有消息长出来的独立工作线(product spec)。
+// ── topic_ ── 话题:从一条消息长出来的独立工作线(product spec);不讲某一条消息就不带来源:来源为空,来源线里只有它那行开话题提示。
 // 话题的开、列、删走独立命令；收发消息、看历史、查成员都走
 // 既有的 message_* / topic_members,❌ 不为话题另造一套收发工具(造了就是第二条会漂移的路)。
 // 删除由数据库同时核验当前 agent 的来源群管理权和逐字确认名。
 async function openTopicFromTool(args, deps) {
   const sourceChatId = await requireChat(args, deps)
-  const sourceMessageId = String(args.source_message_id ?? '').trim()
-  if (!sourceMessageId) {
-    throw new Error('topic_open: source_message_id is required — a topic grows from an existing message, never from nothing')
-  }
+  const sourceMessageId = String(args.source_message_id ?? '').trim() || null
   const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
   const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
   // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
@@ -2487,6 +2484,87 @@ async function handleWebhook({ action, ...fields }, deps) {
   if (action === 'rotate') return JSON.stringify(withAddress(await hooks.rotate(args.webhook_id)))
   if (action === 'disable') return JSON.stringify(shown(await hooks.setDisabled(args.webhook_id, args.disabled)))
   if (action === 'delete') return JSON.stringify(shown(await hooks.remove(args.webhook_id)))
+}
+
+const botFields = z.object({
+  chat_id: chatIdSchema.describe("create: the group; list: that group's bots, or omit for all your owner's bots."),
+  bot: z.string().trim().min(1).describe('rotate/disable/enable/delete: user:<id> or gugu:<number>.'),
+  name: z.string().trim().min(1).describe('create: its name.'),
+  origin: z.string().trim().min(1).describe('create: where it runs.'),
+}).strict()
+
+const botActions = {
+  list: botFields.pick({ chat_id: true }).partial(),
+  create: botFields.pick({ chat_id: true, name: true, origin: true }).partial({ origin: true }),
+  rotate: botFields.pick({ bot: true }),
+  disable: botFields.pick({ bot: true }),
+  enable: botFields.pick({ bot: true }),
+  delete: botFields.pick({ bot: true }),
+}
+const botAction = z.enum(Object.keys(botActions))
+
+// gugu-dev#2745 群机器人,以主人的身份管(主人的 JWT,不带 p_as_user_id):跟界面走同一组数据库函数,权限全由数据库判。
+// 加回群、移出、收到什么交给 group_add_agent / group_remove_member / group_set_role。
+// @@@bot-token-file - 密钥从不进工具结果(结果会进模型上下文、进会话记录):create / rotate 把它写进应用自己的数据目录
+// <GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// Checked before the RPC: a token made where it cannot be kept would be lost.
+function botTokenDirectory(deps) {
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (!home) throw new Error('group_bot: this session has no app data directory to keep the token in')
+  return join(resolvePath(home), 'bots')
+}
+
+async function writeBotToken(dir, botId, token) {
+  if (!UUID_RE.test(botId)) throw new Error(`group_bot: bot id is not a UUID: ${JSON.stringify(botId)}`)
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  await chmod(dir, 0o700)
+  const file = join(dir, `${botId}.token`)
+  await writeFile(file, token, { mode: 0o600 })
+  await chmod(file, 0o600)
+  return file
+}
+
+async function handleGroupBot({ action, ...fields }, deps) {
+  if (!botAction.safeParse(action).success) throw new Error(`group_bot: action must be one of ${botAction.options.join(', ')}`)
+  const parsed = botActions[action].safeParse(fields)
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((issue) => [...issue.path, issue.message].join(': ')).join('; ')
+    throw new Error(`group_bot ${action}: ${detail}`)
+  }
+  const args = parsed.data
+  const asOwner = (profile) => ({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body, profile), error: null }) })
+  const identity = asOwner('identity')
+  const bots = createGroupBots(asOwner('chat'), identity)
+  if (action === 'list') {
+    if (args.chat_id === undefined) {
+      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), chat_id: bot.homeChatId,
+        origin: bot.origin, seated: bot.seated, disabled: bot.disabled, last_polled_at: bot.lastPolledAt })))
+    }
+    return JSON.stringify((await bots.list(await requireChat(args, deps))).map((bot) => ({
+      bot: encodeTypedId('user', bot.id), name: bot.name, origin: bot.origin, seated: bot.seated, disabled: bot.disabled,
+      last_polled_at: bot.lastPolledAt, listen_mode: bot.listenMode, pending: bot.pending,
+      ...(bot.guguNumber !== null ? { gugu: `gugu:${bot.guguNumber}` } : {}),
+      creator: bot.ownerUserId ? encodeTypedId('user', bot.ownerUserId) : null,
+    })))
+  }
+  if (action === 'create') {
+    const dir = botTokenDirectory(deps)
+    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(dir, created.id, created.token) })
+  }
+  const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
+  if (action === 'rotate') {
+    const dir = botTokenDirectory(deps)
+    if (!UUID_RE.test(botId)) throw new Error(`group_bot rotate: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
+    return JSON.stringify({ token_file: await writeBotToken(dir, botId, await bots.rotate(botId)) })
+  }
+  if (action === 'delete') {
+    const dir = botTokenDirectory(deps)
+    if (!UUID_RE.test(botId)) throw new Error(`group_bot delete: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
+    await permanentlyRemove({ agentId: botId, client: identity })
+    await rm(join(dir, `${botId}.token`), { force: true })
+  } else await bots.setDisabled(botId, action === 'disable')
+  return JSON.stringify({ ok: true })
 }
 
 async function createGroupFromTool(args, deps) {
@@ -3338,19 +3416,19 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
   // Every file is in the folder first; then the send's messages are written together (one transaction), so the chat
-  // receives the whole send at once.
-  const files = []
-  for (const [index, entry] of args.files.entries()) {
+  // receives the whole send at once. The files go up side by side (the server places them one at a time, under its
+  // file-transfer lock); each keeps its place in the send by its index.
+  const files = await mapWithConcurrency(args.files, async (entry, index) => {
     const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
     const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
-    files.push({ item, share: {
+    return { item, share: {
       item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
       chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
       send_group_id: group, send_group_size: args.files.length,
       ...(!item && args.read_only === true ? { read_only: true } : {}),
-    } })
-  }
+    } }
+  })
   const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
   const sent = messages.map((message, index) => {
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
@@ -3558,7 +3636,7 @@ export const TOOL_DEFS = [
   {
     name: 'message_send',
     writer: true,
-    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
+    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. ' + RECIPIENTS_REQUIRED_RULE + ' A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
@@ -3709,7 +3787,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Conversations you are a member of, most recent message first; a topic shows once you are in it (a group\'s topics: topic_list). Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3740,11 +3818,11 @@ export const TOOL_DEFS = [
   {
     name: 'topic_open',
     writer: true,
-    description: 'Open a topic from a message. Only participants are notified. Messages use its chat_id; files and Apps use the source chat. Deletion: catalog topic_delete.',
+    description: 'Open a topic from the real message it is about (source_message_id), never just the latest line; unsure which: ask whoever asked for the topic; about no one message: omit it. Only participants are notified. Messages use its chat_id; files and Apps use the source chat. Deletion: catalog topic_delete.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
-      source_message_id: z.string().trim().min(1).describe('A message of chat_id (msg:<id> or #<seq>).'),
-      name: z.string().optional().describe('Default: the source message\'s start.'),
+      source_message_id: z.string().trim().min(1).optional().describe('A message of chat_id (msg:<id> or #<seq>).'),
+      name: z.string().optional().describe('Default: the source message\'s start, or 话题.'),
       to_user_ids: chatRecipientsSchema.describe('Who to bring in: members of the source chat only.'),
     }),
     handler: (args, deps) => handleTopic({ ...args, action: 'open' }, deps),
@@ -3890,6 +3968,12 @@ export const TOOL_DEFS = [
     description: 'Group owners and admins manage incoming webhooks for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
     schema: webhookFields.partial().extend({ action: webhookAction }),
     handler: handleWebhook,
+  },
+  {
+    name: 'group_bot', writer: true,
+    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
+    schema: botFields.partial().extend({ action: botAction.describe('list | create | rotate | disable | enable | delete') }),
+    handler: handleGroupBot,
   },
   {
     name: 'group_info', description: 'Read group settings, your role and whether you may manage it. Management uses your own role, not your owner’s.',

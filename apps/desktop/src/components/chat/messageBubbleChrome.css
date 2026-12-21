@@ -36,7 +36,7 @@
 /* 触屏没有悬停:手指点一下会被当成悬停,标签冒出来又只剩几个字。主人看名片。 */
 @media (hover: none) { .msg-sender > [data-message-agent-owner] { display: none; } }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
-.msg-sender > [data-message-webhook-tag] { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
+.msg-sender > :is([data-message-webhook-tag], [data-message-bot-tag]) { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
 /* 时间:标注字号的灰字,钉在气泡右下角。 */
 .msg-time {
@@ -127,8 +127,9 @@
 }
 [data-message-actions-row]:is(:hover, [data-open]) > .gg-msg-actions-slot > .gg-msg-actions,
 .gg-msg-actions:has(:focus-visible:not([data-pointer-focus])) { opacity: 1; }
-/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。 */
-[data-chat-dock-reads] { --gg-chat-dock-h: var(--chat-dock-h); }
+/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。
+   手机没有按钮条,不转:能继承的那一份一变,整列消息都要重算样式。 */
+[data-chat-dock-reads]:not([data-phone-chat-list], [data-phone-chat-list] *) { --gg-chat-dock-h: var(--chat-dock-h); }
 @container gg-chat-list (width < 480px) {
   [data-message-bubble-column][data-actions] { --gg-msg-actions-bar: var(--control-h-sm); }
   /* 按 data-action 认,不按位置:菜单打开时 Base UI 会在触发钮后面插元素,:last-child 就不再是 ⋯。 */
@@ -241,7 +242,8 @@
 [data-phone-chat-bubble] .msg-time { color: var(--muted-fg); }
 [data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
 /* The signed tail is drawn as a path (BubbleTime), not the desktop mask: the two do not share one antialiased edge. */
-[data-phone-chat-bubble][data-bubble-tail]::before { content: none; }
+/* No box, and nothing inherited by it either: a rule that inherits has everything in the bubble styled again with the bubble. */
+[data-phone-chat-bubble][data-bubble-tail]::before { content: none; background: none; }
 .phone-bubble-tail { position: absolute; bottom: 0; left: -6px; width: 6px; height: 10px; display: block; color: var(--bubble-agent); pointer-events: none; }
 .phone-bubble-tail path { fill: currentColor; }
 [data-bubble-tail='mine'] > .phone-bubble-tail { left: auto; right: -6px; color: var(--bubble-own); transform: scaleX(-1); }

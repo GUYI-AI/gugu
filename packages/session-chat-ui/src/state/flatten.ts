@@ -24,6 +24,7 @@ import { localDayKey } from '@session-chat/lib/day-boundary';
 import type { ChatItem, ChatMessage, DaySeparatorItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { fileChangeSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
 import { collectOpenedOutputs, dedupeOpenedOutputs, type OpenedEntry } from '@session-chat/state/opened-outputs';
+import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { completedTurnResult, itemIsUser, pendingTurnHeader, turnProcessExpanded } from '@session-chat/state/turn-fold';
 import { isEmptyAgentTurn } from './turn-visibility';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
@@ -298,7 +299,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const last = items.at(-1);
       activityEvent = last?.kind === 'message' ? incomingActivity(last, ctx) ?? undefined : undefined;
       if (!activityEvent && turn.outcome) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
-        startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
+        startedAt: ranFrom(turn), endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
       return false;
     }
@@ -427,10 +428,12 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
         function processHeader() {
           const idleMs = (block.live ? 0 : block.idleMs) + block.resumedIdleMs;
-          const starting = block.live ? ctx.pendingStarting?.() : undefined;
+          const sending = block.live && turn.sending;
+          const starting = sending ? ctx.pendingStarting?.() : undefined;
           return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
-            ...(starting ? { starting } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
+            ...(sending ? { sending, starting } : {}),
+            ...(block === blocks.at(-1) && turn.outcome ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
         }
         const expanded = ops.length > 0 && (ctx.revealAllFolds || turnProcessExpanded(block.live, ctx.isTurnProcessExpanded?.(toggle) ?? false));
         const steps = () => {
@@ -497,12 +500,12 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
-        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(ctx.pendingStarting?.() ? { starting: ctx.pendingStarting() } : {}) });
+        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
         emitTurnOutputs();
       } else if (!ctx.active && latest && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);
         processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
-          startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
+          startedAt: ranFrom(turn), endedAt: turn.endedAt, empty: true });
       } else {
         emitBody(items);
       }

@@ -41,6 +41,7 @@ import { useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
 import { ChatListPanel } from '../components/ChatListPanel'
 import { ActiveChatArea } from '../components/ActiveChatArea'
+import { PhoneChatLayers } from '../mobile/chat/PhoneChatLayers'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -73,6 +74,7 @@ import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
+import { AppGivenSlotHost } from '../components/appBundle/AppGivenSlotHost'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { usePendingRequestCount } from '../store/contactsContext'
@@ -304,12 +306,13 @@ type SwitchToChat = ReturnType<typeof useSwitchToChat>
 type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openSender']>
 
 function useShellLinkRoutes({
-  user, readChats, openChatTarget,
+  user, readChats, openChatTarget, closeTopicOntoAgent,
   setOpenedPhoneApp, openSender, openSettings,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
   openChatTarget: OpenChatTarget
+  closeTopicOntoAgent: (chatId: string, topic: string) => boolean
   setOpenedPhoneApp: SetState<PhoneApp | null>
   openSender: OpenLinkSender
   openSettings: OpenSettingsSection
@@ -348,6 +351,7 @@ function useShellLinkRoutes({
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
+    closeTopicOntoAgent,
   })
   return { appDetail, clearAppDetail }
 }
@@ -588,8 +592,10 @@ function openShellChatTarget(
   return viewportKey ?? 'chats'
 }
 
-function leaveShellPhoneChat(shellTab: ShellTabs, setActiveChatId: ShellChatStore['setActiveChatId']): void {
-  const under = shellTab.popChat()
+/** `covered`: another page stands over the chat page, so a search on the way back is passed by. */
+function leaveShellPhoneChat(shellTab: ShellTabs, setActiveChatId: ShellChatStore['setActiveChatId'], covered = false): void {
+  let under = shellTab.popChat()
+  while (covered && under && 'search' in under) under = shellTab.popChat()
   if (under && 'chatId' in under) return setActiveChatId(under.chatId)
   shellTab.setChatFrom(null)
   if (under) reopenGlobalSearch()
@@ -853,7 +859,7 @@ function renderPagerPages(view: ShellView) {
 function renderShellChatPage({
   chatsAreBlocks, phoneChatPage, mobile, phoneChatShown, showCreateSurface, phoneLayerOpen,
   screenTab, shellTab, activeChatId, leavePhoneChat, shownChatId, chatOpenNonce,
-  handleOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
+  handleOpenProfileChat, slotOpenProfileChat, sessionHostAvailable, handleOpenSessionpageAgentFile,
 }: ShellView) {
   return (
     !chatsAreBlocks && <PhoneChatPage ref={phoneChatPage} mobile={mobile}
@@ -863,10 +869,14 @@ function renderShellChatPage({
       enabled={mobile && !phoneLayerOpen && !showCreateSurface && !shellTab.peekChat()}
       place={activeChatId} onBack={leavePhoneChat}>
       <div className="flex min-h-0 min-w-0 flex-[1_1_auto]" style={showCreateSurface ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
-        <ActiveChatArea imPage chatId={activeChatId} navigationTarget
-          hidden={showCreateSurface || shownChatId !== activeChatId} mobile={mobile} openNonce={chatOpenNonce}
-          onBack={mobile ? pressBack : undefined} onOpenUserChat={handleOpenProfileChat}
-          onOpenSessionpageAgentFile={!mobile && sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />
+        {mobile
+          ? <PhoneChatLayers imPage chatId={activeChatId} onScreen={shownChatId !== null && !phoneLayerOpen}
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onBack={pressBack} onOpenUserChat={slotOpenProfileChat} />
+          : <ActiveChatArea imPage chatId={activeChatId} navigationTarget
+            hidden={showCreateSurface || shownChatId !== activeChatId} openNonce={chatOpenNonce}
+            onOpenUserChat={handleOpenProfileChat}
+            onOpenSessionpageAgentFile={sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />}
       </div>
     </PhoneChatPage>
   )
@@ -1385,8 +1395,13 @@ function InnerLayout({
   const openChatTarget = useCallback((chatId: string, purpose?: 'resource', beside = false): string => openShellChatTarget(
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
+  // A private chat with an agent of mine is that agent's own page on a phone, which comes over this one. A topic closed onto it
+  // is taken away as that page comes: back does not come to the topic that was closed.
+  const closeTopicOntoAgent = (chatId: string, topic: string) => openOwnedAgent(chatId, undefined, undefined, undefined, undefined, {
+    shown: () => { if (activeChatIdRef.current === topic) leaveShellPhoneChat(shellTab, setActiveChatId, true) },
+  })
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, openChatTarget, setOpenedPhoneApp,
+    user, readChats, openChatTarget, closeTopicOntoAgent, setOpenedPhoneApp,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
@@ -1538,6 +1553,8 @@ export function MainLayout({
         {/* gugu-dev#181 会话页侧栏「对话」那一格(lib/shellSlots.ts 的 chat-list)和两枚页签上的未读数。
             在 InnerLayout 外面:切 tab 时 InnerLayout 整个重画,这张表不跟着重画。 */}
         {!mobile && platform.capabilities.sessionHost && <ChatListSlotHost />}
+        {/* An App's 「谁可以使用」, drawn into the slot its page leaves, wherever that page is (lib/shellSlots.ts app-given:). */}
+        <AppGivenSlotHost />
       </DevicesProvider>
     </ContactsProvider>
     </ShellTabContext.Provider>

@@ -6,7 +6,7 @@ import { shownSender } from '@gugu/session-chat-ui/headless';
 import type { SelfIdentity, TranscriptTurn } from '@gugu/session-chat-ui';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { isHumanToolResultPreview } from '@gugu/core/shared/humanToolResult';
-import { OUTLINE_PROMPT_CHARS, type SessionOutlineTurn } from '@shared/core/sessions/session-outline';
+import { OUTLINE_PROMPT_CHARS, OUTLINE_REPLY_CHARS, preview, type SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
 
 /** Sender shown on a delivered turn's tick and preview. */
@@ -108,11 +108,31 @@ export function timelineTurnsFromTranscript(
       current.itemIds.push(item.id);
       if (!current.reply && item.kind === 'message' && item.role === 'assistant') {
         const folded = activitySources && activityPreviewLabel(activitySources.get(messageReferenceId(turn, item.id) ?? item.id), activityContext!) !== null;
-        if (!folded) current.reply = timelineRailPreviewText(item.text);
+        // As much as the card shows (`OUTLINE_REPLY_CHARS`, the outline's own cut): past it, a reply still streaming in
+        // leaves its entry unchanged.
+        if (!folded) current.reply = preview(timelineRailPreviewText(item.text), OUTLINE_REPLY_CHARS);
       }
     }
   }
   return freezeInDev(turns);
+}
+
+/** Whether two projections of one input read the same: what the tick and its card show, and the rows it maps. */
+function sameTimelineTurn(a: TimelineTurn, b: TimelineTurn): boolean {
+  return a.id === b.id && a.sourceTurnId === b.sourceTurnId && a.anchorItemId === b.anchorItemId && a.prompt === b.prompt
+    && a.reply === b.reply && a.reference === b.reference && sameSender(a.sender, b.sender)
+    && a.itemIds.length === b.itemIds.length && a.itemIds.every((id, index) => id === b.itemIds[index]);
+}
+
+function sameSender(a: TimelineSender | undefined, b: TimelineSender | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.kind === b.kind && (a.kind === 'gugu' || (a.name === (b as typeof a).name
+    && (a.kind !== 'group' || a.chatId === (b as typeof a).chatId)));
+}
+
+/** Two projections of the same turns that read the same: the earlier one is kept, so its readers are not told of a change. */
+export function sameTimelineTurns(a: readonly TimelineTurn[], b: readonly TimelineTurn[]): boolean {
+  return a.length === b.length && a.every((turn, index) => sameTimelineTurn(turn, b[index]!));
 }
 
 /**

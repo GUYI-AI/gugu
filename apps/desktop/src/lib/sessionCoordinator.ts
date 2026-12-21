@@ -921,4 +921,9 @@ setAccessTokenOwner({
   usable: sent => sessionCoordinator.usableAccessToken(sent),
   rejected: rejected => sessionCoordinator.recoverRejectedAccessToken(rejected),
 })
+// @@@pushed-token-expiry - main sends with the token this window pushed and does not renew it: one it finds expired or
+// refused comes back here, to the same recovery as a refused request of this window's own.
+platform.subscribeHostAuthRenewal?.(spent => {
+  sessionCoordinator.recoverRejectedAccessToken(spent).catch((error) => rendererLogger('auth/session').error({ error }, 'Renewal for the host process failed'))
+})
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

@@ -1,3 +1,4 @@
+import { SupportReplies } from '@/features/support/SupportReplies'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -7,6 +8,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
+import { botStepsOf, wakesOnlyBots } from '@/lib/groups/groupBots'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
@@ -39,6 +41,7 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { useLinkHome } from './messageLink'
+import { useGroupBotMap } from './useGroupBots'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
 // #1163 perf — 在父层为单条消息预算「发送/已读态」(primitive 字符串)，下传给 memo 化的 MessageBubble，
@@ -103,6 +106,7 @@ export interface MessageListRowProps {
   /** #1708 命中「来源消息跳转」时高亮闪烁的消息 id。 */
   flashMessageId: string | null | undefined
   memberReadSeqs: Record<string, number>
+  showReadReceipts?: boolean
   /** My messages an agent has not taken yet (useMessageDelivery): their bubbles say so until it reads them. */
   deliveryWaits: ReadonlyMap<string, HeldMessage>
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
@@ -140,7 +144,7 @@ export interface MessageListRowProps {
 // @@@2186 — 主时间线 rows 只有消息行。#1671 后 in-list 运行态改由 composer 上方浮动条统一显示，曾经的
 // agentActivity 行渲染恒为 null——一个零高的 virtuoso 行，agent 运行期间每次行测量都对它报一条
 // "react-virtuoso: Zero-sized element" console error（#2186），故该行类型随 #1671 的契约一并移除。
-export type ChatListRowItem = { type: 'message'; message: MessageItem }
+export type ChatListRowItem = { type: 'message'; message: MessageItem; newFeedback?: boolean; question?: boolean }
 
 const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
   <div
@@ -188,11 +192,14 @@ type RowView = {
   msg: MessageItem
   album: readonly MessageItem[] | undefined
   showReplyQuote: boolean
+  newFeedback?: boolean
+  question?: boolean
   showTimeDivider: boolean
   groupedWithPrev: boolean
   groupedWithNext: boolean
   sendState: MessageSendState | undefined
   undeliveredTo: string | undefined
+  botSteps: string | undefined
   readReceiptRead: number | undefined
   readReceiptTotal: number | undefined
   memberProfile: MemberProfileCardModel | null
@@ -219,7 +226,12 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
-function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
+/** A group's bots, and those seated now: a removed bot will never fetch here, so its old messages show no step for it. */
+type GroupBotIds = { all: ReadonlySet<string>; seated: ReadonlySet<string> }
+
+function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, groupBots: GroupBotIds): Map<string, RowView> {
+  const { all: bots, seated } = groupBots
+  const now = Date.now()
   const views = new Map<string, RowView>()
   // Every phone conversation draws today's first normal message with its bubble clock only.
   const phoneToday = props.mobile ? new Date() : undefined
@@ -227,22 +239,28 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const msg = row.message
     const album = albums.get(msg.id)
     const counted = album ? { ...msg, seq: newestDelivered(album).seq } : msg // read as far as its last file
-    const readReceipt = computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
+    // A message that woke bots only shows their steps, not the read ring (gugu-dev#2745, 月魁 12-19).
+    const readReceipt = props.showReadReceipts === false || wakesOnlyBots(msg, bots)
+      ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts)
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
     // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
-    const showTimeDivider = shouldShowTimeDivider(props.messages, index, phoneToday)
+    const showTimeDivider = !!row.newFeedback || shouldShowTimeDivider(props.messages, index, phoneToday)
     const prevMsg = prevRow?.message ?? null
     const view: RowView = {
       msg,
       album,
       showReplyQuote: quoteIds.has(msg.id),
       showTimeDivider,
+      newFeedback: row.newFeedback,
+      question: row.question,
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
-      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
+      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.join(','),
+      // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
+      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
+      botSteps: msg.is_mine ? botStepsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -263,6 +281,7 @@ type SeenRows = Map<string, () => void>
 const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { id: string; seenRows: SeenRows; parked: boolean }) {
   // The row is memoized: the language is one of its inputs, so a switch redraws it.
   const { resolvedLocale } = useLocale()
+  const { t } = useTranslation('messaging')
   const store = useContext(RowStoreContext)!
   const view = useSelect(store, (list) => list.rows.get(id), Object.is)
   const shared = useSelect(store, (list) => list.shared, Object.is)
@@ -344,9 +363,10 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       onReaction={handlers.onReaction}
       sendState={view.sendState}
       undeliveredTo={view.undeliveredTo}
+      botSteps={view.botSteps}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
-      // #2098 owner 定:已读回执逐条显示(每条本人消息都挂环),非只末条。气泡内已按 is_mine + read>0 门控。
+      // #2098 Each outgoing row with receipt counts shows its own ring.
       showReadReceipt={msg.is_mine}
       groupedWithPrev={view.groupedWithPrev}
       groupedWithNext={view.groupedWithNext}
@@ -380,7 +400,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
         <div style={{ textAlign: 'center', margin: 'var(--spacing-sm) 0 var(--spacing-xs)', userSelect: 'none' }}>
-          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}</Chip>
+          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}{view.newFeedback && ` · ${t('customerSupport.newFeedback')}`}</Chip>
         </div>
       )}
       {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
@@ -399,6 +419,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
         >
           {selectMode && <SelectionCheckbox checked={isSelected} />}
           <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
+          {view.question && !selectMode && !shared.readOnly && <SupportReplies message={msg} mobile={shared.mobile} />}
         </div>
       )}
       {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
@@ -562,6 +583,13 @@ export function MessageList({
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.
   const memberProfiles = useStructurallyShared(rowProps.memberProfiles)
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
+  // The group's bots (gugu-dev#2745): the messages that wake one say whether it has fetched them yet.
+  const botMap = useGroupBotMap(rowProps.messages[0]?.chat_id ?? null)
+  const botKey = [...botMap.values()].map((bot) => `${bot.id}:${bot.seated}`).sort().join(',')
+  const botIds = useMemo((): GroupBotIds => {
+    const entries = botKey ? botKey.split(',').map((entry) => entry.split(':')) : []
+    return { all: new Set(entries.map(([id]) => id)), seated: new Set(entries.filter(([, seated]) => seated === 'true').map(([id]) => id)) }
+  }, [botKey])
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
@@ -570,9 +598,9 @@ export function MessageList({
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({
-    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows()), currentRows(), held, rowProps.messages),
+    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows(), botIds), currentRows(), held, rowProps.messages),
     shared,
-  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared])
+  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared, botIds])
   rowStore.publish(listView)
   useLayoutEffect(() => { rowStore.notify() }, [listView, rowStore])
   // The rows already seen are reported again when what decides whether a read counts changes: the window coming back to the
