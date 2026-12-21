@@ -28,6 +28,7 @@ export {
 } from './windows-node-entry';
 export {
   ExecError,
+  PathLookupIncompleteError,
   type BoundExec,
   type ExecBufferResult,
   type ExecOptions,

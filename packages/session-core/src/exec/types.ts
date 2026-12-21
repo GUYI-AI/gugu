@@ -44,3 +44,15 @@ export type BoundExec = {
   execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult>;
   withCwd(cwd: string): BoundExec;
 };
+
+/**
+ * A Windows PATH lookup that could not finish: some PATH directories (a network share that does not answer) never
+ * said whether they exist, and none of the ones that did held the command. "Unknown", not "not installed" — callers
+ * must not report the program as missing.
+ */
+export class PathLookupIncompleteError extends Error {
+  constructor(readonly command: string, readonly unanswered: readonly string[], readonly waitedMs: number) {
+    super(`could not finish looking up "${command}" on PATH: no answer within ${waitedMs} ms from ${unanswered.join(', ')}`);
+    this.name = 'PathLookupIncompleteError';
+  }
+}
