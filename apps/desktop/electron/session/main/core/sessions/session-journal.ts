@@ -4,7 +4,7 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate,
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -170,26 +170,44 @@ async function createJournalFile(sessionId: string): Promise<void> {
 }
 
 /**
- * @@@journal-v3-migration - A journal of format 2, and the base it goes on from, rewritten as format 3
- * (`journalV3Lines`) once, before anything of this run reads or writes it: the record its turns referred to is the one
- * the session row names (`rowSource`). Copied line by line (a journal can be longer than a string may be), and replaced
- * as `switchToBase` replaces it: the checkpoint is invalidated before the renames. Goes once every stable client has
- * migrated its journals.
+ * @@@journal-v3-migration - A journal of an older format, and the base it goes on from, rewritten in the current one
+ * (`JOURNAL_VERSION`) once, before anything of this run reads or writes it. Format 2 becomes 3 (`journalV3Lines`): the
+ * record its turns referred to is the one the session row names (`rowSource`). Format 3 becomes 4 (`journalV4Lines`):
+ * its Claude compactions are written whole, the Claude records being the `source` lines of that harness (`claudeSeqs`).
+ * Copied line by line (a journal can be longer than a string may be), and replaced as `switchToBase` replaces it: the
+ * checkpoint is invalidated before the renames. One that fails throws, and leaves the journal as it was for the next
+ * open to migrate again. Goes once every stable client has migrated its journals.
  */
 async function migrateJournal(sessionId: string): Promise<void> {
   const file = fileOf(sessionId);
   const lead = await leadOf(file);
-  if ((lead?.head?.v as number | undefined) !== 2) return;
-  const source = rowSource(sessionId);
+  const version = lead?.head?.v as number | undefined;
+  if (version !== 2 && version !== 3) return;
+  const source = version === 2 ? rowSource(sessionId) : null;
   const at = Date.now();
   const base = lead?.base ? baseFileOf(sessionId) : null;
   const files = base ? [base, file] : [file];
+  // Format 2 names its record only once migrated: as its row names it, seq 0 (`journalV3Lines`).
+  const claude = version === 2 ? new Set(source?.harness === 'claude' ? [0] : []) : await claudeSeqs(file);
+  const current = (lines: AsyncIterable<string>) => journalV4Lines(version === 2 ? journalV3Lines(lines, source, at) : lines, claude);
   try {
-    for (const one of files) await writeLines(`${one}.v3.tmp`, journalV3Lines(readAllLines(one), source, at));
-    await replaceJournal(sessionId, `${file}.v3.tmp`, base ? { tmp: `${base}.v3.tmp`, file: base } : undefined);
+    for (const one of files) await writeLines(`${one}.migrate.tmp`, current(readAllLines(one)));
+    await replaceJournal(sessionId, `${file}.migrate.tmp`, base ? { tmp: `${base}.migrate.tmp`, file: base } : undefined);
   } finally {
-    for (const one of files) await rm(`${one}.v3.tmp`, { force: true });
+    for (const one of files) await rm(`${one}.migrate.tmp`, { force: true });
   }
+}
+
+/** The `seq` of each `source` line of `file` that names a Claude record (`journalV4Lines`). */
+async function claudeSeqs(file: string): Promise<Set<number>> {
+  const seqs = new Set<number>();
+  for await (const raw of readAllLines(file)) {
+    // Only a `source` line is parsed: a turn line can be longer than a string may be.
+    if (!raw.startsWith('{"k":"source"')) continue;
+    const line = JSON.parse(raw) as JournalV2Line;
+    if (line.k === 'source' && line.harness === 'claude') seqs.add(line.seq);
+  }
+  return seqs;
 }
 
 async function writeLines(file: string, lines: AsyncIterable<string>): Promise<void> {

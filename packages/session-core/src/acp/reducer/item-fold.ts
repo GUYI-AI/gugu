@@ -823,6 +823,7 @@ function foldCompaction(
     const row = base[idx] as TranscriptCompaction;
     const updated: TranscriptCompaction = {
       ...row,
+      ...(event.recordId !== undefined ? { compactionId: event.recordId } : {}),
       // 没带状态的是补数更新(token 数),❌ 不许拿它把 completed 改回 in_progress。
       ...(event.status !== undefined ? { status: event.status } : {}),
       // 终报带的摘要是**权威版**(RFD: "authoritative final replacement"),覆盖流式拼的那份;
@@ -845,7 +846,7 @@ function foldCompaction(
     kind: 'compaction',
     id,
     seq: nextSeq(base),
-    compactionId: event.compactionId,
+    compactionId: event.recordId ?? event.compactionId,
     status: event.status ?? 'in_progress',
     summary: event.summary ?? '',
     startedAt: at,

@@ -394,6 +394,12 @@ function compactionStatusFromTool(status: unknown): CompactionStatus | undefined
 }
 
 /**
+ * claude 适配器(gugu-acp 补丁 0024)在压缩的终报上说记录里是哪一行:`compact_boundary` 那行,失败的 `/compact` 是它报错输出那行。
+ * 实体 id 是 `compacting` 状态帧的 uuid,不在任何记录里(gugu-dev#2927)。
+ */
+const COMPACTION_RECORD_META = '_claude/transcriptUuid';
+
+/**
  * 上下文压缩的边界。**两条来源**,认哪条取决于对面适配器:
  *
  * ① `tool_call` / `tool_call_update` 上挂 `_meta.contextCompaction` —— 客户端不声明
@@ -436,6 +442,7 @@ function decodeCompactionSessionUpdate(wrapped: SessionUpdate): NormalizedEvent 
         status?: unknown;
         summary?: unknown;
         error?: unknown;
+        _meta?: Record<string, unknown> | null;
       };
       // 没有 id 就对不上号,续报会各自长一行。❌ 别编一个。
       if (!raw.compactionId) return { kind: 'ignored' };
@@ -444,9 +451,11 @@ function decodeCompactionSessionUpdate(wrapped: SessionUpdate): NormalizedEvent 
       const status = compactionUpdateStatusSchema.safeParse(raw.status);
       if (!status.success) return { kind: 'ignored' };
       const summary = compactionSummaryText(raw.summary);
+      const recordId = raw._meta?.[COMPACTION_RECORD_META];
       return {
         kind: 'compaction',
         compactionId: raw.compactionId,
+        ...(typeof recordId === 'string' && recordId ? { recordId } : {}),
         status: status.data,
         ...(summary ? { summary } : {}),
         ...(typeof raw.error === 'string' && raw.error ? { error: raw.error } : {}),
