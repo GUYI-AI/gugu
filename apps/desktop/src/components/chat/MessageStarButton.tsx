@@ -1,5 +1,4 @@
 import { createContext, startTransition, useContext, useEffect, useState, type ReactNode } from 'react'
-import { afterPaint } from '@/lib/afterPaint'
 import { useTranslation } from 'react-i18next'
 import { Search, Star, StarFilled } from '@/lib/icons'
 import { openGlobalSearch } from '@renderer/features/global-search/search-session'
@@ -16,9 +15,13 @@ export function MessageStars({ ready, children }: { ready: boolean; children: Re
   const [painted, setPainted] = useState(false)
   useEffect(() => {
     if (!ready || painted) return
-    const frame = afterPaint(() => startTransition(() => setPainted(true)))
-    frame.schedule()
-    return frame.cancel
+    // A shared afterPaint flush may already be queued for the previous view's frame.
+    // Only the first frame requested after this commit can release these readers.
+    let task: number | undefined
+    const frame = requestAnimationFrame(() => {
+      task = window.setTimeout(() => startTransition(() => setPainted(true)))
+    })
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(task) }
   }, [ready, painted])
   return <ShowStars.Provider value={painted}>{children}</ShowStars.Provider>
 }
