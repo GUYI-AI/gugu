@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { message } from '../../../../../../../tests/support/testHarness'
-import { readSentReply } from '@/components/chat/SentReplyQuote'
+import { readSentReply } from '@/components/chat/useMessageReference'
 import { readAuthorizedMessageById } from '@/lib/chat'
 import { visibleMessageRows } from '@/lib/messageIngest'
 

@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { readAuthorizedMessageById } from '@/lib/chat'
+import { visibleMessageRows } from '@/lib/messageIngest'
 import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/dialect'
 import { readMessageReference, widgetForOriginal, type WidgetOriginMessage } from '../../lib/widgetRegistry'
 import { replica, useReplica, type Replica } from '../../lib/replica'
@@ -28,7 +30,7 @@ const widgetOriginal = replica({
  * once the read says which seq it is (null: retracted or unreadable, nothing more to tell); any, while that is not known
  * yet. A new message changes no quote.
  */
-export function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (request: Q, value: T | undefined) => string | undefined,
+function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (request: Q, value: T | undefined) => string | undefined,
   seqOf: (value: T | undefined) => number | null | undefined = () => undefined): T | Error | undefined {
   const reading = useReplica(model, [request])
   const value = reading.state === 'value' ? reading.value : undefined
@@ -56,3 +58,27 @@ export const useMessageReference = (target: MessageReferenceTarget) => useAccoun
 // drop the widget's page until it is read again.
 export const useWidgetOriginal = ({ id, chat_id, content }: WidgetOriginMessage) =>
   useAccountRead(widgetOriginal, { id, chat_id, content }, original => original.chat_id)
+
+export type SentReplyTarget = { chatId: string; messageId: string }
+
+// The receipt identifies the sent row. Only that row knows which original a #seq or short id resolved to.
+export async function readSentReply(owner: string, { chatId, messageId }: SentReplyTarget, signal: AbortSignal) {
+  const row = await readAuthorizedMessageById(messageId, owner, signal)
+  if (!row || row.chat_id !== chatId || row.id !== messageId || row.retracted_at || row.unreadable) return null
+  const id = row.reply_to_message_id
+  if (!id || !row.reply_to_content) return null
+  const visible = await visibleMessageRows(owner, [{ chat_id: chatId, id: messageId }, { chat_id: chatId, id }])
+  signal.throwIfAborted()
+  if (visible.length !== 2) return null
+  return { id, content: row.reply_to_content, sender: row.reply_to_sender_user_id }
+}
+
+const sentReply = replica({
+  name: 'sentReplyQuote',
+  scope: 'account',
+  keep: 0,
+  networkRead: ({ signal }, owner: string, sent: SentReplyTarget) => readSentReply(owner, sent, signal),
+})
+
+// Either end can be withdrawn. The sent row's sequence is different from the original's.
+export const useSentReply = (target: SentReplyTarget) => useAccountRead(sentReply, target, sent => sent.chatId)
