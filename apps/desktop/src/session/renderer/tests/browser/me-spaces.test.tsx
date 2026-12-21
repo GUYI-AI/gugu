@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { MeCreateOrJoin, MeSpaces } from '@/components/me/MeMenu'
-import { JoinDialog } from '@/components/me/MeSpaceDialogs'
+import { JoinDialog, MeSpaceDialogs } from '@/components/me/MeSpaceDialogs'
 import { spaces } from '@/features/accounts/spaces'
 import { teamInvitation } from '@/features/team/invitation'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
@@ -25,6 +25,10 @@ vi.mock('@/platform', async (original) => {
       { accountId: T1, email: 'y@team.test', space: { kind: 'team', name: '咕咕科技' } },
     ] } }
 })
+const teamShown = vi.hoisted(() => ({ status: 'personal' as 'personal' | 'ready' }))
+vi.mock('@/features/team/context', async (original) => ({
+  ...await original<typeof import('@/features/team/context')>(), useTeamSession: () => ({ status: teamShown.status, retry() {} }),
+}))
 vi.mock('@/features/team/invitation', async () => {
   const { createTeamInvitationInbox } = await import('@/features/team/invitation-state')
   return { teamInvitation: createTeamInvitationInbox(() => () => {}) }
@@ -33,7 +37,7 @@ vi.mock('@/features/team/invitation', async () => {
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN'); await page.viewport(600, 700)
-  switched.result = 'switched'; switched.calls = []
+  switched.result = 'switched'; switched.calls = []; teamShown.status = 'personal'
   // Each account's own process counts its unread badge; main hands the window the map (account-process:unread).
   ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke: async () => ({ [T1]: 3, [T2]: 0 }), eventOn: () => () => {} }
 })
@@ -98,4 +102,23 @@ it('hands a pasted invitation link to the one invitation inbox, and says so when
   await userEvent.click(page.getByTestId('me-space-join-continue'))
   expect(closed).toBe(1)
   expect(teamInvitation.getSnapshot().pending).toBeTruthy()
+})
+
+it('fills the admin email of 创建团队 with my personal account email, to keep or change', async () => {
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <MeSpaceDialogs dialog={{ kind: 'create' }} onClose={() => {}} />, { auth: { id: P, email: 'me@example.test' } })
+  const email = () => document.querySelector<HTMLInputElement>('[role=dialog] input[type=email]')
+  await until('the create dialog is open', () => !!email())
+  expect(email()!.value).toBe('me@example.test')
+  await userEvent.fill(email()!, 'admin@example.test')
+  expect(email()!.value).toBe('admin@example.test')
+})
+
+it('leaves the admin email empty while a team is shown: its sign-in address is no one mailbox', async () => {
+  teamShown.status = 'ready'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <MeSpaceDialogs dialog={{ kind: 'create' }} onClose={() => {}} />, { auth: { id: T1, email: `${T1}@team.gugu.invalid` } })
+  const email = () => document.querySelector<HTMLInputElement>('[role=dialog] input[type=email]')
+  await until('the create dialog is open', () => !!email())
+  expect(email()!.value).toBe('')
 })
