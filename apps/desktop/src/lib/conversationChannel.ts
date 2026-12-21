@@ -1,5 +1,5 @@
-import { count as requireConversationCount } from './sync/wire'
-export { count as requireConversationCount } from './sync/wire'
+import { count as requireConversationCount } from '@gugu/core/shared/chat-list/wire'
+export { count as requireConversationCount } from '@gugu/core/shared/chat-list/wire'
 import type { ImMessageWrite } from '../session/shared/core/im-messages'
 import { chatChannel, userChannel } from './chatChannelNames'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'

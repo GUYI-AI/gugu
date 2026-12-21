@@ -18,7 +18,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // sign-in is stored and takes the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later,
 // and `device` (its own pid in the id: each process is told apart) FAKE_DEVICE_MS after that, and exits by itself
 // FAKE_CRASH_MS after that if set. No command follows; the end of stdin stops it (143), FAKE_STOP_MS later, or never
-// (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
+// (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log. FAKE_RAW_REPORT is reported in place of `ready`.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
 // work whether or not its stdin is still open — unless the account's lock is held by a live process (9): if the
 // window's record is still there with its generation, removes the stored sign-in and its renewal slot and writes the
@@ -32,6 +32,7 @@ const lockFile = () => path.join(input.directory, 'fake.lock')
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const serve = () => setTimeout(() => {
   if (process.env.FAKE_FAIL) return fs.writeSync(3, JSON.stringify({ event: 'failed', error: 'EADDRINUSE' }) + '\\n')
+  if (process.env.FAKE_RAW_REPORT) return fs.writeSync(3, process.env.FAKE_RAW_REPORT + '\\n')
   fs.writeSync(3, JSON.stringify({ event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
   setTimeout(() => fs.writeSync(3, JSON.stringify({ event: 'device', deviceId: 'device-of-' + input.account + '-' + process.pid }) + '\\n'), Number(process.env.FAKE_DEVICE_MS || 0))
   if (process.env.FAKE_CRASH_MS) setTimeout(() => process.exit(5), Number(process.env.FAKE_CRASH_MS))
@@ -110,7 +111,7 @@ beforeEach(() => {
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -210,6 +211,18 @@ describe('account processes', () => {
     await expect(createAccountProcesses(deps).ensure(A, mint)).rejects.toThrow('exited before it served')
     deps.env = { ...deps.env, FAKE_EXIT: '', FAKE_FAIL: '1' }
     await expect(createAccountProcesses(deps).ensure(B, mint)).rejects.toThrow('cannot serve: EADDRINUSE')
+  })
+
+  // Cold review of #6082: a report is never logged as it came, since a page sign-in carries tokens.
+  it('names no part of a report it cannot take, a malformed page sign-in or a torn line', async () => {
+    const accessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret-part'
+    deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', id: 7, accessToken, refreshToken: 'refresh-secret' }) }
+    const malformed = await createAccountProcesses(deps).ensure(A, mint).then(() => null, (error: Error) => error.message)
+    expect(malformed).toContain('page sign-in for no request')
+    deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', accessToken }).slice(0, -5) }
+    const torn = await createAccountProcesses(deps).ensure(B, mint).then(() => null, (error: Error) => error.message)
+    expect(torn).toContain('unreadable report')
+    for (const message of [malformed, torn]) expect(message).not.toContain('eyJ')
   })
 
   // Review (P1-3): a child that cannot be spawned emits `error` and no `exit`; both kinds still end, nothing waits forever.

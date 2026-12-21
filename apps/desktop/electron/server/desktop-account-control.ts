@@ -6,14 +6,24 @@ import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path
 import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
- * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
- * line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the process's
- * own stop (account-stop.ts), never a signal to itself.
+ * The desktop account process's control channel after its first line (and its grant). One command:
+ * `{ op: 'page-sign-in', id }` — a fresh sign-in for the window's page of this account (`pageSignIn`, design §2),
+ * answered on the report channel as `{ event: 'page-sign-in', id, accessToken, refreshToken }` or `{ …, id, error }`.
+ * Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
+ * process's own stop (account-stop.ts), never a signal to itself.
  */
-export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void): Promise<void> {
-  const next = await lines.next()
-  if (!next.done) throw new Error(`desktop-account: unknown command ${String((JSON.parse(next.value) as { op?: unknown }).op)}`)
-  stop()
+export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void,
+  pageSignIn: () => Promise<{ accessToken: string; refreshToken: string }>, write: (line: string) => void): Promise<void> {
+  for (;;) {
+    const next = await lines.next()
+    if (next.done) return stop()
+    const command = JSON.parse(next.value) as { op?: unknown; id?: unknown }
+    if (command.op !== 'page-sign-in' || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
+    const id = command.id
+    void pageSignIn().then(
+      ({ accessToken, refreshToken }) => write(`${JSON.stringify({ event: 'page-sign-in', id, accessToken, refreshToken })}\n`),
+      (error: unknown) => write(`${JSON.stringify({ event: 'page-sign-in', id, error: error instanceof Error ? error.message : String(error) })}\n`))
+  }
 }
 
 /**
@@ -79,12 +89,18 @@ export function signOutAlone(dataDir: string, generation: string, lock: AccountL
 /**
  * What the account process tells the window, one JSON line each on its report channel (file descriptor 3; stdout and
  * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket),
- * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known.
+ * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known; `unread` (reportUnreadToWindow) with
+ * its unread badge, first and on each change.
  */
 export function reportServingToWindow(serving: Promise<AccountReadiness>, write: (line: string) => void): Promise<void> {
   return serving.then((readiness) => write(`${JSON.stringify(readiness.ready
     ? { event: 'ready', socket: readiness.socket }
     : { event: 'failed', error: readiness.error })}\n`))
+}
+
+/** The account's unread badge, on the report channel: first, then on each change (server/account-unread.ts). */
+export function reportUnreadToWindow(count: number, write: (line: string) => void): void {
+  write(`${JSON.stringify({ event: 'unread', count })}\n`)
 }
 
 /** The account's device row, on the report channel, once known (account-ready.ts reportAccountDevice). */

@@ -1,5 +1,5 @@
 import { displayIdentityFromRow, identityFromRow, profileFromRow } from './displayIdentity'
-import { isStoredConversation } from './sync/conversation'
+import { isStoredConversation } from '@gugu/core/shared/chat-list/conversation'
 import { isStoredRoster, mergeStoredRoster, type StoredRoster } from './sync/listAnswers'
 import { takeOver } from './sync/olderList'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'

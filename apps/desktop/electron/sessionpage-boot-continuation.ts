@@ -6,7 +6,9 @@
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
-import { markAccountServing } from './account-ready'
+import { markAccountServing, reportAccountUnread } from './account-ready'
+import { startAccountUnread } from './server/account-unread-host'
+import { deviceKind } from '../shared/device-kind'
 import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
 import { makeIdentityClient } from './supabase'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
@@ -131,6 +133,13 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           // The account process is its device row's only writer; the window learns the id once it is known (design §12):
           // resolving it here announces it (device-heartbeat-host.ts).
           void deps.localDeviceId()
+          // A desktop's account process: its unread badge, for the window to show beside the account (design §3).
+          const account = process.env.GUGU_SERVER_ACCOUNT
+          if (deviceKind() === 'desktop' && account) {
+            void startAccountUnread({ accountId: account, getAuth: () => desktopAuthProvider().getAuth(), hidesOf: emdash.listHidesOf,
+              onStaged: emdash.onViewStateStaged, report: reportAccountUnread })
+              .catch((err: unknown) => createLogger('account-unread').error({ err: String(err) }, 'unread badge not followed'))
+          }
         },
         (err: unknown) => {
           createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')

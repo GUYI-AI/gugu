@@ -55,6 +55,10 @@ interface Window {
     finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
+    listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>
+    describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
+    openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+    renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

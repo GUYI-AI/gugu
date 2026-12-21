@@ -5,7 +5,7 @@
 // (`over`, per conversation; it adds up over several such sends).
 import {it,expect} from 'vitest'
 import {createCellTable} from '../../../../../apps/desktop/src/lib/sync/cells'
-import {lineOf} from '../../../../../apps/desktop/src/lib/sync/conversation'
+import {lineOf} from '@gugu/core/shared/chat-list/conversation'
 import {readMyList} from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import {readUserEvent,readHeadEvent} from '../../../../../apps/desktop/src/lib/sync/listEvents'
 import {rowOf} from '../../../../../apps/desktop/src/lib/sync/listView'

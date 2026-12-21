@@ -26,7 +26,7 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
  */
 
-type Seal = {
+export type Seal = {
   available(): boolean
   encrypt(plain: string): Buffer
   decrypt(sealed: Buffer): string
@@ -57,6 +57,9 @@ export type AccountProcessesDeps = {
   stopTimeoutMs?: number
   /** A process reported its device row (`device(accountId)` has it from now on). */
   deviceReported?: (accountId: string) => void
+  /** A process reported its account's unread badge (server/account-unread.ts): first, then on each change; null once
+   * that process ended (no number while none counts, design §3). */
+  unreadReported?: (accountId: string, count: number | null) => void
 }
 
 /** No system keychain to seal the account's key: the account process is never started without it (no plain fallback). */
@@ -90,9 +93,12 @@ type Proc = {
  * A started account process. `device`: its device row once it reported it (design §12: the row's only writer), null
  * until then. Stopping, no grant goes to it, and its start no longer comes up.
  */
+type PageSignInTokens = { accessToken: string; refreshToken: string }
 type Entry = Proc & {
   ready: Promise<RunningAccount>
   device: string | null
+  /** Page sign-ins asked of it (`pageSignIn`), by id, until it answers on its report channel. */
+  pageSignIns: Map<string, PromiseWithResolvers<PageSignInTokens>>
 }
 
 /**
@@ -110,7 +116,7 @@ type RunIntent = {
 }
 type EndIntent = { kind: 'end'; done: Promise<void>; settled: boolean }
 
-function checkedAccountId(accountId: string): string {
+export function checkedAccountId(accountId: string): string {
   if (!/^[A-Za-z0-9-]{1,64}$/.test(accountId)) throw new Error(`not an account id: ${accountId}`)
   return accountId
 }
@@ -229,17 +235,29 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       granted = true
     }
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
+    // A report is never logged as it came: a page sign-in carries tokens.
     reports.on('line', (line: string) => {
-      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown }
+      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown; count?: unknown; id?: unknown; accessToken?: unknown; refreshToken?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
-        return fail(new Error(`unreadable report ${line.slice(0, 80)}`))
+        return fail(new Error(`unreadable report of ${line.length} characters`))
       }
       if (report.event === 'device' && typeof report.deviceId === 'string') {
         if (entry.stopping) return
         entry.device = report.deviceId
         return deps.deviceReported?.(accountId)
+      }
+      if (report.event === 'page-sign-in') {
+        if (typeof report.id !== 'string') return fail(new Error('it reported a page sign-in for no request'))
+        const asked = entry.pageSignIns.get(report.id)
+        if (typeof report.accessToken === 'string' && typeof report.refreshToken === 'string') asked?.resolve({ accessToken: report.accessToken, refreshToken: report.refreshToken })
+        else asked?.reject(new Error(`The account process gave the page no sign-in: ${String(report.error)}`))
+        return
+      }
+      if (report.event === 'unread' && typeof report.count === 'number') {
+        if (entry.stopping) return
+        return deps.unreadReported?.(accountId, report.count)
       }
       if (report.event === 'needs-grant') return void grant().catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))))
       if (report.event === 'ready' && typeof report.socket === 'string') {
@@ -250,13 +268,14 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
         return ready.resolve(running)
       }
-      fail(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line.slice(0, 80)}`))
+      fail(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${JSON.stringify(report.event)?.slice(0, 40)}`))
     })
     const entry: Entry = {
       child,
       ended,
       ready: ready.promise,
       device: null,
+      pageSignIns: new Map(),
       stopping: false,
       stop() {
         entry.stopping = true
@@ -266,6 +285,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     void ended.then((outcome) => {
       reports.close()
+      deps.unreadReported?.(accountId, null)
+      for (const asked of entry.pageSignIns.values()) asked.reject(new Error('The account process ended before it gave the page a sign-in'))
       if (entries.get(accountId) === entry) entries.delete(accountId)
       entry.device = null
       const byItself = !entry.stopping
@@ -399,6 +420,29 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     /** The device row the account's latest run's process reported: null until it has, and once it is stopped or ended. */
     device(accountId: string): string | null {
       return liveRun(accountId)?.entry?.device ?? null
+    },
+
+    /**
+     * A fresh sign-in for the window's page of the account, made by its process with its own (design §2): when the one
+     * the window kept no longer renews. Its latest run's process, once it serves; refused when none runs.
+     */
+    async pageSignIn(accountId: string): Promise<PageSignInTokens> {
+      const run = liveRun(accountId)
+      if (!run) throw new Error(`No process of ${accountId} runs to give its page a sign-in`)
+      await run.ready
+      const entry = run.entry
+      if (!entry || entry.stopping) throw new Error(`The process of ${accountId} is stopping`)
+      const id = randomBytes(8).toString('hex'), asked = Promise.withResolvers<PageSignInTokens>()
+      entry.pageSignIns.set(id, asked)
+      const timer = setTimeout(() => asked.reject(new Error('The account process gave the page no sign-in within 30 s')), 30_000)
+      timer.unref()
+      try {
+        await writeLine(entry.child, { op: 'page-sign-in', id })
+        return await asked.promise
+      } finally {
+        clearTimeout(timer)
+        entry.pageSignIns.delete(id)
+      }
     },
 
     /** The account whose latest run's process reported `deviceId` as its device row: null when no live one did. */

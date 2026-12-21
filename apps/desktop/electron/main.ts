@@ -69,8 +69,10 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
-import { createDesktopAccountProcessHost } from './account-process/account-process-host'
-import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
+import { createDesktopAccountProcessHost, keychainSeal } from './account-process/account-process-host'
+import { createPageSignIns } from './account-process/page-sign-ins'
+import { serveAccountAuth } from './account-ready'
+import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -477,11 +479,14 @@ const projectionDeviceRuntime = createDesktopProjectionHost({
 if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
+  serveAccountAuth(readAuth)
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are built: each signed-in account's sessions in a
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
+/** account id → its unread badge, as its process last reported it (an account whose process runs and has counted). */
+const accountUnread = new Map<string, number>()
 const accountProcessHost = createDesktopAccountProcessHost({
   accountId,
   // Resolving it announces the device the account process just reported to whoever waits (local-device-identity.ts).
@@ -493,8 +498,19 @@ const accountProcessHost = createDesktopAccountProcessHost({
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
+  unreadReported: (account, count) => {
+    createLogger('account-unread').info({ account, count }, 'unread badge from the account process')
+    if (count === null) accountUnread.delete(account)
+    else accountUnread.set(account, count)
+    const window = state.mainWindow
+    if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
+  },
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
+// Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
+ipcMain.handle(ACCOUNT_UNREAD_CHANNEL, () => Object.fromEntries(accountUnread))
+// Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
+const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'), keychainSeal)
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
@@ -924,6 +940,7 @@ registerAccountSessionIpcHandlers({
   accountId,
   humanAuthSessionIpc,
   accountProcesses: accountProcessHost,
+  pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
 })

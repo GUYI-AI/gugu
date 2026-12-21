@@ -259,6 +259,10 @@ export const electronPlatform: AppPlatform = {
   },
   // Present only when main decides sign-outs (accounts in their own processes): the coordinator picks its way by it.
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,
+  listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
+  describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
+  openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')
