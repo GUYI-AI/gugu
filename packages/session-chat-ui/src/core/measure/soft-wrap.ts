@@ -85,9 +85,11 @@ export function measureSoftWrap(text: string, width: number, font: string): Soft
   });
   // The last range ends at the end of the text; that is not a break.
   wrapCandidates.pop();
+  // pre-wrap also reports the ends of explicit lines. Those breaks are already in the source.
   const softWrapOffsets = wrapCandidates.filter(
     (offset, index, offsets) =>
-      offset > 0 && offset < text.length && offset !== offsets[index - 1],
+      offset > 0 && offset < text.length && offset !== offsets[index - 1]
+      && text[offset - 1] !== '\n' && text[offset] !== '\n',
   );
   return { visualLineCount: Math.max(1, visualLineCount), softWrapOffsets };
 }

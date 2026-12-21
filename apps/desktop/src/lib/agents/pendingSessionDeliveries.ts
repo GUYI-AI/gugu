@@ -1,23 +1,12 @@
-import { endedDelivery, type PendingPrompt } from '@session-chat/state/pending-prompt'
+import { endedDelivery, heldSendStatus, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import { lifeHoldIsFailure, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
+import { rowDelivery, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
 import { failureWords } from '@/lib/failureWords'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */
 export function settledHostRow(view: LifeView | null | undefined, messageId: string): boolean {
   return !!view?.pending.items.some(row => row.messageId === messageId && row.discardable && (row.state === 'failed' || row.state === 'unknown'))
-}
-
-function deliveryReceipt(row: LifeView['pending']['items'][number], view: LifeView): NonNullable<PendingPrompt['delivery']> {
-  if (row.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
-    error: row.failure ? failureWords(row.failure) : undefined }
-  // A failed start is said once, by the session; what it holds waits for the retry or choice there (`rowDelivery`).
-  if (lifeHoldIsFailure(view.hold) && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' }
-  if (row.state === 'failed') return { state: 'failed', retryable: row.resendable === true, error: failureWords(row.failure ?? '') }
-  // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
-  if (row.state === 'accepted') return { state: 'accepted' }
-  return { state: 'receiving' }
 }
 
 /** Not in the conversation yet: the queue above the composer draws it. A message sent while the agent worked goes once
@@ -49,8 +38,8 @@ export function hostRowPrompts(view: LifeView | null, turns: readonly Transcript
   hasOlder = false): PendingPrompt[] {
   if (!view) return []
   return view.pending.items.filter(row => !waitingInQueue(view, row)).flatMap(row => {
-    const delivery = deliveryReceipt(row, view)
-    if (delivery.state === 'accepted') return []
+    if (row.state === 'accepted') return []
+    const delivery = heldSendStatus(rowDelivery(row, view.hold), failureWords)
     const stopped = view.hold === 'user-stop' && row.state === 'queued'
     return [{ id: row.messageId, text: row.text, sentAt: row.sentAt, received: readDeliveryEnvelope(row.text) !== null,
       hostSequence: row.seq, held: true, ...(row.annotations?.length ? { annotations: row.annotations } : {}),

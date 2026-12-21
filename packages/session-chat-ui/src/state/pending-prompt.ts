@@ -209,7 +209,7 @@ function deliveryShownIn(turn: TranscriptTurn, id: string, state: InputSendStatu
 }
 
 /** The host's word for a held message's delivery, as the page draws it; its failure as the person reads it (`failureText`). */
-function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
+export function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
   if (delivery.state === 'failed') return { state: 'failed', retryable: delivery.resendable, error: failureText(delivery.failure) };
   if (delivery.state === 'unknown') return { state: 'unknown', retryable: delivery.resendable, ...(delivery.failure ? { error: failureText(delivery.failure) } : {}) };
   return { state: delivery.state };
