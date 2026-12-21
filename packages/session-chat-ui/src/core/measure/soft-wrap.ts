@@ -47,10 +47,13 @@ type SoftWrapped = {
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
-function createSourceOffsetResolver(segments: string[]): (cursor: LayoutCursor) => number {
+function createSourceOffsetResolver(source: string, segments: string[]): (cursor: LayoutCursor) => number {
   const segmentStarts = [0];
   for (const segment of segments) {
-    segmentStarts.push(segmentStarts[segmentStarts.length - 1] + segment.length);
+    // Pretext emits one LF segment for CRLF. Paint offsets count the original code units.
+    const start = segmentStarts[segmentStarts.length - 1];
+    const length = segment === '\n' && source.startsWith('\r\n', start) ? 2 : segment.length;
+    segmentStarts.push(start + length);
   }
   const graphemeOffsets = new Map<number, number[]>();
 
@@ -78,7 +81,7 @@ function createSourceOffsetResolver(segments: string[]): (cursor: LayoutCursor) 
  */
 export function measureSoftWrap(text: string, width: number, font: string): SoftWrapped {
   const prepared = prepareWithSegments(text, font, { whiteSpace: 'pre-wrap' });
-  const sourceOffsetAtCursor = createSourceOffsetResolver(prepared.segments);
+  const sourceOffsetAtCursor = createSourceOffsetResolver(text, prepared.segments);
   const wrapCandidates: number[] = [];
   const visualLineCount = walkLineRanges(prepared, Math.max(1, width), (visualLine) => {
     wrapCandidates.push(sourceOffsetAtCursor(visualLine.end));
