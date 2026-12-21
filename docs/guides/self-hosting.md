@@ -43,11 +43,11 @@ Run `rebuild:native` after each dependency installation to compile native module
 
 After signing in and completing onboarding, use your local CLI login or connect your credentials under Settings → Subscriptions, then create a local Agent.
 
-## Headless servers (add a machine over SSH)
+## Headless servers
 
-Settings → Devices → Add server installs Gugu server on another machine over SSH. A server package is built for one backend: it can only sign in to the backend the build used. The official download site serves packages for the official backends only, so a self-hosted Gugu needs its own server packages. The installer checks this before it activates anything. If the download site serves a package for another backend, installation stops with "The download site offers Gugu server for a different backend", and nothing is changed on the machine.
+In Settings → Devices → Add a machine, choose Remote SSH to install automatically or Remote tunnel to copy a command to the other machine. Both methods require a Gugu server package built for the same backend as the desktop app. The installer checks the backend URL before activation and sign-in. A mismatch stops the installation and leaves the current version in place.
 
-To host your own packages:
+The official download site only serves packages for the official backends. If your self-hosted desktop has no download site configured, Remote tunnel shows setup instructions. Follow these steps to build and host your packages.
 
 1. Choose a static HTTPS location for them, for example `https://downloads.example.com/gugu/server`, and export it when you build the client: `export GUGU_SERVER_DOWNLOAD_BASE=https://downloads.example.com/gugu/server`. The build bakes it next to your backend URL. The desktop installs from there, and the installed server takes its own updates from there.
 2. Build with your backend: `GUGU_DB_TARGET=local pnpm build:app`.
@@ -55,7 +55,8 @@ To host your own packages:
 4. Publish them under the base. A build for any backend other than the official production one uses the `beta` channel:
 
    ```text
-   <base>/beta/install.sh                      copy of scripts/gugu-server/install.sh
+   <base>/install.sh                           scripts/gugu-server/install.sh for Remote tunnel
+   <base>/beta/install.sh                      copy of the same script for Remote SSH
    <base>/beta/<os>-<arch>.txt                 one line: <version> <sha256> <package URL>
    <base>/<version>/<os>-<arch>.txt            the same line, pinned to this version
    <base>/<version>/gugu-server-<version>-<os>-<arch>.tar.gz
@@ -63,7 +64,7 @@ To host your own packages:
 
    `<os>-<arch>` is `linux-x64`, `linux-arm64` or `darwin-arm64`. To release a new version, upload its files and then replace the channel line; installed servers pick it up from there.
 
-Without your own packages, a desktop built for your backend cannot add servers over SSH. The machine you add also needs to reach your backend URL. A server package without a backend identity (versions before 0.3.1) cannot be checked, so the desktop does not install one; publish packages built from current sources.
+Update both copies of the installer from current sources and start the rebuilt desktop app. Both the curl and wget commands pass your download site (`GUGU_SERVER_DOWNLOAD_BASE`) and desktop backend URL (`GUGU_SERVER_BACKEND`) to the installer. The target machine needs access to your backend and, for manual installation, your download site. The installer refuses older packages that lack a backend identity.
 
 ## Your website (share links, Google sign-in, legal pages)
 

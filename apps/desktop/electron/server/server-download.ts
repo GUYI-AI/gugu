@@ -1,5 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { backendIdentity, ownPackageIdentity } from './server-package-environment.mts'
 
 /**
  * 咕咕 server 的下载站根地址:install.sh、自动升级、桌面经 SSH 装,三处读同一个。
@@ -21,6 +23,17 @@ export function builtServerDownloadBase(): string {
 
 export function serverDownloadBase(env: NodeJS.ProcessEnv = process.env): string {
   return (env.GUGU_SERVER_DOWNLOAD_BASE?.trim() || recordedDownloadBase(env) || builtServerDownloadBase()).replace(/\/$/, '')
+}
+
+declare const __GUGU_OFFICIAL_SERVER_PACKAGES__: boolean | undefined
+
+/** Use the current desktop backend for every installation, including a manual reinstall after a failed upgrade. */
+export function serverInstallTarget() {
+  const backend = backendIdentity(getSupabaseUrl())
+  const downloadBase = backendIdentity(serverDownloadBase())
+  const official = typeof __GUGU_OFFICIAL_SERVER_PACKAGES__ !== 'undefined' && __GUGU_OFFICIAL_SERVER_PACKAGES__
+    && backend === ownPackageIdentity().backendUrl
+  return { backend, downloadBase: downloadBase === OFFICIAL_SERVER_DOWNLOAD_BASE && !official ? null : downloadBase }
 }
 
 function recordedDownloadBase(env: NodeJS.ProcessEnv): string | null {

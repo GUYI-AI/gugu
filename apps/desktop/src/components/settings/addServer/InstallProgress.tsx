@@ -13,6 +13,7 @@ import { useAuth } from '../../../store/auth'
 import { Button } from '../../ui/Button'
 import { Collapse } from '../../ui/Collapse'
 import { CommandBlock } from './CommandBlock'
+import { SelfHostingGuide } from './SelfHostingGuide'
 import { InlineAction } from './InlineAction'
 import { MachineLimitNotice } from './MachineLimitNotice'
 import { SshHostKeyChanged } from './SshHostKeyChanged'
@@ -59,7 +60,7 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
 ])
 
 /** A retry hits the same refusal: another account holds the machine, or the download site serves another backend. */
-const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend'])
+const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'noDownloadSite'])
 
 export function InstallProgress({
   state,
@@ -168,6 +169,7 @@ export function InstallProgress({
           ) : (
             t(`devices.addServer.reasons.${failure.reason}`)
           )}
+          {(failure.reason === 'otherBackend' || failure.reason === 'noDownloadSite') && <>{' '}<SelfHostingGuide /></>}
           {onSwitchToTunnel && TUNNEL_FALLBACK_REASONS.has(failure.reason) && (
             <>
               {' '}

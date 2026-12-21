@@ -109,10 +109,10 @@ export type SshInstallDeps = {
   /** 复用连接收尾后留多久;用的是这台机器那条共享连接时一直留着('yes'),装完直接开终端不用再输密码。 */
   controlPersist?: string
   /** 下载站根地址(install.sh、版本清单都在它下面)。不是正式站时原样带给那台机器上的 install.sh。 */
-  downloadBase: string
+  downloadBase: string | null
   /** 桌面登着的后端(backendIdentity 形式):那台机器只装连这个后端的包。 */
   backend: string
-  channel: string
+  channel: 'stable' | 'beta'
   signal: AbortSignal
   /** 超时(毫秒);单测里调小。 */
   timeouts?: Partial<typeof DEFAULT_TIMEOUTS>
@@ -379,7 +379,8 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     // A version signal is not consent to restart work through the fallback installer.
     if (upgradeOnly && !deps.now) {
       if (found.protocolCheck === 'unknownCommand') {
-        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
+        if (!deps.downloadBase) throw new StepFailure('noDownloadSite')
+        throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.backend, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
       }
       run.update(draft => { draft.finished = true })
       return { ...run.snapshot(), awaitingConfirmation: true }
@@ -399,6 +400,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         ...(found.installedVersion !== 'unknown' ? { version: found.installedVersion } : {}),
       })
     } else {
+      if (!deps.downloadBase) throw new StepFailure('noDownloadSite')
       if (found.freeKb !== null && found.freeKb < MIN_FREE_KB) {
         throw new StepFailure('diskFull', `${Math.round(found.freeKb / 1024)} MB`)
       }
