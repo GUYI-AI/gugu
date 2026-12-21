@@ -207,6 +207,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     setSignInSource: async ({ providerId, source }: { providerId: string; source: 'terminal' | 'gugu' }) => {
       const row = connectionsOf(providerId).find(item => item.id === 'native')!;
       row.signInSource = source;
+      row.terminal = source === 'terminal';
       return { success: true, data: undefined };
     },
     listCustomModels: async () => ({ success: true, data: [] }),
@@ -511,16 +512,21 @@ async function signInWith(account: 'codex' | 'claude' | 'antigravity') {
 it('sets the sign-in source independently of CLI installation and other accounts', async () => {
   enableAuthorizationFixture();
   for (const id of ['claude', 'antigravity', 'codex']) {
-    connectionsOf(id).push({ id: 'native', kind: 'native', name: '', current: id !== 'codex' });
+    connectionsOf(id).push({ id: 'native', kind: id === 'antigravity' ? 'account' : 'native', name: '', current: id !== 'codex' });
   }
   root.render(<ModelsFixture />);
   for (const id of ['claude', 'antigravity', 'codex']) {
     const choice = page.getByTestId('sign-in-source-' + id);
+    const line = () => host.querySelector('[data-subscription-model="' + id + ':native"]')?.textContent ?? '';
     await expect.element(choice).toBeEnabled();
     await choice.selectOptions('terminal');
     await expect.element(choice).toHaveValue('terminal');
+    await until('the built-in row shows the terminal', () => line().includes('from terminal'));
     await choice.selectOptions('gugu');
     await expect.element(choice).toHaveValue('gugu');
+    await until('the same row shows Gugu storage', () => line().includes('from Gugu storage'));
+    expect(line()).not.toContain('from terminal');
+    expect(line().includes('In use')).toBe(id !== 'codex');
   }
   expect(connectionsOf('codex').find(row => row.current)?.id).toBe('existing-codex');
   expect(control.starts).toEqual([]);

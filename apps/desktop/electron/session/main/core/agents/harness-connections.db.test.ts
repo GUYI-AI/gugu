@@ -820,7 +820,7 @@ it.each(terminalCases)('keeps $provider settings private and follows a replaced 
   await setNativeSignInSource(provider, 'terminal');
   // Open the persisted database with a new registry rather than trusting the in-memory selection.
   await reopenSourceFixture('personal');
-  expect(await listHarnessConnections(provider)).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'terminal' }));
+  expect(await listHarnessConnections(provider)).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'terminal', terminal: true }));
   const view = (await resolveHarnessConnection(provider, { sessionId: 'session' })).configRootEnv![key];
   expect(view).not.toBe(terminal);
   await expect(stat(join(view, 'personal-only'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -836,7 +836,7 @@ it.each(terminalCases)('keeps $provider settings private and follows a replaced 
   await expect(resolveHarnessConnection(provider)).rejects.toThrow(/terminal/i);
   await setNativeSignInSource(provider, 'gugu');
   await reopenSourceFixture('private');
-  expect(await listHarnessConnections(provider)).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'gugu' }));
+  expect(await listHarnessConnections(provider)).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'gugu', terminal: false }));
   expect((await resolveHarnessConnection(provider)).configRootEnv).toBeUndefined();
   expect(await readFile(managed, 'utf8')).toBe(token('private'));
   expect(await readFile(personal + '.saved', 'utf8')).toBe(token('two'));
@@ -862,6 +862,7 @@ it('keeps separate Codex credentials intact and protects terminal sign-out', asy
   await writeAuthAt(terminal, chatgptAuth('personal'));
   await writeAuthAt(vault('native'), chatgptAuth('own'));
   await setNativeSignInSource('codex', 'terminal');
+  expect(await listHarnessConnections('codex')).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'terminal', terminal: true }));
   expect((await resolveHarnessConnection('codex')).credentialEnv?.[CODEX_NATIVE_AUTH_ROOT]).toBe(terminal);
   await expect(resolveHarnessConnection('codex', { forLogin: true })).rejects.toThrow(/terminal/i);
   await rename(join(terminal, 'auth.json'), join(terminal, 'saved.json'));
@@ -869,6 +870,7 @@ it('keeps separate Codex credentials intact and protects terminal sign-out', asy
   await expect(resolveHarnessConnection('codex')).rejects.toThrow(/terminal/i);
   await rename(join(terminal, 'saved.json'), join(terminal, 'auth.json'));
   await setNativeSignInSource('codex', 'gugu');
+  expect(await listHarnessConnections('codex')).toContainEqual(expect.objectContaining({ id: 'native', signInSource: 'gugu', terminal: false }));
   expect((await resolveHarnessConnection('codex')).credentialEnv?.[CODEX_NATIVE_AUTH_ROOT]).toBe(vault('native'));
   expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(chatgptAuth('personal'));
 });

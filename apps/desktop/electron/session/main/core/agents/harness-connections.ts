@@ -98,7 +98,7 @@ function connectionView(row: { accountId: string; isDefault: boolean; meta?: { d
     name: row.meta?.displayName ?? '',
     current: row.isDefault,
     ...(row.accountId === 'native' && row.meta?.harnessConnection?.signInSource
-      ? { signInSource: row.meta.harnessConnection.signInSource } : {}),
+      ? { signInSource: row.meta.harnessConnection.signInSource, terminal: row.meta.harnessConnection.signInSource === 'terminal' } : {}),
   };
 }
 
