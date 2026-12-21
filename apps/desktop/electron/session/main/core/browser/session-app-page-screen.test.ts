@@ -102,7 +102,8 @@ describe('a task page watched from another computer', () => {
     await viewer.receive({ type: 'ack', generation, frame: 2 });
     // Typed while picture 1 was shown; picture 2 is shown by the time they arrive.
     for (let sequence = 1; sequence <= 100; sequence++) {
-      void viewer.receive({ type: 'input', generation, frame: 1, sequence, input: { kind: 'text', text: String(sequence) } });
+      // Closing the viewer at the end ends the ones Chrome never answered.
+      viewer.receive({ type: 'input', generation, frame: 1, sequence, input: { kind: 'text', text: String(sequence) } }).catch(() => {});
     }
     await tick();
     expect(page.input.mock.calls.map(call => ((call as unknown[])[1] as { text: string }).text))
