@@ -23,7 +23,12 @@ export function markLocalDevice(self: Device | null, cloud: Device[], hasLocalDe
   const others = cloud.filter((device) => device.device_id !== self.device_id)
   // 名字以云端行为准(见 resolveSelfDeviceLabel);在线性仍信本机 self。
   const cloudSelf = cloud.find((device) => device.device_id === self.device_id)
-  const selfMerged = { ...self, label: resolveSelfDeviceLabel(self, cloudSelf?.label), machine_id: cloudSelf?.machine_id ?? null, is_current_device: true }
+  // Before this computer's dependency manager has looked, its snapshot lists no agents: the ones its cloud row lists stand (gugu-dev#2902).
+  const runtimes = (self.capabilities as Partial<Device['capabilities']>).runtimes ?? cloudSelf?.capabilities.runtimes ?? []
+  const selfMerged = {
+    ...self, capabilities: { ...self.capabilities, runtimes }, label: resolveSelfDeviceLabel(self, cloudSelf?.label),
+    machine_id: cloudSelf?.machine_id ?? null, is_current_device: true,
+  }
   return [selfMerged, ...others.map((device) => ({ ...device, is_current_device: false }))]
 }
 

@@ -27,6 +27,8 @@ export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
+// The agents this computer publishes it has (gugu-dev#2902): what the dependency manager found, and when it first had.
+export { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
 export { readOwnSessionExecution } from '../session/main/core/sessions/orchestration/rows'
