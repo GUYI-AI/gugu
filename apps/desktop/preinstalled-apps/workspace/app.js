@@ -2628,13 +2628,15 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  toggleMenu(anchor, items(said === true), { ...context, entry })
+  // The host resolves this chat file for the signed-in reader, and keeps the system actions on this computer.
+  const fileRow = !touchPane?.matches && !isFolder(entry) && !inCopy(entry) && entry.type === 'binary' ? entry : undefined
+  toggleMenu(anchor, items(said === true), { ...context, entry, fileRow })
   const opened = state.menuOpened
   if (said === undefined) {
     void mayDelete(entry).then((yes) => {
       if (!yes || state.menuAnchor !== anchor || state.menuOpened !== opened) return
       closeMenu()
-      toggleMenu(anchor, items(true), { ...context, entry })
+      toggleMenu(anchor, items(true), { ...context, entry, fileRow })
     })
   }
 }
@@ -4171,7 +4173,7 @@ async function sharedMenu(x, y, items) {
 }
 
 // The item picked in the host's shared menu, or null when it closed without one.
-async function sharedPick(x, y, items, file) {
+async function sharedPick(x, y, items, file, fileRow) {
   const picks = []
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
@@ -4193,7 +4195,7 @@ async function sharedPick(x, y, items, file) {
       ...(nested ? { items: entries(nested) } : {}),
     }
   })
-  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(file ? { file } : {}) })
+  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(fileRow ? { file: fileRow, fileRow: true } : file ? { file } : {}) })
   return picked === null ? null : picks[Number(picked)] ?? null
 }
 
@@ -4845,7 +4847,7 @@ function toggleMenu(anchor, items, { file, ...context } = {}) {
   const opened = state.menuOpened = {}
   state.menuAnchor = anchor
   anchor.setAttribute('aria-expanded', 'true')
-  void sharedPick(at.x, at.y, items, file).then(async (picked) => {
+  void sharedPick(at.x, at.y, items, file, context.fileRow).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
     if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)

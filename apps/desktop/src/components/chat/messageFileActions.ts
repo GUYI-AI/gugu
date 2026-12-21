@@ -50,6 +50,7 @@ export function useMessageFileHandlers() {
  * a chat's file (`chatMenuFile`) or a task's own attachment. Absent `read`: it is gone, nothing reads it.
  */
 export type MenuFile = {
+  source?: AttachmentSource
   fileName: string
   mimeType?: string | null
   read?: () => Promise<Blob>
@@ -66,13 +67,13 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
   if (!row || !media) return null
   const present = media.source.kind !== 'gone'
   return {
-    fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
+    source: media.source, fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
     ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]) } : {}),
   }
 }
 
 /**
- * The rows of a menu about a file, the same in a chat and a task: Download, and for a picture Copy and Save as sticker.
+ * Downloads and image operations shared by chat and tasks. The desktop also resolves the file's system actions.
  * Its click opens it, so there is no Open row. A press anywhere else, and the toolbar's menu, is the message's.
  */
 export function messageFileActions(file: MenuFile | null, { hasWords, mobile, failed, close, copy }: {
@@ -85,7 +86,7 @@ export function messageFileActions(file: MenuFile | null, { hasWords, mobile, fa
   // On phones, only an image with no words needs the extra message actions.
   const about: MessageMenuAbout = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? 'message' : 'file'
   return {
-    about,
+    about, ...(file.source && read && !mobile ? { fileSource: file.source } : {}),
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
     onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,

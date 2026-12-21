@@ -74,6 +74,11 @@ const HOST_CATALOG = {
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
     /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
+    fileActions: {
+      finder: '在访达中显示', explorer: '在文件资源管理器中显示', manager: '在文件管理器中显示',
+      download: '下载后{action}', open: '打开方式', path: '复制本机路径',
+      unavailable: '暂时无法读取这份文件', changed: '文件已变化，请重新打开菜单',
+    },
     resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
       closeToTray: {
@@ -271,6 +276,11 @@ const HOST_CATALOG = {
     fileViewerMenu: {
       copy: 'Copy', cite: 'Cite', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
+    },
+    fileActions: {
+      finder: 'Show in Finder', explorer: 'Show in File Explorer', manager: 'Show in File Manager',
+      download: 'Download and {action}', open: 'Open With', path: 'Copy Local Path',
+      unavailable: 'This file is unavailable', changed: 'The file changed. Open its menu again.',
     },
     resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {

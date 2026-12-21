@@ -48,7 +48,10 @@ import { isDom } from '@shared/dom-realm'
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
 
+import { DesktopFileMenu } from './DesktopFileMenu'
+
 interface MessageFilePreviewPanelProps {
+  fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
   viewerRef?: Ref<HTMLElement>
   file: Pick<AttachmentMeta, 'fileName' | 'sizeBytes' | 'mimeType'>
   /** 视频:<video> 按需分段取的那个链接(❌ 整段读进内存)。 */
@@ -122,6 +125,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       </span>} actions={annotationAction} mode={onEdit || isTextKind(kind) ? 'preview' : undefined} canEdit={!!onEdit} onModeChange={(next) => { if (next === 'source') onEdit?.() }} menu={<DropdownMenu>
         <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DesktopFileMenu source={props.fileSource} />
           {actions.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
           {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
           {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
@@ -152,6 +156,10 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
           {connection ? <span className="flex min-w-0 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
         </span>
       </div>
+      {props.fileSource && globalThis.window?.electronAPI && <DropdownMenu>
+        <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} />}><MoreHorizontal /></DropdownMenuTrigger>
+        <DropdownMenuContent align="end"><DesktopFileMenu source={props.fileSource} /></DropdownMenuContent>
+      </DropdownMenu>}
       {annotationAction}
       <IconButton size="md" aria-label={t(onBack ? 'common.close' : 'chatArea.filePreview.close')} title={t(onBack ? 'common.close' : 'chatArea.filePreview.close')} onClick={onClose}><X size={18} /></IconButton>
     </header>

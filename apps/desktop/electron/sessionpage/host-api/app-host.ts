@@ -3,3 +3,5 @@
 export { workingCopyStreams } from '../../session/main/core/apps/working-copy-files'
 export const loadAppNotifications = () => import('../../session/main/core/apps/app-notifications')
 export const loadAppFiles = () => import('../../session/main/core/apps/app-files')
+export const loadFileHandlers = () => import('../../session/main/core/app/file-handlers')
+export { setFolderFileActions } from '../../session/main/core/apps/folder-file-actions'

@@ -11,6 +11,7 @@ import { confirmDanger } from '../../lib/confirmDanger'
 export type MessageMenuAbout = 'message' | 'selection' | 'link' | 'file' | 'image' | 'image-only'
 
 export type MessageActionTarget = {
+  fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
   about?: MessageMenuAbout
   isRetracted: boolean
   content: string | null

@@ -1,5 +1,5 @@
 import { join } from 'path'
-import { app, BrowserWindow, ipcMain, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, shell, webContents } from 'electron'
 import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
@@ -17,7 +17,10 @@ import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { makeChatClient, makeIdentityClient } from '../supabase'
-import { loadAppFiles } from './host-api/app-host'
+import { loadAppFiles, loadFileHandlers, setFolderFileActions } from './host-api/app-host'
+import { openedCopy } from '../openedFile'
+import { hostCopy } from '../host-locale-store'
+import { chatFileActions } from '../chatFileActions'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
@@ -38,7 +41,8 @@ export function installDesktopFileHost({
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
   // @@@offline-now: main's file reads ask the system whether it is offline, and spend no retries then.
   setFileReadsOffline(() => !systemOnline())
-  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads: join(app.getPath('downloads'), '咕咕'),
+  const downloads = join(app.getPath('downloads'), '咕咕')
+  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
@@ -74,7 +78,24 @@ export function installDesktopFileHost({
   subscribeBackendRecovered(resumeDeclaredUploads)
   // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
   subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
-  const nativeFiles = createNativeFileHost({ attachments: attachmentUploads,
+  const fileActions = chatFileActions({
+    downloads, labels: () => hostCopy().fileActions,
+    metadata: context => desktopFiles.providers.metadata(context),
+    local: sha => openedCopy(resolveGuguHome(process.env), downloads, sha),
+    programs: async path => {
+      try { return await (await loadFileHandlers()).fileHandlers(path) }
+      catch (error) { createLogger('files').warn({ error }, 'Cannot list file handlers'); return [] }
+    },
+    withFile: async ({ ref, actor }, name, sha, run) => {
+      const opened = await desktopFiles.openWith(ref, actor, name, null, undefined, undefined, run, sha)
+      if ('status' in opened) throw new Error(hostCopy().fileActions.unavailable)
+    },
+    reveal: path => shell.showItemInFolder(path),
+    copy: path => clipboard.writeText(path),
+    open: async (path, handler) => (await loadFileHandlers()).openFileWith({ path, handler }),
+  })
+  setFolderFileActions(fileActions)
+  const nativeFiles = createNativeFileHost({ attachments: attachmentUploads, fileActions,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
     local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message) => desktopFiles.publish(chat, file, undefined, actor, { message }),

@@ -166,12 +166,13 @@ function createDesktopFileDownload(
    * Reopen the person's copy, including their edits. For another revision stage the bytes first: both the
    * destination and its provenance can change during a download. Only an explicit save dialog can clobber a name.
    */
-  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>) => {
+  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>, expectedSha?: string) => {
     const directory = folder ? join(downloadsRoot, sanitizeRemoteFileName(folder)) : downloadsRoot
     const path = join(directory, sanitizeRemoteFileName(name))
     let opened = { path, saved: false }, revision = ''
     const saved = await download(ref, actor, async sha => {
       if (!sha) throw new Error('A file opened in its app needs its sha256')
+      if (expectedSha && expectedSha !== sha) throw new Error('The file changed before it could be opened')
       revision = sha
       const previous = await openedCopy(home, downloadsRoot, sha, handoff)
       if (!previous) return path

@@ -20,7 +20,7 @@ const HOTKEY = /^((Mod|Control|Alt|Shift|Meta)\+)*[A-Za-z0-9]+$/;
  * API 68 `file` (an opened file's entry): two things, never one for the other — `selection`, what
  * the person selected (as `files.showSelection` says it; a press never makes one), and `place`, the `{ at }` under the pointer.
  */
-export interface AppFileMenu { ref: AppFileRef; pick: FileSelectionPick | null; place: SelectionPlace | null }
+export interface AppFileMenu { row?: true; ref: AppFileRef; pick: FileSelectionPick | null; place: SelectionPlace | null }
 // Words without places too: a view whose lines are not the file's (a JSON tree) quotes its words beside the file.
 const pick = z.object({ ...selectionPick, places: selectionPick.places.optional() }).strict().refine((given) => given.places || given.text);
 const place = selectionPick.places.element.omit({ label: true });
@@ -61,6 +61,7 @@ export function appContextMenuOf(args: Record<string, unknown>): { x: number; y:
   if (args.file === undefined) return { x: args.x, y: args.y, items };
   return { x: args.x, y: args.y, items, file: {
     ref: fileRefOf(args.file),
+    ...(args.fileRow === true && !picked && !placed ? { row: true as const } : {}),
     pick: picked?.data ? { ...picked.data, places: picked.data.places ?? [] } : null,
     place: placed?.data ?? null,
   } };

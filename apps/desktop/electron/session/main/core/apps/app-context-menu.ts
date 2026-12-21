@@ -1,3 +1,4 @@
+import { addFolderFileActions, folderFileActions } from './folder-file-actions';
 import { BrowserWindow, clipboard, webContents } from 'electron';
 import { hostCopy } from '../../../../foundation/host-locale-store';
 import { APP_FILE_MENU_METHOD, appFileMenuItems, appMenuEntries, type AppFileMenu, type appContextMenuOf } from '@shared/extensions/app-context-menu';
@@ -31,7 +32,11 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
   if (!offset) throw new Error('App menu page is no longer attached');
   // The page's focused editor, read before the menu takes the focus, when the menu is on it (a reading beside it keeps the
   // editor's focus): its Undo, Cut and Paste are the host's to do.
-  const onEditor = file ? await page.mainFrame.executeJavaScript(`(() => {
+  const desktop = file?.row && target?.file ? await folderFileActions(target.file.target).catch((error: unknown) => {
+    log.warn({ error }, 'Could not look up system file actions');
+    return [];
+  }) : [];
+  const onEditor = file && !file.row ? await page.mainFrame.executeJavaScript(`(() => {
     let focused=document.activeElement;
     while (focused?.shadowRoot?.activeElement) focused=focused.shadowRoot.activeElement;
     const at=document.elementFromPoint(${menu.x},${menu.y});
@@ -44,7 +49,7 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
     // clipboard, compose, a picker — works from what the page does with it.
     const appItems = appMenuEntries(menu.items, id => resolve(page.executeJavaScript('0', true).then(() => id)));
     // The host's rows answer the App null, as the menu closing does.
-    const items = file && target ? appFileMenuItems(file, target, hostCopy(), {
+    const items = file?.row ? addFolderFileActions(appItems, desktop) : file && target ? appFileMenuItems(file, target, hostCopy(), {
       copy: (text) => clipboard.writeText(text),
       ask: async (ask) => (await import('./app-bridge-relay')).invokeInEmbedder(target.embedderId, APP_FILE_MENU_METHOD, { ...ask, pageId, x: menu.x, y: menu.y }),
       edit: (action) => editing?.run(action === 'select-all' ? 'selectAll' : action),
