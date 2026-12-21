@@ -5,13 +5,15 @@ import {
   registryFileFor, resolveBuildEnv, selectTargetEnv,
 } from './build-env-preflight.mts'
 
+type NativePlatform = 'iOS' | 'Android'
+
 export interface PackagedBackendConfiguration { version: 1; supabaseUrl: string; anonKey: string }
 
 /** Uses the renderer's existing environment precedence; never exports a whole env or Session. */
 export function resolvePackagedBackend(
   root: string,
   env: Record<string, string | undefined>,
-  platform: 'iOS' | 'Android',
+  platform: NativePlatform,
   allowLocalHttp = false,
 ): PackagedBackendConfiguration {
   assertNoLegacyEnvLocal(root)
@@ -30,8 +32,15 @@ export function resolvePackagedBackend(
   if (checkBuildEnv({ ...resolved, target }).errors.length) {
     throw new Error(`${platform} backend does not match the renderer environment. Run build-env-preflight for diagnostics.`)
   }
-  const supabaseUrl = resolved.renderer.url.value
-  const anonKey = resolved.renderer.anonKey.value
+  return publicBackend(resolved.renderer.url.value, resolved.renderer.anonKey.value, platform, allowLocalHttp)
+}
+
+function publicBackend(
+  supabaseUrl: string,
+  anonKey: string,
+  platform: NativePlatform,
+  allowLocalHttp: boolean,
+): PackagedBackendConfiguration {
   const invalid = () => new Error(`Invalid packaged ${platform} backend configuration`)
   if (!URL.canParse(supabaseUrl)) throw invalid()
   const url = new URL(supabaseUrl)
