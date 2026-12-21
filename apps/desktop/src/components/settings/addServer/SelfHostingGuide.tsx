@@ -10,9 +10,9 @@ export function MissingDownloadSite() {
 
 export function SelfHostingGuide() {
   const { t, i18n } = useTranslation('settings')
-  const guide = i18n.language.startsWith('zh') ? 'self-hosting.zh-CN.md#无界面-server' : 'self-hosting.md#headless-servers'
+  const guide = i18n.language.startsWith('zh') ? 'self-hosting.zh-CN.md' : 'self-hosting.md'
   return (
-    <InlineAction testId="add-server-self-hosting-guide" onClick={() => openExternalLinkInBrowser(`${GUGU_REPO_URL}/blob/dev/docs/guides/${guide}`)}>
+    <InlineAction testId="add-server-self-hosting-guide" onClick={() => openExternalLinkInBrowser(`${GUGU_REPO_URL}/blob/dev/docs/guides/${guide}#headless-servers`)}>
       {t('devices.addServer.selfHostingGuide')}
     </InlineAction>
   )
