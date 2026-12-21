@@ -24,6 +24,7 @@ import { SshPromptCard, SshPromptFrame } from './settings/addServer/SshPromptCar
 import { Button } from './ui/Button'
 import { InlineAction } from './settings/addServer/InlineAction'
 import { CommandBlock } from './settings/addServer/CommandBlock'
+import { MissingDownloadSite } from './settings/addServer/SelfHostingGuide'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
 import { useToast } from './toastContext'
@@ -167,6 +168,8 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
                   <LoadingIndicator size="inline" />
                   {t('devices.link.updating', { name: shown.name })}
                 </span>
+              ) : reinstall && typeof reinstall !== 'string' ? (
+                <MissingDownloadSite />
               ) : reinstall ? (
                 <span className="flex flex-col gap-2" data-testid="ssh-link-reinstall">
                   {t('devices.link.reinstall', { name: shown.name })}

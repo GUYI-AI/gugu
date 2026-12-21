@@ -18,7 +18,7 @@ import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/build/obfuscat
 import { deterministicModuleSideEffects } from './scripts/build/deterministic-module-side-effects.mjs'
 import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-node-externals.mjs'
 import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
-import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
+import { activateDbEnv, hasOfficialServerPackages, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
 import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
 import { siteOriginSetting } from './scripts/build/site-origin.mts'
 import { OFFICIAL_SITE_ORIGIN } from './packages/core/src/shared/siteOrigin'
@@ -166,6 +166,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
   },

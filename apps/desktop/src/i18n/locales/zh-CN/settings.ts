@@ -694,6 +694,7 @@ export default {
       "targetHasCommand": "只填连接地址，不带命令。",
       "copy": "复制",
       "copied": "已复制",
+      "selfHostingGuide": "查看自建指南",
       "oneLine": {
         "runThis": "在该设备上运行（无需 root）：",
         "next": "然后打开输出的链接，点击「允许」。短码 15 分钟内有效。",
@@ -792,7 +793,8 @@ export default {
         "diskFull": "家目录空间不足，至少需要 700 MB。",
         "noPermission": "没有家目录的写权限。请换用其他用户或联系管理员授权。",
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
-        "otherBackend": "下载站提供的咕咕 server 连的是另一个后端，登不进你的后端。自建后端需要自己的 server 安装包，见自建指南。",
+        "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
+        "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",

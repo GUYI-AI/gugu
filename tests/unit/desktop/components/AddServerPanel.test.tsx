@@ -75,13 +75,14 @@ function state(patch: Partial<ServerSshInstallState>): ServerSshInstallState {
 const steps = (statuses: Record<string, ServerSshInstallState['steps'][number]['status']>, extra: Record<string, object> = {}) =>
   STEPS.map((id) => ({ id, status: statuses[id] ?? 'pending', ...(extra[id] ?? {}) }))
 
-function installApi(options: { hosts?: unknown[] } = {}) {
+function installApi(options: { hosts?: unknown[]; missingDownloadSite?: boolean } = {}) {
   let push: ((value: unknown) => void) | null = null
   const invoke = vi.fn(async (channel: string, ...args: unknown[]) => {
     if (channel === SERVER_SSH_INSTALL_CHANNELS.listHosts) return options.hosts ?? [{ alias: 'gpu', hostname: '10.0.0.9', user: 'alice' }]
     // No machine added over SSH from this desktop.
     if (channel === SERVER_SSH_MACHINES_CHANNELS.describe) return []
     if (channel === 'server-ssh-install:info') {
+      if (options.missingDownloadSite) return null
       return { installCommand: 'curl -fsSL https://d/install.sh | sh', installCommandWget: 'wget -qO- https://d/install.sh | sh' }
     }
     if (channel === SERVER_SSH_INSTALL_CHANNELS.start) {
@@ -519,6 +520,21 @@ describe('AddServerPanel · 连接后原地变成进度', () => {
 })
 
 describe('OneLineInstall · 一行命令添加', () => {
+  it('an unconfigured self-hosted desktop shows the guide without a command or a wait for a machine', async () => {
+    installApi({ missingDownloadSite: true })
+    limits.recent.mockClear()
+    const harness = createReactHarness()
+    await harness.render(withDevices([])(<OneLineInstall onAdded={noop} />))
+    await act(async () => undefined)
+    expect(body()).toContain('GUGU_SERVER_DOWNLOAD_BASE')
+    expect(document.querySelector('[data-testid="add-server-self-hosting-guide"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="add-server-install-command"]')).toBeNull()
+    expect(document.querySelector('[data-testid="add-server-one-line-status"]')).toBeNull()
+    expect(buttonContaining('wget')).toBeUndefined()
+    expect(limits.recent).not.toHaveBeenCalled()
+    harness.cleanup()
+  })
+
   it('那一行 + 复制(可切 wget)、短码时效与过期怎么办;等上线,机器一上线就翻成「已添加」', async () => {
     installApi()
     const onAdded = vi.fn()

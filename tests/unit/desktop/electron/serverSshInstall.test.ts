@@ -42,6 +42,7 @@ import {
   UPLOAD_FILE,
   type ProbeResult,
 } from '../../../../apps/desktop/electron/server/ssh-install/logic'
+import { OFFICIAL_SERVER_DOWNLOAD_BASE, serverInstallTarget } from '../../../../apps/desktop/electron/server/server-download'
 import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/foundation/shell-escape'
 import { downloadServerOnDesktop } from '../../../../apps/desktop/electron/server/ssh-install/desktop-download'
 import {
@@ -379,10 +380,36 @@ describe('远端脚本', () => {
     expect(installScriptUrl('https://d/r/server', 'beta')).toBe('https://d/r/server/beta/install.sh')
   })
 
-  it('一行安装命令与 install.sh 抬头写的一致', () => {
-    expect(oneLineInstallCommand('https://d/r/server', 'stable')).toBe('curl -fsSL https://d/r/server/install.sh | sh')
-    expect(oneLineInstallCommand('https://d/r/server', 'beta')).toBe('curl -fsSL https://d/r/server/install.sh | sh -s -- --channel beta')
-    expect(oneLineInstallCommand('https://d/r/server', 'stable', 'wget')).toBe('wget -qO- https://d/r/server/install.sh | sh')
+  it('both manual commands pass the backend and download site to sh, including quoted paths', () => {
+    const base = "https://d/r/it's"
+    const env = `GUGU_SERVER_BACKEND='${BACKEND}' GUGU_SERVER_DOWNLOAD_BASE=${shQuote(base)}`
+    const url = shQuote(`${base}/install.sh`)
+    expect(oneLineInstallCommand(base, BACKEND, 'stable')).toBe(`curl -fsSL ${url} | ${env} sh`)
+    expect(oneLineInstallCommand(base, BACKEND, 'beta', 'wget')).toBe(`wget -qO- ${url} | ${env} sh -s -- --channel beta`)
+  })
+
+  it('requires a custom site unless the active backend matches the official build', () => {
+    vi.stubEnv('GUGU_SUPABASE_URL', BACKEND + '/')
+    vi.stubEnv('GUGU_SERVER_HOME', '')
+    vi.stubEnv('GUGU_SERVER_DOWNLOAD_BASE', '')
+    vi.stubGlobal('__GUGU_SERVER_DOWNLOAD_BASE__', '')
+    vi.stubGlobal('__GUGU_DEFAULT_SUPABASE_URL__', BACKEND)
+    vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'beta')
+    vi.stubGlobal('__GUGU_OFFICIAL_SERVER_PACKAGES__', false)
+    try {
+      expect(serverInstallTarget()).toEqual({ backend: BACKEND, downloadBase: null })
+      vi.stubGlobal('__GUGU_OFFICIAL_SERVER_PACKAGES__', true)
+      expect(serverInstallTarget().downloadBase).toBe(OFFICIAL_SERVER_DOWNLOAD_BASE)
+      vi.stubEnv('GUGU_SUPABASE_URL', OTHER_BACKEND)
+      expect(serverInstallTarget().downloadBase).toBeNull()
+      vi.stubGlobal('__GUGU_SERVER_DOWNLOAD_BASE__', 'https://packages.test/server/')
+      expect(serverInstallTarget()).toEqual({ backend: OTHER_BACKEND, downloadBase: 'https://packages.test/server' })
+      vi.stubEnv('GUGU_SERVER_DOWNLOAD_BASE', 'https://override.test/')
+      expect(serverInstallTarget().downloadBase).toBe('https://override.test')
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
   })
 })
 
@@ -420,6 +447,18 @@ function fakeReleaseSite(backend: string | null = BACKEND): { root: string; base
 const hasCurl = spawnSync('sh', ['-c', 'command -v curl']).status === 0
 
 describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
+  it('manual install uses the selected site for the manifest, package and future updates', () => {
+    const site = fakeReleaseSite()
+    try {
+      const command = oneLineInstallCommand(site.base, BACKEND, 'stable')
+      const run = runScript(command, { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '', GUGU_SERVER_DOWNLOAD_BASE: site.base + '/wrong' })
+      expect(run.status, run.stderr).toBe(0)
+      expect(fs.readFileSync(path.join(site.home, '.gugu-server', 'download-base'), 'utf8').trim()).toBe(site.base)
+    } finally {
+      fs.rmSync(site.root, { recursive: true, force: true })
+    }
+  })
+
   it('能上网:报版本、总量、字节进度,装进 ~/.gugu-server', () => {
     const site = fakeReleaseSite()
     try {
@@ -478,11 +517,14 @@ describe.skipIf(!hasCurl)('远端脚本真跑(file:// 假下载站)', () => {
   })
   // A self-hosted desktop on the official download site got the official package, built for the official backend:
   // it installed, then sign-in failed with an unrelated message. The package is now refused before activation.
-  it.each(['download', 'upload'] as const)('包连的是另一个后端:不装、不切 current,说清原因(%s)', via => {
+  it.each(['download', 'upload', 'manual'] as const)('包连的是另一个后端:不装、不切 current,说清原因(%s)', via => {
     const site = fakeReleaseSite(OTHER_BACKEND)
     try {
       let run: ReturnType<typeof runScript>
-      if (via === 'download') {
+      if (via === 'manual') {
+        run = runScript(oneLineInstallCommand(site.base, BACKEND, 'stable'),
+          { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '', GUGU_SERVER_DOWNLOAD_BASE: site.base + '/wrong' })
+      } else if (via === 'download') {
         run = runScript(installScript({ installUrl: `${site.base}/install.sh`, manifestUrl: `file://${site.manifest}`, channel: 'stable', backend: BACKEND, downloadBase: site.base }),
           { ...process.env, HOME: site.home, GUGU_SERVER_HOME: '' })
       } else {
@@ -1037,9 +1079,21 @@ describe('runSshInstall', () => {
     expect(seen.some((stdin) => stdin.includes('service install') || stdin.includes('--no-login'))).toBe(false)
   })
 
+  it('never offers or starts an official download for an unconfigured self-hosted backend', async () => {
+    const fresh = await install({ installed: false, grant: false, running: false }, { downloadBase: null })
+    const legacy = await install({ installed: true, grant: true, running: true, protocol: null }, { mode: 'upgrade', downloadBase: null })
+    for (const { final, seen } of [fresh, legacy]) {
+      expect(final.failure?.reason).toBe('noDownloadSite')
+      expect(seen).toHaveLength(1)
+    }
+    const installed = await install({ installed: true, grant: true, running: true, protocol: REMOTE_PROTOCOL_VERSION }, { downloadBase: null })
+    expect(installed.final.failure).toBeNull()
+    expect(installed.final.steps[2].status).toBe('skipped')
+  })
+
   it('a version signal alone never activates the fallback installer', async () => {
     const { final, seen } = await install({ installed: true, grant: true, running: true, version: '0.2.131', protocol: null }, { mode: 'upgrade' })
-    expect(final.failure).toMatchObject({ reason: 'serverTooOld', detail: 'curl -fsSL https://d/install.sh | sh' })
+    expect(final.failure).toMatchObject({ reason: 'serverTooOld', detail: oneLineInstallCommand('https://d', BACKEND, 'stable') })
     expect(seen).toHaveLength(1)
     expect(seen.some(stdin => stdin.includes('--no-login') || stdin.includes('service install') || stdin.includes('login --grant-stdin'))).toBe(false)
   })
