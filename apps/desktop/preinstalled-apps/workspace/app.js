@@ -773,7 +773,8 @@ async function applyContext(ctx) {
   document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
+  const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
