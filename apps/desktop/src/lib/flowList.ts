@@ -12,7 +12,7 @@ import { isDom } from '@shared/dom-realm'
  * 就是一次回跳(owner:「往上滚看历史 ui 有点震荡」)。文档流 + 原生锚定由浏览器在同一次排版里改位置,画出来已经对了;
  * 我们自己动位置的地方(落点、贴底、翻页)也都放在布局之后、绘制之前(layout effect / ResizeObserver 回调)。
  *
- * 只渲染落点附近的视口和一屏余量(不够就再补,都在第一次绘制之前),滚到边缘再沿同一切片补行,不卸载已挂的行:
+ * 贴底先填满视口并留出能滚出贴底范围的余量,翻历史时预留一屏,滚到边缘再沿同一切片补行,不卸载已挂的行:
  * 一次排出整窗 markdown(代码块、表格)会把第一帧拖慢几十毫秒。补在上方的行由头部插行那一步把正看着的行钉在原处。
  */
 
@@ -129,11 +129,14 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     key: Slice['key']; id?: string; align: 'start' | 'center' | 'end'; offset: number; behavior?: ScrollBehavior
   } | null>(null)
   const paintedRef = useRef<Slice['key'] | null>(null)
-  // 已挂区域也是真实文档流;只在边缘不足一屏时扩同一份 ID 切片,不估高、不加占位。
+  // At the live edge, fill the viewport and keep enough rows to scroll out of the bottom zone.
+  // Once reading history, keep a screen of headroom in both directions, including anchor restoration.
   const grow = useCallback((scroller: HTMLElement, top = scroller.scrollTop) => {
-    const range = rangeRef.current
-    const above = range.start > 0 && top < scroller.clientHeight
-    const below = range.end < range.rowIds.length && scroller.scrollHeight - scroller.clientHeight - top < scroller.clientHeight
+    const range = rangeRef.current, height = scroller.clientHeight
+    const gap = scroller.scrollHeight - height - top
+    const pinned = range.end === range.rowIds.length && gap <= 0.5 && followRef.current
+    const above = range.start > 0 && top < height && (!pinned || top <= atBottomThreshold)
+    const below = range.end < range.rowIds.length && gap < height
     if (!above && !below) return false
     setSlice(s => s.key !== range.key ? s : {
       ...s,
@@ -141,7 +144,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
       toId: below ? range.end + GROW_ROWS >= range.rowIds.length ? undefined : range.rowIds[range.end - 1 + GROW_ROWS] : s.toId,
     })
     return true
-  }, [])
+  }, [atBottomThreshold])
   const headKey = rowIds[start]
   // @@@anchor-at-head-change - The anchor only matters when the window's head changes. This render is the last moment the old
   // rows are still on screen, so measure it here — once per head change — instead of on every scroll event.
@@ -154,7 +157,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     if (scroller && previousHead.key === resetKey) {
       capture(scroller)
       // 旧首行接上历史后会丢掉日期头;近顶时让新头和它在同次提交出现,避免负向补偿先被0夹住。
-      if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop < scroller.clientHeight) {
+      if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop <= atBottomThreshold) {
         setSlice(s => ({ ...s, fromId: rowIds[Math.max(0, start - GROW_ROWS)] }))
       }
     }

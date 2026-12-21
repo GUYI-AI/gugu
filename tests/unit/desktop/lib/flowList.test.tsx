@@ -101,6 +101,23 @@ describe('useFlowList 落点(第一次绘制之前放好)', () => {
     expect(rendered()).toHaveLength(12)
     expect(topOf('r5')).toBe(-16)
   })
+  it('a short-row tail fills the view without mounting a second screen before the first paint', async () => {
+    VIEW = 710
+    await harness.render(createElement(List, { rows: rowsOf(40, 46), landing: { index: 'LAST', align: 'end' } }))
+    await resize()
+    expect(rendered()).toHaveLength(18)
+    expect(topOf('r39')).toBe(664)
+    const up = scroller().scrollTop - 12
+    await scrollTo(up)
+    expect(rendered().length).toBeGreaterThan(18)
+    expect(topOf('r39')).toBe(676)
+  })
+  it('keeps room to scroll outside the bottom threshold when the first batch ends exactly on it', async () => {
+    VIEW = 520
+    await harness.render(createElement(List, { rows: rowsOf(24), landing: { index: 'LAST', align: 'end' } }))
+    expect(scroller().scrollTop).toBeGreaterThan(80)
+    expect(topOf('r23')).toBe(420)
+  })
   it('首帧那段不够填满视口(行矮)就再补一段,仍在第一次绘制之前放好', async () => {
     await harness.render(createElement(List, { rows: rowsOf(40, 20), landing: { index: 'LAST', align: 'end' } }))
     expect(rendered().length).toBeGreaterThanOrEqual(25)
