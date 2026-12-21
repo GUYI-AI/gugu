@@ -217,11 +217,10 @@ export const Markdown = memo(function Markdown({
 
   // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
   const decorateEmoji = trust === 'chat' && !!message && !sourceLines && mayContainFluentEmoji(content)
-  const body = useMemo(() => {
+  const html = useMemo(() => {
     const input = { content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames }
-    return message && trust === 'chat' ? messageHtml(message, input) : renderHtml(input)
+    return { __html: message && trust === 'chat' ? messageHtml(message, input) : renderHtml(input) }
   }, [message, content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames])
-  const html = useMemo(() => ({ __html: body }), [body])
   // Only what `finish` draws waits for the screen. Words alone do not ask: a page that is covered or comes back would have
   // every message in it drawn again.
   const shown = html.__html.includes('language-') ? use(SurfaceShownContext) : true
