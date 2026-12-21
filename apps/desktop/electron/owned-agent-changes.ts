@@ -34,7 +34,7 @@ export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn,
   /** How its warnings name it. */
   said: string
   onChanged: () => Promise<void> | void
-}): Promise<() => void> {
+}): Promise<() => Promise<void>> {
   let active = true
   const changed = () => {
     if (active) void Promise.resolve(onChanged()).catch(error => warn(`${said} refresh failed: ${String(error)}`))
@@ -81,12 +81,15 @@ export async function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn,
   try { await held.subscribed } catch (error) { held.listeners.delete(listener); throw error }
   // Joined before this event subscribed: its read, after the call returns as a join's would (callers keep what it returns first).
   if (held.joined) changed()
+  // The stop settles once the channel has left (or at once while other events still hold it): subscribing the same
+  // topic before that gets the leaving one back.
   return () => {
     active = false
-    if (!held.listeners.delete(listener) || held.listeners.size) return
+    if (!held.listeners.delete(listener) || held.listeners.size) return Promise.resolve()
     if (client.live.get(topic) === held) client.live.delete(topic)
     const leaving = held.subscribed.then(stop => stop()).catch(() => undefined)
     client.leaving.set(topic, leaving)
     void leaving.then(() => { if (client.leaving.get(topic) === leaving) client.leaving.delete(topic) })
+    return leaving
   }
 }

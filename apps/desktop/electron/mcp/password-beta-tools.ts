@@ -4,6 +4,7 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { passwordBetaAgentPort } from '../password-vault/beta-runtime-port'
 import { passwordSaveFailure } from '../password-vault/save-error'
+import { PasswordAccountNotShownError } from '../password-vault/server-delivery'
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 
 const fillEntrySchema = z.object({ field: z.string().trim().min(1).max(200), into: z.string().min(1).max(1000), code: z.boolean().optional(), value: z.string().max(4096).optional() }).strict()
@@ -23,13 +24,18 @@ const saveArguments = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status'), requestId: z.string().uuid() }).strict(),
 ])
 
+/** Why a password tool could not run, as the Agent reads it: the account not shown on this computer is said as such. */
+function passwordToolFailure(error: unknown) {
+  return error instanceof PasswordAccountNotShownError ? { status: error.code, retry: false, error: error.message } : { status: 'unavailable' }
+}
+
 export function registerPasswordBetaTools(server: McpServer, context: () => GuguMcpContext, track: GuguMcpRequestTracker, lifetime: AbortSignal) {
   const result = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
   describeToolFamilies(server, { password: 'Saved logins and API keys: find, fill into a web page, save.' })
   registerGuguTool(server, { name: 'password_credentials', description: 'Find saved credentials (logins, API keys): credentialId, name, website, the names of its values and your access (ask: the person approves each use; read: use without asking; write: also change it). Secret values (passwords, keys) are never returned; with read/write access you also get the account and values marked non-secret. Filters: site (matches subdomains), query (name, website, value names), field (has a value of this name), usable (no approval needed); rows pages ("21-40"), 20 by default. Save or change one: catalog password_save; never write a secret to a file or memory.',
     schema: z.object({ site: z.string().max(253).optional(), query: z.string().max(200).optional(), field: z.string().max(200).optional(), usable: z.boolean().optional(),
       rows: z.string().regex(/^\d+(?:-\d+)?$/).optional() }).strict() },
-    async args => { try { return result(await passwordBetaAgentPort().list(context(), args)) } catch { return result({ status: 'unavailable' }) } }, track)
+    async args => { try { return result(await passwordBetaAgentPort().list(context(), args)) } catch (error) { return result(passwordToolFailure(error)) } }, track)
   registerGuguTool(server, { name: 'password_fill', description: 'Fill values (account, password, an API key, a one-time code) into the inputs of a page in your browser, without ever seeing them, like a person\'s autofill: nothing is submitted, you press the button (Sign in, Save) yourself afterwards and read the result. Open the page in your browser first. action=request with url (the page your tab shows), fill [{field, into, value?}] (field: 账号, 密码 or the name of a value; into: a CSS selector of a visible input on that page; value: one you already know and that is not a secret, such as the username; code:true for the current 6-digit code of a saved value holding a TOTP seed). What is saved is used; what is not saved and not given, the person types in (never ask for a secret in chat: call this instead), and may keep it for next time. credentialId is optional: without it the credential saved for that website is used, the person fills in when nothing is saved, or you get the candidates to choose from. With read/write access, on its own websites, into inputs that hide secrets, with every value saved, it is filled at once and this returns status filled. Otherwise it returns pending: the request waits for the person above the composer of your session, where they check and fill in; continue other work, the outcome arrives as a delivery (filled, or why not). After filled, press the page\'s button. No value is returned. action=status with requestId. on=screen and on=terminal are not available yet.',
     // MCP/Anthropic consumers require an object at the root. Validate each action below.
     schema: z.object({ action: z.enum(['request', 'start', 'status']), on: z.enum(['browser', 'screen', 'terminal']).optional(), credentialId: z.string().uuid().optional(),
@@ -46,7 +52,7 @@ export function registerPasswordBetaTools(server: McpServer, context: () => Gugu
           return result(await passwordBetaAgentPort().request(context(), lifetime, request))
         }
         return result(await passwordBetaAgentPort()[input.action](context(), input.requestId))
-      } catch { return result({ status: 'unavailable', retry: false }) }
+      } catch (error) { return result({ retry: false, ...passwordToolFailure(error) }) }
     }, track)
   registerGuguTool(server, { name: 'password_save', description: 'Save a credential for later use, or change one (pass credentialId). action=request with origin (https), an optional name, and any of account, password, fields [{name, value?, secret?}] such as an API key, a host or a username. Fill in what you already know and leave secret values you do not have without a value: the person fills those in. Values are secret by default; mark a value secret:false when it is not (a host, a username), and accountSecret:true when the account itself is. With write access on that credential it is saved at once; omitted values keep the stored ones. Otherwise, and whenever a value would stop being secret or a new value is missing, this returns pending and the request waits for the person above the composer of your session, where they check and complete it; the outcome arrives later as a delivery. Say what to enter in hint (\'A GitHub fine-grained token: Pull requests read/write, Contents read\') and give help, the https page that makes one, when the person may not know. Never repeat secret values in chat. action=status with requestId.',
     schema: z.object({ action: z.enum(['request', 'status']), origin: z.string().url().optional(), credentialId: z.string().uuid().optional(), name: z.string().trim().max(200).optional(),
@@ -60,6 +66,6 @@ export function registerPasswordBetaTools(server: McpServer, context: () => Gugu
         if (input.action === 'status') return result(await passwordBetaAgentPort().saveStatus(context(), input.requestId))
         const { action: _action, ...proposal } = input
         return result(await passwordBetaAgentPort().save(context(), proposal))
-      } catch (error) { return result(passwordSaveFailure(error)) }
+      } catch (error) { return result(error instanceof PasswordAccountNotShownError ? passwordToolFailure(error) : passwordSaveFailure(error)) }
     }, track)
 }

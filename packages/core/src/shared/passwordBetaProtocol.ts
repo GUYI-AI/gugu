@@ -96,6 +96,8 @@ export type PasswordUiCommand =
 export type PasswordUiReply = { ok: true; snapshot: PasswordSnapshot; secrets?: PasswordSecrets; draft?: PasswordSaveDraft; recoveryCode?: string }
   | { ok: false; code: string }
 export interface PasswordBetaUi { invoke(command: PasswordUiCommand): Promise<PasswordUiReply>; subscribe(listener: () => void): () => void }
+/** The preload's vault channel: every command names the account the page shows (`owner`). */
+export interface PasswordVaultHost { invoke(owner: string | null, command: PasswordUiCommand): Promise<PasswordUiReply>; subscribe(listener: () => void): () => void }
 
 /** 「去填写」 in a chat card hands one save request to Settings → 密码, which may not be mounted yet. */
 export const PASSWORD_FILL_EVENT = 'gugu:password-fill'

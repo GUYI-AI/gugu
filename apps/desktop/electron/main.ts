@@ -948,6 +948,7 @@ installSshMachines({
   deviceActionsRuntime,
   crossMachine,
   localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
+  localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.

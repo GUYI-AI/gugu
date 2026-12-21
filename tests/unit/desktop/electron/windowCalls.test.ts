@@ -39,14 +39,19 @@ async function accountProcess(handlers: DeviceRpcHandlers = {}) {
   return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
 }
 
-function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown) => Promise<unknown>, isLocal = () => true) {
+const ACCOUNT = 'account-a'
+
+/** `shown`: the window shows this account process's account; `account`: which account process of this computer the link is. */
+function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>,
+  shown = () => true, account: () => string | null = () => ACCOUNT) {
   const forwarded: unknown[] = []
   const links = registerSshLinkIpc({
     ipcMain: { handle: () => undefined } as never,
     getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_channel: string, payload: unknown) => forwarded.push(payload) } }) as never,
     store: { list: () => [], onChange: () => () => undefined } as never,
     currentUserId: async () => 'owner',
-    localAccountSocket: (deviceId) => (deviceId === DEVICE && isLocal() ? socketPath : null),
+    localAccountSocket: (deviceId) => (deviceId === DEVICE && shown() ? socketPath : null),
+    localAccountOf: (deviceId) => (deviceId === DEVICE ? account() : null),
     ...(answerWindowCall ? { answerWindowCall } : {}),
   })
   cleanups.push(() => links.closeAll())
@@ -57,15 +62,15 @@ describe('the account process asks the window of this computer', () => {
   it('reaches the window over its link and gets its answer; the call never reaches the page as a message', async () => {
     const { socketPath } = await accountProcess()
     const asked: unknown[] = []
-    const { links, forwarded } = windowOf(socketPath, async (method, params) => {
-      asked.push([method, params])
+    const { links, forwarded } = windowOf(socketPath, async (method, params, account) => {
+      asked.push([method, params, account])
       return method === 'listedSession' ? 'project-1' : { kind: 'app', extensionId: 'notes' }
     })
     expect(await links.open(DEVICE)).toEqual({ ok: true })
     const command = { origin: null, action: { kind: 'openApp', extensionId: 'notes' } }
     await expect(callWindow('act', command)).resolves.toEqual({ kind: 'app', extensionId: 'notes' })
     await expect(callWindow('listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } })).resolves.toBe('project-1')
-    expect(asked).toEqual([['act', command], ['listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } }]])
+    expect(asked).toEqual([['act', command, ACCOUNT], ['listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } }, ACCOUNT]])
     expect(forwarded).toEqual([])
   }, TIMEOUT)
 
@@ -101,14 +106,28 @@ describe('the account process asks the window of this computer', () => {
     expect(frames).toEqual([FRAME.link])
   }, TIMEOUT)
 
-  it('answers a window call only on the link to this computer\'s account process; on any other link it is an ordinary message for the page', async () => {
+  it('refuses at once a call from an account process of this computer that the window does not show (switched to another account)', async () => {
     const { socketPath } = await accountProcess()
-    let local = true
+    let shown = true
     const asked: unknown[] = []
-    const { links, forwarded } = windowOf(socketPath, async (method) => { asked.push(method); return 'answered' }, () => local)
+    const { links, forwarded } = windowOf(socketPath, async (method) => { asked.push(method); return 'answered' }, () => shown)
+    await links.open(DEVICE)
+    // The window switched to another account: this one's process keeps running, and its link stays open.
+    shown = false
+    await expect(callWindow('password', { op: 'list' })).rejects.toMatchObject({ code: 'account_not_shown' })
+    await expect(callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })).rejects.toMatchObject({ code: 'account_not_shown' })
+    expect(asked).toEqual([])
+    expect(forwarded).toEqual([])
+  }, TIMEOUT)
+
+  it('a window call on a link that is no account process of this computer is an ordinary message for the page', async () => {
+    const { socketPath } = await accountProcess()
+    let account: string | null = ACCOUNT
+    const asked: unknown[] = []
+    const { links, forwarded } = windowOf(socketPath, async (method) => { asked.push(method); return 'answered' }, () => account !== null, () => account)
     await links.open(DEVICE)
     // The same link stops being this computer's account process (as a remote machine's link never is one).
-    local = false
+    account = null
     const pending = callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })
     const settled = pending.then(() => 'answered', (error: { code?: string }) => error.code)
     await new Promise((resolve) => setTimeout(resolve, 50))
