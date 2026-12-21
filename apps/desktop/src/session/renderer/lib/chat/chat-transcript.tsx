@@ -52,6 +52,7 @@ import { useTranslation } from 'react-i18next';
 import { SentReplyQuote } from '@/components/chat/SentReplyQuote';
 import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { quoteLineText } from '@/components/chat/quoteLineText';
+import { useQuotedMessages } from './use-quoted-messages';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -141,12 +142,16 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const { t } = useTranslation('messaging');
   const tRef = useRef(t);
   tRef.current = t;
-  const quoteText = useCallback<NonNullable<ChatCommands['quoteLineText']>>(content => quoteLineText(tRef.current, { id: '', content }).text, []);
+  const quoteText = useCallback<NonNullable<ChatCommands['quoteLineText']>>((content, quoted) =>
+    quoteLineText(tRef.current, { id: quoted.messageId ?? '', content, gone: quoted.gone, unloaded: quoted.unloaded }).text, []);
   const [quoteLines, setQuoteLines] = useState<TranscriptQuoteLine[]>([]);
+  // A quoted message the transcript does not hold is read while its line shows (useQuotedMessages).
+  const quotedShown = useQuotedMessages(useCallback(() => propsRef.current.state, []));
   const onQuoteLineMount = useCallback<NonNullable<ChatCommands['onQuoteLineMount']>>(target => {
     setQuoteLines(current => [...current, target]);
-    return () => setQuoteLines(current => current.filter(entry => entry !== target));
-  }, []);
+    const unread = target.messageId ? quotedShown(target.messageId) : undefined;
+    return () => { unread?.(); setQuoteLines(current => current.filter(entry => entry !== target)); };
+  }, [quotedShown]);
 
   const [inputFailures, setInputFailures] = useState<TranscriptInputFailure[]>([]);
   const onInputSendFailureMount = useCallback<NonNullable<ChatCommands['onInputSendFailureMount']>>(target => {
@@ -264,7 +269,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     ref,
     style: { height: '100%', ...props.style },
     className: props.className,
-  }), tooltips.map(renderTranscriptTooltip), quoteLines.map(renderTranscriptQuoteLine), inputFailures.map(entry =>
+  }), tooltips.map(renderTranscriptTooltip), quoteLines.map((entry, index) => renderTranscriptQuoteLine(entry, index, props.state)), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
       label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
@@ -297,9 +302,14 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
   }), entry.root, String(index));
 }
 
-function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
-  if (entry.sentReply) return createPortal(createElement(SentReplyQuote, { ...entry.sentReply, label: entry.label }),
-    entry.root, 'reply-' + entry.sentReply.messageId);
+function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number, state: ChatState) {
+  if (entry.sentReply) {
+    const key = 'sent:' + entry.sentReply.messageId;
+    return createPortal(createElement(SentReplyQuote, {
+      ...entry.sentReply, label: entry.label,
+      onLine: ({ sender, text }) => state.session.setQuotedMessage(key, { from: sender, fromId: null, content: text, gone: false }),
+    }), entry.root, key);
+  }
   return createPortal(createElement(OneLineQuote, { variant: 'inline', mine: entry.mine, sender: entry.sender, text: entry.text,
     label: entry.label, onOpen: entry.onOpen }), entry.root, `quote-${index}`);
 }

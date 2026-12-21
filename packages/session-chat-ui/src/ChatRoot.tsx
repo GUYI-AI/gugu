@@ -984,6 +984,7 @@ export function ChatRoot(props: ChatRootProps) {
   let lastVisibleEnd = -1;
 
   const bodySizeOf = (messageId: string) => state().session.state.bodySize(messageId);
+  const quotedMessageOf = (messageId: string) => state().session.state.quotedMessage(messageId);
   const estimateContext = (): MeasureCtx => ({
         theme: theme(),
         translate: props.context.translate,
@@ -998,6 +999,7 @@ export function ChatRoot(props: ChatRootProps) {
         measureEpoch: measureEpoch(),
         expandedId: expandedUserId(),
         bodySize: bodySizeOf,
+        quotedMessage: quotedMessageOf,
         editingMessage: editingMessage(),
         finalReplyId: finalReplyId(),
         latestConversationMessageId: latestConversationMessageId(),
@@ -2219,6 +2221,7 @@ export function ChatRoot(props: ChatRootProps) {
             expandedId={expandedUserId()}
             editingMessage={editingMessage()}
             bodySize={bodySizeOf}
+            quotedMessage={quotedMessageOf}
             finalReplyId={finalReplyId()}
             latestConversationMessageId={latestConversationMessageId()}
             utteranceHovered={u()?.kind === 'turn-completion' && !!u()?.conversationUtterance

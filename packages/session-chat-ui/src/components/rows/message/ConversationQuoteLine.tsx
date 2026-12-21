@@ -10,7 +10,7 @@ import { QUOTE_LINE_GAP, QUOTE_LINE_HEIGHT, type ConversationQuoteLine as Line }
  * measure keeps for it. The host paints its own one-line quote there (`onQuoteLineMount`); pressing it goes to that
  * message. A transcript without a host shows the same words as plain text, a button when it can go to the message.
  */
-export function ConversationQuoteLine(props: { line: Line; itemId: string; mine: boolean; sentReply?: { chat_id: string; id: string }; onLine: (line: Line) => void }) {
+export function ConversationQuoteLine(props: { line: Line; itemId: string; mine: boolean; sentReply?: { chat_id: string; id: string } }) {
   const commands = useCommands(), translate = useChatTranslator();
   const [root, setRoot] = createSignal<HTMLDivElement>();
   const shown = () => props.line.sender ? `${props.line.sender}: ${props.line.text}` : props.line.text;
@@ -19,8 +19,10 @@ export function ConversationQuoteLine(props: { line: Line; itemId: string; mine:
     const element = root(), mount = commands().onQuoteLineMount;
     if (!element || !mount) return;
     const sent = props.sentReply;
-    const cleanup = mount({ root: element, ...(sent ? { sentReply: { chatId: sent.chat_id, messageId: sent.id, onLine: props.onLine } } : {}), sender: props.line.sender, text: props.line.text, mine: props.mine,
-      label: translate('transcript.showOriginalMessage'), onOpen: open() });
+    // Keep the receipt reader mounted while the resolved words change the bubble's measured width.
+    const line = sent ? { sentReply: { chatId: sent.chat_id, messageId: sent.id }, sender: null, text: '' }
+      : { sender: props.line.sender, text: props.line.text, messageId: props.line.messageId, onOpen: open() };
+    const cleanup = mount({ root: element, ...line, mine: props.mine, label: translate('transcript.showOriginalMessage') });
     if (cleanup) onCleanup(cleanup);
   });
   return <div ref={setRoot} class={conversationQuoteLine} data-slot="conversation-quote-line"

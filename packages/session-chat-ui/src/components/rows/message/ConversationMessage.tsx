@@ -52,7 +52,7 @@ function segments(item: ChatMessage): ChatMessage[] {
   return batch && batch.length > 1 ? batch.map((segment, index) => {
     const reply = segment.facts?.replyTo;
     return { ...segmentItem(item, segment, index), conversationReply: reply ? {
-      itemId: reply.messageId.replace(/^msg:/, ''), text: reply.preview ?? '',
+      itemId: reply.messageId.replace(/^msg:/, ''), messageId: reply.messageId.replace(/^msg:/, ''), text: reply.preview ?? '',
       ...(reply.from ? { from: reply.from } : {}), ...(reply.fromId ? { fromId: reply.fromId } : {}), unloaded: true,
     } : undefined, conversationPreviousSpeaker: index ? conversationSpeaker(segmentItem(item, batch[index - 1]!, index - 1)) : item.conversationPreviousSpeaker };
   }) : [item];
@@ -82,12 +82,22 @@ function replySenderLabel(quote: NonNullable<ChatMessage['conversationReply']>, 
 }
 /** The line a reply's bubble opens with (@@@conversation-quote-line): who said the quoted message, and its words as the host writes a quoted message. */
 function conversationQuoteLine(item: ChatMessage, ctx: MeasureCtx): MeasureCtx['quoteLine'] {
-  const quote = messageReplyReference(item);
-  if (!quote) return undefined;
-  const text = quote.unloaded && !quote.text && item.sentReplyTo
-    ? rowTranslator(ctx)('transcript.showOriginalMessage')
-    : ctx.commands?.quoteLineText?.(quote.text) ?? quote.text;
-  return { sender: replySenderLabel(quote, ctx) || null, text };
+  const reference = messageReplyReference(item);
+  if (!reference) return undefined;
+  // A receipt identifies a reply, not its original. Never send a short reference to a UUID-only reader.
+  const sent = item.sentReplyTo && item.sentMessages?.[0];
+  if (sent && ctx.commands?.onQuoteLineMount) {
+    const line = ctx.quotedMessage?.('sent:' + sent.id);
+    return { sender: line?.from ?? null, text: line?.content ?? rowTranslator(ctx)('transcript.showOriginalMessage') };
+  }
+  // A quoted message this transcript does not hold is read by the host (`messageId`): its sender and words fill what the
+  // reference lacks. Until then, or when it cannot be read, it is only not here: ❌ never drawn as gone.
+  const messageId = reference.unloaded && reference.messageId ? reference.messageId : undefined;
+  const read = messageId ? ctx.quotedMessage?.(messageId) : undefined;
+  const quote = read ? { ...reference, text: reference.text || read.content,
+    ...(reference.from || reference.fromId ? {} : { from: read.from ?? undefined, fromId: read.fromId ?? undefined }) } : reference;
+  const text = ctx.commands?.quoteLineText?.(quote.text, { messageId: quote.messageId, gone: read?.gone, unloaded: quote.unloaded }) ?? quote.text;
+  return { sender: replySenderLabel(quote, ctx) || null, text, ...(messageId ? { messageId } : {}) };
 }
 function headerLayout(item: ChatMessage, ctx: MeasureCtx) {
   return conversationHeaderLayout(item, ctx, conversationSenderName(item, ctx));

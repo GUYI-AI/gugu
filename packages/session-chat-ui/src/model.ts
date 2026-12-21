@@ -123,7 +123,8 @@ export type ChatMessage = {
    * (the delivery's `reply_to`, or the `reply_to_message_id` the agent passed to message_send) —
    * ❌ guessed from "the previous input" (owner 10-28: 参数里有什么就传什么). `from` is the quoted
    * message's own sender (an agent or a person), `self` marks a quote of this agent's own earlier send,
-   * `chatId` the group the quoted message was said in (absent for a DM).
+   * `chatId` the group the quoted message was said in (absent for a DM). `unloaded`: the quoted message is not in this
+   * transcript; its `messageId` is what the host reads it by (`MeasureCtx.quotedMessage`), and until then it is not gone.
    */
   conversationReply?: { itemId: string; messageId?: string; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string; unloaded?: boolean };
   /** The `reply_to_message_id` (without `msg:`) of the message_send this `:sent:` row came from. */

@@ -15,6 +15,7 @@ import { createChatCaches } from '@session-chat/core/caches';
 import { DEFAULT_CONFIG, buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
+import type { QuotedMessage } from '@session-chat/state/chat-state';
 import { messageUnitDef, normalizeMessage } from './message.def';
 import { cardFadeOverlay } from './user-message.css';
 
@@ -923,6 +924,28 @@ it('mounts the host quote line with the host\'s words, and remounts it when the 
   } finally { view.dispose(); }
   expect(cleanup).toHaveBeenCalledTimes(2);
 });
+it('names a quoted message this transcript does not hold by what the host read of it, never as gone before that', async () => {
+  const targets: Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0][] = [];
+  const mountLine = vi.fn((target: Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0]) => { targets.push(target); });
+  const words = vi.fn<NonNullable<ChatCommands['quoteLineText']>>((content, quoted) => quoted.gone ? 'gone' : content || (quoted.unloaded ? 'original' : 'gone'));
+  const [read, setRead] = createSignal<QuotedMessage | undefined>(undefined);
+  const view = await mount({ kind: 'message', id: 'tool:sent:elsewhere-reply', role: 'assistant', text: 'follow-up', at: 1700000000000, sentReplyTo: 'elsewhere',
+    conversationReply: { itemId: 'elsewhere', messageId: 'elsewhere', text: '', unloaded: true } }, 600, { onQuoteLineMount: mountLine, quoteLineText: words }, undefined,
+    { quotedMessage: id => id === 'elsewhere' ? read() : undefined });
+  try {
+    expect(targets.at(-1)).toMatchObject({ sender: null, text: 'original', messageId: 'elsewhere' });
+    expect(words).toHaveBeenLastCalledWith('', { messageId: 'elsewhere', gone: undefined, unloaded: true });
+    setRead({ from: 'Y视界', fromId: 'user:y', content: 'the words', gone: false });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(targets.at(-1)).toMatchObject({ sender: 'Y视界', text: 'the words', messageId: 'elsewhere' });
+    setRead(null);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(targets.at(-1)).toMatchObject({ sender: null, text: 'original' });
+    setRead({ from: 'Y视界', fromId: 'user:y', content: 'the words', gone: true });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(targets.at(-1)).toMatchObject({ sender: 'Y视界', text: 'gone' });
+  } finally { view.dispose(); }
+});
 it.each([188, 220, 320])('keeps a completed duration and step count on one line below a sender that does not fit beside it, at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'compact-process', role: 'assistant', text: '', conversationPart: 'head',
     conversationProcess: { id: 'compact-process:work', startedAt: 0, endedAt: 6000, steps: 1 },
@@ -976,19 +999,21 @@ it.each([300, 360, 390, 430])('keeps the background pill on one line when it ren
 it.each(['#1', '12345678', '12345678-1234-4567-9999-555555555555'])('gives the quote host the actual receipt for an unloaded %s', async reference => {
   const mountLine = vi.fn<NonNullable<ChatCommands['onQuoteLineMount']>>();
   const sent = { chat_id: 'topic-b', id: 'outgoing' } as NonNullable<ChatMessage['sentMessages']>[number];
-  const format = vi.fn((text: string) => text);
+  const [read, setRead] = createSignal<QuotedMessage | undefined>();
+  const lookup = vi.fn((key: string) => key === 'sent:outgoing' ? read() : undefined);
   const view = await mount({ kind: 'message', id: 'tool:sent:outgoing', role: 'assistant', text: 'follow-up',
     sentReplyTo: reference, sentMessages: [sent], conversationReply: { itemId: reference, text: '', unloaded: true } },
-  320, { onQuoteLineMount: mountLine, quoteLineText: format });
+  320, { onQuoteLineMount: mountLine }, undefined, { quotedMessage: lookup });
   try {
     const sentReply = mountLine.mock.calls[0]?.[0].sentReply;
     expect(sentReply).toMatchObject({ chatId: 'topic-b', messageId: 'outgoing' });
     const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!;
     const before = bubble.getBoundingClientRect().width;
-    sentReply!.onLine({ text: 'The original sentence is much longer than the reply.', sender: 'Reader' });
+    setRead({ content: 'The original sentence is much longer than the reply.', from: 'Reader', fromId: null, gone: false });
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     expect(bubble.getBoundingClientRect().width).toBeGreaterThan(before);
     expect(mountLine).toHaveBeenCalledTimes(1);
-    expect(format).not.toHaveBeenCalledWith('');
+    expect(lookup).not.toHaveBeenCalledWith(reference);
+    expect(mountLine.mock.calls[0]?.[0].messageId).toBeUndefined();
   } finally { view.dispose(); }
 });
