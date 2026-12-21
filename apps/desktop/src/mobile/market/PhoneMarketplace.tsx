@@ -83,6 +83,33 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
   </>
 }
 
+/** 「设备」 above 已安装: this phone (not for skills: the phone keeps none), each computer, and the account for connectors. */
+function InstalledDevicePicker({ area, devices, thisPhone, scope, onSelect }: {
+  area: Area; devices: readonly Device[]; thisPhone: Device | null; scope: string; onSelect(id: string): void
+}) {
+  const { t } = useTranslation('main')
+  if (!devices.length && !(area === 'connectors' && thisPhone)) return null
+  return <div className="phone-market-device">
+    {t('phoneMarket.device')}
+    <MachinePicker selectedId={scope} onSelect={onSelect} offlineSelectable twoLineRows
+      machines={[...(area === 'skills' ? [] : [{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' as const }]), ...devices.map(machineChoiceFromDevice)]}
+      account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
+  </div>
+}
+
+function InstalledArea({ area, selected, selectedId, devices, thisPhone }: {
+  area: Area; selected: Device | undefined; selectedId: string | null; devices: readonly Device[]; thisPhone: Device | null
+}) {
+  if (area === 'agents') return selected
+    ? <PhoneMarketAgents key={selected.device_id} device={selected} targets={devices} installed />
+    : <PhoneMarketLocalAgents device={thisPhone} />
+  if (area === 'apps') return selected
+    ? <PhoneMarketRemoteApps key={selected.device_id} device={selected} devices={devices} />
+    : <MobileAppsSection mode="installed" devices={devices} />
+  if (area === 'skills') return selected ? <PhoneSkillInstalled key={selected.device_id} device={selected} devices={devices} /> : null
+  return <PhoneMarketConnections key={selectedId} mode="installed" devices={devices} installedDeviceId={selectedId} />
+}
+
 function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
   initialArea: Area
   devices: readonly Device[]
@@ -103,23 +130,10 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
       <PaneHeader mobile data-phone-header-row="" titleLevel="panel" title={detail?.title ?? t('phoneMarket.installed')}
         leading={<ModalBack label={t('settings.back')} onBack={back} />} />
       <div ref={attachScroll} className="gg-settings-body phone-market">
-        {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">
-          {t('phoneMarket.device')}
-          <MachinePicker selectedId={scope} onSelect={setDeviceId} offlineSelectable twoLineRows
-            machines={[...(area === 'skills' ? [] : [{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' as const }]), ...devices.map(machineChoiceFromDevice)]}
-            account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
-        </div>}
+        {!detail && <InstalledDevicePicker area={area} devices={devices} thisPhone={thisPhone} scope={scope} onSelect={setDeviceId} />}
         <SettingsDetailNavigation.Provider value={setDetail}>
           <MarketAreas area={area} onAreaChange={setArea} showTabs={!detail}>
-            {area === 'agents' && (selected
-              ? <PhoneMarketAgents key={selected.device_id} device={selected} targets={devices} installed />
-              : <PhoneMarketLocalAgents device={thisPhone} />)}
-            {area === 'apps' && (selected
-              ? <PhoneMarketRemoteApps key={selected.device_id} device={selected} devices={devices} />
-              : <MobileAppsSection mode="installed" devices={devices} />)}
-            {area === 'skills' && selected && <PhoneSkillInstalled key={selected.device_id} device={selected} devices={devices} />}
-            {area === 'connectors' && <PhoneMarketConnections key={selectedId} mode="installed" devices={devices}
-              installedDeviceId={selectedId} />}
+            <InstalledArea area={area} selected={selected} selectedId={selectedId} devices={devices} thisPhone={thisPhone} />
           </MarketAreas>
         </SettingsDetailNavigation.Provider>
       </div>

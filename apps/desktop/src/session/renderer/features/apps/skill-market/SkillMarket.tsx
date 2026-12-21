@@ -182,6 +182,52 @@ const day = (iso: string, language: string) => new Intl.DateTimeFormat(language,
   ...(new Date(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), month: 'short', day: 'numeric',
 }).format(new Date(iso))
 
+const PENDING = { checking: 'inspecting', installing: 'installing', removing: 'uninstalling' } as const
+
+/** The main button's state: installed, gone at its source, refused (no button), else 「获取」. */
+function lifecycleOf(had: ReturnType<typeof installedAs>, stop: Operation['stop'], translate: Translate): AppLifecycle {
+  if (had === 'same') return { kind: 'word', text: translate('apps.installedMark') }
+  if (stop === 'missing') return { kind: 'word', text: translate('skillMarket.removedAtSource') }
+  return stop === 'too_large' || had === 'taken' ? null : { kind: 'get' }
+}
+
+function skillFacts(detail: MarketSkillDetail, language: string, translate: Translate) {
+  const passed = checksPassed(detail)
+  return [
+    ...(detail.installs !== null ? [{ value: compact(detail.installs, language), caption: translate('skillMarket.factInstalls') }] : []),
+    ...(detail.updatedAt ? [{ value: day(detail.updatedAt, language), caption: translate('apps.factUpdated') }] : []),
+    ...(passed ? [{ value: passed, caption: translate('skillMarket.factChecks') }] : []),
+  ]
+}
+
+/** Why the install stopped, one line: the risk line names the checks and links them; the others say what happened. */
+function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operation['stop'] }) {
+  const { translate, locale: language } = useSessionMessages()
+  if (!stop) return null
+  const text = stop === 'risk' ? translate('skillMarket.risk', { providers: providers(highRisk(detail), language) })
+    : stop === 'missing' ? translate('skillMarket.gone', { source: detail.source })
+    : stop === 'offline' ? translate('skillMarket.offlineInstall')
+    : stop === 'too_large' ? translate('skillMarket.tooLarge')
+    : translate('skillMarket.nameTaken', { name: detail.name })
+  return <div className="mk-banner is-warn" role="status" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
+    <span className={stop === 'risk' ? 'min-w-0 flex-1' : 'min-w-0'}>{text}</span>
+    {stop === 'risk' && <Out href={`https://skills.sh/${detail.id}`}>{translate('skillMarket.seeChecks')}</Out>}</div>
+}
+
+/** The page before the skill is read: loading, or one line (gone at its source; offline, with 「重试」). */
+function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; reading: Reading<MarketSkillDetail>; backLabel?: string; onBack: () => void }) {
+  const { translate } = useSessionMessages()
+  const gone = reading.state === 'error' && reading.error instanceof SkillMarketError && reading.error.kind === 'missing'
+  return <div className="mk" data-testid="skill-page" data-skill={id}>
+    <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
+    {reading.state === 'unknown' ? <p className="mk-note">{translate('apps.loading')}</p>
+      : <div className="mk-banner is-warn" role="alert" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source: id.split('/').slice(0, 2).join('/') }) : translate('skillMarket.offline')}</span>
+        {!gone && reading.state === 'error' && <Button type="button" variant="ghost" size="sm" onClick={() => void reading.retry?.()}>{translate('apps.retry')}</Button>}
+      </div>}
+  </div>
+}
+
 /**
  * One skill's page, laid out as an App's (icon, name, source, facts, the action, the text). `hostKey`: the computer the
  * main button installs on; `pick` (the phone): the button asks which computers instead, after the same check.
@@ -198,17 +244,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
   // The phone's 「选择要安装的电脑」 sheet opens once the check let it through.
   const checked = !!pick && !!operation.done
   useEffect(() => { if (checked) { setOperation(operationKey(hostKey, id)); pick() } }, [checked])
-  if (reading.state !== 'value') {
-    const gone = reading.state === 'error' && reading.error instanceof SkillMarketError && reading.error.kind === 'missing'
-    return <div className="mk" data-testid="skill-page" data-skill={id}>
-      <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
-      {reading.state === 'unknown' ? <p className="mk-note">{translate('apps.loading')}</p>
-        : <div className="mk-banner is-warn" role="alert" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source: id.split('/').slice(0, 2).join('/') }) : translate('skillMarket.offline')}</span>
-          {!gone && <Button type="button" variant="ghost" size="sm" onClick={() => void reading.retry?.()}>{translate('apps.retry')}</Button>}
-        </div>}
-    </div>
-  }
+  if (reading.state !== 'value') return <UnreadSkillPage id={id} reading={reading} backLabel={backLabel} onBack={onBack} />
   const detail = reading.value
   const mine = library.state === 'value' ? library.value : undefined
   const had = pick ? null : installedAs(mine, detail)
@@ -231,23 +267,15 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
     },
   })
   const gone = stop === 'missing'
-  const life: AppLifecycle = had === 'same' ? { kind: 'word', text: translate('apps.installedMark') }
-    : gone ? { kind: 'word', text: translate('skillMarket.removedAtSource') }
-    : stop === 'too_large' || had === 'taken' ? null : { kind: 'get' }
-  const pending = operation.phase === 'checking' ? 'inspecting' : operation.phase === 'installing' ? 'installing' : operation.phase === 'removing' ? 'uninstalling' : undefined
-  const passed = checksPassed(detail)
-  const facts = [
-    ...(detail.installs !== null ? [{ value: compact(detail.installs, language), caption: translate('skillMarket.factInstalls') }] : []),
-    ...(detail.updatedAt ? [{ value: day(detail.updatedAt, language), caption: translate('apps.factUpdated') }] : []),
-    ...(passed ? [{ value: passed, caption: translate('skillMarket.factChecks') }] : []),
-  ]
+  const life = lifecycleOf(had, stop, translate)
+  const pending = operation.phase ? PENDING[operation.phase] : undefined
   const translateButton = ((key: string, values?: Record<string, unknown>) =>
     key === 'apps.inspecting' ? translate('skillMarket.checking') : translate(key as never, values as never)) as Translate
   return (
     <div className="mk" data-testid="skill-page" data-skill={id}>
       <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
       <header className="mk-dh">
-        <AppProductHeader name={detail.name} publisher={detail.source} facts={facts} factsTestId="skill-facts" icon={<HeroFace skill={detail} />}
+        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<HeroFace skill={detail} />}
           links={<><Out href={`https://github.com/${detail.source}`}>GitHub</Out><Out href={`https://skills.sh/${detail.id}`}>skills.sh</Out></>}>
           <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
             {stop === 'risk' && !pending
@@ -260,17 +288,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
         </AppProductHeader>
       </header>
       {operation.done && had === 'same' && <div className="mk-banner" role="status" data-testid="skill-done"><Check className="size-3.5 shrink-0" />{translate('skillMarket.done')}</div>}
-      {stop === 'risk' && <div className="mk-banner is-warn" role="status" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1">{translate('skillMarket.risk', { providers: providers(highRisk(detail), language) })}</span>
-        <Out href={`https://skills.sh/${detail.id}`}>{translate('skillMarket.seeChecks')}</Out></div>}
-      {gone && <div className="mk-banner is-warn" role="status" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0">{translate('skillMarket.gone', { source: detail.source })}</span></div>}
-      {stop === 'offline' && <div className="mk-banner is-warn" role="status" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0">{translate('skillMarket.offlineInstall')}</span></div>}
-      {stop === 'too_large' && <div className="mk-banner is-warn" role="status" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0">{translate('skillMarket.tooLarge')}</span></div>}
-      {(stop === 'name_taken' || had === 'taken') && <div className="mk-banner is-warn" role="status" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0">{translate('skillMarket.nameTaken', { name: detail.name })}</span></div>}
+      <StopBanner detail={detail} stop={had === 'taken' ? 'name_taken' : stop} />
       {detail.audits === null && <p className="mk-note" data-testid="skill-checks-unread">{translate('skillMarket.checksUnread')}</p>}
       <div className="mk-dbody">
         {detail.description && <section className="mk-dsec"><h3>{translate('skillMarket.about')}</h3><Fold>{detail.description}</Fold></section>}
