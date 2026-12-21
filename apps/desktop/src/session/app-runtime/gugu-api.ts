@@ -343,7 +343,7 @@ interface GuguProjectionDriver {
 interface GuguProjectionSource {
   /** What `projection.mount` takes. */
   readonly id: string;
-  /** A picture: base64 PNG, JPEG or WebP, at most 512 KB; `width` and `height` are the input's coordinates. Answers its sequence. */
+  /** A picture: base64 PNG, JPEG or WebP; `width` and `height` are the input's coordinates. Answers its sequence. */
   publish(frame: Omit<ProjectionFrame, 'sequence'>): Promise<number>;
   /** The pointer, the target's name and what is being done, over the picture that shows; `null`: nothing. @since 58 */
   present(presentation: ProjectionPresentation | null): Promise<void>;
