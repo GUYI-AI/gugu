@@ -767,6 +767,7 @@ it('makes an account\'s directory before its process starts', async () => {
 describe('the key an earlier build sealed', () => {
   const unseal = (sealed: Buffer) => Buffer.from(sealed.toString().replace(/^sealed:/, ''), 'base64').toString()
   async function carry() {
+    vi.resetModules()
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: unseal }, dialog: {} }))
     return (await import('../../../../apps/desktop/electron/account-process/account-process-host')).carrySealedKey
   }
@@ -804,6 +805,7 @@ describe('the key an earlier build sealed', () => {
   })
 
   it('fails the start while the sealed key does not open, and leaves it for the next', async () => {
+    vi.resetModules()
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: () => { throw new Error('the keychain was reset') } }, dialog: {} }))
     const { carrySealedKey } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
     expect(() => carrySealedKey(deps.userData, A)).toThrow('the keychain was reset')
