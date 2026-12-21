@@ -1,5 +1,5 @@
 import { useRosterCells } from '@/lib/rosterChanges'
-import { useMyBot } from '../chat/useGroupBots'
+import { useGroupBot, useMyBot } from '../chat/useGroupBots'
 import { BotContactCard } from './BotContactCard'
 import { Unknown } from '../ui/Unknown'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -27,6 +27,7 @@ import { ContactGroupAvatar } from './ContactSearch'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
+import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
@@ -403,6 +404,11 @@ export function ContactDetail({
   const { user } = useAuth()
   const memberships = useGroupMemberships(groupChats)
   const commonAgentGroup = contact?.type === 'agent' ? memberships.first(contact.id) : null
+  const othersAgent = contact?.type === 'agent' && contact.owner_user_id !== user?.id
+  // Somebody else's agent: nothing tells me when its profile changes, so its page reads it as it opens (@@@profile-read-on-show),
+  // and the bots of a group we share say whether it is a bot (gugu-dev#2745: a bot draws no presence).
+  useReadShownProfiles(othersAgent ? [contact.id] : [])
+  useGroupBot(othersAgent ? commonAgentGroup?.id : null, contact?.id)
   const agentRequestState = contact?.type === 'agent'
     ? requestStateForAgent({
         agent: contact,

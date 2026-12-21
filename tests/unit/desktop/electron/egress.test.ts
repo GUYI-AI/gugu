@@ -144,6 +144,25 @@ describe('egress contract on a real Node transport', () => {
     expect(ask).toHaveBeenCalledTimes(7)
   })
 
+  // Q-0166: quitting, Chromium may already be gone (a system shutdown signals its helpers too); the quit's last
+  // requests go the way the origin last went, ❌ ask a resolver that cannot answer and leave the device row online.
+  it('once held for quitting, an origin asked before keeps its last answer without asking again; a new origin still asks', async () => {
+    let clock = 0
+    let up = true
+    const ask = vi.fn(async (url: string) => (up ? (url.includes('direct') ? 'DIRECT' : 'PROXY p.test:1') : Promise.reject(new Error('network service gone'))))
+    const answers = cachedProxyAnswers(ask, 5_000, () => clock)
+    expect(await answers.resolve('https://cloud.test/heartbeat')).toBe('PROXY p.test:1')
+    expect(await answers.resolve('https://direct.test/')).toBe('DIRECT')
+    clock = 60_000
+    up = false
+    answers.holdLast()
+    expect(await answers.resolve('https://cloud.test/offline')).toBe('PROXY p.test:1')
+    expect(await answers.resolve('https://direct.test/x')).toBe('DIRECT')
+    expect(ask).toHaveBeenCalledTimes(2)
+    await expect(answers.resolve('https://never.test/')).rejects.toThrow('network service gone')
+    expect(ask).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps idle TLS connections through a SOCKS5 proxy open and sends the origin SNI', async () => {
     const names: unknown[] = []
     const server = createTlsServer({ cert: TEST_CERT, key: TEST_KEY }, (request, response) => {

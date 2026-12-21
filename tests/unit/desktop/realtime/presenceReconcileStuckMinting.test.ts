@@ -10,6 +10,7 @@ import {
 } from '@gugu/core'
 import { getAgent, listAgents } from '@gugu/core/local/state/agents'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
+import { awaitPending } from '../../../support/awaitFact'
 import { createTestLocalAgent, isolatedGuguEnv, MemoryRuntimeIdentityClient, TEST_AGENT_USER_ID } from '../../../support/deviceRuntimeHarness'
 
 const MACHINE_ID = 'stuck-minting-machine'
@@ -26,14 +27,14 @@ function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, wa
     activityReconcileIntervalMs,
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
-    capabilities: { terminals: [], runtimes: [] },
+    capabilities: { runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: createLocalDeviceIdResolver({
       deviceKind: 'desktop',
       getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
       heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-      capabilities: async () => ({ terminals: [], runtimes: [] }),
+      capabilities: () => ({ runtimes: [] }),
       machineIdentifier: () => MACHINE_ID,
       env,
       warn: () => undefined,
@@ -228,26 +229,33 @@ test('more than one presence batch: the batches are asked side by side, one call
   const original = client.rpc.bind(client)
   let inFlight = 0, maxInFlight = 0
   const sizes: number[] = []
-  const bothAsked = Promise.withResolvers<void>()
+  // Two separately timed facts: when the first batch is asked (start-up, as slow as the machine makes it), and
+  // whether the second is asked while the first is still unanswered. Batches read side by side are all asked in
+  // the pass that asks the first, so one event-loop turn later both are in flight. Read one after the other, the
+  // second waits for the first: the first is then released unanswered by the other, and the count stays 1.
+  const firstAsked = Promise.withResolvers<void>(), sideBySide = Promise.withResolvers<void>()
   vi.spyOn(client, 'rpc').mockImplementation(async (name, args) => {
     if (name !== 'get_agent_presence_batch') return original(name, args)
     sizes.push((args.p_agent_user_ids as string[]).length)
     inFlight += 1
     maxInFlight = Math.max(maxInFlight, inFlight)
-    if (inFlight === 2) bothAsked.resolve()
-    // Each batch answers once both are asked, or after 300 ms: one batch after the other gets there by the timer.
-    await Promise.race([bothAsked.promise, new Promise((resolve) => setTimeout(resolve, 300))])
+    if (sizes.length === 1) {
+      firstAsked.resolve()
+      setImmediate(() => sideBySide.resolve())
+    }
+    await sideBySide.promise
     inFlight -= 1
     return original(name, args)
   })
   const { host } = hostFor(env, client)
   try {
     host.start()
-    await vi.waitFor(() => expect(sizes.length).toBeGreaterThanOrEqual(2), { timeout: 2000 })
-    expect(sizes.slice(0, 2)).toEqual([200, 1])
+    await awaitPending('the first presence batch is asked', firstAsked.promise)
+    await sideBySide.promise
     expect(maxInFlight).toBe(2)
+    expect(sizes.slice(0, 2)).toEqual([200, 1])
   } finally {
-    bothAsked.resolve()
+    sideBySide.resolve()
     await host.stop()
   }
 })

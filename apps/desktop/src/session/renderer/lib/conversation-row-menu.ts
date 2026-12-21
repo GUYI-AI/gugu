@@ -11,7 +11,7 @@ import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } fro
  * felt by every member, they are at the bottom of the group's settings page and of the topic's members page.
  */
 export type ConversationRowAction =
-  | 'open-chat' | 'set-alias' | 'mark-read' | 'pin' | 'notifications'
+  | 'open-chat' | 'set-alias' | 'mark-read' | 'mark-unread' | 'pin' | 'notifications'
   | 'mark-topics-read' | 'leave-group' | 'remove-contact'
 export type ConversationMenuEntry = 'topic-popup' | 'contacts' | 'contacts-group'
 export type ConversationRowMenuState = {
@@ -49,14 +49,17 @@ const messaging = (key: string): MenuLabel => ({ ns: 'messaging', key })
 const contacts = (key: string): MenuLabel => ({ ns: 'contacts', key })
 
 // Keep the chat-list order on every surface. A contact without a chat cannot offer read at all;
-// otherwise keep its position and disable it when there is nothing to mark read.
+// otherwise offer the action opposite to the row's current state.
 function commonActions(
   state: Pick<ConversationRowMenuState, 'pinned' | 'hasUnread' | 'notificationsMuted'>,
   canRead = true,
-): MenuTableItem<'pin' | 'mark-read' | 'notifications'>[] {
+): MenuTableItem<'pin' | 'mark-read' | 'mark-unread' | 'notifications'>[] {
+  const readAction = state.hasUnread
+    ? { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const
+    : { id: 'mark-unread', label: messaging('chatList.markUnread'), icon: 'unread' } as const
   return [
     { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: state.pinned ? 'unpin' : 'pin' },
-    ...(canRead || state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read', disabled: !state.hasUnread } as const] : []),
+    ...(canRead || state.hasUnread ? [readAction] : []),
     { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
   ]
 }
@@ -103,15 +106,15 @@ export function chatsInReadScope<T extends ChatScopeRow>(chats: readonly T[], ro
   return chats.filter((chat) => ids.has(chat.id))
 }
 
-export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | 'calls'>[]): boolean {
-  return rows.some(chatHasUnread)
+export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | 'calls' | 'marked_unread'>[]): boolean {
+  return rows.some(chat => chat.marked_unread || chatHasUnread(chat))
 }
 
 /** Hiding a row is this device's own; it does not archive the task, leave its group or remove its contact. */
 export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
-export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window'
+export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window'
 /** `canArchive`: it is my active Agent. */
 type PersonalConversationMenuState = {
   canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean

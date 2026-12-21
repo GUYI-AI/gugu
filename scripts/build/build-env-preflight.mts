@@ -411,6 +411,11 @@ export const DB_OPTIONAL_KEYS: readonly string[] = Object.freeze([
   'BOB_PASSWORD',
 ])
 
+// The backend's own public places, baked next to its URL (vite.config.mts): its website. They follow the target like
+// the connection keys, but an empty value is a setting too (a community backend without a website), so it is passed
+// through as written; a key the file leaves out stays unset (the official default).
+export const DB_SITE_KEYS: readonly string[] = Object.freeze(['GUGU_SITE_ORIGIN'])
+
 // 选中一套并整体生效。要点：
 //   - 整套注入，❌ 不与任何其它来源合并 —— 合并正是半套错的来源。
 //   - 同时注入 VITE_* 与 GUGU_*，于是 renderer 与烘焙 define 两条通路**由构造保证一致**，
@@ -458,6 +463,9 @@ export function selectTargetEnv({
   for (const key of [...DB_ENV_KEYS, ...DB_OPTIONAL_KEYS]) {
     const value = registryValues[key]
     if (value) injected[key] = value
+  }
+  for (const key of DB_SITE_KEYS) {
+    if (registryValues[key] !== undefined) injected[key] = registryValues[key]
   }
 
   // ❌ service_role 不进必填：gugu-db skill 明说不是人人都有它（「自己有 SUPABASE_SERVICE_ROLE_KEY

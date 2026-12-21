@@ -4,7 +4,7 @@ import type { PasswordApproval, PasswordSaveRequest } from '@gugu/core/shared/pa
 import { openPasswordRequest } from './beta-messages'
 import type { SaveProposal } from './beta-save'
 import { httpsOrigin } from './schema'
-import { releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from './server-delivery'
+import { PasswordAccountNotShownError, releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { openSealed } from './sync-crypto'
 import { searchCredentials, type AgentCredential, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
@@ -53,14 +53,20 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
   /** The desktop that answers for the vault; found again when it stops answering. */
   async function vault<T>(payload: RemoteOp): Promise<{ device: string; result: T }> {
     if (desktop && desktop.until > Date.now()) {
-      try { return { device: desktop.id, result: await ask<T>(desktop.id, payload) } } catch { desktop = undefined }
+      try { return { device: desktop.id, result: await ask<T>(desktop.id, payload) } } catch (error) {
+        if (error instanceof PasswordAccountNotShownError) throw error
+        desktop = undefined
+      }
     }
     for (const id of await host.desktops()) {
       try {
         const result = await ask<T>(id, payload)
         desktop = { id, until: Date.now() + 5 * 60_000 }
         return { device: id, result }
-      } catch { /* not this one */ }
+      } catch (error) {
+        // The window of this computer shows another account: said to the Agent as it is, no other desktop asked.
+        if (error instanceof PasswordAccountNotShownError) throw error
+      }
     }
     throw unavailable()
   }

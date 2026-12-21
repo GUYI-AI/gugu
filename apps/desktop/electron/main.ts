@@ -1,3 +1,4 @@
+import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
@@ -82,7 +83,7 @@ import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
-import './egress/install' // load order only: used by ./desktop-ready-stages
+import { holdProxyAnswersForQuit } from './egress/install' // early for load order: ./desktop-ready-stages installs it
 import './shellPath' // load order only: used by ./desktop-ready-stages
 import { bindElectronSupabaseAuth, onElectronAccessTokenExpired, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
 import { requestRendererAuthRenewal } from './ipc-bridge'
@@ -695,7 +696,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
   deviceLabelOption,
-  localCapabilitiesOnce,
+  localCapabilities,
   localDeviceId,
   createDeviceSessionpageBridge,
   onLocalAgentRosterRemoved,
@@ -707,10 +708,11 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   restartForAccount: () => SERVER_MODE ? exitOnSignal('SIGTERM', EXIT_RESTART) : scheduleDesktopRelaunch(relaunchLogger),
 }))
 
-const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
+const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
   // With accounts in their own processes, the device runtime is the account process's; its reported id is the verified one.
   runtimeReady: () => accountProcessHost !== null || !!state.deviceRuntimeHost,
   localDeviceId: () => localDeviceId(),
+  loadEmdashBridge,
 })
 
 const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
@@ -719,7 +721,7 @@ const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHe
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   loadEmdashBridge,
   deviceActionsRuntime,
-  localCapabilitiesOnce,
+  localCapabilities,
   warn: (message) => deviceHeartbeatLogger.warn({}, message),
 })
 
@@ -775,8 +777,13 @@ const {
   appActionsFor,
 })
 
+const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
+  () => state.mainWindow?.webContents, accountId,
+  async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
+)
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
+  voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
     directory: join(app.getPath('userData'), 'recordings'),
@@ -958,6 +965,7 @@ installSshMachines({
   deviceActionsRuntime,
   crossMachine,
   localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
+  localAccountOf: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
@@ -991,6 +999,7 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
   getHost: () => state.deviceRuntimeHost,
   setQuitting: (value) => {
     state.isQuitting = value
+    if (value) holdProxyAnswersForQuit()
     if (value) noteQuitIntent()
     if (value) projectionDeviceRuntime.invalidate()
     // @@@5793 停机已经开始,看门狗的使命结束 —— 别在停机中途再捅一次 app.quit()。
@@ -1040,7 +1049,9 @@ const killEnginesOnCrash = createNativeLegReap({
 })
 // #156 server 模式下这两个信号就是「停掉服务」(`gugu-server stop`、systemd、守护进程收账号进程):先停设备循环 ——
 // 它最后把设备行标成离线,名下别的设备当场看见,❌ 等两分钟租约过期、看起来和崩溃一样 —— 再同步收组退出。
-// 有上限(停不下来照样退);再来一个信号 = 不等了。桌面上信号仍是立即终止(正常退出走 before-quit)。
+// 有上限(停不下来照样退);再来一个信号 = 不等了。
+// 桌面:macOS 上 SIGTERM 由 Chromium 接走,走的是 before-quit 的正常退出(12-20 实测 7 次,这里一次也没被调到);
+// 退出途中再来一个 SIGTERM,进程当场结束,设备行就只能等租约过期。
 const SERVER_SIGNAL_STOP_TIMEOUT_MS = 5_000
 let stopServerActivity = (): void => {}
 let startServerActivity = (): void => {}
@@ -1197,7 +1208,11 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
-    setEmdashBridge: (bridge) => { state.emdashBridge = bridge },
+    setEmdashBridge: (bridge) => {
+      state.emdashBridge = bridge
+      // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.
+      void bridge.offeredAgentsInventoried.then(() => state.deviceRuntimeHost?.notifyHostInfoChanged())
+    },
     publishSessionHostLocale,
     notificationGate,
     projectionDeviceRuntime,

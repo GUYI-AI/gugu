@@ -445,6 +445,12 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       }
     },
 
+    /** The account whose latest run's process reported `deviceId` as its device row: null when no live one did. */
+    accountOfDevice(deviceId: string): string | null {
+      for (const accountId of intents.keys()) if (liveRun(accountId)?.entry?.device === deviceId) return accountId
+      return null
+    },
+
     /** Stops the account's process; its sign-in and data stay for its next start. */
     stop: (accountId: string): Promise<void> => end(accountId, false),
 

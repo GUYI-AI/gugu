@@ -52,7 +52,7 @@ export function PhoneRoomMenu({ open, onOpenChange, control, label, children }: 
     <DropdownMenu.Trigger render={control} />
     <DropdownMenu.Content ref={popup} side="top" align="start" sideOffset={0} collisionPadding={0} anchor={anchor} aria-label={label} data-testid="phone-room-controls-sheet"
       backdropRef={shade} backdropClassName="gg-phone-room-shade" className="gg-phone-room-menu" data-keyboard={shell?.keyboardVisible || undefined}>
-      <div className="gg-phone-room-menu-head" data-testid="phone-room-controls-sheet-head" {...drag}>
+      <div className="gg-phone-room-menu-head" data-testid="phone-room-controls-sheet-head" {...drag.head}>
         <PhoneBottomSheetHeader compact title={label} closeLabel={t('close')} onClose={() => onOpenChange(false)}
           closeButtonProps={{ 'data-testid': 'phone-room-controls-sheet-close' }} />
       </div>

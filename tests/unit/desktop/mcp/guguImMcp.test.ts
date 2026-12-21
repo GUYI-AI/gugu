@@ -862,11 +862,11 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(liveBadArgs).not.toMatch(/not found|unknown tool/i)
     await client.close()
   })
-  test('tools/list advertises the IM tools and one group webhook tool', async () => {
+  test('tools/list advertises the IM tools, one group webhook tool and one group bot tool', async () => {
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_bot', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog', 'sticker_manage', 'sticker_save',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
@@ -878,6 +878,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       const action = (tool.inputSchema.properties as Record<string, unknown> | undefined)?.action
       if (tool.name === 'group_webhook') {
         expect(action).toMatchObject({ enum: ['list', 'create', 'update', 'address', 'rotate', 'disable', 'delete'] })
+        expect(tool.inputSchema.required).toEqual(['action'])
+      } else if (tool.name === 'group_bot') {
+        expect(action).toMatchObject({ enum: ['list', 'create', 'rotate', 'disable', 'enable', 'delete'] })
         expect(tool.inputSchema.required).toEqual(['action'])
       } else expect(action, tool.name).toBeUndefined()
     }
@@ -4581,7 +4584,7 @@ describe('group tools keep the authenticated agent at the RPC boundary', () => {
   test.each([
     {
       tool: 'group_add_agent', args: { chat_id: chatId }, rpc: 'add_group_agent',
-      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false, p_listen_mode: 'active' },
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false },
       receipt: { chat_id: chatId, status: 'pending_approval' },
     },
     {
@@ -4874,9 +4877,9 @@ describe('write tools refuse unknown keys (#6840)', () => {
     const writers = (TOOL_DEFS as Array<{ name: string; writer?: boolean }>).filter((def) => def.writer).map((def) => def.name)
     // One writer for text and files (message_send, message_send_as_owner; MCP surface review 11-16), and file_put for a chat
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
-    // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
-    // generate_image spends the account's credits, as generate_video does.
-    expect(writers).toHaveLength(28)
+    // One registered writer covers the webhook lifecycle, and one the owner's group bots; expert_save and expert_use write
+    // an account's experts; generate_image spends the account's credits, as generate_video does.
+    expect(writers).toHaveLength(29)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

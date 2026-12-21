@@ -97,6 +97,7 @@ export function createDeviceLinkHost(options: {
     const handleRequest = createDeviceRpcRequestHandler({
       warn: options.warn,
       handlers: host.handlers,
+      ...(hello.window ? { window: true as const } : {}),
     })
     let open = true
     const running = new Map<string, { controller: AbortController; acked: number; window: number; wake: (() => void) | null }>()

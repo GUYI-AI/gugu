@@ -137,6 +137,8 @@ export function createAccountProcessHost(
     },
     /** A fresh sign-in for the window's page of `accountId`, from its process (page-sign-ins.ts, design §2). */
     pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
+    /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */
+    localAccount: (deviceId: string): string | null => processes.accountOfDevice(deviceId),
     stopAll: () => {
       stopComingUp()
       return processes.stopAll()

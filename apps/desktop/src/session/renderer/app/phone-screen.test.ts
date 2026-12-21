@@ -129,11 +129,11 @@ describe('手机返回栈:进话题 → 返回到列表 → 再进群,停在话�
     screenLayout.replaceWith(null);
   });
 
-  it('同一个群里切话题换掉这一屏、不压返回栈:在话题里按一次返回就回列表(owner 11-25 选 B)', () => {
+  it('同一个群里切话题换掉这一屏、不压返回栈:这一页自己退一次就回列表(owner 11-25 选 B;话题的抽屉先关的那一次返回不归栈管,见 phoneBackLayer)', () => {
     tapListRow('g1');
     enter('t1');
     enter('t2');
-    expect(back(), 'one back from the topic').toBe(false);
+    expect(back(), 'the page itself, left once').toBe(false);
     expect(shell.chatShown()).toBe(false);
   });
 

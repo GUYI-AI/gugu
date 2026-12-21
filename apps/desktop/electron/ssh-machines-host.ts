@@ -46,7 +46,7 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown): Promise<unknown> } | null
+    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
@@ -57,12 +57,14 @@ interface SshMachinesDeps {
   crossMachine: () => unknown
   /** This computer's own account process's socket when `deviceId` is its device (ssh-link-ipc.ts); null: accounts run in the window. */
   localAccountSocket: ((deviceId: string) => string | null) | null
+  /** Which of this computer's account processes `deviceId` is, shown or not (ssh-link-ipc.ts); null: accounts run in the window. */
+  localAccountOf: ((deviceId: string) => string | null) | null
 }
 
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
-    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime, crossMachine, localAccountSocket,
+    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime, crossMachine, localAccountSocket, localAccountOf,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
   // 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
@@ -154,9 +156,10 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       ...(state.tunnelMachines ? { tunnels: state.tunnelMachines } : {}),
       ...(localAccountSocket ? {
         localAccountSocket,
-        answerWindowCall: (method: string, params: unknown) => {
+        ...(localAccountOf ? { localAccountOf } : {}),
+        answerWindowCall: (method: string, params: unknown, account: string) => {
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
-          return state.emdashBridge.answerWindowCall(method, params)
+          return state.emdashBridge.answerWindowCall(method, params, account)
         },
       } : {}),
     })

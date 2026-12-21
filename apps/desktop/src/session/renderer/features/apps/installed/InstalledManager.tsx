@@ -19,7 +19,7 @@ import { AddSkillButton, InstalledSkills } from './InstalledSkills'
 import { InstalledItems, type InstalledItemsState } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
-import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list'
 import './installed-manager.css'
 
 type InstalledPlace = NonNullable<AppsLocation['installed']>

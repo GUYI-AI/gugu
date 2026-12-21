@@ -9,19 +9,17 @@ type Props = Pick<ComposerAttachmentChipProps, 'onView' | 'onRemove' | 'onRetry'
   attachments: ComposerAttachment[];
   status?: string;
   extra?: ReactNode;
-  photoOption?: ReactNode;
 };
 
 const readyPhoto = (attachment: ComposerAttachment) => attachment.kind === 'image' && !!attachment.previewUrl && (attachment.state ?? 'done') === 'done';
 
 /** Routine waiting belongs with the files being prepared, inside the composer. */
-export function ComposerAttachmentStrip({ attachments, status, extra, photoOption, ...actions }: Props) {
+export function ComposerAttachmentStrip({ attachments, status, extra, ...actions }: Props) {
   const { translate } = useMessages();
   if (attachments.length === 0 && !extra) return null;
   return <div data-slot="composer-attachments" data-ready-photos={!status && !extra && attachments.every(readyPhoto) || undefined} className={styles.attachmentStrip}>
     {extra}
     {attachments.map(attachment => <ComposerAttachmentChip key={attachment.id} attachment={attachment} {...actions} />)}
-    {photoOption}
     {attachments.filter(attachment => attachment.state === 'error').map(attachment =>
       <div key={`error-${attachment.id}`} data-slot="composer-attachment-error" role="status" className={stripStyles.mobileError}>
         <span>{attachment.name}: {attachment.meta}</span>

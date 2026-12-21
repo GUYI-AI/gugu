@@ -105,9 +105,9 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     async decideJoin(requestId: string, accept: boolean) {
       return object('decide_group_join', client.rpc('decide_group_join', { p_request_id: requestId, p_accept: accept, p_as_user_id: actor }), { request_id: requestId, status: accept ? 'accepted' : 'rejected' })
     },
-    /** `asTask`:任务座位 —— 不发「加入了群聊」(gugu-dev#181)。`listenMode`:入座时收到什么(群机器人回来时是被动,gugu-dev#2745)。 */
-    async addAgent(chatId: string, agent: string, { asTask = false, listenMode = 'active' }: { asTask?: boolean; listenMode?: 'active' | 'passive' } = {}): Promise<GroupJoinReceipt> {
-      const row = await object('add_group_agent', client.rpc('add_group_agent', { p_chat_id: chatId, p_agent_user_id: agent, p_message: null, p_as_user_id: actor, p_as_task: asTask, p_listen_mode: listenMode }), { chat_id: chatId })
+    /** `asTask`:任务座位 —— 不发「加入了群聊」(gugu-dev#181)。 */
+    async addAgent(chatId: string, agent: string, { asTask = false }: { asTask?: boolean } = {}): Promise<GroupJoinReceipt> {
+      const row = await object('add_group_agent', client.rpc('add_group_agent', { p_chat_id: chatId, p_agent_user_id: agent, p_message: null, p_as_user_id: actor, p_as_task: asTask }), { chat_id: chatId })
       return confirmStatus(row, ['joined', 'pending_approval', 'already_member'], 'add_group_agent: unexpected membership result') as GroupJoinReceipt
     },
     async invite(chatId: string, target: string, text: string): Promise<GroupInvitationReceipt> {

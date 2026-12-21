@@ -33,6 +33,8 @@ export interface ChatItem {
   native_personal_activity_revision?: string
   /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
   hidden?: boolean
+  /** Device-local reminder projected on list rows. Never a message or a server read cursor. */
+  marked_unread?: boolean
   public_id?: number | null
   kind: ChatKind
   status: ChatStatus

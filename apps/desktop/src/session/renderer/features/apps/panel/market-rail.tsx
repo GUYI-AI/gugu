@@ -3,7 +3,8 @@ import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
 import { isDom } from '@shared/dom-realm';
-import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
+import { useFitInScroller } from './use-fit-in-scroller';
 
 /**
  * @@@market-shell - the one skeleton of the Marketplace's five sections (Agents, Apps, Connectors, Skills, Experts).

@@ -16,7 +16,10 @@ export { setSessionIdentityHost } from '../session/main/core/sessions/session-id
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
-export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
+import { answerPasswordWindowCall } from '../password-vault/beta-host'
+import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
 import { events } from '@main/lib/events'
@@ -27,6 +30,8 @@ export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
+// The agents this computer publishes it has (gugu-dev#2902): what the dependency manager found, and when it first had.
+export { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
 export { readOwnSessionExecution } from '../session/main/core/sessions/orchestration/rows'
@@ -55,7 +60,7 @@ export {
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
   // live session-page conversation (inter-agent messaging in the 任务 tab) + reads live-session summaries for
   // a liveness pre-check. Both fail-loud; never a pty write.
-  cancelEmdashTurn,
+  cancelSessionTurn,
   ensureEmdashSession,
   reloadEmdashSession,
   applyEmdashSessionModelSelection,
@@ -224,8 +229,10 @@ export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 export { bootWindowHost } from '@main/window-host-boot'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts)。
-export { answerWindowCall } from '@main/core/apps/app-bridge-relay'
+// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 与会话的动作,以及密码库(只答它显示的账号)。
+export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
+  return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
+}
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
@@ -246,3 +253,5 @@ export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-st
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.
 export { onKeyboardSettingsChanged } from '@main/core/settings/keyboard-settings'
 export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged } from '@main/core/settings/device-preferences'
+
+export { announceAgentVoiceCall } from '../session/main/core/acp/runtime-process/host'

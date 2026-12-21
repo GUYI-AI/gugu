@@ -42,7 +42,7 @@ vi.mock('@/lib/ownedAgentResources', () => ({
 }))
 vi.mock('@/lib/composerEntryFocus', () => ({ requestComposerEntryFocus: mocks.focus }))
 vi.mock('@/lib/notices', () => ({ notify: mocks.notice }))
-vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryDevices: () => [], liveDeviceSessions: () => [], directoryRows: () => [],
 }))
@@ -177,6 +177,23 @@ it('pushes a remote task on mobile without changing the underlying chat', async 
   } finally {
     window.removeEventListener(APP_SHOW_SESSION_EVENT, shown)
   }
+})
+
+it('says the phone shows the agent while its draft is still on the way', async () => {
+  mocks.findSession.mockResolvedValue({ kind: 'remote', deviceId: 'fixture-device', session: { projectId: 'remote-project', conversationId: 'remote-session' } })
+  const handed = Promise.withResolvers<void>()
+  mocks.compose.mockReturnValue(handed.promise)
+  store.drafts[chatId] = 'left here'
+  await render(owner, true)
+  const receipt = { shown: vi.fn(), resolve: vi.fn() }
+  await act(async () => { expect(open(chatId, agent.id, undefined, undefined, undefined, receipt)).toBe(true) })
+  expect(mocks.compose, 'positive control: there is a draft to hand over').toHaveBeenCalledOnce()
+  expect(receipt.shown).toHaveBeenCalledOnce()
+  expect(receipt.resolve).not.toHaveBeenCalled()
+  // A failure after that is told to the person: nobody else is asked to.
+  await act(async () => handed.reject(new Error('no composer')))
+  expect(receipt.resolve).not.toHaveBeenCalled()
+  expect(mocks.notice).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error' }))
 })
 
 // Clicking the same sidebar entry again must raise its existing native window even when main navigation is unchanged.
