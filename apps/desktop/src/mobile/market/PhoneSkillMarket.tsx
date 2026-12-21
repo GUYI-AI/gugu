@@ -26,15 +26,12 @@ import {
   catalogFailure, checkAndInstall, HeaderLink, InstallCount, SkillFace, SkillMd, SkillPage, skillCategoryChoices,
 } from '@renderer/features/apps/skill-market/SkillMarket'
 import {
-  installedAs, marketSkillDetail, removeLibrarySkill, skillFace, useMoreOnScroll, useSkillCatalog, type MarketSkill,
+  installedAs, lastSkillComputer, marketSkillDetail, removeLibrarySkill, skillFace, useMoreOnScroll, useSkillCatalog, type MarketSkill,
 } from '@renderer/features/apps/skill-market/skill-market'
 import type { LibrarySkill } from '@shared/skill-library'
 import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMarketList'
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary, type PhoneMarketInstallRow } from './PhoneMarketInstallSheet'
 import { marketDeviceHost } from './marketDeviceHost'
-
-/** The computer a skill was last installed on from this phone: 「已安装」 opens on it. */
-export const lastSkillComputer = { deviceId: '' }
 
 /** Each computer's library, read for the rows that say where a skill is. */
 function useLibraries(devices: readonly Device[]) {

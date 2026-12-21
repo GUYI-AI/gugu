@@ -121,6 +121,9 @@ export function installFailure(error: unknown): 'missing' | 'offline' | 'too_lar
   return (kind as 'missing' | 'too_large' | 'name_taken' | undefined) ?? 'offline'
 }
 
+/** The computer a skill was last installed on from the phone: its 「已安装」 opens on it. */
+export const lastSkillComputer = { deviceId: '' }
+
 /** Install on one computer (`hostKey` of its library host), then read its library again so every list shows it. */
 export async function installMarketSkill(hostKey: string, detail: MarketSkillDetail, replace = false): Promise<void> {
   try {

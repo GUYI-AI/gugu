@@ -21,7 +21,8 @@ import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
 import { usePanelScroll } from '@/hooks/usePanelScroll'
-import { lastSkillComputer, PhoneSkillInstalled, PhoneSkillMarket } from './PhoneSkillMarket'
+import { PhoneSkillInstalled, PhoneSkillMarket } from './PhoneSkillMarket'
+import { lastSkillComputer } from '@renderer/features/apps/skill-market/skill-market'
 import './phone-market.css'
 
 const AREAS = ['agents', 'apps', 'connectors', 'skills'] as const
