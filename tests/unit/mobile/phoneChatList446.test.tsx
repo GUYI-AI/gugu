@@ -98,6 +98,21 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(source.calls).toBe(2)
 })
 
+it.each([true, false])('shows a manual 1 without a jump target, replaced by the true count (mobile: %s)', async mobile => {
+  const marked = { ...source, ...unread(0), marked_unread: true }
+  await render(mobile, [marked])
+  const badge = () => row().querySelector('.gg-avatar-unread-mark')
+  expect(badge()?.textContent).toBe('1')
+  expect(badge()?.getAttribute('data-tone')).toBe('danger')
+  expect(badge()?.getAttribute('aria-label')).toBe('已设为未读')
+  expect(badge()?.closest('a')).toBeNull()
+  expect(row().hasAttribute('data-unread-message-id')).toBe(false)
+  await render(mobile, [{ ...marked, ...unread(2) }])
+  expect(badge()?.textContent).toBe('2')
+  await render(mobile, [{ ...source, ...unread(0) }])
+  expect(badge()).toBeNull()
+})
+
 it('desktop Chats excludes independent tasks even when an older renderer has published them', async () => {
   const target = window as unknown as Record<string, unknown>
   target.__GUGU_SIDEBAR_SESSIONS__ = [{ projectId: 'task-home', sessionId: 'independent', title: 'Independent task', time: Date.now(), group: null, agentUserId: null }]

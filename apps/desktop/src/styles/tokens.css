@@ -2358,7 +2358,6 @@ body.barcode-scanner-active #root {
 /* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
    line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
 .gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
-.gg-chip[data-shape='dot'][data-tone='danger'] { background: var(--danger-solid); }
 /* A row's unread mark on its avatar's top-right corner (AvatarUnread): the count's left edge 12px in from the avatar's
    right edge, its top 2px above the avatar. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }

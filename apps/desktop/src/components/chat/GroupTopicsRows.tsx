@@ -1,10 +1,9 @@
 import { Fragment, type ComponentType, type ReactNode } from 'react'
-import { CallBadge } from './CallBadge'
+import { UnreadMark } from '../AvatarUnread'
 import { useTranslation } from 'react-i18next'
 import { MessageSquare } from '@/lib/icons'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { Chip } from '../ui/Chip'
 import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
 import { PinnedMark } from '../ui/PinnedMark'
 import { openTopicChat } from '@/hooks/useTopicSurface'
@@ -26,11 +25,9 @@ import { useChatPreviewHover } from '../chatPreviewHover'
  * over the topic list should not pull at the reader, owner 11-30). */
 const topicMenuPreviewCard = new RowHoverCardController('topic-menu', undefined, { modifier: true })
 
-/** A topic's mark wherever it is drawn: the calls on you as a red @count, else a grey dot for news that does not call you. */
-export function TopicAttention({ calls, unread, latest }: { calls: number; unread: boolean; latest?: ChatItem['latest_call'] }) {
-  const { t } = useTranslation('messaging')
-  if (calls > 0) return <CallBadge count={calls} latest={latest} at />
-  return unread ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
+/** Only a real call in a topic carries the @ prefix. */
+export function TopicAttention({ calls, unread, marked, latest }: { calls: number; unread: boolean; marked?: boolean; latest?: ChatItem['latest_call'] }) {
+  return <UnreadMark calls={calls} news={unread} marked={marked} latest={latest} at />
 }
 
 /** A topic in the menu: its chat-list row when the reader has one (`chat`), else only what the group lists of it. */
@@ -99,7 +96,7 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
       run={{ 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<>{mobile && pinned && <PinnedMark />}<TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} latest={chat.latest_call} /></>} />
+      mark={<>{mobile && pinned && <PinnedMark />}<TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} /></>} />
     {preview.card}
   </>
 }

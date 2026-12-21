@@ -4,22 +4,25 @@ import type { ChatCallPreview } from '@gugu/core/shared/types/chat'
 import { CallBadge } from './chat/CallBadge'
 import { Chip } from './ui/Chip'
 
-/**
- * A conversation row's unread mark, always on its avatar's top-right corner (owner 11-24): a red count of what calls you
- * (chatLineCalls — a direct message, a mention, a reply to you), otherwise a grey dot when there is other news. The
- * bottom-right corner is the agent's status mark (Avatar). Every row that shows unread draws it through here.
- */
-export function AvatarUnread({ calls, news, marked, latest, children }: { calls: number; news: boolean; marked?: boolean; latest?: ChatCallPreview | null; children: ReactNode }) {
+type UnreadProps = { calls: number; news: boolean; marked?: boolean; latest?: ChatCallPreview | null }
+
+/** Only a real count can point to a message. A manual reminder shows one until a real count replaces it. */
+export function UnreadMark({ calls, news, marked, latest, at, className }: UnreadProps & { at?: boolean; className?: string }) {
   const { t } = useTranslation('messaging')
+  if (calls > 0) return <CallBadge count={calls} latest={latest} at={at} className={className} />
+  if (!marked && !news) return null
   const label = t(marked ? 'chatList.markedUnread' : 'chatList.newsNotCallingYou')
+  return <Chip shape={marked ? 'count' : 'dot'} tone={marked ? 'danger' : 'default'} role="img" aria-label={label} title={label} className={className}>
+    {marked ? '1' : null}
+  </Chip>
+}
+
+/** The top-right corner holds the conversation mark. The bottom-right corner belongs to the agent's status. */
+export function AvatarUnread({ children, ...mark }: UnreadProps & { children: ReactNode }) {
   return (
     <span className="gg-avatar-unread">
       {children}
-      {calls > 0 ? (
-        <CallBadge count={calls} latest={latest} className="gg-avatar-unread-mark" />
-      ) : news ? (
-        <Chip shape="dot" tone={marked ? 'danger' : 'default'} role="img" aria-label={label} title={label} className="gg-avatar-unread-mark" />
-      ) : null}
+      <UnreadMark {...mark} className="gg-avatar-unread-mark" />
     </span>
   )
 }
