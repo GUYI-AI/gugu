@@ -234,10 +234,14 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   if (!isStuckOutcome(outcome)) return layoutCompactOutcome(ctx, label, reason, actions);
   const available = Math.max(1, ctx.width - FAILURE_INSET);
   const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
-  const wrapActions = actionSpace > 0 && available - actionSpace < readableLabel(label, ctx, available, 14, 20).width;
-  const badgeWidth = wrapActions ? available : Math.max(1, available - actionSpace);
   const preview = reason ? label + FAILURE_SEPARATOR + reason : label;
-  const measured = readableLabel(preview, ctx, badgeWidth, 14, 20);
+  const inlineWidth = Math.max(1, available - actionSpace);
+  const inline = actionSpace > 0 && inlineWidth >= readableLabel(label, ctx, available, 14, 20).width
+    ? readableLabel(preview, ctx, inlineWidth, 14, 20) : null;
+  // Give the message the full line before clamping it. Actions can follow on the next line.
+  const wrapActions = actionSpace > 0 && (!inline || inline.height > 40);
+  const badgeWidth = wrapActions ? available : inlineWidth;
+  const measured = inline && !wrapActions ? inline : readableLabel(preview, ctx, badgeWidth, 14, 20);
   const detail = outcomeDetail(outcome) ?? (measured.height > 40 ? reason ?? label : null);
   const badgeHeight = detail && ctx.expanded(turnOutcomeDetailId(data.turnId))
     ? detailBandHeight(detail, badgeWidth, ctx)

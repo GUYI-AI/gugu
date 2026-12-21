@@ -46,7 +46,8 @@ import { lendSessionFileReader } from '@/lib/sessionFileReaders';
 import { readWholeOpenedFile } from '@/components/session-watch/opened-output-open';
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
 import { offerSentMessageSlot } from '@/components/chat/sentMessageSlots';
-import { safeFailureLine } from '@renderer/features/sessions/gugu-reason';
+import { guguReasonText, safeFailureLine } from '@renderer/features/sessions/gugu-reason';
+import { guguReasonOf } from '@gugu/session-core/session-record/contract';
 import { useTranslation } from 'react-i18next';
 import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { quoteLineText } from '@/components/chat/quoteLineText';
@@ -280,6 +281,8 @@ type TranscriptMountCommands = Pick<ChatCommands, 'popupContainer' | 'onTooltipM
 function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
   return {
     onCopyError,
+    // Read-only transcripts also receive typed refusals. Interactive sessions supply their actions below.
+    describeRefusal: reason => ({ text: guguReasonText(guguReasonOf(reason), translateSessionMessage) }),
     ...mountCommands,
     ...commands,
     onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
