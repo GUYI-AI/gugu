@@ -9,6 +9,7 @@
 //   urls   → signed links for items or whisper messages.
 import { EgressError, egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
+import { TRANSFER_NOT_CONFIGURED } from './transferBudget'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
@@ -99,6 +100,12 @@ export class AttachmentsError extends Error {
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
     readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
+    // Older functions also returned not_configured for temporary storage failures. Only the database's
+    // exact missing-row message is unambiguous on those versions. Newer ones preserve its hint.
+    if (status === 503 && code === 'not_configured' &&
+      (details === TRANSFER_NOT_CONFIGURED || (details === undefined && reason === 'File transfer is not configured'))) {
+      this.code = TRANSFER_NOT_CONFIGURED
+    }
   }
 }
 

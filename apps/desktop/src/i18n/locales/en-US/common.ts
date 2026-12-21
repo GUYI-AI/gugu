@@ -116,6 +116,7 @@ export default {
   },
   "errors": {
     "offline": "Could not connect. Check your network and try again.",
+    "transferNotConfigured": "File transfers are not configured on this server. Ask the administrator to finish setup.",
     "transferFull": {
       "download": {
         "account": "This account has used up its file download allowance for this month.",
