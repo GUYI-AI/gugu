@@ -1351,12 +1351,7 @@ export class TurnFold {
    */
   private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
     const history = this.parser.history.length;
-    // The record's newest turn waits for its line as the last turn does when a turn with no record began before it ended
-    // (an owner notification, journaled as it was sent: its line comes after that one), or when it has no end yet and is
-    // not running: until the record's next turn.
-    const newest = value.findLastIndex(({ rows }) => rows.length > 0);
-    const after = value[newest + 1]?.turn;
-    const inside = newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity);
+    const newest = this.newestInside(value);
     let cut = 0;
     while (cut < value.length) {
       const { rows, line, waiting } = value[cut]!;
@@ -1365,12 +1360,37 @@ export class TurnFold {
       // The last turn: held while a source still lacks it, or the record has not yet written what it refers to
       // (`FoldedTurn.waiting`): stored, a turn is drawn settled (`foldJournal`) and never drawn again.
       if (cut === value.length - 1 && (waiting || !this.complete(rows.length > 0, line !== null))) break;
-      if (cut === newest && inside && !this.complete(true, line !== null)) break;
+      if (this.awaitsLine(value, cut, newest)) break;
       // Held while what the runtime drew of it may still be written in its line (`FoldChange.missing`), not for long.
       if (value[cut]!.missing && !this.recordAbsent && value.length - cut <= HELD_FOR_FILL_TURNS) break;
       cut += 1;
     }
     return whole && this.reading && this.readSince < SETTLED_READ_CHARS ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;
+  }
+
+  /**
+   * The record's newest turn, when it waits for its line as the last turn does: a turn with no record began before it
+   * ended (an owner notification, journaled as it was sent: its line comes after that one), or it has no end yet and is
+   * not running: until the record's next turn. -1 when it does not.
+   */
+  private newestInside(value: readonly FoldedTurn[]): number {
+    const newest = value.findLastIndex(({ rows }) => rows.length > 0);
+    const after = value[newest + 1]?.turn;
+    return newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity) ? newest : -1;
+  }
+
+  /**
+   * Whether the turn at `at` waits for its line: the record's newest turn that waits as the last turn does
+   * (`newestInside`), or a turn the host ran (named by its receipts, `HostPrompts.restore`) until a later line is
+   * written. A runtime that dies mid-turn has its agent end the turn in the record at once, and its line is written only
+   * when the worker restarts (`commitLeftRunningTurns`): stored first, the record's copy is drawn on its own, and the
+   * line again beside it.
+   */
+  private awaitsLine(value: readonly FoldedTurn[], at: number, newestInside: number): boolean {
+    const { turn, rows, line } = value[at]!;
+    if (at === newestInside && !this.complete(true, line !== null)) return true;
+    return line === null && rows.length > 0 && turn.referenceId !== undefined && this.journalSource !== null
+      && !value.slice(at + 1).some((one) => one.line !== null);
   }
 
   /** The journal turns that leave with `leaving`: those drawn in them, and a copy that stepped aside before the last. */
