@@ -34,6 +34,15 @@ function worker(load: (id: string) => unknown) {
   const target = (opened: unknown) => {
     const { handle, ...facts } = opened as { handle: string; kind: string; title: string }
     const act = (action: object) => ask({ kind: 'act', handle, action })
+    // Where to type: a number, [x, y] (clicked first), or null for the cursor; text alone also goes to the cursor.
+    const atCursor = async (at: Place | null | string | undefined, said: string | undefined, send: (index: number | null, said: unknown) => Promise<unknown>) => {
+      if (typeof at === 'string') {
+        if (said !== undefined) throw new Error('Say where first: a number, [x, y], or null for the cursor')
+        return send(null, at)
+      }
+      if (Array.isArray(at)) { await act({ kind: 'click', at }); return send(null, said) }
+      return send(at ?? null, said)
+    }
     return Object.freeze({
       ...facts,
       getAXState: (options: { disableDiffing?: boolean } = {}) => act({ kind: 'ax', full: options.disableDiffing === true }),
@@ -47,9 +56,9 @@ function worker(load: (id: string) => unknown) {
       setValue: (index: number, text: string) => act({ kind: 'value', index, text }),
       selectText: (index: number, text: string, options: { prefix?: string; suffix?: string; selectionType?: string } = {}) =>
         act({ kind: 'select', index, text, prefix: options.prefix, suffix: options.suffix, selection: options.selectionType }),
-      typeText: (index: number | null, text: string) => act({ kind: 'type', index, text }),
-      paste: (index: number | null, text: string) => act({ kind: 'type', index, text }),
-      pressKey: (index: number | null, key: string) => act({ kind: 'key', index, key }),
+      typeText: (at: Place | null | string, text?: string) => atCursor(at, text, (index, text) => act({ kind: 'type', index, text })),
+      paste: (at: Place | null | string, text?: string) => atCursor(at, text, (index, text) => act({ kind: 'type', index, text })),
+      pressKey: (at: Place | null | string, key?: string) => atCursor(at, key, (index, key) => act({ kind: 'key', index, key })),
       goto: (url: string) => act({ kind: 'navigate', url }),
       back: () => act({ kind: 'history', go: 'back' }),
       forward: () => act({ kind: 'history', go: 'forward' }),

@@ -7,21 +7,39 @@ import type { ComputerPageAction } from '../session/main/core/browser/computer-p
  */
 export type ComputerUse = (tool: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<CallToolResult>
 type NativeName = { name: string } | { windowId: number }
-interface Window { window_id: number; pid: number; app_name?: string; title?: string; layer?: number; is_on_screen?: boolean }
+interface Window { window_id: number; pid: number; app_name?: string; title?: string; layer?: number; is_on_screen?: boolean; on_current_space?: boolean }
 
 const BUTTONS = { left: 'click', right: 'right_click', middle: 'click' } as const
 const modifier = (name: string) => ({ control: 'ctrl', meta: 'cmd', command: 'cmd', super: 'cmd', option: 'alt' })[name] ?? name
 const keyName = (name: string) => ({ enter: 'return', esc: 'escape' })[name] ?? name.replace(/^arrow/, '')
 
 const textOf = (result: CallToolResult) => result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
-/** The driver's refusals name its own tools and options; an agent has only these words. */
+/** The driver offers to bring a window forward when background input may not have landed. Here nothing may come forward. */
+const BEHIND = 'If it did not land, look again with getScreenshot(). Never bring the window forward or work it with osascript, System Events, cliclick or another script: they take the keyboard and mouse the person is using. Ask the person instead.'
+const FOREGROUND = /delivery_mode|foreground|bring_to_front/i
+function withoutForeground(text: string) {
+  let dropped = false
+  const lines = text.split('\n').map(line => line.split(/(?<=[.!?])\s+/).filter(sentence => !(FOREGROUND.test(sentence) && (dropped = true))).join(' '))
+  return dropped ? [...lines.filter(Boolean), BEHIND].join('\n') : text
+}
+/** The driver's words name its own tools and options; an agent has only these words. */
 const inOurWords = (text: string) => /\bstart_minimized\b/.test(text)
   ? 'It is not open, and Windows would not start it behind what the person is in; nothing was started. Start it from your shell, then find its window with cua.getState().'
-  : text.replace(/\bget_window_state\b(\([^)]*\))?/g, /screenshot/.test(text) ? 'getScreenshot()' : 'getAXState()')
+  : withoutForeground(text.replace(/\bget_window_state\b(\([^)]*\))?/g, /screenshot/.test(text) ? 'getScreenshot()' : 'getAXState()'))
 async function said(call: Promise<CallToolResult>) {
   const result = await call
   if (result.isError) throw new Error(inOurWords(textOf(result)) || 'Computer Use refused this')
   return result
+}
+/** Background input reaches only a window that is open on the desktop the person is on. */
+const UNREACHABLE = /off_space_or_ax_unresolved|not among the process's current AXWindows/
+function unreachable(app: string, window: Window | undefined) {
+  const where = !window ? `${app}的窗口关掉了：请先打开它的窗口（点一下程序坞里的${app}）`
+    : window.on_current_space === false ? `${app}的窗口在另一个桌面或全屏里：请把它退出全屏，或移到现在这个桌面`
+      : !window.is_on_screen ? `${app}的窗口被最小化或隐藏了：请把它打开在现在这个桌面` : null
+  return where
+    ? `Background input cannot reach this window. Nothing was sent. Tell the person, in these words: 「${where}，我就能在后台接着操作，不占你的前台。」 Then wait for them. Do not open, move or front it yourself.`
+    : `Background input cannot reach this window right now; nothing was sent. Read it again with getAXState(). If this repeats, tell the person what you were doing and ask them to open ${app}'s window on this desktop.`
 }
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
 const outlineOf = (result: CallToolResult) => textOf(result).split('\n')
@@ -56,7 +74,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     const since = snapshot && !full ? { since: 'latest' } : {}
     const result = await said(use('get_window_state', { ...target, include_screenshot: false, ...since }, signal))
     snapshot = (result.structuredContent as { snapshot_id?: string } | undefined)?.snapshot_id ?? snapshot
-    return outlineOf(result) || ('since' in since ? 'No changes.' : 'This window names none of its parts. Look with getScreenshot() and work it by [x, y].')
+    return outlineOf(result) || ('since' in since ? 'No changes.' : 'This window names none of its parts. Look with getScreenshot() and work it by [x, y]: click([x, y]), then typeText(null, text) or pressKey(null, key) at the cursor.')
   }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
@@ -70,7 +88,14 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       const parts = said === '+' ? ['+'] : said.toLowerCase().split('+').map(part => part.trim())
       return [...parts.slice(0, -1).map(modifier), keyName(parts.at(-1)!)]
     }
-    const run = async (tool: string, args: Record<string, unknown>) => textOf(await said(use(tool, args, signal)))
+    const run = async (tool: string, args: Record<string, unknown>) => {
+      const result = await use(tool, args, signal)
+      if (result.isError && UNREACHABLE.test(textOf(result))) {
+        const now = windowsIn(await said(use('list_windows', { pid: target.pid }, signal))).find(one => one.window_id === target.window_id)
+        throw new Error(unreachable(window.app_name || window.title || 'This app', now))
+      }
+      return inOurWords(textOf(await said(Promise.resolve(result))))
+    }
     switch (action.kind) {
       case 'ax': return outline(action.full, signal)
       case 'picture': {

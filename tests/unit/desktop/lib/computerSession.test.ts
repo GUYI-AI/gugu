@@ -146,6 +146,43 @@ describe('the js tool’s session', () => {
     expect(await told('element_outside_target_window; take a fresh get_window_state snapshot')).toMatch(/fresh getAXState\(\) snapshot/)
   })
 
+  it('types at a point or at the cursor however the place is given', async () => {
+    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: { windows: [{ window_id: 3, pid: 44, app_name: 'WeChat', title: 'WeChat', layer: 0, is_on_screen: true }] } }))
+    const { js } = session(undefined, use)
+    await js('var chat = await cua.getApp("WeChat"); await chat.typeText("hi"); await chat.typeText([10, 20], "there"); await chat.pressKey([10, 20], "Enter"); await chat.paste(undefined, "end")')
+    const target = { pid: 44, window_id: 3 }
+    expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
+      ['type_text', { ...target, text: 'hi' }],
+      ['click', { ...target, x: 10, y: 20 }], ['type_text', { ...target, text: 'there' }],
+      ['click', { ...target, x: 10, y: 20 }], ['press_key', { ...target, key: 'return' }],
+      ['type_text', { ...target, text: 'end' }],
+    ])
+  })
+
+  it('never passes on the driver’s offer to bring the window forward', async () => {
+    const use = vi.fn<ComputerUse>(async tool => tool === 'type_text'
+      ? { content: [{ type: 'text', text: 'Sent (unverified) 3 char(s) via CGEvent. Verify via screenshot, and re-call with delivery_mode:"foreground" if it didn\'t.' }] }
+      : { content: [], structuredContent: { windows: [{ window_id: 3, pid: 44, title: 'A page', is_on_screen: true }] } })
+    const { js } = session(undefined, use)
+    const text = said(await js('var page = await cua.getApp("Google Chrome"); await page.typeText(null, "abc")'))
+    expect(text).toContain('Sent (unverified) 3 char(s) via CGEvent.')
+    expect(text).not.toMatch(/delivery_mode|re-call/)
+    expect(text).toMatch(/Never bring the window forward or work it with osascript, System Events/)
+  })
+
+  it('tells the person how to let a closed, hidden or far window be worked from behind', async () => {
+    const told = async (now: object[]) => {
+      const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click'
+        ? { isError: true, content: [{ type: 'text', text: 'Background input refused (off_space_or_ax_unresolved): window 3 is not among the process\'s current AXWindows' }] }
+        : { content: [], structuredContent: { windows: 'pid' in args ? now : [{ window_id: 3, pid: 44, app_name: '微信', title: '微信', is_on_screen: true }] } })
+      return (await session(undefined, use).js('var chat = await cua.getApp("微信"); await chat.click([5, 5])')).error
+    }
+    expect(await told([])).toMatch(/「微信的窗口关掉了：请先打开它的窗口/)
+    expect(await told([{ window_id: 3, pid: 44, is_on_screen: false, on_current_space: false }])).toMatch(/「微信的窗口在另一个桌面或全屏里/)
+    expect(await told([{ window_id: 3, pid: 44, is_on_screen: false, on_current_space: true }])).toMatch(/「微信的窗口被最小化或隐藏了/)
+    expect(await told([{ window_id: 3, pid: 44, is_on_screen: true, on_current_space: true }])).toMatch(/Read it again with getAXState\(\)/)
+  })
+
   it('says why there is no software to work, and still lists the tabs', async () => {
     const state = said(await session().js('await cua.getState()'))
     expect(state).toContain('No Computer Use here')
