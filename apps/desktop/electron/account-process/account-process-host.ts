@@ -2,13 +2,15 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path'
 import { app, dialog, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
-import type { RuntimeAuth } from '@gugu/core'
+import { resolveGuguHome, type RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, checkedAccountId, createAccountProcesses, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
+import { carryMachineHome } from './account-home-carry'
+import { readDevicePreferencesDelta } from '../session/main/core/settings/device-preferences-record'
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the
@@ -213,8 +215,12 @@ export function createDesktopAccountProcessHost(options: {
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
     makeDirectory: (accountId) => {
+      // The window's device preferences adopt what the shared session database kept before the split moves it
+      // (machine-record.ts @@@machine-record-account-process).
+      readDevicePreferencesDelta()
       makeAccountDirectory(app.getPath('userData'), accountId)
       carrySealedKey(app.getPath('userData'), accountId)
+      carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
     },
     deviceReported: () => {
       host.deviceReported()
