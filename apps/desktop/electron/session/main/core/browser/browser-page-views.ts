@@ -238,9 +238,12 @@ export async function watchBrowserPage(input: { browserId: string; watchId: stri
   return watchTaskPageConnection(watchId, async () => {
     const page = tabs.require(browserId);
     const viewport = input.viewport && readSessionAppPageControl({ ...input.viewport, action: 'resize' });
-    if (viewport) await page.control(viewport);
+    // Chrome answers a resize only once a pending navigation commits (3 s on a slow server): the picture starts meanwhile,
+    // as a browser keeps showing the tab while its next page loads.
+    const resized = viewport ? page.control(viewport) : undefined;
     const viewer = await connectSessionAppPageScreen('browser:' + browserId, async () => page,
       packet => events.emit(browserSessionAppPagePacketChannel, { watchId, packet }), undefined, true);
+    void resized?.catch(() => { void viewer.close(); });
     return {
       ...viewer,
       async contextMenu(sender: number, point: StandaloneMenuPoint, current: () => boolean) {
