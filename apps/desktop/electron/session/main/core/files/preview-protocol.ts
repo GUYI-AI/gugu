@@ -371,7 +371,8 @@ export function setupPreviewProtocol(): void {
  * tell who asks: Electron runs no CORS check on a protocol handler's response and passes it no `Origin` or `Referer`.
  * The asking frame, as the browser knows it, can. A sha address is read by the renderer alone; a page's address by the
  * renderer and by that page itself, whose frame keeps its own `gugu-preview://<id>` origin (HtmlPreviewSurface) — never
- * by another preview's page, nor by an opaque frame, which could be any page's.
+ * by another preview's page, nor by an opaque frame, which could be any page's. A worker's requests never reach this
+ * gate (measured: no onBeforeRequest call), so a page's worker can still read an address it knows; each id is random.
  */
 export function previewRequestRefused(url: string, frameOrigin: string | undefined): boolean {
   if (!url.startsWith(`${PREVIEW_SCHEME}://`)) return false;
