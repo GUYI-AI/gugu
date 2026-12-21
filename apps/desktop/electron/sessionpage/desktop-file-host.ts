@@ -18,7 +18,8 @@ import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { loadAppFiles, loadFileHandlers, setFolderFileActions } from './host-api/app-host'
-import { openedCopy } from '../openedFile'
+import { sanitizeRemoteFileName } from '../remoteFileOpen'
+import { openedCopy, savedCopy } from '../openedFile'
 import { hostCopy } from '../host-locale-store'
 import { chatFileActions } from '../chatFileActions'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
@@ -81,7 +82,18 @@ export function installDesktopFileHost({
   const fileActions = chatFileActions({
     labels: () => hostCopy().fileActions,
     metadata: context => desktopFiles.providers.metadata(context),
-    local: sha => openedCopy(resolveGuguHome(process.env), downloads, sha),
+    local: async (context, sha) => {
+      const home = resolveGuguHome(process.env)
+      return await savedCopy(home, context, sha) ?? openedCopy(home, downloads, sha)
+    },
+    download: async ({ ref, actor }, name, sha, scope) => {
+      const saved = await desktopFiles.download(ref, actor, async revision => {
+        const owner = webContents.fromId(scope)
+        if (!owner || owner.isDestroyed() || sha !== revision) throw new Error(hostCopy().fileActions.changed)
+        return (await loadAppFiles()).askSaveTarget(owner, sanitizeRemoteFileName(name))
+      }, null)
+      if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
+    },
     programs: async (path, name) => {
       try {
         const handlers = await loadFileHandlers()

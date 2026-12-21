@@ -65,12 +65,17 @@ function cachedHandlers(key: string, read: () => Promise<FileHandler[]>): Promis
 export async function revealFile(path: string, platform: NodeJS.Platform = process.platform): Promise<void> {
   if (!isAbsolute(path)) throw new Error('A file is named by its absolute path');
   if (platform !== 'darwin') return shell.showItemInFolder(path);
-  try { await execFileCommand('/usr/bin/open', ['-R', path], { timeout: 5_000 }); }
+  try {
+    await execFileCommand('/usr/bin/open', ['-R', path], { timeout: 5_000 });
+    // LaunchServices can accept a reveal even though the session has no Finder to show it.
+    await execFileCommand('/usr/bin/osascript', ['-l', 'JavaScript', '-e', FINDER_RUNNING], { timeout: 2_000 });
+  }
   catch (cause) { throw new Error(sessionHostCopy().finderFailed, { cause }); }
 }
 
 export async function openFileWith(args: { path: string; handler: string }, platform: NodeJS.Platform = process.platform): Promise<void> {
-  const offered = await fileHandlers(args.path, platform);
+  if (!isAbsolute(args.path)) throw new Error('A file is named by its absolute path');
+  const offered = dedupe(await readHandlers(args.path, platform)).slice(0, MAX_HANDLERS);
   if (!offered.some((handler) => handler.id === args.handler)) throw new Error('This program is not one the system offers for this file');
   if (platform === 'darwin') return execFileCommand('open', ['-a', args.handler, args.path]);
   if (platform === 'win32') return windowsScript({ GUGU_OPEN_WITH_PATH: args.path, GUGU_OPEN_WITH_EXTENSION: extname(args.path), GUGU_OPEN_WITH_HANDLER: args.handler }).then(() => undefined);
@@ -88,6 +93,11 @@ function dedupe(list: FileHandler[]): FileHandler[] {
   const seen = new Set<string>();
   return list.filter((handler) => !seen.has(handler.id) && seen.add(handler.id));
 }
+
+const FINDER_RUNNING = `
+ObjC.import('AppKit')
+if (!$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder').count) throw Error('Finder unavailable')
+`;
 
 const MAC_SCRIPT = `
 ObjC.import('AppKit')

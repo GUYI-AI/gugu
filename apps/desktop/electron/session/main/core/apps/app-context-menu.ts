@@ -32,7 +32,7 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
   if (!offset) throw new Error('App menu page is no longer attached');
   // The page's focused editor, read before the menu takes the focus, when the menu is on it (a reading beside it keeps the
   // editor's focus): its Undo, Cut and Paste are the host's to do.
-  const desktop = file?.row && target?.file ? await folderFileActions(target.file.target).catch((error: unknown) => {
+  const desktop = file?.row && target?.file ? await folderFileActions(target.file.target, host.id).catch((error: unknown) => {
     log.warn({ error }, 'Could not look up system file actions');
     return [];
   }) : [];

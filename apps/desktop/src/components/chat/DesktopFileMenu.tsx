@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { fileRefKey } from '@gugu/core/shared/fileResolver'
 import type { FileOption, FilePick } from '../../../shared/chat-file-actions'
-import { AppWindow, Copy, FolderOpen } from '@/lib/icons'
+import { AppWindow, Copy, Download, FolderOpen } from '@/lib/icons'
 import { desktopFileOptions } from '@/lib/fileAccess'
 import { messageForUser } from '@/lib/userFacingError'
 import { useToast } from '../toastContext'
@@ -19,6 +19,17 @@ const fileMenu = replica({
   keep: 0,
   fresh: 0,
 })
+
+const icons = { download: Download, saveAs: Download, copy: Copy, reveal: FolderOpen }
+function fileIcon(pick: FilePick) {
+  const Icon = pick.action === 'open' ? AppWindow : icons[pick.action]
+  return <Icon size={15} />
+}
+
+/** The file host supplies Download or Reveal. Keep the ordinary Download for every other surface. */
+export function otherFileActions<T extends { key: string }>(source: AttachmentSource | undefined, items: T[]): T[] {
+  return source && globalThis.window?.electronAPI && attachmentFileRef(source) ? items.filter(item => item.key !== 'download') : items
+}
 
 type MenuOptions = { close?: () => void; children?: ReactNode }
 
@@ -55,7 +66,7 @@ function FileRows({ source, close, children }: MenuOptions & { source: Attachmen
           {row.choices.map(({ label, pick }, index) => <MenuItem key={index} onClick={() => run(pick)}>{label}</MenuItem>)}
         </MenuSubmenu>
       : <MenuItem key={row.pick.action} data-testid={'file-' + row.pick.action}
-          icon={row.pick.action === 'copy' ? <Copy size={15} /> : <FolderOpen size={15} />}
+          icon={fileIcon(row.pick)}
           onClick={() => run(row.pick)}>{row.label}</MenuItem>)}
     {children && <MenuSeparator />}
     {children}

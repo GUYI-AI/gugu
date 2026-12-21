@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { FileOption, FilePick } from '../../../../../shared/chat-file-actions'
-import { DesktopFileMenu } from '@/components/chat/DesktopFileMenu'
+import { DesktopFileMenu, otherFileActions } from '@/components/chat/DesktopFileMenu'
 import { Menu, MenuItem } from '@/components/ui/Menu'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -30,6 +30,9 @@ it('keeps live targets out of the way until the file and message actions have th
   await openMenu('clip')
   await until('resolving file', () => !!document.querySelector('[data-unknown]'))
   expect(document.querySelector('[data-testid="reply"]')).toBeNull()
+  const items = [{ key: 'download' }, { key: 'reply' }]
+  expect(otherFileActions({ kind: 'item', itemId: 'clip' }, items)).toEqual([{ key: 'reply' }])
+  expect(otherFileActions(undefined, items)).toBe(items)
   const pick = { action: 'reveal', sha: 'a'.repeat(64) } as const
   await act(async () => pending.resolve([{ label: 'Show in Finder', pick }]))
   await until('menu ready', () => !!document.querySelector('[data-testid="reply"]'))

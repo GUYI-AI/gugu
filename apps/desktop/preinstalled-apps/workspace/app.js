@@ -2530,7 +2530,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
     ...(head ? [] : [{ text: t.open, run: () => (folder ? enterFolder(entry.id) : openFile(entry)) }]),
     // A chat folder's folder has nowhere else to open.
-    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn, systemPrograms: true }] : []),
+    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn, desktopId: 'open-in' }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
@@ -2539,7 +2539,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
-    ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
+    ...(!folder || copy ? [{ text: t.download, desktopId: 'download', run: () => downloadEntry(entry) }] : []),
     // No link names a working copy's file: it goes by its path (Copy ›).
     ...(!folder && !copy && !(touch && head) ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
     ...(copy ? [{ text: t.copy, children: [
@@ -4174,14 +4174,15 @@ async function sharedMenu(x, y, items) {
 
 // The item picked in the host's shared menu, or null when it closed without one.
 async function sharedPick(x, y, items, file, fileRow) {
-  const picks = []
+  const picks = new Map()
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
     if (item.separator) return { type: 'separator' }
-    const id = String(picks.push(item) - 1)
+    const id = fileRow && item.desktopId ? item.desktopId : String(picks.size)
+    picks.set(id, item)
     const nested = typeof item.children === 'function' ? item.children() : item.children
     return {
-      id: fileRow && item.systemPrograms ? 'open-in' : id, label: item.text,
+      id, label: item.text,
       ...(item.disabled ? { enabled: false } : {}),
       ...(item.checked === undefined ? {} : { checked: item.checked }),
       ...(item.ask || item.danger ? { danger: true } : {}),
@@ -4196,7 +4197,7 @@ async function sharedPick(x, y, items, file, fileRow) {
     }
   })
   const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(fileRow ? { file: fileRow, fileRow: true } : file ? { file } : {}) })
-  return picked === null ? null : picks[Number(picked)] ?? null
+  return picks.get(picked) ?? null
 }
 
 function changeBlock(current, range, change, userEvent = 'input.complete') {

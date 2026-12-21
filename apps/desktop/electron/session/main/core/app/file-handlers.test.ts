@@ -14,6 +14,12 @@ it('selects on macOS without calling Electron’s synchronous Finder dialog', as
   expect(host.command).toHaveBeenCalledWith('/usr/bin/open', ['-R', path], { timeout: 5_000 });
   expect(host.select).not.toHaveBeenCalled();
 });
+it('reports an unavailable Finder even if open accepted the request', async () => {
+  host.command.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('No Finder'));
+  await expect(revealFile(path, 'darwin')).rejects.toThrow('Finder unavailable');
+  expect(host.command).toHaveBeenCalledTimes(2);
+  expect(host.select).not.toHaveBeenCalled();
+});
 it('reports a failed Finder request instead of retrying it on the main thread', async () => {
   host.command.mockRejectedValueOnce(new Error('timeout'));
   await expect(revealFile(path, 'darwin')).rejects.toThrow('Finder unavailable');

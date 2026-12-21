@@ -48,7 +48,7 @@ import { isDom } from '@shared/dom-realm'
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
 
-import { DesktopFileMenu } from './DesktopFileMenu'
+import { DesktopFileMenu, otherFileActions } from './DesktopFileMenu'
 
 interface MessageFilePreviewPanelProps {
   fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
@@ -126,7 +126,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
         <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DesktopFileMenu source={props.fileSource}>
-            {actions.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
+            {otherFileActions(props.fileSource, actions).map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
             {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
             {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
           </DesktopFileMenu>

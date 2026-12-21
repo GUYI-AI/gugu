@@ -1,5 +1,5 @@
 import { useState, type RefObject } from 'react'
-import { DesktopFileMenu } from './DesktopFileMenu'
+import { DesktopFileMenu, otherFileActions } from './DesktopFileMenu'
 import { MoreHorizontal } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
 import { messageMenuModel, type MessageMenuCapabilities } from '@gugu/core/shared/ui/messageMenuModel'
@@ -52,7 +52,7 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
         {!expanded && <>
           {showReactions && <MenuSeparator />}
           <DesktopFileMenu source={isRetracted ? undefined : actions.fileSource} close={onClose}>
-            {top.map(row)}
+            {otherFileActions(actions.fileSource, top).map(row)}
             {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
           </DesktopFileMenu>
         </>}

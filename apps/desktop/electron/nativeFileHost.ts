@@ -177,7 +177,7 @@ class NativeFileCapabilities {
       case 'file-actions':
         if (!this.deps.fileActions) throw new Error('Desktop file actions are unavailable')
         await this.check(scope, owner, epoch)
-        return this.deps.fileActions(context, request.pick)
+        return this.deps.fileActions(context, request.pick, scope)
       case 'cloud':
       case 'cloud-preview':
       case 'cloud-expired-preview':
