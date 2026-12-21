@@ -1,8 +1,7 @@
 import { DEVICE_ACTION_PROTOCOL_VERSION, type DeviceActionsCapability, type DeviceActionsReadFailure } from '../shared/deviceActions'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile, windowsSystemProgram } from '../local/childProcess'
-import { commandsInFolder, pathFolders } from '../local/commandsOnPath'
-import { access, link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { hostname, platform } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -23,10 +22,6 @@ import {
 
 const log = coreLogger('device-runtime')
 import type { DeviceCommandHandlers } from './deviceCommands'
-import {
-  createNodeCommandRunner,
-  type CommandRunner,
-} from '../local/terminal/commandRunner'
 import { isSaidInChat } from '../local/agent/agentInboxReader'
 import {
   deferDeviceCommand,
@@ -40,7 +35,6 @@ import {
 import { resolveDeviceHostInfo, type DeviceKind } from './deviceHostInfo'
 import { publishDeviceRow, registerGuguDevice, type DeviceRegistrationClient, type PublishedDeviceRows } from './deviceRegistration'
 import { readServerConnectVia } from './serverConnectVia'
-import { mapWithConcurrency } from '../shared/mapWithConcurrency'
 import { machineDisplayName } from '../device/machineDisplayName'
 import type { DeviceHostInfo } from '../shared/types/deviceHost'
 import {
@@ -52,8 +46,11 @@ import {
 } from './deviceOperationTimeouts'
 
 export interface DeviceCapabilities {
-  terminals: string[]
-  runtimes: string[]
+  /**
+   * The agents people can pick that this computer has, by plugin id: what the dependency manager last found. Absent while
+   * it has not finished its first look; a row is then never written over with a list it does not have (`publishDeviceRow`).
+   */
+  runtimes?: string[]
   // @@@host-runtime-capability (#647) - monotonic level of the host's gugu runtime. Bumped when a host
   host_runtime_capability?: number
   // @@@fleet-version (#663) - build version of the reporting app; kept in sync with the reader-side
@@ -97,32 +94,9 @@ export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   rpc(...args: Parameters<DeviceRegistrationClient['rpc']>): ReturnType<DeviceRegistrationClient['rpc']>
 }
 
-/** One agent the device can run: its plugin id (the name the device publishes) and the executables that mean it is installed. */
-export interface DeviceAgentCommand {
-  id: string
-  commands: readonly string[]
-}
-
-export interface DeviceCapabilityProbe {
-  // @@@agents-from-plugins - the plugin table owns which agents exist; the device publishes each one found under its plugin id.
-  agents: readonly DeviceAgentCommand[]
-  runner?: CommandRunner
-  platform?: () => string
-  env?: NodeJS.ProcessEnv
-  pathExists?: (path: string) => Promise<boolean>
-}
-
-/** One look at what this computer can run. It goes on in the background and never fails: a probe that does is a thing not found. */
-export interface DeviceCapabilityDetection {
-  /** What has been found so far; everything once `done` settles. */
-  found: () => DeviceCapabilities
-  done: Promise<void>
-}
-
 /**
  * @@@detection-never-holds-the-device - what the device publishes about itself is read at once, as known at that moment. A
- * registration or heartbeat that waits for the lookups keeps a slow computer offline (gugu-dev#2902); a heartbeat that finds
- * more than the row lists writes it (`publishDeviceRow`).
+ * registration or heartbeat that waits for the agents to be looked up keeps a slow computer offline (gugu-dev#2902).
  */
 export type DeviceCapabilitiesSource = DeviceCapabilities | (() => DeviceCapabilities)
 
@@ -274,13 +248,6 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
 export const DEVICE_HEARTBEAT_INTERVAL_MS = 30_000
-/** A program a probe runs that has not answered by then is stopped, and counts as not found. */
-const CAPABILITY_PROGRAM_TIMEOUT_MS = 10_000
-/** A detection still going on after this long says in the log what it is waiting for. */
-const SLOW_CAPABILITY_DETECTION_MS = 5_000
-/** Half of Node's four file threads: a folder on a network drive that does not answer keeps the one reading it. */
-const PATH_FOLDERS_AT_ONCE = 2
-
 export class LocalDeviceIdUnreadableError extends Error {
   readonly code = 'DEVICE_ID_UNREADABLE'
 
@@ -289,27 +256,6 @@ export class LocalDeviceIdUnreadableError extends Error {
     this.name = 'LocalDeviceIdUnreadableError'
   }
 }
-
-type CapabilityProbe =
-  | { name: string; target: string; kind: 'command' }
-  | { name: string; target: string; kind: 'exists' }
-  | { name: string; target: string; args: readonly string[]; kind: 'run' }
-
-const TERMINAL_PROBES: readonly CapabilityProbe[] = [
-  { name: 'tmux', target: 'tmux', kind: 'command' },
-  { name: 'cmux', target: 'cmux', kind: 'command' },
-  { name: 'kitty', target: 'kitty', kind: 'command' },
-  { name: 'ghostty', target: 'ghostty', kind: 'command' },
-  { name: 'ghostty', target: '/Applications/Ghostty.app', kind: 'exists' },
-  { name: 'wezterm', target: 'wezterm', args: ['cli', '--prefer-mux', 'list', '--format', 'json'], kind: 'run' },
-  { name: 'iterm2', target: '/Applications/iTerm.app', kind: 'exists' },
-  { name: 'terminal', target: '/System/Applications/Utilities/Terminal.app', kind: 'exists' }
-] as const
-
-const SHELL_RUNTIME_PROBES: readonly CapabilityProbe[] = [
-  { name: 'powershell', target: 'pwsh', kind: 'command' },
-  { name: 'powershell', target: 'powershell', kind: 'command' }
-] as const
 
 // @@@owner-scoped-device-cache - the on-disk cache is a reflection of one logical runtime identity.
 // Keep it isolated by authenticated owner and app tier so an account switch cannot observe the previous
@@ -364,6 +310,8 @@ export function createLocalDeviceIdResolver(options: {
   label?: () => string
   env?: NodeJS.ProcessEnv
   machineIdentifier?: DeviceMachineIdentifier
+  /** Settles when `capabilities` has the agents: a registration written before then is written again, once, with them. */
+  runtimesKnown?: Promise<unknown>
   warn: (message: string) => void
 }): LocalDeviceIdResolver {
   const env = options.env ?? process.env
@@ -379,12 +327,18 @@ export function createLocalDeviceIdResolver(options: {
         resolving = (async () => {
           const deviceId = await resolveLocalDeviceId({ userId, deviceKind: options.deviceKind, heartbeatClient, env, machineIdentifier: options.machineIdentifier })
           // @@@5912 心跳不再顺手做 legacy 行清理(清理归宿主的周期闸),这里是一次性的登记写。
-          await syncDeviceHeartbeat(heartbeatClient, {
+          const register = () => syncDeviceHeartbeat(heartbeatClient, {
             userId, deviceKind: options.deviceKind, deviceId, capabilities: options.capabilities, machineIdentifier: options.machineIdentifier,
             ...(options.sessionDigest ? { sessionDigest: options.sessionDigest } : {}),
             ...(options.deviceActions ? { deviceActions: options.deviceActions } : {}),
             ...(options.label ? { label: options.label } : {}),
           }, env)
+          await register()
+          // A host that sends no heartbeats (the headless web host) would otherwise list its agents only at its next start.
+          if (options.runtimesKnown && options.capabilities().runtimes === undefined) {
+            void options.runtimesKnown.then(register).catch((error: unknown) =>
+              options.warn(`device registration with its agents failed: ${(error as Error)?.message ?? String(error)}`))
+          }
           return deviceId
         })()
         byOwner.set(userId, resolving)
@@ -430,7 +384,7 @@ async function resolveLocalDeviceIdentity(
       device_id: deterministicDeviceId(machineId, options.userId, tier),
       machine_id: machineId, tier,
       label: sshName ?? machineDisplayName(), hostname: hostname(), platform: platform(),
-      capabilities: { host_kind: isServer ? 'server' : 'desktop', terminals: [], runtimes: [] },
+      capabilities: { host_kind: isServer ? 'server' : 'desktop', runtimes: [] },
       reserve_only: true,
     }, { signal }),
   )
@@ -664,76 +618,6 @@ async function readLocalDeviceId(path: string): Promise<string | null> {
   }
 }
 
-export function detectDeviceCapabilities(probe: DeviceCapabilityProbe): DeviceCapabilityDetection {
-  const env = probe.env ?? process.env
-  const currentPlatform = (probe.platform ?? platform)()
-  const runner = probe.runner ?? createNodeCommandRunner()
-  const pathExists = probe.pathExists ?? defaultPathExists
-  const bundledTmux = env.GUGU_TMUX_BIN?.trim()
-  const terminalProbes: readonly CapabilityProbe[] = [
-    ...(bundledTmux ? [{ name: 'tmux', target: bundledTmux, kind: 'exists' } satisfies CapabilityProbe] : []),
-    ...(currentPlatform === 'win32' ? [{ name: 'terminal', target: 'powershell', kind: 'command' } satisfies CapabilityProbe] : []),
-    ...TERMINAL_PROBES,
-  ]
-  const runtimeProbes: readonly CapabilityProbe[] = [
-    ...probe.agents.flatMap(({ id, commands }) => commands.map((target) => ({ name: id, target, kind: 'command' }) satisfies CapabilityProbe)),
-    ...SHELL_RUNTIME_PROBES,
-  ]
-  const probes = [...terminalProbes, ...runtimeProbes]
-  const present = new Set<CapabilityProbe>()
-  // Listed in the order of the probes, whichever answered first: the same finds always make the same registration.
-  const namesOf = (group: readonly CapabilityProbe[]) => [...new Set(group.filter((one) => present.has(one)).map((one) => one.name))]
-
-  const startedAt = Date.now()
-  const waitingFor = new Set<string>()
-  const tookMs: Record<string, number> = {}
-  const timed = async (what: string, step: () => Promise<void>): Promise<void> => {
-    const from = Date.now()
-    waitingFor.add(what)
-    await step()
-    waitingFor.delete(what)
-    tookMs[what] = Date.now() - from
-  }
-  const slow = setTimeout(() => {
-    log.warn({ waitingFor: [...waitingFor], tookMs }, 'device capability detection is still waiting')
-  }, SLOW_CAPABILITY_DETECTION_MS)
-  slow.unref()
-
-  const onPath = probes.filter((one) => one.kind !== 'exists')
-  const commands = [...new Set(onPath.map(({ target }) => target))]
-  const programs = new Map<string, Promise<void>>()
-  const readFolder = async (folder: string): Promise<void> => {
-    const held = await commandsInFolder(folder, commands, env, currentPlatform)
-    for (const one of onPath) {
-      const path = held.get(one.target)
-      if (path === undefined) continue
-      if (one.kind === 'command') present.add(one)
-      // Started by the path just found: given a bare name, Windows looks through PATH on the main thread, and one network
-      // drive there that does not answer holds the whole app for twenty seconds.
-      else if (!programs.has(one.target)) programs.set(one.target, timed([one.target, ...one.args].join(' '), async () => {
-        const answered = await runner.run([path, ...one.args], { timeoutMs: CAPABILITY_PROGRAM_TIMEOUT_MS }).catch(() => null)
-        if (answered?.status === 0) present.add(one)
-      }))
-    }
-  }
-  const done = Promise.all([
-    mapWithConcurrency(pathFolders(env, currentPlatform), (folder) => timed(folder, () => readFolder(folder)), PATH_FOLDERS_AT_ONCE),
-    ...probes.filter((one) => one.kind === 'exists')
-      .map((one) => timed(one.target, async () => { if (await pathExists(one.target)) present.add(one) })),
-  ]).then(() => Promise.all(programs.values())).then(() => {
-    clearTimeout(slow)
-    log.info({ ms: Date.now() - startedAt, tookMs, runtimes: namesOf(runtimeProbes) }, 'device capabilities detected')
-  })
-  return {
-    found: () => ({
-      terminals: namesOf(terminalProbes),
-      runtimes: namesOf(runtimeProbes),
-      host_runtime_capability: HOST_RUNTIME_CAPABILITY,
-    }),
-    done,
-  }
-}
-
 /**
  * 摘要是**尽力而为**：取不到就写空数组。
  *
@@ -776,6 +660,7 @@ export async function syncDeviceHeartbeat(
   const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(options.deviceKind, env)
   // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
   const capabilities = {
+    host_runtime_capability: HOST_RUNTIME_CAPABILITY,
     ...detectedCapabilities,
     ...(appVersion ? { app_version: appVersion } : {}),
     ...(appVersion && env.GUGU_BUILD_DISTRIBUTION === 'published' && hostInfo.host_kind === 'desktop'
@@ -1044,10 +929,6 @@ export async function runDeviceRuntimeTick(
     }
   )
   return { deviceId, heartbeat, commands, recoveredOrphans }
-}
-
-function defaultPathExists(path: string): Promise<boolean> {
-  return access(path).then(() => true, () => false)
 }
 
 function nowIso(): string {

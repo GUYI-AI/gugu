@@ -78,7 +78,7 @@ const resolverFor = (env: NodeJS.ProcessEnv, client: CountingClient) => createLo
   deviceKind: 'desktop',
   getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
   heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-  capabilities: () => ({ terminals: [], runtimes: [] }),
+  capabilities: () => ({ runtimes: [] }),
   machineIdentifier: () => MACHINE_ID,
   env,
   warn: () => undefined,
@@ -98,7 +98,7 @@ function startedHost(
     // 让孤儿恢复闸每个监督 tick 都开(默认 60 s),否则「放回触发取」那条要等一分钟。
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
-    capabilities: { terminals: [], runtimes: [] },
+    capabilities: { runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: resolverFor(env, client),

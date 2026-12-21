@@ -166,6 +166,32 @@ export async function getDependencyManager(): Promise<DesktopDependencyManager> 
   return localDependencyManager;
 }
 
+let resolveOfferedAgentsInventoried!: () => void;
+/** Settles when the first look at every agent people can pick has finished (`installedOfferedAgents` then has a list). */
+export const offeredAgentsInventoried = new Promise<void>((resolve) => {
+  resolveOfferedAgentsInventoried = resolve;
+});
+let offeredAgentsInventoryFinished = false;
+
+/**
+ * @@@device-runtimes-from-dependencies - what this computer publishes as the agents it has (`capabilities.runtimes`): the
+ * plugin ids of the agents people can pick that this manager found available, as found by now; never a look of its own
+ * (gugu-dev#2902). Null until the first look has finished: the device then keeps what its row already lists.
+ */
+export function installedOfferedAgents(): string[] | null {
+  if (!offeredAgentsInventoryFinished) return null;
+  return offeredAgentDependencies
+    .filter((dependency) => localDependencyManager.get(dependency.id)?.status === 'available')
+    .map((dependency) => dependency.id);
+}
+
+function noteOfferedAgentsInventoried(startedAt: number): void {
+  if (offeredAgentsInventoryFinished) return;
+  offeredAgentsInventoryFinished = true;
+  log.info('[dependencies] agents people can pick looked up', { ms: Date.now() - startedAt, available: installedOfferedAgents() });
+  resolveOfferedAgentsInventoried();
+}
+
 export async function ensureAgentDependenciesProbed(
   manager: DesktopDependencyManager
 ): Promise<void> {
@@ -180,7 +206,10 @@ export async function ensureAgentDependenciesProbed(
     // still on disk. Revalidate the cheap PATH presence bit so removing or
     // restoring a CLI while the app is running cannot leave a stale row marked
     // as installed forever. Throttled + coalesced, see `agentPathsStillConsistent`.
-    if (await agentPathsStillConsistent(manager)) return;
+    if (await agentPathsStillConsistent(manager)) {
+      if (manager === localDependencyManager) noteOfferedAgentsInventoried(Date.now());
+      return;
+    }
   }
 
   // Another caller may have started the inventory while this caller awaited PATH validation.
@@ -190,8 +219,10 @@ export async function ensureAgentDependenciesProbed(
     return;
   }
 
+  const startedAt = Date.now();
   const promise = manager.probeAll().finally(() => {
     agentProbePromises.delete(manager);
+    if (manager === localDependencyManager) noteOfferedAgentsInventoried(startedAt);
     // 本轮刚把当前上架的每一行重新量过,紧接着再扫一轮 PATH 只是重复劳动。
     agentRevalidations.set(manager, { checkedAt: Date.now(), inFlight: null });
   });

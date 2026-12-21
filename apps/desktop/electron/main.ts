@@ -680,7 +680,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
   deviceLabelOption,
-  localCapabilitiesOnce,
+  localCapabilities,
   localDeviceId,
   createDeviceSessionpageBridge,
   onLocalAgentRosterRemoved,
@@ -692,10 +692,11 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   restartForAccount: () => SERVER_MODE ? exitOnSignal('SIGTERM', EXIT_RESTART) : scheduleDesktopRelaunch(relaunchLogger),
 }))
 
-const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
+const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
   // With accounts in their own processes, the device runtime is the account process's; its reported id is the verified one.
   runtimeReady: () => accountProcessHost !== null || !!state.deviceRuntimeHost,
   localDeviceId: () => localDeviceId(),
+  loadEmdashBridge,
 })
 
 const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
@@ -704,7 +705,7 @@ const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHe
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   loadEmdashBridge,
   deviceActionsRuntime,
-  localCapabilitiesOnce,
+  localCapabilities,
   warn: (message) => deviceHeartbeatLogger.warn({}, message),
 })
 
@@ -1189,7 +1190,11 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
-    setEmdashBridge: (bridge) => { state.emdashBridge = bridge },
+    setEmdashBridge: (bridge) => {
+      state.emdashBridge = bridge
+      // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.
+      void bridge.offeredAgentsInventoried.then(() => state.deviceRuntimeHost?.notifyHostInfoChanged())
+    },
     publishSessionHostLocale,
     notificationGate,
     projectionDeviceRuntime,
@@ -1233,8 +1238,7 @@ const startDesktop = createDesktopReadyStages({
   recordDeviceSleep, resumeAccountMessaging,
   reconcileSessionpagePlatformOnResume: () => state.reconcileSessionpagePlatformOnResume,
   remoteFileTempRoot, loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger,
-  createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, startCapabilityDetection: localCapabilitiesOnce,
-  loadMainWindowContents,
+  createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, loadMainWindowContents,
   startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads, purgeUpdaterCacheOnce, reportInstallerFailuresOnce,
   updateChecks, trayHost,
   reapLog: { log: message => console.log(message), error: message => console.error(message) },

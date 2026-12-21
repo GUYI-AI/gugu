@@ -64,7 +64,7 @@ interface DeviceRuntimeStartDeps {
   heartbeatRowSources: () => Pick<HostLoopOptions, 'sessionDigest' | 'deviceActions'>
   /** main.ts `const deviceLabelOption`. */
   deviceLabelOption: { label?: () => string }
-  localCapabilitiesOnce: () => DeviceCapabilities
+  localCapabilities: () => DeviceCapabilities
   /** device-heartbeat-host's per-owner resolver: the host asks it for this computer's device id. */
   localDeviceId: HostLoopOptions['resolveDeviceId']
   createDeviceSessionpageBridge: () => NonNullable<HostLoopOptions['runtimeBridge']>
@@ -86,7 +86,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
-    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
+    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
   } = deps
@@ -133,8 +133,8 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     // (gugu_devices_default_label)。服务器的 hostname 多是 `ip-172-31-…` 这类认不出的串,不拿它当默认名。
     // 之后的心跳改不动名字(preserve 触发器),只有用户在界面上改名才改。桌面沿用 hostname。
     ...deviceLabelOption,
-    // 心跳带的终端 / 运行时清单:这一刻已经查到的,❌ 等查完(gugu-dev#2902)。整个进程只查一次。
-    capabilities: localCapabilitiesOnce,
+    // 心跳带的智能体清单:依赖管理器这一刻已经查到的,❌ 等它查完、❌ 自己再查一遍(gugu-dev#2902)。
+    capabilities: localCapabilities,
     resolveDeviceId: localDeviceId,
     runtimeBridge: createDeviceSessionpageBridge(),
     onAgentRosterRemoved: onLocalAgentRosterRemoved,
