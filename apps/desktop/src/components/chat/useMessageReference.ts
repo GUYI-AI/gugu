@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { readAuthorizedMessageById } from '@/lib/chat'
+import { currentAuthSessionSignal } from '@/lib/authSessionLoss'
+import { readAuthorizedReplyPreviews } from '@/lib/chat'
 import { visibleMessageRows } from '@/lib/messageIngest'
 import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/dialect'
 import { readMessageReference, widgetForOriginal, type WidgetOriginMessage } from '../../lib/widgetRegistry'
@@ -61,16 +62,44 @@ export const useWidgetOriginal = ({ id, chat_id, content }: WidgetOriginMessage)
 
 export type SentReplyTarget = { chatId: string; messageId: string }
 
+async function loadSentRows(owner: string, session: AbortSignal, ids: Set<string>) {
+  session.throwIfAborted()
+  const rows = await readAuthorizedReplyPreviews([...ids], owner, session)
+  const visible = await visibleMessageRows(owner, rows.flatMap(row => [
+    { id: row.id, chat_id: row.chat_id },
+    ...(row.reply_to_message_id ? [{ id: row.reply_to_message_id, chat_id: row.chat_id }] : []),
+  ]))
+  session.throwIfAborted()
+  const live = new Set(visible.map(row => row.id))
+  return new Map(rows.filter(row => live.has(row.id) && row.reply_to_message_id && live.has(row.reply_to_message_id))
+    .map(row => [row.id, row]))
+}
+
+type Batch = { owner: string; session: AbortSignal; ids: Set<string>; rows: ReturnType<typeof loadSentRows> }
+let pending: Batch | undefined
+
+// A paint shares one read. A disappearing row cancels its own result, never the adjacent rows' read.
+function sentRows(owner: string, messageId: string) {
+  const session = currentAuthSessionSignal()
+  if (!pending || pending.owner !== owner || pending.session !== session) {
+    const ids = new Set<string>()
+    pending = { owner, session, ids, rows: Promise.resolve().then(() => {
+      if (pending?.ids === ids) pending = undefined
+      return loadSentRows(owner, session, ids)
+    }) }
+  }
+  pending.ids.add(messageId)
+  return pending.rows
+}
+
 // The receipt identifies the sent row. Only that row knows which original a #seq or short id resolved to.
 export async function readSentReply(owner: string, { chatId, messageId }: SentReplyTarget, signal: AbortSignal) {
-  const row = await readAuthorizedMessageById(messageId, owner, signal)
-  if (!row || row.chat_id !== chatId || row.id !== messageId || row.retracted_at || row.unreadable) return null
-  const id = row.reply_to_message_id
-  if (!id || !row.reply_to_content) return null
-  const visible = await visibleMessageRows(owner, [{ chat_id: chatId, id: messageId }, { chat_id: chatId, id }])
   signal.throwIfAborted()
-  if (visible.length !== 2) return null
-  return { id, content: row.reply_to_content, sender: row.reply_to_sender_user_id }
+  const row = (await sentRows(owner, messageId)).get(messageId)
+  signal.throwIfAborted()
+  if (!row || row.chat_id !== chatId || row.retracted_at || row.unreadable) return null
+  if (!row.reply_to_message_id || !row.reply_to_content) return null
+  return { id: row.reply_to_message_id, content: row.reply_to_content, sender: row.reply_to_sender_user_id }
 }
 
 const sentReply = replica({
