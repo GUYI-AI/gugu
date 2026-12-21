@@ -161,36 +161,12 @@ type WindowsLookupOptions = {
  * 5 s 被杀,读成「没装」,会话 spawn_failed。
  */
 export async function findWindowsCommandPaths(command: string, options: WindowsLookupOptions = {}): Promise<string[]> {
-  const env = options.env ?? process.env;
   const isFile = options.isFile ?? defaultIsFile;
   const isDirectory = options.isDirectory ?? defaultIsDirectory;
-  const cwd = options.cwd ?? process.cwd();
   const waitMs = options.timeoutMs ?? WINDOWS_LOOKUP_TIMEOUT_MS;
-  let unresolved = false;
-  command = command.replace(/%([^%\r\n]+)%/g, (literal, name: string) => {
-    const value = windowsEnvValue(env, name);
-    if (value === undefined) unresolved = true;
-    return value ?? literal;
-  });
-  if (unresolved) return [];
-  const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'));
-  const name = command.slice(separator + 1);
-  if (!name) return [];
-  // A bare name resolves only through absolute PATH entries: ❌ the current directory, ❌ relative PATH entries
-  // (cmd.exe's order would run a `codex.cmd` committed to the project instead of the installed one).
-  const entries = separator >= 0
-    ? [command.slice(0, separator + 1)]
-    : (windowsEnvValue(env, 'PATH') ?? '').split(';').filter((entry) => path.win32.isAbsolute(entry.trim().replace(/^"(.*)"$/, '$1')));
-  const extensions = (windowsEnvValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC')
-    .split(';')
-    .map((extension) => extension.trim().toLowerCase())
-    .filter((extension) => extension.startsWith('.'));
-  const names = [...(path.win32.extname(name) ? [name] : []), ...extensions.map((extension) => name + extension)];
-  const directories = entries
-    .map((raw) => raw.trim().replace(/^"(.*)"$/, '$1'))
-    .filter(Boolean)
-    // 显式相对路径 `.\bin\x`:按这次查找的 cwd 解析(`where` 跑在 exec 的 cwd 里,打印绝对路径)。
-    .map((entry) => path.win32.resolve(cwd, entry));
+  const plan = windowsLookupPlan(command, options.env ?? process.env, options.cwd ?? process.cwd());
+  if (!plan) return [];
+  const { name, names, directories } = plan;
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<'no-answer'>((resolve) => {
@@ -220,6 +196,40 @@ export async function findWindowsCommandPaths(command: string, options: WindowsL
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 要找的名字、按 PATHEXT 展开的文件名、按次序要问的目录;命令里有展不开的 `%VAR%` 或没有文件名 = null(没有)。 */
+function windowsLookupPlan(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string
+): { name: string; names: string[]; directories: string[] } | null {
+  let unresolved = false;
+  command = command.replace(/%([^%\r\n]+)%/g, (literal, name: string) => {
+    const value = windowsEnvValue(env, name);
+    if (value === undefined) unresolved = true;
+    return value ?? literal;
+  });
+  if (unresolved) return null;
+  const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'));
+  const name = command.slice(separator + 1);
+  if (!name) return null;
+  // A bare name resolves only through absolute PATH entries: ❌ the current directory, ❌ relative PATH entries
+  // (cmd.exe's order would run a `codex.cmd` committed to the project instead of the installed one).
+  const entries = separator >= 0
+    ? [command.slice(0, separator + 1)]
+    : (windowsEnvValue(env, 'PATH') ?? '').split(';').filter((entry) => path.win32.isAbsolute(entry.trim().replace(/^"(.*)"$/, '$1')));
+  const extensions = (windowsEnvValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC')
+    .split(';')
+    .map((extension) => extension.trim().toLowerCase())
+    .filter((extension) => extension.startsWith('.'));
+  const names = [...(path.win32.extname(name) ? [name] : []), ...extensions.map((extension) => name + extension)];
+  const directories = entries
+    .map((raw) => raw.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(Boolean)
+    // 显式相对路径 `.\bin\x`:按这次查找的 cwd 解析(`where` 跑在 exec 的 cwd 里,打印绝对路径)。
+    .map((entry) => path.win32.resolve(cwd, entry));
+  return { name, names, directories };
 }
 
 /**
