@@ -36,48 +36,6 @@ describe('painted frame and reconnect input routing', () => {
     expect(presentation).toHaveBeenLastCalledWith(null);
     await client.close();
   });
-  it('bounds a flood of release barriers by resetting the old generation instead of discarding releases', async () => {
-    const h = host(); const blocked = Promise.withResolvers<void>();
-    vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => {
-      if (packet.type === 'input' && packet.sequence === 1) await blocked.promise;
-    });
-    const client = await projectionClient(h, 'source', { paint: async () => {} });
-    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
-    h.emit({ type: 'frame', generation: 'a', frame }); await flush();
-    const down = client.input({ kind: 'key', action: 'down', key: 'Shift' });
-    const release = Array.from({ length: 65 }, (_, key) => client.input({ kind: 'key', action: 'up', key: `key-${key}` }));
-    await Promise.all(release);
-    expect(h.projection.watch).toHaveBeenCalledTimes(2);
-    blocked.resolve(); await down;
-    h.emit({ type: 'state', generation: 'b', state: 'connecting' });
-    h.emit({ type: 'frame', generation: 'b', frame }); await flush();
-    await expect(client.input({ kind: 'text', text: 'new generation' })).resolves.toEqual({ status: 'applied' });
-    const input = vi.mocked(h.projection.send).mock.calls.map(([args]) => args.packet).filter(packet => packet.type === 'input');
-    expect(input.map(packet => packet.generation)).toEqual(['a', 'b']);
-    await client.close();
-  });
-
-  it.each(['key', 'pointer'] as const)('keeps a %s release barrier when ordinary queued input is full', async kind => {
-    const h = host(); const blocked = Promise.withResolvers<void>();
-    vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => {
-      if (packet.type === 'input' && packet.sequence === 1) await blocked.promise;
-    });
-    const client = await projectionClient(h, 'source', { paint: async () => {} });
-    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
-    h.emit({ type: 'frame', generation: 'a', frame }); await flush();
-    const control = kind === 'key' ? { kind: 'key' as const, key: 'Shift' } : { kind: 'pointer' as const, button: 'left' as const, x: 0.5, y: 0.5 };
-    const down = client.input({ ...control, action: 'down' });
-    const queued = Array.from({ length: 64 }, () => client.input({ kind: 'text', text: 'not yet dispatched' }));
-    const up = client.input({ ...control, action: 'up' });
-    blocked.resolve();
-    const released = await up;
-    await Promise.all([down, ...queued]);
-    expect(released).toEqual({ status: 'applied' });
-    const inputs = vi.mocked(h.projection.send).mock.calls.map(([args]) => args.packet).filter(packet => packet.type === 'input');
-    expect(inputs.map(packet => packet.input)).toEqual([{ ...control, action: 'down' }, { ...control, action: 'up' }]);
-    await client.close();
-  });
-
   it('ACKs only after paint and accepts one committed text event after that ACK', async () => {
     const h = host();
     let painted!: () => void;
@@ -117,98 +75,40 @@ describe('painted frame and reconnect input routing', () => {
     expect(h.projection.send).toHaveBeenLastCalledWith(expect.objectContaining({ packet: expect.objectContaining({ generation: 'new', frame: 3, sequence: 1 }) }));
     await client.close();
   });
-  it('coalesces continuous input behind a busy driver while keeping discrete barriers and the original generation', async () => {
+  it('sends every input at once, in order, while earlier input and the ACK are still unanswered, and drops none', async () => {
     const h = host();
-    let finish!: () => void;
-    vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => {
-      if (packet.type === 'input' && packet.sequence === 1) await new Promise<void>(resolve => { finish = resolve; });
+    const sent: string[] = [];
+    // Every call is a round trip that has not come back: a slow page, or a busy app.
+    vi.mocked(h.projection.send).mockImplementation(({ packet }) => {
+      sent.push(packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.sequence}`);
+      return new Promise<void>(() => {});
     });
     const client = await projectionClient(h, 'source', { paint: async () => {} });
     h.emit({ type: 'state', generation: 'a', state: 'connecting' });
     h.emit({ type: 'frame', generation: 'a', frame });
     await flush();
-    const first = client.input({ kind: 'key', action: 'down', key: 'Shift' });
-    const moves = Array.from({ length: 100 }, (_, index) => client.input({ kind: 'pointer', action: 'move', button: 'left', x: index / 100, y: 0.5 }));
-    const up = client.input({ kind: 'key', action: 'up', key: 'Shift' });
-    const wheels = Array.from({ length: 100 }, () => client.input({ kind: 'wheel', x: 0.5, y: 0.5, deltaX: 0, deltaY: 1 }));
-    await flush();
-    expect(h.projection.send).toHaveBeenCalledTimes(2); // painted ACK + the one executing input
-    finish();
-    await Promise.all([first, ...moves, up, ...wheels]);
-    const inputs = vi.mocked(h.projection.send).mock.calls.map(([args]) => args.packet).filter(p => p.type === 'input');
-    expect(inputs.map(p => p.input)).toEqual([
-      { kind: 'key', action: 'down', key: 'Shift' },
-      { kind: 'pointer', action: 'move', button: 'left', x: 0.99, y: 0.5 },
-      { kind: 'key', action: 'up', key: 'Shift' },
-      { kind: 'wheel', x: 0.5, y: 0.5, deltaX: 0, deltaY: 100 },
-    ]);
-    expect(inputs.every(p => p.generation === 'a' && p.frame === 1)).toBe(true);
+    const click = { kind: 'pointer' as const, button: 'left' as const, x: 0.5, y: 0.5 };
+    void client.input({ ...click, action: 'down' });
+    void client.input({ ...click, action: 'up' });
+    for (let index = 0; index < 100; index++) void client.input({ kind: 'text', text: String(index) });
+    expect(sent).toEqual(['ack 1', ...Array.from({ length: 102 }, (_, index) => `input ${index + 1}`)]);
+    const inputs = vi.mocked(h.projection.send).mock.calls.map(([args]) => args.packet).filter(packet => packet.type === 'input');
+    expect(inputs.slice(0, 2).map(packet => packet.input)).toEqual([{ ...click, action: 'down' }, { ...click, action: 'up' }]);
+    expect(inputs.slice(2).map(packet => packet.input)).toEqual(Array.from({ length: 100 }, (_, index) => ({ kind: 'text', text: String(index) })));
     await client.close();
   });
 
-});
-
-it('over a slow link, input on a painted picture waits for its ACK, and the next ACK waits for that input', async () => {
-  const h = host();
-  const sent: string[] = [];
-  const replies = new Map<string, () => void>();
-  // Every call takes a round trip: it settles when the test says so.
-  vi.mocked(h.projection.send).mockImplementation(({ packet }) => {
-    const label = packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.frame}`;
-    sent.push(label);
-    return new Promise<void>(resolve => replies.set(label, resolve));
+  it('reports an input whose answer never came back as unconfirmed, not applied', async () => {
+    const h = host();
+    vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => { if (packet.type === 'input') throw new Error('Viewer closed'); });
+    const client = await projectionClient(h, 'source', { paint: async () => {} });
+    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    h.emit({ type: 'frame', generation: 'a', frame });
+    await flush();
+    await expect(client.input({ kind: 'text', text: 'x' })).resolves.toEqual(expect.objectContaining({ status: 'unknown' }));
+    await client.close();
   });
-  const client = await projectionClient(h, 'source', { paint: async () => {} });
-  h.emit({ type: 'state', generation: 'a', state: 'connecting' });
-  h.emit({ type: 'frame', generation: 'a', frame });
-  await flush();
-  expect(sent).toEqual(['ack 1']);
-  // The person clicks the picture they see while its ACK is still on the way: held, not refused.
-  const click = client.input({ kind: 'pointer', action: 'down', button: 'left', x: 0.5, y: 0.5 });
-  await flush();
-  expect(sent).toEqual(['ack 1']);
-  replies.get('ack 1')!();
-  await flush();
-  expect(sent).toEqual(['ack 1', 'input 1']);
-  // The next picture arrives; its ACK waits until the input on picture 1 landed there.
-  h.emit({ type: 'frame', generation: 'a', frame: { ...frame, sequence: 2 } });
-  await flush();
-  expect(sent).toEqual(['ack 1', 'input 1']);
-  replies.get('input 1')!();
-  await flush();
-  expect(sent).toEqual(['ack 1', 'input 1', 'ack 2']);
-  expect(await click).toEqual({ status: 'applied' });
-  replies.get('ack 2')!();
-  await client.close();
-});
 
-it('input still waiting for its picture\'s ACK is not overtaken by the next picture\'s ACK', async () => {
-  const h = host();
-  const sent: string[] = [];
-  const replies = new Map<string, () => void>();
-  vi.mocked(h.projection.send).mockImplementation(({ packet }) => {
-    const label = packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.frame}`;
-    sent.push(label);
-    return new Promise<void>(resolve => replies.set(label, resolve));
-  });
-  const client = await projectionClient(h, 'source', { paint: async () => {} });
-  h.emit({ type: 'state', generation: 'a', state: 'connecting' });
-  h.emit({ type: 'frame', generation: 'a', frame });
-  await flush();
-  const typed = client.input({ kind: 'text', text: '中文', source: 'ime' });
-  // A watched source sends picture 2 as soon as picture 1 is acknowledged; it can be painted before that ACK's reply.
-  h.emit({ type: 'frame', generation: 'a', frame: { ...frame, sequence: 2 } });
-  await flush();
-  expect(sent).toEqual(['ack 1']);
-  replies.get('ack 1')!();
-  await flush();
-  expect(sent).toEqual(['ack 1', 'input 1']);
-  replies.get('input 1')!();
-  await flush();
-  expect(sent).toEqual(['ack 1', 'input 1', 'ack 2']);
-  expect(await typed).toEqual({ status: 'applied' });
-  replies.get('ack 2')!();
-  await client.close();
 });
 
 it('reports only the painted generation and lets a new picture pass a stalled old ACK', async () => {

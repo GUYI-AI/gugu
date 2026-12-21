@@ -87,6 +87,30 @@ describe('a task page watched from another computer', () => {
     expect(page.stopScreen).toHaveBeenCalled();
   });
 
+  it('hands each input to Chrome before the one before it is answered, in order, on an older picture too', async () => {
+    const { page, paint } = fakePage();
+    // A busy page: Chrome answers none of them yet.
+    page.input.mockImplementation(() => new Promise(() => {}));
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-busy', async () => page, packet => packets.push(packet));
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    paint();
+    await tick();
+    await viewer.receive({ type: 'ack', generation, frame: 2 });
+    // Typed while picture 1 was shown; picture 2 is shown by the time they arrive.
+    for (let sequence = 1; sequence <= 100; sequence++) {
+      // Closing the viewer at the end ends the ones Chrome never answered.
+      viewer.receive({ type: 'input', generation, frame: 1, sequence, input: { kind: 'text', text: String(sequence) } }).catch(() => {});
+    }
+    await tick();
+    expect(page.input.mock.calls.map(call => ((call as unknown[])[1] as { text: string }).text))
+      .toEqual(Array.from({ length: 100 }, (_, index) => String(index + 1)));
+    viewer.close();
+  });
+
   it('the toolbar there sees where the page is as it changes, and drives it', async () => {
     const { page, changed } = fakePage();
     const states: unknown[] = [];

@@ -1,5 +1,4 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
-import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections } from '../app-pages/projection-resources';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
@@ -81,7 +80,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   let offFeedback = () => {};
   const start = () => {
     starting = page.startScreen(frame => {
-      if (frame.data.length * 3 / 4 > PROJECTION_FRAME_BYTES || stopped) return;
+      if (stopped) return;
       const number = ++sequence;
       const target = frame.feedback?.target;
       handle.publish({ sequence: number, width: frame.width, height: frame.height, mime: 'image/jpeg', data: frame.data,
@@ -94,10 +93,12 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
     void starting.catch(() => { void handle.close(); });
   };
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
+    // Each command is on Chrome's pipe when input() returns; Chrome applies them in that order.
+    ordered: true,
     async input(input, { frame, viewer }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
-      for (const command of sessionAppPageInput(input, frame, own)) await page.input(command.method, command.params);
+      await Promise.all(sessionAppPageInput(input, frame, own).map(command => page.input(command.method, command.params)));
     },
     async disconnect(viewer) {
       const own = held.get(viewer);

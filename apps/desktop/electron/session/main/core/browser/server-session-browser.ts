@@ -896,6 +896,15 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     removeEntryAtIndex: () => false,
   };
 
+  /** Goes to `url`, showing its address and loading state before Chrome reports them. Settles when Chrome answers. */
+  startLoading(url: string): Promise<unknown> {
+    if (!this.watchSession || this.destroyed) return Promise.reject(new Error('The task browser page closed'));
+    this.url = url;
+    this.loading = true;
+    this.changed();
+    return this.connection.send('Page.navigate', { url }, this.watchSession);
+  }
+
   isLoading() { return this.loading; }
   isLoadingMainFrame() { return this.loading; }
   isDestroyed() { return this.destroyed; }
@@ -1260,7 +1269,11 @@ export function createServerSessionBrowser(options: {
       if (desktop?.preparePage && !sessionId.startsWith('profile-data:')) {
         await desktop.preparePage(sessionId, target, signal!);
         signal?.throwIfAborted();
-        if (!popup && address !== 'about:blank') await target.hostCommand('Page.navigate', { url: address }, signal);
+        // Chrome answers Page.navigate once the server starts its response; the tab is watched (and pictured) from now on,
+        // as a browser shows a new tab while its first page loads. A refused address shows Chrome's error page.
+        if (!popup && address !== 'about:blank') {
+          void target.startLoading(address).catch((error: unknown) => { if (!target.isDestroyed()) options.log.warn('Could not open the address in the new tab', { error: String(error) }); });
+        }
       }
     } catch (error) {
       if (owned) await closeOwnedTarget(owned);
