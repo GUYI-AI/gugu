@@ -1,7 +1,6 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
 
 /** Local preview feed and shared input semantics. Remote video uses the media track, never this bitmap feed. */
-export const PROJECTION_FRAME_BYTES = 512 * 1024;
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
 export const PROJECTION_NOT_SENT = 'Input was not sent. Refresh the view and try again.';
 export const PROJECTION_UNCONFIRMED = 'Input may have been applied. Check the target before trying again.';
@@ -73,12 +72,10 @@ export function projectionFrame(raw: unknown): ProjectionFrame {
   const value = record(raw);
   const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
   if (typeof value.data !== 'string' || typeof value.mime !== 'string') throw new Error('Invalid projection frame');
-  const paddedBytes = value.data.length / 4 * 3;
-  const bytes = paddedBytes - (value.data.endsWith('==') ? 2 : value.data.endsWith('=') ? 1 : 0);
   if (!positive(value.sequence) || !positive(value.width) || !positive(value.height)
     || value.width > 8192 || value.height > 8192 || value.width * value.height > 16_777_216
     || !['image/png', 'image/jpeg', 'image/webp'].includes(value.mime)
-    || !value.data.length || value.data.length % 4 !== 0 || bytes > PROJECTION_FRAME_BYTES
+    || !value.data.length || value.data.length % 4 !== 0
     || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.data)) throw new Error('Invalid projection frame');
   // Snapshot the scalar fields: a producer retaining its object cannot change an admitted frame.
   return { sequence: value.sequence, width: value.width, height: value.height, mime: value.mime as ProjectionFrame['mime'], data: value.data,

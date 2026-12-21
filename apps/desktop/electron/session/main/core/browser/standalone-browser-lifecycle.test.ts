@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { setImmediate as turn } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
-import { PROJECTION_FRAME_BYTES, type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import { createServerSessionBrowser, PageTarget, PipeConnection } from './server-session-browser';
 import { wireStandalonePageDialogs } from './standalone-page-dialogs';
 import { wireStandalonePageFeatures, type FeatureHost } from './standalone-page-features';
@@ -134,23 +134,15 @@ describe('Standalone page projection over the real pipe adapter', () => {
     }
   });
 
-  it('takes a picture too large to show again at a lower quality, and shows that one; the next page starts at the best again', async () => {
+  it('shows a picture of any size Chrome paints, at the quality it was asked for', async () => {
     const f = await projected();
     try {
       await turn();
-      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70]);
-      f.paint('A'.repeat(4 * (Math.ceil(PROJECTION_FRAME_BYTES / 3) + 1)));
-      await turn(); await turn();
-      expect(f.frames).toHaveLength(0);
-      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70, 50]);
-      f.paint('c21hbGw=');
+      const large = 'A'.repeat(4 * 400 * 1024);
+      f.paint(large);
       await turn();
-      expect(f.frames.map(packet => packet.frame.data)).toEqual(['c21hbGw=']);
-      f.chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
-        frame: { id: 'main', loaderId: 'second', url: 'https://fixture.test/next' },
-      } });
-      await turn(); await turn();
-      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70, 50, 70]);
+      expect(f.frames.map(packet => packet.frame.data)).toEqual([large]);
+      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70]);
     } finally {
       f.chrome.exit();
       await f.viewer.close();

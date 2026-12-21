@@ -1,5 +1,4 @@
 import { browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageScreenFrame } from './server-session-browser';
 
 export type CaptureDocument = { id: string; controller: AbortController };
@@ -23,12 +22,6 @@ export type ScreencastFrame = {
  * most), a larger one is scaled down to fit (measured on Chrome 155).
  */
 const SCREENCAST_MAX_SIDE = 1600;
-/**
- * JPEG quality of the screencast, best first. A frame over PROJECTION_FRAME_BYTES (933 KB on an image search at 2x) cannot
- * be shown, so the screencast starts again one step lower and Chrome paints the page at once, as other screencast viewers
- * keep frames small by quality rather than dropping them.
- */
-const SCREENCAST_QUALITIES = [70, 50, 30];
 
 /**
  * @@@page-frames - The page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the next
@@ -47,22 +40,18 @@ export class SessionAppPageCapture {
   private receive: ((frame: ScreencastFrame) => void) | undefined;
   private stopping: Promise<unknown> = Promise.resolve();
   private offFeedback = () => {};
-  /** Index into SCREENCAST_QUALITIES; lowered by a frame of `qualityDocument` that was too large. Each new document starts at the best. */
-  private quality = 0;
-  private qualityDocument: CaptureDocument | undefined;
 
   constructor(private readonly send: CaptureCommand, private readonly currentDocument: () => CaptureDocument,
     private readonly feedback: BrowserPageFeedback,
     private readonly available: () => boolean, private readonly failed: (error: unknown) => void) {}
 
   async start(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
-    this.end();
+    this.stop();
     const generation = this.generation;
     const live = () => generation === this.generation && this.available();
     await this.stopping;
     if (!live()) return;
     const document = this.currentDocument();
-    if (document !== this.qualityDocument) { this.quality = 0; this.qualityDocument = document; }
     let before = this.feedback.snapshot();
     let restarting = false;
     this.offFeedback = this.feedback.subscribe(() => {
@@ -75,12 +64,6 @@ export class SessionAppPageCapture {
       if (!live()) return;
       const width = Math.round(frame.metadata.deviceWidth), height = Math.round(frame.metadata.deviceHeight);
       if (!(width > 0 && height > 0)) return;
-      if (frame.data.length * 3 / 4 > PROJECTION_FRAME_BYTES) {
-        if (this.quality === SCREENCAST_QUALITIES.length - 1) { this.failed(new Error(`A ${width}x${height} frame is over ${PROJECTION_FRAME_BYTES} bytes at the lowest quality`)); return; }
-        this.quality++;
-        void this.start(publish);
-        return;
-      }
       const after = this.feedback.snapshot();
       const feedback = browserFrameFeedback(before, after, width, height);
       before = after;
@@ -88,7 +71,7 @@ export class SessionAppPageCapture {
       publish({ data: frame.data, width, height, ...(feedback ? { feedback } : {}) });
     };
     try {
-      await this.send('Page.startScreencast', { format: 'jpeg', quality: SCREENCAST_QUALITIES[this.quality], maxWidth: SCREENCAST_MAX_SIDE,
+      await this.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: SCREENCAST_MAX_SIDE,
         maxHeight: SCREENCAST_MAX_SIDE, everyNthFrame: 1 }, document);
     } catch (error) {
       if (!live()) return;
@@ -102,13 +85,7 @@ export class SessionAppPageCapture {
   /** A `Page.screencastFrame` from the page's session. */
   frame(frame: ScreencastFrame): void { this.receive?.(frame); }
 
-  /** Nobody watches: the next watcher starts at the best quality again. */
   stop(): void {
-    this.quality = 0;
-    this.end();
-  }
-
-  private end(): void {
     this.generation++;
     this.offFeedback();
     this.offFeedback = () => {};
