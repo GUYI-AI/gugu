@@ -738,3 +738,31 @@ it('a short New agent page keeps the hint and never draws half the pigeon', asyn
   await page.viewport(390, 844)
   await expect.element(page.elementLocator(ink)).toBeVisible()
 })
+
+// shuxue 12-21 (work msg:1e825f19): with the expressions open, the keyboard key changed the top of the page. The tray
+// takes the keyboard's place, so both leave the hero the same room, and the hero they show is the same, and fits.
+it('the expressions tray and the keyboard in its place leave the New agent page the same hero', async () => {
+  const surface = await mount('light', false, true, 390, 680)
+  const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
+  const room = hero.parentElement!
+  const seen = () => ({
+    pigeon: getComputedStyle(hero.querySelector('[data-illustration="new-task"]')!).display !== 'none',
+    starters: getComputedStyle(hero.querySelector('[data-slot="composer-empty-starters"]')!).display !== 'none',
+    fits: room.scrollHeight <= room.clientHeight,
+  })
+  const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.getByTestId('chat-composer-expressions').click()
+  await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
+  await Promise.all(panel()!.getAnimations().map(animation => animation.finished))
+  const tray = panel()!.getBoundingClientRect().height
+  const roomWithTray = room.clientHeight
+  const withTray = seen()
+  await page.getByTestId('chat-composer-expressions').click()
+  await until('the tray gave its place back', () => !panel())
+  // The keyboard rising in the tray's place: the phone shell shrinks by its height.
+  await page.viewport(390, 680 - tray)
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(Math.abs(room.clientHeight - roomWithTray), 'the keyboard leaves the hero the room the tray did').toBeLessThanOrEqual(1)
+  expect(seen()).toEqual({ ...withTray, fits: true })
+  expect(withTray.fits, 'the hero under the tray is not cut off').toBe(true)
+})
