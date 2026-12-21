@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -760,4 +760,54 @@ describe('the window following its sign-in', () => {
 it('makes an account\'s directory before its process starts', async () => {
   await processes.ensure(A, mint)
   expect(made[0]).toEqual([A, false])
+})
+
+// An account first started by a build that sealed its key with the system keychain (account-keys/<id>.enc, handed to
+// the process) keeps that key: carried once into the process's own key file, so the sign-in it encrypted still opens.
+describe('the key an earlier build sealed', () => {
+  const unseal = (sealed: Buffer) => Buffer.from(sealed.toString().replace(/^sealed:/, ''), 'base64').toString()
+  async function carry() {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: unseal }, dialog: {} }))
+    return (await import('../../../../apps/desktop/electron/account-process/account-process-host')).carrySealedKey
+  }
+  const key = Buffer.alloc(32, 7)
+  const keyFile = () => path.join(dir(A), 'task-host-secret.key')
+  const sealedFile = () => path.join(deps.userData, 'account-keys', `${A}.enc`)
+  const sealedSignIn = () => path.join(deps.userData, 'page-sign-ins', `${A}.enc`)
+  beforeEach(() => {
+    mkdirSync(dir(A), { recursive: true })
+    mkdirSync(path.dirname(sealedFile()), { recursive: true })
+    mkdirSync(path.dirname(sealedSignIn()), { recursive: true })
+    writeFileSync(sealedFile(), `sealed:${Buffer.from(key.toString('base64')).toString('base64')}`)
+    writeFileSync(sealedSignIn(), 'sealed:old')
+  })
+  afterEach(() => { vi.doUnmock('electron'); vi.resetModules() })
+
+  it('becomes the process\'s own key file, and the sealed copies go', async () => {
+    const carrySealedKey = await carry()
+    carrySealedKey(deps.userData, A)
+    expect(readFileSync(keyFile())).toEqual(key)
+    expect(statSync(keyFile()).mode & 0o777).toBe(0o600)
+    expect(existsSync(sealedFile())).toBe(false)
+    expect(existsSync(sealedSignIn())).toBe(false)
+    carrySealedKey(deps.userData, A)
+    expect(readFileSync(keyFile())).toEqual(key)
+  })
+
+  it('cut short after the key was written, runs again to the same end', async () => {
+    const carrySealedKey = await carry()
+    writeFileSync(keyFile(), key, { mode: 0o600 })
+    carrySealedKey(deps.userData, A)
+    expect(readFileSync(keyFile())).toEqual(key)
+    expect(existsSync(sealedFile())).toBe(false)
+    expect(existsSync(sealedSignIn())).toBe(false)
+  })
+
+  it('fails the start while the sealed key does not open, and leaves it for the next', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: { decryptString: () => { throw new Error('the keychain was reset') } }, dialog: {} }))
+    const { carrySealedKey } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    expect(() => carrySealedKey(deps.userData, A)).toThrow('the keychain was reset')
+    expect(existsSync(keyFile())).toBe(false)
+    expect(existsSync(sealedFile())).toBe(true)
+  })
 })

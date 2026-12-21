@@ -17,7 +17,8 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  *
  * What is whose (design §15): the window owns `userData/account-sign-outs/<id>` (the account was signed out: its sign-in
  * is still to be removed), and hands the account process `userData/accounts/<id>` as its directory; it reads and writes
- * nothing in there. The process keeps its own key there, as a server's account does (electron-shim.ts @@@host-secret-key).
+ * nothing in there but the one carry of a key an earlier build sealed (account-process-host.ts @@@sealed-key-carry). The
+ * process keeps its own key there, as a server's account does (electron-shim.ts @@@host-secret-key).
  *
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory }`,
  * then `{ op: 'grant', grant }` when the process asks for one; its end stops the process. A sign-out is a process of its

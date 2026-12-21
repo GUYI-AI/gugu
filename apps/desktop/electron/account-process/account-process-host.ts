@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { app, dialog, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
@@ -177,12 +177,17 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
 // @@@sealed-key-carry - Earlier builds kept each account's key sealed by the system keychain in `account-keys/<id>.enc`
 // and handed it to the process; the process now keeps its own key file beside its credentials (electron-shim.ts
 // @@@host-secret-key). An account started by such a build has its key carried there once, so its stored sign-in still
-// opens; the sealed copy and the sealed page sign-in (page-sign-ins.ts now keeps a plain one) go.
-function carrySealedKey(userData: string, accountId: string): void {
+// opens; the sealed copy and the sealed page sign-in (page-sign-ins.ts now keeps a plain one) go. The key file is whole or
+// absent (renamed into place), so a carry cut short runs again. A sealed key that no longer opens (the keychain was reset)
+// fails this account's start loudly, as it did before: the credentials it encrypted are gone with it.
+export function carrySealedKey(userData: string, accountId: string): void {
   const sealed = path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
   if (!existsSync(sealed)) return
   const keyFile = path.join(accountDirectory(userData, accountId), 'task-host-secret.key')
-  if (!existsSync(keyFile)) writeFileSync(keyFile, Buffer.from(safeStorage.decryptString(readFileSync(sealed)), 'base64'), { mode: 0o600 })
+  if (!existsSync(keyFile)) {
+    writeFileSync(`${keyFile}.next`, Buffer.from(safeStorage.decryptString(readFileSync(sealed)), 'base64'), { mode: 0o600 })
+    renameSync(`${keyFile}.next`, keyFile)
+  }
   rmSync(path.join(userData, 'page-sign-ins', `${accountId}.enc`), { force: true })
   rmSync(sealed)
 }
