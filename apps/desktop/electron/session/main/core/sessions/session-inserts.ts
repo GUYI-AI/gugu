@@ -23,11 +23,18 @@ const unshown = new Set<string>();
 function hold(sessionId: string, published?: LifeView): InsertPlaces | null {
   // A terminal session runs no timeline that draws them: held, they would stay for good (no ACP turn ever ends there).
   if (sessionRuntime(sessionId) !== 'acp') return places.get(sessionId) ?? null;
+  const view = published ?? sessionLife().read(sessionId);
+  // A session whose runtime is gone runs no turn: the one it ran ended with it, though no runtime says so (the host
+  // commits its copy when the worker restarts, `commitLeftRunningTurns`). Still running here, it would take the next
+  // message into a turn that is over, and that message would be left out of the turn that does take it.
+  const ended = view.kind === 'dormant' || view.kind === 'failed' || view.kind === 'archived' ? running.get(sessionId) : undefined;
+  if (ended) running.delete(sessionId);
   let one = places.get(sessionId);
   if (!one) places.set(sessionId, one = new InsertPlaces());
-  const view = published ?? sessionLife().read(sessionId);
   const waiting = view.pending.items.filter(row => waitingMessage(row, view.hold)).map(row => row.messageId);
   if (one.hold(lifeInserts(view), running.get(sessionId) ?? null, waiting)) for (const listener of listeners) listener(sessionId);
+  // Ended after the view is held: what the turn took is let go of by it (`InsertPlaces.ended`) once the host has.
+  if (ended) turnEnded(sessionId, ended);
   return one;
 }
 
