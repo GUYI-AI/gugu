@@ -208,32 +208,34 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       stopWindow(); window.invalidate(); listeners.delete(listener)
       if (listeners.size === 0) {
         this.listeners.delete(chatId)
-        if (entry.stopReading && entry.view.openSettled && !viewport.passive && this.keepCurrent(chatId)) {
-          this.releasePrevious()
-          this.previous = chatId
-        } else this.close(chatId)
+        this.close(chatId, !viewport.passive && entry.view.openSettled)
       }
     }
   }
 
-  // @@@previous-line - keep just the last listed room's already joined line. No viewport, read position or
-  // extra join. Its numbered events still update the same store the next viewport paints from on its first frame.
-  private previous: string | null = null
+  // @@@previous-line - only the previous room's existing channel survives. Its viewport, read positions
+  // and roster seed follow the ordinary close path even while events keep the message store current.
+  private previous: { id: string; stop: () => void } | null = null
   releaseIfUnlisted(): void {
-    if (this.previous && !this.keepCurrent(this.previous)) this.releasePrevious()
+    if (this.previous && !this.keepCurrent(this.previous.id)) this.releasePrevious()
   }
-  releasePrevious(chatId = this.previous): void {
-    if (!chatId || chatId !== this.previous) return
+  releasePrevious(chatId = this.previous?.id): void {
+    if (!this.previous || chatId !== this.previous.id) return
+    const { stop } = this.previous
     this.previous = null
-    this.close(chatId)
+    stop()
   }
 
-  private close(chatId: string): void {
+  private close(chatId: string, settled: boolean): void {
     const history = this.histories.get(chatId)
     // The seed keeps the version its reads are as of, to move with the room's roster events while closed: its line's if
     // this opening's line wrote it, otherwise the one it was kept with (@@@seed-seat: a version moves only with the seats).
     const roster = (history?.written ? this.rosterOf(chatId) : this.seedRosters.get(chatId)) ?? null
-    history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
+    if (settled && history?.stopReading && this.keepCurrent(chatId)) {
+      this.releasePrevious()
+      this.previous = { id: chatId, stop: history.stopReading }
+    } else history?.stopReading?.()
+    history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
     const rows = this.get(chatId)
     if (!rows?.length || !this.isGroup(chatId)) this.forgetSeed(chatId)
     else if (roster !== null) this.seedRosters.set(chatId, roster)

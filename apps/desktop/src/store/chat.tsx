@@ -113,10 +113,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [cache])
   const memberReadPorts = useCallback((chatId: string) => ({
     setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, joins?: (prev: Record<string, number>) => Record<string, number>) => {
+      // An off-screen channel keeps only messages current. The roster seed follows the account's seat events.
+      if (!cache.isObserved(chatId)) return
       const view = cache.view(chatId)
       cache.patchView(chatId, { memberReadSeqs: update(view.memberReadSeqs), ...(joins ? { memberJoinSeqs: joins(view.memberJoinSeqs) } : {}) })
     },
-    readMemberReadSeqs: () => cache.view(chatId).memberReadSeqs,
+    readMemberReadSeqs: () => cache.isObserved(chatId) ? cache.view(chatId).memberReadSeqs : {},
   }), [cache])
   const getImRepository = useCallback(async (): Promise<AccountImRepository> => {
     if (!userId) throw new Error('Cannot open IM repository without an account')
@@ -333,7 +335,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     }
     const stop = attachChatLine({
       userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), ...memberReadPorts(chatId),
-      open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
+      open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled && cache.isObserved(chatId),
         painted: () => cache.patchView(chatId, { loading: false }), ready: () => {
           if (stored && !cancelled && generation) void openingCalls.refresh(chatId, undefined, generation)
           stored = false
