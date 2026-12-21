@@ -1016,6 +1016,7 @@ export default {
   "quoteLine": {
     "sender": "<name>{{name}}</name>: ",
     "gone": "Message no longer available",
+    "unloaded": "Original message",
     "image": "[Image]",
     "file": "[File] {{name}}",
     "voice": "[Voice message]"
