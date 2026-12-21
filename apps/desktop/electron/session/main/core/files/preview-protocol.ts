@@ -93,9 +93,12 @@ export type PreviewFailureCopy = { unavailable: string; outside: string; offline
 type ReadBesideDocument = (path: string, folders: PreviewFolders) => Promise<BesideDocument | null>;
 export type ChatPreviewFiles = Pick<ReturnType<typeof createAppFiles>, 'documentPlace' | 'besideDocument'>;
 
-/** 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。 */
+/**
+ * 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。`page`: an html-render page, sent as it is (it
+ * carries its own policy and bootstrap, htmlRenderDocument), at an address of its own so it can script its own frames.
+ */
 type DocumentPreviewRegistration = {
-  source: { kind: 'document' };
+  source: { kind: 'document' | 'page' };
   surface: 'pane';
   documentHtml: string;
   failureCopy?: never;
@@ -171,9 +174,9 @@ function serveBytes(registration: BytesPreviewRegistration, pathname: string, ra
   });
 }
 
-export function createDocumentPreview(documentHtml: string): { url: string; previewId: string } {
+export function createDocumentPreview(documentHtml: string, kind: 'document' | 'page' = 'document'): { url: string; previewId: string } {
   const previewId = newPreviewId();
-  registry.set(previewId, { source: { kind: 'document' }, surface: 'pane', documentHtml });
+  registry.set(previewId, { source: { kind }, surface: 'pane', documentHtml });
   return { url: `${PREVIEW_SCHEME}://${previewId}/index.html`, previewId };
 }
 
@@ -721,7 +724,7 @@ function readRemoteChunk(
  * 只剩一件事:把「要离开这个预览」的点击交还给宿主(外链开浏览器面板、本机文件开新 tab)。
  */
 function htmlResponse(html: string, registration: PreviewRegistration | DocumentPreviewRegistration): Response {
-  return new Response(previewDocumentHtml(html, registration.source.kind === 'document'), {
+  return new Response(registration.source.kind === 'page' ? html : previewDocumentHtml(html, registration.source.kind === 'document'), {
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
