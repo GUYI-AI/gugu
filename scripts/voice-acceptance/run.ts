@@ -46,6 +46,8 @@ const converter = async (choice: string, locale: string): Promise<(text: string)
 // went up on each socket (the client keeps silence back, so a silent clip may send none).
 const sent: Record<string, unknown>[] = []
 const appended = new WeakMap<object, number>()
+/** Sockets the client closed itself; any other close is the service's (or the network's). */
+const closedByClient = new WeakSet<object>()
 const NativeSocket = globalThis.WebSocket
 globalThis.WebSocket = class extends NativeSocket {
   override send(data: Parameters<WebSocket['send']>[0]) {
@@ -53,6 +55,10 @@ globalThis.WebSocket = class extends NativeSocket {
     if (message.type === 'session.update' && message.session) sent.push(message.session.audio.input.transcription)
     if (message.type === 'input_audio_buffer.append') appended.set(this, (appended.get(this) ?? 0) + 1)
     super.send(data)
+  }
+  override close(...args: Parameters<WebSocket['close']>) {
+    closedByClient.add(this)
+    super.close(...args)
   }
 } as typeof WebSocket
 
@@ -91,7 +97,7 @@ async function transcribe(item: Case) {
   let readyOn = 0
   // The connection a case passes on is the one it was ready on: lost while the clip was fed or finished (closed, or the
   // client on another), the clip did not all reach one connection. The script does not feed it again on the next one.
-  let finishing = false, dropped = false
+  let finishing = false, finished = false, dropped = false
   const reconnected = () => readyOn > 0 && (dropped || sockets.length !== readyOn)
   let ready: (on: number) => void = () => {}
   const readied = new Promise<number>(resolve => { ready = resolve })
@@ -106,7 +112,13 @@ async function transcribe(item: Case) {
         // The client types it as its VoiceSocket; here it is the WebSocket above (voice-access makes it with `new WebSocket`).
         const socket = opened.socket as unknown as WebSocket
         const on = sockets.push(socket)
-        socket.addEventListener('close', () => { if (on === readyOn && !finishing) dropped = true })
+        socket.addEventListener('close', () => {
+          if (on !== readyOn) return
+          if (!finishing) dropped = true
+          // Closed by the service before the client had its last words: the client may still settle from the files,
+          // without saying the connection was lost (gugu-dev#2943 follow-up).
+          else if (!finished && !closedByClient.has(socket)) failures.push(`connect:closed during finish (connection ${readyOn})`)
+        })
         socket.addEventListener('message', event => {
           if (on !== sockets.length || typeof event.data !== 'string') return
           if ((JSON.parse(event.data) as { type?: string }).type === 'session.updated') { readyOn ||= on; ready(on) }
@@ -151,6 +163,7 @@ async function transcribe(item: Case) {
     if (reconnected()) failures.push(`connect:reconnected after ready (ready on connection ${readyOn}, ${dropped ? 'it closed' : `connection ${sockets.length} opened`})`)
     finishing = true
     await client.finish()
+    finished = true
     if (reconnected() && !failures.some(failure => failure.startsWith('connect:reconnected after ready'))) {
       failures.push(`connect:reconnected after ready (ready on connection ${readyOn}, connection ${sockets.length} opened while finishing)`)
     }
