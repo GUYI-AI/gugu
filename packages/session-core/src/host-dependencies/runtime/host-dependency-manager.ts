@@ -1,6 +1,7 @@
 import semver from 'semver';
 import { Emitter, err, ok, type Result } from '@gugu/session-shared';
 import type { IExecutionContext } from '../../exec/execution-context';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import { consoleLogger, type Logger } from '../../lib/logger';
 import type { InstallMethod, InstallOption, InstallTarget, Platform } from '../capability';
 import { resolveInstallOptions, pickInstallOption, toPlatform } from './install-options';
@@ -1534,11 +1535,24 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     // Discovery and version probes share the host's current environment. A worker's
     // inherited PATH predates installations completed after it was started (#465).
     const probeEnv = await this.resolveProbeEnv(descriptor);
+    // A PATH lookup that could not finish (a share on PATH did not answer) is "unknown" for that name only: the other
+    // names and the vendor's known paths are still tried, and it is reported only when nothing was found anywhere.
+    let unfinished: PathLookupIncompleteError | undefined;
     for (const command of descriptor.commands) {
-      const hits = await this.programPaths(descriptor, await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv), probeEnv);
+      let paths: string[];
+      try {
+        paths = await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv);
+      } catch (error) {
+        if (!(error instanceof PathLookupIncompleteError)) throw error;
+        unfinished ??= error;
+        continue;
+      }
+      const hits = await this.programPaths(descriptor, paths, probeEnv);
       if (hits.length > 0) return hits;
     }
-    return this.programPaths(descriptor, await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv), probeEnv);
+    const known = await this.programPaths(descriptor, await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv), probeEnv);
+    if (known.length === 0 && unfinished) throw unfinished;
+    return known;
   }
 
   private async programPaths(descriptor: DependencyDescriptor, paths: string[], env?: Record<string, string>): Promise<string[]> {
