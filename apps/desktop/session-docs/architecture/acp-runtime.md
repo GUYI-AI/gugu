@@ -73,11 +73,6 @@ The runtime returns the session id from `startSession` and `resumeSession`; desk
 persists that returned value at the client boundary instead of using a child-to-host
 callback.
 
-`editCurrentPrompt` and `exportACPTranscript` are intentionally contract-only
-placeholders for now. Workspace-server stubs should keep typechecking against
-the contract, but core does not serve implementations until those workflows are
-designed.
-
 ## Process Hosting
 
 [The ACP host](../../electron/session/main/core/acp/runtime-process/host.ts)

@@ -20,4 +20,4 @@
 - [Session page Apps architecture](design/session-extensions-architecture.md)
 - [Devices abstraction](design/devices-abstraction-design.md)
 - [Topic controls use backend authority](design/topic-management-authority.md)
-- [Agent reply cadence](design/agent-reply-cadence.md) · [Agent runtime read cursor](design/agent-runtime-read-cursor.md)
+- [Agent runtime read cursor](design/agent-runtime-read-cursor.md)
