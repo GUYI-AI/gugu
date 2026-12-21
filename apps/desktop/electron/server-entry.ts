@@ -299,13 +299,12 @@ async function runDesktopAccount(): Promise<void> {
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
-  if (input.key === null) {
+  if (input.signOut) {
     const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
-    signOutAlone(input.directory, input.generation, new AccountInstanceLock())
+    signOutAlone(input.directory, input.signOut.generation, new AccountInstanceLock())
     return process.exit(0)
   }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
-  serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   // The window made the account's directory before it started this process (session-data-dir.ts makeAccountDirectory).
   requirePrivateDir(input.directory)
   // Held from before a grant is written here to the process's end (the server's start finds it held).
