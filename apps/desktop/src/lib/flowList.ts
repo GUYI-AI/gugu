@@ -152,7 +152,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     const fill = afterPaint(() => {
       firstFrame.current = false
       const scroller = scrollerRef.current
-      if (scroller) startTransition(() => grow(scroller))
+      if (scroller) startTransition(() => { grow(scroller) })
     })
     fill.schedule()
     return () => { fill.cancel(); firstFrame.current = true }
