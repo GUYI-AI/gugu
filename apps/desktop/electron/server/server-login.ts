@@ -229,13 +229,13 @@ export async function runServerLogin(out: Out = defaultOut, args: readonly strin
   const start = started.data as unknown as StartResponse
   const link = `${functionsUrl('')}?code=${encodeURIComponent(start.user_code)}`
   out('')
-  out('打开链接,登录你的咕咕账号:')
+  out('请在已登录的咕咕桌面端或手机端里点开以下链接。不要转给他人。')
   out('')
   out(`  ${link}`)
   out('')
   out(`短码:${start.user_code}(${Math.round(start.expires_in / 60)} 分钟内有效)`)
   out('')
-  out(`核对页面上的机器名是 ${os.hostname()},再点「允许」。`)
+  out(`核对机器名是 ${os.hostname()} 且短码一致，再点「允许」。`)
   out('不是你自己发起的,别点允许。')
   out('')
   out('等待确认…')

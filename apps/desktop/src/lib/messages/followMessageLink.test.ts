@@ -50,3 +50,12 @@ it('leaves file: to a page preview\'s own opener: only a message link is this co
   expect(followLink('file:///tmp/a.html')).toBe(false)
   expect(openIn).not.toHaveBeenCalled()
 })
+
+it('opens a login request for the configured backend in the desktop approval sheet only', async () => {
+  extensionsOpenLink.mockResolvedValue({ kind: 'opened' })
+  expect(followMessageLink('https://other.invalid/functions/v1/server-login?code=ABCDEF')).toBe(false)
+  expect(followMessageLink('http://supabase.test.local/functions/v1/server-login/other?code=ABCDEF')).toBe(false)
+  expect(followMessageLink('http://supabase.test.local/functions/v1/server-login?code=ABCDEF')).toBe(true)
+  await vi.waitFor(() => expect(extensionsOpenLink).toHaveBeenCalledTimes(1))
+  expect(extensionsOpenLink).toHaveBeenCalledWith({ target: { kind: 'server-login', code: 'ABCDEF' } })
+})
