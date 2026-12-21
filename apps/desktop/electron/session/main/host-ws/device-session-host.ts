@@ -21,7 +21,7 @@ import {
   type SessionHostFrameBatch,
   type SessionHostPiece,
 } from '@shared/lib/ipc/session-host-device-frames';
-import type { DeviceRpcAskerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
+import type { DeviceRpcAskerContext, DeviceRpcHandlerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { MACHINE_SHELL_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
@@ -54,6 +54,15 @@ const REMOTE_DENIED_NAMESPACES = new Set(['viewState']);
 
 const remoteInvokePolicy: FrameInvokePolicy = (channel) =>
   !REMOTE_DENIED_NAMESPACES.has(channel.split('.', 1)[0] ?? '') && !REMOTE_DENIED_CHANNELS.has(channel);
+
+/**
+ * Who asks decides what is refused: another computer gets `remoteInvokePolicy`; the window of this computer, over its own
+ * account process's local link (`ctx.window`), is the screen showing the page and asks what the page sends this
+ * computer's session host (account-process-routes.ts), as the window's in-process host does with no policy.
+ */
+function askerPolicy(ctx: DeviceRpcHandlerContext): FrameInvokePolicy | undefined {
+  return ctx.window ? undefined : remoteInvokePolicy;
+}
 
 /**
  * What is packed for a reader that asked (`taskhost.open {pack}`): any frame (toPieces packs only the long ones), but a
@@ -106,6 +115,7 @@ function openDeviceWindow(
   frameHost: FrameSessionHost,
   asker: DeviceRpcAskerContext | undefined,
   packed: boolean,
+  policy: FrameInvokePolicy | undefined,
 ): void {
   clients.get(client)?.close('replaced');
   let frameCb: ((frame: string | Uint8Array) => void) | null = null;
@@ -157,7 +167,7 @@ function openDeviceWindow(
   log.warn('[session-host-device] client opened', { client });
   frameHost.attach(socket, {
     remote: `device:${client.slice(0, 8)}`,
-    policy: remoteInvokePolicy,
+    policy,
     outgoing: createRemotePtyPacer({ screenSnapshot: (id) => ptySessionRegistry.screenSnapshot(id) }),
   });
 }
@@ -181,7 +191,7 @@ function forwardDeviceWindowFrames(clients: Map<string, ClientLink>, payload: un
   return { result: { ok: true, now: Date.now() } };
 }
 
-async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown) {
+async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown, policy: FrameInvokePolicy | undefined) {
   const frameHost = host();
   if (!frameHost) return { error: { code: 'unavailable', message: 'session host is not running on this machine' } };
   const body = (payload ?? {}) as { channel?: unknown; args?: unknown };
@@ -189,7 +199,7 @@ async function callDeviceSessionHost(host: () => FrameSessionHost | null, payloa
     return { error: { code: 'invalid_payload', message: 'channel 与 args 是必填的' } };
   }
   try {
-    const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicy)) ?? null;
+    const value = (await frameHost.invokeOnce(body.channel, body.args, policy)) ?? null;
     return { result: { value, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
   } catch (error) {
     const failed = serializeHostWsError(error);
@@ -227,11 +237,11 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       }
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
-      openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK));
+      openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK), askerPolicy(ctx));
       return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),
-    [SESSION_HOST_RPC.call]: (payload) => callDeviceSessionHost(host, payload),
+    [SESSION_HOST_RPC.call]: (payload, ctx) => callDeviceSessionHost(host, payload, askerPolicy(ctx)),
     [SESSION_HOST_RPC.close]: (payload) => {
       const client = readDeviceWindowClient(payload);
       if (client) clients.get(client)?.close();
