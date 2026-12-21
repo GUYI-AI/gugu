@@ -1,5 +1,9 @@
 export const enUSVoiceMessages = {
   'voice.start': 'Start voice input',
+  'voice.consentTitle': 'Start voice input?',
+  'voice.consentBody': 'Your speech is turned into text. Gugu does not keep the recording.',
+  'voice.consentPolicy': 'Privacy Policy',
+  'voice.consentStart': 'Start',
   'voice.call.start': 'Voice call',
   'voice.call.noticeTitle': 'Start a voice call?',
   'voice.call.noticeBody': 'Call audio, your requests and the agent’s replies will be sent to Doubao. Replies may contain file contents.',
@@ -113,6 +117,10 @@ export const enUSVoiceMessages = {
 } as const
 export const zhCNVoiceMessages: Record<keyof typeof enUSVoiceMessages, string> = {
   'voice.start': '开始语音输入',
+  'voice.consentTitle': '开始语音输入？',
+  'voice.consentBody': '说的话会转成文字，咕咕不保存录音。',
+  'voice.consentPolicy': '查看《隐私政策》',
+  'voice.consentStart': '开始',
   'voice.call.start': '语音通话',
   'voice.call.noticeTitle': '开始语音通话？',
   'voice.call.noticeBody': '通话语音、你交代的事和智能体的回复会发给豆包，回复里可能有文件内容。',

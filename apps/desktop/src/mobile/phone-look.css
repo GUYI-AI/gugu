@@ -19,6 +19,8 @@
   --phone-meta: calc(10px * var(--text-scale, 1));
   --phone-meta-line: calc(14px * var(--text-scale, 1));
 }
+/* A phone has no such keys to press, so its buttons and menus show no key hints. */
+:root[data-phone-root] [data-slot='shortcut'] { display: none; }
 [data-phone-shell] {
   --conversation-bubble-mine: var(--ta-bubble-mine);
   --conversation-bubble-mine-fg: var(--fg);
