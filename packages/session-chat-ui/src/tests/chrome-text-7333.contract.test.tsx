@@ -113,6 +113,7 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
       return {
         band: 1,
         actionHeight: Math.round(action.getBoundingClientRect().height),
+        rowGap: px(getComputedStyle(host.querySelector('[data-slot="turn-outcome-lane"]')!).rowGap),
         actionGap: Math.round(action.getBoundingClientRect().top - band.getBoundingClientRect().bottom),
         size: px(style.fontSize),
         leading: Math.round(px(style.lineHeight)),
@@ -130,7 +131,9 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     expect(reading.dom, `measure()=${reading.computed} but the DOM is ${reading.dom}`).toBe(reading.computed)
     // The long preview takes the full width. Its restore action stays below when expanded.
     expect(read.actionHeight).toBe(28)
-    if (lines === 6) expect(read.actionGap).toBe(4)
+    expect(read.rowGap).toBe(4)
+    // Flex distributes the four spare pixels between the two centered rows.
+    if (lines === 6) expect(read.actionGap).toBe(6)
     else expect(read.actionGap).toBeLessThan(0)
     expect(reading.computed).toBe(4 + lines * CODE.leading + 2 * DETAIL_PAD_Y + (lines === 6 ? 4 + 28 : 0))
     expect(read.chars, 'the verbatim detail lost characters').toBe(detail.length)
