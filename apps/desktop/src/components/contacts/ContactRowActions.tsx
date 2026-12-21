@@ -6,6 +6,7 @@ import { MenuTableItems } from '../MenuTableItems'
 import { AliasSheet } from './AliasSheet'
 import { useContactsStore } from '../../store/contactsContext'
 import { useChatStore } from '../../store/chatContext'
+import { markChatUnread } from '@/lib/messages/unreadReminder'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { sessionMenu } from '@renderer/lib/session-menu'
 import { chatsInReadScope, conversationMenu, hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
@@ -58,7 +59,7 @@ export function ContactRowContextMenu({
   if (aliasOpen && person) return <AliasSheet name={person.display_name} alias={person.alias} avatarUrl={person.avatar} seed={person.id} onSave={(alias) => updateContactAlias(person.id, alias)} onClose={onClose} />
   const common: Record<string, () => void> = {
     ...(onStartChat ? { 'open-chat': onStartChat } : {}),
-    ...(chat ? { 'mark-read': () => markRead(chat.id) } : {}),
+    ...(chat ? { 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id) } : {}),
     pin: onPin,
     notifications: onToggleNotif,
   }

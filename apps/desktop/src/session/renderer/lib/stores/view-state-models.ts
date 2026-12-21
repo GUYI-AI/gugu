@@ -31,6 +31,7 @@ const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
   // A row hidden from the list on this device (useLocalConversationHiding): key and activity mark about 130 characters.
   // Over the cap the oldest hide drops and its row is listed again.
   { name: 'hidden row', match: /^view:.*\/hidden$/, maxEntries: 128, maxBytes: 20 * 1024 },
+  { name: 'unread reminder', match: /^view:.*\/unread-reminder$/, maxEntries: 256, maxBytes: 32 * 1024 },
   { name: 'recent tools', match: /^view:.*\/recent-tools$/, maxEntries: 24, maxBytes: 4 * 1024 },
   { name: 'recent searches', match: /^view:.*\/search-recent$/, maxEntries: 32, maxBytes: 4 * 1024 },
   { name: 'recent tasks', match: /^view:[^/]*\/\/recent-tasks$/, maxEntries: 2, maxBytes: 2 * 1024 },
