@@ -6,6 +6,7 @@ import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/diale
 import { readMessageReference, widgetForOriginal, type WidgetOriginMessage } from '../../lib/widgetRegistry'
 import { replica, useReplica, type Replica } from '../../lib/replica'
 import { subscribeMessageGone } from '../../lib/messageGone'
+import { readChatSummaries, subscribeChatNames } from '../../lib/chatSummariesBridge'
 import { subscribeRosterChanges } from '../../lib/rosterChanges'
 
 // A card or widget mounted again (back in a conversation) shows its last read in the first frame while it is read again,
@@ -25,6 +26,36 @@ const widgetOriginal = replica({
   keep: KEEP_MS,
 })
 
+// Topics inherit the source group's membership. A remote departure may drop the list row without
+// delivering a roster change for the topic itself. Compare both sides of the list change.
+type Summaries = ReturnType<typeof readChatSummaries>
+function membershipMoved(chatId: string | undefined, before: Summaries, after: Summaries) {
+  if (!before || !after || before === after) return false
+  const source = chatId && (before.get(chatId)?.sourceChatId || after.get(chatId)?.sourceChatId)
+  if (chatId && before.has(chatId) !== after.has(chatId)) return true
+  if (source) return before.has(source) !== after.has(source)
+  if (chatId && before.has(chatId)) return false
+  // A linked topic need not be in the viewer's own list. Its parent is then unknown.
+  for (const id of before.keys()) if (!after.has(id)) return true
+  return false
+}
+
+export function observeReferenceAccess(chatId: string | undefined, reset: () => void) {
+  let listed = readChatSummaries()
+  const members = subscribeRosterChanges((viewer, changes) => {
+    const room = chatId && listed?.get(chatId)
+    if (!room || changes.some(change => change.chatId === chatId || change.chatId === room.sourceChatId
+      || (room.kind === 'topic' && !room.sourceChatId && change.left && change.memberId === viewer))) reset()
+  })
+  const names = subscribeChatNames(() => {
+    const next = readChatSummaries()
+    const moved = membershipMoved(chatId, listed, next)
+    listed = next
+    if (moved) reset()
+  })
+  return () => { members(); names() }
+}
+
 /**
  * The read for this request: its value, the Error of a read that failed, or undefined while it is not read yet. Read
  * again when its chat's members change (account stream) or a message of its chat is gone (@@@message-gone): its own,
@@ -39,12 +70,10 @@ function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (reque
   const seq = seqOf(value)
   const key = JSON.stringify(request)
   useEffect(() => {
-    const refresh = () => { void model.refresh(JSON.parse(key) as Q) }
-    // Who may read it moved (@@@roster-changes). Not yet known (a widget quote before its first read): any change may be its.
-    const members = subscribeRosterChanges((_viewer, changes) => {
-      if (!chatId || changes.some(change => change.chatId === chatId)) refresh()
-    })
-    const gone = subscribeMessageGone((goneChat, goneSeq) => { if (seq !== null && (!chatId || (goneChat === chatId && (seq === undefined || goneSeq === undefined || goneSeq === seq)))) refresh() })
+    // Revoke the previous paint before asking again, even if that read is slow or fails.
+    const reset = () => { void model.reset(JSON.parse(key) as Q) }
+    const members = observeReferenceAccess(chatId, reset)
+    const gone = subscribeMessageGone((goneChat, goneSeq) => { if (seq !== null && (!chatId || (goneChat === chatId && (seq === undefined || goneSeq === undefined || goneSeq === seq)))) reset() })
     return () => { members(); gone() }
   }, [chatId, seq, model, key])
   return reading.state === 'error' ? reading.error : value

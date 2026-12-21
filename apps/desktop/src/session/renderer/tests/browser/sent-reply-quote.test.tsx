@@ -2,7 +2,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness, message } from '../../../../../../../tests/support/testHarness'
 import { act } from 'react'
 import { SentReplyQuote } from '@/components/chat/SentReplyQuote'
-import { readSentReply } from '@/components/chat/useMessageReference'
+import { announceRosterChanges } from '@/lib/rosterChanges'
+import { publishChatSummaries } from '@/lib/chatSummariesBridge'
+import { observeReferenceAccess, readSentReply } from '@/components/chat/useMessageReference'
 import { readAuthorizedReplyPreviews } from '@/lib/chat'
 import { visibleMessageRows } from '@/lib/messageIngest'
 
@@ -79,4 +81,24 @@ it('draws a late sender from the host directory and remeasures on rename', async
       expect(onLine).toHaveBeenLastCalledWith({ sender: name, text: 'Alpha' })
     }
   } finally { harness.cleanup(); vi.unstubAllGlobals() }
+})
+
+it('invalidates topic quotes on a parent departure even without a topic roster event', () => {
+  const reset = vi.fn()
+  const group = { id: 'group', kind: 'group', first_unread: null, calls: 0 }
+  const topic = { ...group, id: 'topic', kind: 'topic', source_chat_id: 'group' }
+  vi.stubGlobal('__GUGU_CHAT_SUMMARIES__', new Map())
+  publishChatSummaries([group, topic])
+  const stop = observeReferenceAccess('topic', reset)
+  try {
+    publishChatSummaries([{ ...group, name: 'New name' }, topic])
+    announceRosterChanges('viewer', [{ chatId: 'unrelated', memberId: 'viewer', left: true }])
+    expect(reset).not.toHaveBeenCalled()
+    announceRosterChanges('viewer', [{ chatId: 'group', memberId: 'viewer', left: true }])
+    expect(reset).toHaveBeenCalledTimes(1)
+    publishChatSummaries([topic])
+    expect(reset).toHaveBeenCalledTimes(2)
+    publishChatSummaries([])
+    expect(reset).toHaveBeenCalledTimes(3)
+  } finally { stop(); vi.unstubAllGlobals() }
 })
