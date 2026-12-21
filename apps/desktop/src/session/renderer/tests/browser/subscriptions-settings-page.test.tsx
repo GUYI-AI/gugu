@@ -912,7 +912,7 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps each 
   ];
   control.connectionsByProvider.claude = [
     { id: 'layout-claude-a', kind: 'account', name: 'yyh', current: true },
-    { id: 'native', kind: 'native', name: '现有 CLI 配置', current: false },
+    { id: 'native', kind: 'native', name: '现有 CLI 配置', current: false, terminal: true },
   ];
   control.usageByConnection = {
     'layout-codex-a': [{ windowMinutes: 300, usedPercent: 59 }, { windowMinutes: 10_080, usedPercent: 94 }],
@@ -1016,7 +1016,7 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   control.signedOut = expired;
   control.expired = expired;
   control.nativeCredentialKind = 'subscription';
-  control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true }];
+  control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true, terminal: true }];
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
 
   const row = () => host.querySelector(`[data-subscription-model="${provider}:native"]`);
@@ -1103,14 +1103,14 @@ it('refreshes usage for every saved subscription without selecting an account', 
 });
 it.each([
   ['environment'], ['config-file'], [undefined],
-] as const)('keeps the active native connection without a redundant origin label: %s', async (origin) => {
+] as const)('does not infer the Claude sign-in source from the credential origin: %s', async (origin) => {
   await setLocalePreference('zh-CN');
   control.origin = origin;
   root.render(<ModelsFixture />);
   await until('the native configuration is listed', () => !!host.querySelector('[data-subscription-model="claude:native"]'));
   const row = host.querySelector('[data-subscription-model="claude:native"]')!;
-  // The terminal login says where it comes from once, in its line; the credential's origin is not repeated.
-  expect(row.textContent).toContain('来自终端');
+  expect(row.textContent).not.toContain('来自终端');
+  expect(row.textContent).not.toContain('来自咕咕专用目录');
   expect(row.textContent).toContain('使用中');
   expect(row.textContent).not.toContain('环境变量');
   expect(row.textContent).not.toContain('配置文件');
@@ -1139,7 +1139,7 @@ it.each([
   control.codex = true;
   control.nativeCredentialKind = credentialKind;
   control.nativePayer = payer;
-  control.connectionsByProvider.codex = [{ id: 'native', kind: 'native', name: '', current: true }];
+  control.connectionsByProvider.codex = [{ id: 'native', kind: 'native', name: '', current: true, terminal: true }];
   control.connectionsByProvider.claude = [{ id: 'claude-control', kind: 'account', name: 'Control plan', current: true }];
   root.render(<ModelsFixture />);
   const card = () => host.querySelector('[data-testid="settings-coding-plans"]');

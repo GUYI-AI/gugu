@@ -49,8 +49,8 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const signedOut = status?.kind === 'unauthenticated';
   const expired = signedOut && status.reason === 'expired';
   const choosable = multiple || native || provider === 'antigravity';
-  // Antigravity's built-in row has kind 'account'. Older hosts omit the source flag.
-  const terminal = connection.id === 'native' ? connection.terminal ?? (native ? true : undefined) : undefined;
+  // A built-in account can use either source. An absent flag leaves the origin unspecified.
+  const terminal = connection.id === 'native' ? connection.terminal : undefined;
   const current = choosable && !!connection.current && !signedOut && !paysOutsidePlan;
   const accountInTitle = connection.name || (provider === 'antigravity' || (native && !plan?.plan) ? signedIn?.account : undefined);
   const description = refreshFailure(reading)
