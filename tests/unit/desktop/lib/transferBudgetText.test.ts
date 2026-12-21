@@ -57,3 +57,9 @@ it('explains a missing transfer configuration without retrying it as an outage',
   expect(retryableAttachmentError(error)).toBe(false)
   expect(retryableAttachmentError(new AttachmentsError('upload', 503, 'busy', 'Try later'))).toBe(true)
 })
+
+it('does not call an ambiguous legacy storage outage a missing transfer setting', () => {
+  const temporary = new AttachmentsError('upload', 503, 'not_configured', 'Supabase attachment storage request failed')
+  expect(transferBudgetText(temporary)).toBeNull()
+  expect(retryableAttachmentError(temporary)).toBe(true)
+})

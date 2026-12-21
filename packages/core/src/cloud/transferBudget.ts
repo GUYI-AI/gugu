@@ -16,8 +16,7 @@ export function transferRefusalCode(error: unknown): string | null {
     const code = typeof at === 'string' ? at : (at as { code?: unknown }).code
     if (typeof code === 'string' && (code === TRANSFER_NOT_CONFIGURED || FULL.test(code))) return code
     if (typeof at !== 'object') return null
-    if (('hint' in at && at.hint === TRANSFER_NOT_CONFIGURED) ||
-      (code === 'not_configured' && 'route' in at)) return TRANSFER_NOT_CONFIGURED
+    if ('hint' in at && at.hint === TRANSFER_NOT_CONFIGURED) return TRANSFER_NOT_CONFIGURED
     at = (at as { cause?: unknown }).cause
   }
   return null

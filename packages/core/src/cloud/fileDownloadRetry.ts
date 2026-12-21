@@ -1,5 +1,6 @@
 import { coreLogger } from '../log'
 import { isTransientNetworkError, transientNetworkErrorCode } from '../shared/networkError'
+import { TRANSFER_NOT_CONFIGURED } from './transferBudget'
 import { waitForAttachmentRetry } from './attachmentDeadline'
 
 const log = coreLogger('attachment-download')
@@ -28,7 +29,7 @@ export function isDownloadConnectionError(error: unknown): boolean {
  * `_full`, as `account_download_full`) and missing configuration both require intervention.
  */
 export const retryableStatus = (status: number, code?: unknown) =>
-  status === 408 || (status >= 500 && code !== 'not_configured') || status === 429 && !(typeof code === 'string' && code.endsWith('_full'))
+  status === 408 || (status >= 500 && code !== TRANSFER_NOT_CONFIGURED) || status === 429 && !(typeof code === 'string' && code.endsWith('_full'))
 export function isTransientFileReadError(error: unknown): boolean {
   if ((error as { name?: unknown } | null)?.name === 'AbortError') return false
   const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown }
