@@ -25,6 +25,10 @@ vi.mock('@/platform', async (original) => {
       { accountId: T1, email: 'y@team.test', space: { kind: 'team', name: '咕咕科技' } },
     ] } }
 })
+const teamShown = vi.hoisted(() => ({ status: 'personal' as 'personal' | 'ready' }))
+vi.mock('@/features/team/context', async (original) => ({
+  ...await original<typeof import('@/features/team/context')>(), useTeamSession: () => ({ status: teamShown.status, retry() {} }),
+}))
 vi.mock('@/features/team/invitation', async () => {
   const { createTeamInvitationInbox } = await import('@/features/team/invitation-state')
   return { teamInvitation: createTeamInvitationInbox(() => () => {}) }
@@ -33,7 +37,7 @@ vi.mock('@/features/team/invitation', async () => {
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN'); await page.viewport(600, 700)
-  switched.result = 'switched'; switched.calls = []
+  switched.result = 'switched'; switched.calls = []; teamShown.status = 'personal'
   // Each account's own process counts its unread badge; main hands the window the map (account-process:unread).
   ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke: async () => ({ [T1]: 3, [T2]: 0 }), eventOn: () => () => {} }
 })
@@ -108,4 +112,13 @@ it('fills the admin email of 创建团队 with my personal account email, to kee
   expect(email()!.value).toBe('me@example.test')
   await userEvent.fill(email()!, 'admin@example.test')
   expect(email()!.value).toBe('admin@example.test')
+})
+
+it('leaves the admin email empty while a team is shown: its sign-in address is no one mailbox', async () => {
+  teamShown.status = 'ready'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <MeSpaceDialogs dialog={{ kind: 'create' }} onClose={() => {}} />, { auth: { id: T1, email: `${T1}@team.gugu.invalid` } })
+  const email = () => document.querySelector<HTMLInputElement>('[role=dialog] input[type=email]')
+  await until('the create dialog is open', () => !!email())
+  expect(email()!.value).toBe('')
 })
