@@ -219,7 +219,8 @@ export function createDesktopAccountProcessHost(options: {
       readDevicePreferencesDelta()
       makeAccountDirectory(app.getPath('userData'), accountId)
       carrySealedKey(app.getPath('userData'), accountId)
-      carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
+      const carried = carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
+      if (carried) log.info({ accountId, ...carried }, 'carried the machine home into the account home')
     },
     deviceReported: () => {
       host.deviceReported()

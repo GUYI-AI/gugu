@@ -27,12 +27,16 @@ beforeEach(() => {
   write(path.join(machine, 'platform-access', 'grant.json'), 'access')
   write(path.join(machine, 'agents', 'mine', 'bin', 'claude'), '#!/machine launcher')
   write(path.join(machine, 'auth.json'), 'machine')
+  for (const cache of ['file-store', 'attachments', 'device-reads', 'project-files']) write(path.join(machine, cache, 'blob'), 'cached')
+  write(path.join(machine, 'integration-tools', 'dws', 'home', 'sign-in.json'), 'tool sign-in')
 })
 afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 
 describe('carrying the machine\'s home into an account\'s', () => {
   it('carries the account\'s agents with their sign-ins and its own data, not another account\'s or the machine\'s', () => {
-    carryMachineHome(machine, home, A)
+    const carried = carryMachineHome(machine, home, A)
+    expect(carried).toMatchObject({ agents: 2, bytes: expect.any(Number) as number })
+    expect(carried!.bytes).toBeGreaterThan(0)
     expect(roster(home).sort()).toEqual(['mine', 'unrecorded'])
     expect(readFileSync(path.join(home, 'runtime-sessions', 'mine.json'), 'utf8')).toBe('{"token":"mine"}')
     expect(existsSync(path.join(home, 'runtime-sessions', 'unrecorded.json'))).toBe(true)
@@ -43,6 +47,9 @@ describe('carrying the machine\'s home into an account\'s', () => {
     expect(existsSync(path.join(home, 'file-revisions', B))).toBe(false)
     expect(readFileSync(path.join(home, 'platform-access', 'grant.json'), 'utf8')).toBe('access')
     for (const machineOnly of ['agents', 'auth.json', 'device-runtime-owner.json']) expect(existsSync(path.join(home, machineOnly))).toBe(false)
+    // Caches are fetched again on demand, and can run to gigabytes: copying them would hold the window up.
+    for (const cache of ['file-store', 'attachments', 'device-reads', 'project-files']) expect(existsSync(path.join(home, cache))).toBe(false)
+    expect(readFileSync(path.join(home, 'integration-tools', 'dws', 'home', 'sign-in.json'), 'utf8')).toBe('tool sign-in')
     expect(roster(machine).sort()).toEqual(['mine', 'theirs', 'unrecorded'])
   })
 
@@ -60,7 +67,7 @@ describe('carrying the machine\'s home into an account\'s', () => {
     expect(roster(home)).toEqual(['mine', 'new', 'unrecorded'])
     expect(readFileSync(path.join(home, 'runtime-sessions', 'mine.json'), 'utf8')).toBe('{"token":"renewed"}')
     write(path.join(machine, 'agents.json'), JSON.stringify({ agents: [agent('later', A)] }))
-    carryMachineHome(machine, home, A)
+    expect(carryMachineHome(machine, home, A)).toBeNull()
     expect(roster(home)).toEqual(['mine', 'new', 'unrecorded'])
   })
 
