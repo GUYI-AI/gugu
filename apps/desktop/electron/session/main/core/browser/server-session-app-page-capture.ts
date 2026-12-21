@@ -47,8 +47,9 @@ export class SessionAppPageCapture {
   private receive: ((frame: ScreencastFrame) => void) | undefined;
   private stopping: Promise<unknown> = Promise.resolve();
   private offFeedback = () => {};
-  /** Index into SCREENCAST_QUALITIES; lowered by a frame that was too large, until the capture stops. */
+  /** Index into SCREENCAST_QUALITIES; lowered by a frame of `qualityDocument` that was too large. Each new document starts at the best. */
   private quality = 0;
+  private qualityDocument: CaptureDocument | undefined;
 
   constructor(private readonly send: CaptureCommand, private readonly currentDocument: () => CaptureDocument,
     private readonly feedback: BrowserPageFeedback,
@@ -61,6 +62,7 @@ export class SessionAppPageCapture {
     await this.stopping;
     if (!live()) return;
     const document = this.currentDocument();
+    if (document !== this.qualityDocument) { this.quality = 0; this.qualityDocument = document; }
     let before = this.feedback.snapshot();
     let restarting = false;
     this.offFeedback = this.feedback.subscribe(() => {

@@ -134,7 +134,7 @@ describe('Standalone page projection over the real pipe adapter', () => {
     }
   });
 
-  it('takes a picture too large to show again at a lower quality, and shows that one', async () => {
+  it('takes a picture too large to show again at a lower quality, and shows that one; the next page starts at the best again', async () => {
     const f = await projected();
     try {
       await turn();
@@ -146,6 +146,11 @@ describe('Standalone page projection over the real pipe adapter', () => {
       f.paint('c21hbGw=');
       await turn();
       expect(f.frames.map(packet => packet.frame.data)).toEqual(['c21hbGw=']);
+      f.chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
+        frame: { id: 'main', loaderId: 'second', url: 'https://fixture.test/next' },
+      } });
+      await turn(); await turn();
+      expect(f.sent('Page.startScreencast').map(command => command.params?.quality)).toEqual([70, 50, 70]);
     } finally {
       f.chrome.exit();
       await f.viewer.close();
