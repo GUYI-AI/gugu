@@ -7,7 +7,7 @@ import type { RecordEntry } from './contract';
 import { emptyRecordSource, foldJournal } from './journal-turns';
 import { memoryTurnStore } from './test-support';
 import { TurnFold } from './turn-fold';
-import { decodeJournalTurn, encodeJournalTurn, hasRefs, journalV3Lines, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
+import { decodeJournalTurn, encodeJournalTurn, hasRefs, journalV3Lines, journalV4Lines, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
 import { createGuguJournalSource } from './sources/gugu-journal';
 import { createSessionRecordSource } from './index';
 
@@ -77,6 +77,57 @@ describe('a v2 journal turn drawn from the transcript', () => {
     const { turn, missing } = resolveJournalTurn(final, [], false, PLACE);
     expect(missing).toEqual([]);
     expect(words(turn)).toEqual(['[transcript file /r/rec.jsonl: tool:c1 not found]']);
+  });
+});
+
+// gugu-dev#2927, as Claude Code 2.1.336 streamed and wrote it: the adapter's compaction is its `compacting` status frame's
+// uuid, which no transcript holds; the transcript holds the compaction as its `compact_boundary` line. The adapter names
+// that line live (`recordId`), and the compaction is referred to by it.
+describe('a Claude compaction referred to by its transcript line', () => {
+  const compaction = (compactionId: string) => ({ kind: 'compaction', id: `${T}:compaction:28530bae`, seq: 1, compactionId, status: 'completed',
+    summary: 'drawn summary', startedAt: 1_000 }) as TranscriptItem;
+  const turnOf = (item: TranscriptItem) => ({ id: T, seq: 4, initiator: 'user', startedAt: 1_000, endedAt: 2_000, outcome: { kind: 'done' }, items: [item] }) as TranscriptTurn;
+  const rec = record([{ kind: 'compaction', id: 'rec-4:compaction:fc266b6a', seq: 0, compactionId: 'fc266b6a', status: 'completed', summary: 'record summary',
+    startedAt: 1_000, trigger: 'manual', preTokens: 120 }]);
+
+  it.each([
+    ['the line the adapter named', 'fc266b6a', ['compaction:record summary'], []],
+    ['the status frame, as before the adapter named it', '28530bae', ['[transcript file /r/rec.jsonl: compaction:28530bae not found]'], ['compaction:28530bae']],
+  ] as const)('under %s', (_case, compactionId, drawn, missing) => {
+    const journal = decodeJournalTurn(encodeJournalTurn(turnOf(compaction(compactionId)), true))!;
+    const resolved = resolveJournalTurn(journal, [rec], true, PLACE);
+    expect(resolved.turn.items.map((item) => item.kind === 'compaction' ? `compaction:${item.summary}` : `[${(item as { detail?: string }).detail}]`)).toEqual(drawn);
+    expect(resolved.missing).toEqual(missing);
+  });
+
+  it('is written whole when a format 3 journal is migrated, as the runtime drew it (`journalV4Lines`)', async () => {
+    const turn = encodeJournalTurn(turnOf(compaction('28530bae')), true);
+    const v3 = [
+      JSON.stringify({ k: 'head', v: 3, journalId: 'J', sessionId: 'S', createdAt: 1 }),
+      JSON.stringify({ k: 'source', seq: 0, at: 1, harness: 'claude', providerSessionId: 'C' }),
+      JSON.stringify({ k: 'turn', key: `${T}@1000`, at: 1_000, src: 0, turn }),
+    ];
+    const migrate = async (lines: readonly string[]) => { const out: string[] = []; for await (const one of journalV4Lines(lines, new Set([0]))) out.push(one); return out; };
+    const v4 = await migrate(v3);
+    const [head, , migrated] = v4.map((one) => JSON.parse(one) as Record<string, unknown>);
+    expect(head).toMatchObject({ k: 'head', v: 4 });
+    expect(migrated).toEqual({ k: 'turn', key: `${T}@1000`, at: 1_000, turn: { ...turn, items: [{ o: compaction('28530bae') }] } });
+    const journal = decodeJournalTurn((migrated as { turn: Parameters<typeof decodeJournalTurn>[0] }).turn)!;
+    expect(resolveJournalTurn(journal, [rec], true, PLACE)).toEqual({ turn: turnOf(compaction('28530bae')), missing: [] });
+    expect(await migrate(v4)).toEqual(v4);
+  });
+
+  it('in a group, is written whole beside the calls that stay references; a group of only whole items is whole', async () => {
+    const call = { kind: 'read-tool-call', id: `${T}:tool:c1`, seq: 2, toolCallId: 'c1', title: 'Read', status: 'done', outputText: 'out' } as TranscriptItem;
+    const group = (children: TranscriptItem[]) => ({ kind: 'tool-group', id: `${T}:group:1`, seq: 1, children }) as unknown as TranscriptItem;
+    const migrate = async (item: TranscriptItem) => {
+      const lines = [JSON.stringify({ k: 'turn', key: `${T}@1000`, at: 1_000, src: 0, turn: encodeJournalTurn(turnOf(item), true) })];
+      const out: string[] = []; for await (const one of journalV4Lines(lines, new Set([0]))) out.push(one);
+      return (JSON.parse(out[0]!) as { turn: { items: JournalElement[] } }).turn.items;
+    };
+    const [mixed] = await migrate(group([compaction('28530bae'), call]));
+    expect(mixed).toMatchObject({ r: `group:${T}:group:1`, s: { children: [{ o: compaction('28530bae') }, { r: 'tool:c1' }] } });
+    expect(await migrate(group([compaction('28530bae')]))).toEqual([{ o: group([compaction('28530bae')]) }]);
   });
 });
 

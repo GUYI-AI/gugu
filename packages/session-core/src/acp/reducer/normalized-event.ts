@@ -458,6 +458,11 @@ export type NormalizedEvent =
       kind: 'compaction';
       compactionId: string;
       /**
+       * agent 记录里记着这次压缩的那一行的 id(claude 适配器的 `_meta["_claude/transcriptUuid"]`):
+       * 行上的 `compactionId` 换成它。缺席 = 没说,行上的照旧。
+       */
+      recordId?: string;
+      /**
        * 缺席 = 这条更新**没说**状态(适配器的补数更新),❌ 不是「在压」。
        * fold 据此保留行上原来的状态;只有新立的行才默认 in_progress。
        */

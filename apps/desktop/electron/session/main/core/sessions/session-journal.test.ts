@@ -48,7 +48,7 @@ const asLine = (turn: TranscriptTurn) => decodeJournalTurn(encodeJournalTurn(tur
 it('journals a recorded agent\'s turn under its own name, what its agent numbered as references', async () => {
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: committed({ [UNRECORDED_PROMPT]: true }) });
   const [head, ...lines] = await v2Lines();
-  expect(head).toMatchObject({ k: 'head', v: 3, sessionId: 'S' });
+  expect(head).toMatchObject({ k: 'head', v: 4, sessionId: 'S' });
   expect(head).not.toHaveProperty('prefix');
   // The record its references are into is named first, and the turn refers to it.
   expect(lines.map((line) => line.k === 'turn' ? [line.key, line.src] : line.k)).toEqual(['source', ['S:turn:7@1000', 0]]);
@@ -527,7 +527,7 @@ describe('a journal of format 2 (@@@journal-v3-migration)', () => {
     mocks.row = ROW;
     await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'R', source: 'live', turn: committed(undefined) });
     const [head, base, source, migrated, ...after] = await v2Lines();
-    expect(head).toMatchObject({ k: 'head', v: 3 });
+    expect(head).toMatchObject({ k: 'head', v: 4 });
     expect(base).toEqual(BASE);
     expect(source).toEqual({ k: 'source', seq: 0, at: expect.any(Number), harness: 'codex', providerSessionId: 'R', path: '/r/R.jsonl' });
     expect(migrated).toEqual(asV3(turns[0]!));
@@ -558,10 +558,62 @@ describe('a journal of format 2 (@@@journal-v3-migration)', () => {
     const turns = await lay();
     await ensureJournal('S');
     const [head, base, migrated, ...rest] = await v2Lines();
-    expect(head).toMatchObject({ k: 'head', v: 3 });
+    expect(head).toMatchObject({ k: 'head', v: 4 });
     expect(base).toEqual(BASE);
     const { src: _src, ...unnamed } = asV3(turns[0]!);
     expect(migrated).toEqual(unnamed);
     expect(rest).toEqual([]);
+  });
+});
+
+describe('a journal of format 3 (@@@journal-v3-migration)', () => {
+  // gugu-dev#2927: format 3 referred to a Claude compaction by the adapter's id, the uuid of Claude Code's `compacting`
+  // status frame, which no transcript holds. The shell is the compaction as the runtime drew it.
+  const compaction = { kind: 'compaction', id: 'S:turn:1:compaction:status-uuid', seq: 1, compactionId: 'status-uuid', status: 'completed',
+    summary: 'Summary drawn live.', startedAt: 1500 };
+  const reply = { kind: 'message', id: 'S:turn:1:message:m1', seq: 2, role: 'assistant' };
+  const lines = [
+    { k: 'head', v: 3, journalId: 'J', sessionId: 'S', createdAt: 1 },
+    { k: 'source', seq: 0, at: 1000, harness: 'claude', providerSessionId: 'C', path: '/c/C.jsonl' },
+    { k: 'turn', key: 'S:turn:1@1000', at: 1000, src: 0, turn: { id: 'S:turn:1', seq: 1, initiator: 'user', startedAt: 1000,
+      items: [{ r: 'compaction:status-uuid', s: compaction }, { r: 'message:m1', t: 'text', len: 3, s: reply }] } },
+    { k: 'turn', key: 'S:turn:2@2000', at: 2000, src: 0, turn: { id: 'S:turn:2', seq: 2, initiator: 'user', startedAt: 2000,
+      items: [{ r: 'compaction:other-status-uuid', s: { ...compaction, id: 'S:turn:2:compaction:other-status-uuid', compactionId: 'other-status-uuid' } }] } },
+    { k: 'source', seq: 1, at: 3000, harness: 'codex', providerSessionId: 'T' },
+    { k: 'turn', key: 'S:turn:3@3000', at: 3000, src: 1, turn: { id: 'S:turn:3', seq: 3, initiator: 'user', startedAt: 3000,
+      items: [{ r: 'compaction:codex-item', s: { ...compaction, id: 'S:turn:3:compaction:codex-item', compactionId: 'codex-item' } }] } },
+  ];
+  const lay = async (text = lines.map((line) => JSON.stringify(line)).join('\n') + '\n') => {
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    await writeFile(journalFile(), text);
+  };
+
+  it('writes each Claude compaction whole, once, before anything reads it; a Codex one stays a reference', async () => {
+    await lay();
+    await ensureJournal('S');
+    const [head, ...rest] = await v2Lines();
+    expect(head).toMatchObject({ k: 'head', v: 4, journalId: 'J' });
+    expect(rest.map((line) => line.k)).toEqual(['source', 'turn', 'turn', 'source', 'turn']);
+    const [one, two, three] = await turnLines();
+    // The message stays a reference into the record; the compaction is the runtime's.
+    expect(one).toEqual({ ...lines[2], turn: { ...(lines[2] as { turn: object }).turn, items: [{ o: compaction }, { r: 'message:m1', t: 'text', len: 3, s: reply }] } });
+    // A turn left with no reference names no record.
+    expect(two).not.toHaveProperty('src');
+    expect(two!.turn.items).toEqual([{ o: expect.objectContaining({ compactionId: 'other-status-uuid', summary: 'Summary drawn live.' }) }]);
+    // Codex names its compaction by the id its record holds.
+    expect(three).toEqual(lines[5]);
+    // Migrated once: a later run reads and writes it as it is.
+    const migrated = await readFile(journalFile(), 'utf8');
+    vi.resetModules();
+    await (await import('./session-journal')).ensureJournal('S');
+    expect(await readFile(journalFile(), 'utf8')).toBe(migrated);
+  });
+
+  it('says so when it cannot be migrated, and leaves the journal as it was for the next open', async () => {
+    const broken = [...lines.slice(0, 2).map((line) => JSON.stringify(line)), '{"k":"turn","key":"S:turn:1@1000",'].join('\n') + '\n';
+    await lay(broken);
+    await expect(ensureJournal('S')).rejects.toThrow(SyntaxError);
+    expect(await readFile(journalFile(), 'utf8')).toBe(broken);
+    expect((await readdir(join(mocks.userData, 'session-journal'))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 });

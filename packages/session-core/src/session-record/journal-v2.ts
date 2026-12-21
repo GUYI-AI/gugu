@@ -15,8 +15,11 @@ import { ownMessageId } from '../acp/native-prompt';
  * @@@journal-version - 3: a turn line names the record its references are into (`src`, the `seq` of a `source` line
  * before it), and a turn line with no `src` holds no reference. A file of format 2 said only that the agent kept some
  * record (`recorded`); it is migrated (`journalV3Lines`) before anything reads or writes it.
+ * 4: a Claude compaction is referred to by the transcript line that records it, which the adapter names live
+ * (`recordId` on the compaction event). A file of format 3 referred to it by the adapter's own id, which no transcript
+ * holds (gugu-dev#2927); it is migrated (`journalV4Lines`) as format 2 is.
  */
-export const JOURNAL_VERSION = 3;
+export const JOURNAL_VERSION = 4;
 
 /** Which of an agent message's words a reference takes: its thinking, or its text. */
 type JournalRefType = 'thinking' | 'text';
@@ -60,7 +63,7 @@ export type JournalSource = { harness: string; providerSessionId: string; path?:
  * its turns referred to, which a format 2 file never named, is the `source` line of seq 0 after the head (and after its
  * `base` line); each turn line that said `recorded` and holds a reference refers into it (`src: 0`). No `source`: those
  * turns keep their references with no `src`, a record nobody can name. A base file (no head) has only its turn lines
- * changed; a format 3 line is passed on as it is, so migrating twice changes nothing.
+ * changed; a format 3 line is passed on as it is, so migrating twice changes nothing. Format 4 follows (`journalV4Lines`).
  */
 export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<string>, source: JournalSource | null, at: number): AsyncGenerator<string> {
   const registered = source ? JSON.stringify({ k: 'source', seq: 0, at, ...source } satisfies JournalV2Line) : null;
@@ -70,7 +73,7 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
     const line = JSON.parse(raw) as { k: string; key: string; at: number; v?: number; recorded?: true; turn: JournalTurnBody };
     if (insert !== null && line.k !== 'base') { yield insert; insert = null; }
     if (line.k === 'head' && line.v === 2) {
-      yield JSON.stringify({ ...line, v: JOURNAL_VERSION });
+      yield JSON.stringify({ ...line, v: 3 });
       insert = registered;
       continue;
     }
@@ -82,6 +85,41 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
     yield raw;
   }
   if (insert !== null) yield insert;
+}
+
+/**
+ * A format 3 journal file's lines as format 4 (`JOURNAL_VERSION`), one at a time. Its head says 4. In each turn line
+ * that refers into a Claude record (`claude`: the `seq` of each `source` line whose harness is claude, the file's own
+ * and those before it), a compaction's reference is written whole, from its shell: the shell holds all a compaction
+ * draws (`SHOWN` takes none of it), as the runtime drew it, while the id it was referred to by is in no transcript.
+ * A turn left with no reference names no record. A base file (no head) has its turn lines changed; a file whose head
+ * says 4 is passed on as it is, so migrating twice changes nothing.
+ */
+export async function* journalV4Lines(lines: AsyncIterable<string> | Iterable<string>, claude: ReadonlySet<number>): AsyncGenerator<string> {
+  let current = false;
+  for await (const raw of lines) {
+    if (!raw.trim()) continue;
+    if (current) { yield raw; continue; }
+    const line = JSON.parse(raw) as { k: string; v?: number; key: string; at: number; src?: number; turn: JournalTurnBody };
+    if (line.k === 'head') {
+      current = line.v === JOURNAL_VERSION;
+      yield current ? raw : JSON.stringify({ ...line, v: JOURNAL_VERSION });
+      continue;
+    }
+    if (line.k !== 'turn' || line.src === undefined || !claude.has(line.src)) { yield raw; continue; }
+    const items = line.turn.items.map(withCompactionsWhole);
+    yield JSON.stringify(turnLine(line.key, line.at, { ...line.turn, items }, items.some((element) => 'r' in element) ? line.src : null));
+  }
+}
+
+/** An element with its compaction references written whole (`journalV4Lines`); a group of only whole items, whole. */
+function withCompactionsWhole(element: JournalElement): JournalElement {
+  if ('o' in element) return element;
+  if (element.r.startsWith('compaction:')) return { o: element.s };
+  if (element.s.kind !== 'tool-group') return element;
+  const children = (element.s.children as unknown as JournalElement[]).map(withCompactionsWhole);
+  if (children.every((child) => 'o' in child)) return { o: { ...element.s, children: children.map((child) => (child as { o: TranscriptItem }).o) } as TranscriptItem };
+  return { ...element, s: { ...element.s, children } as unknown as TranscriptItem };
 }
 
 export const REF_META = 'guguRef';
