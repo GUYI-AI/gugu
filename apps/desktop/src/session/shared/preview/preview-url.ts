@@ -22,6 +22,16 @@
 
 export const PREVIEW_SCHEME = 'gugu-preview';
 
+/** `gugu-preview://<id>/…`: a preview address (has an id, parses). Its origin is that preview's own, never the app's. */
+export function isPreviewPageUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === `${PREVIEW_SCHEME}:` && !!url.hostname;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 注册给 `registerSchemesAsPrivileged` 的那一条。**住在这个零依赖模块里是有原因的**:
  * 宿主 `main.ts` 必须在 `app ready` 之前注册 scheme,而它一旦在顶层 import 会话页主进程那边
@@ -35,8 +45,8 @@ export function previewSchemePrivilege() {
       standard: true,
       secure: true,
       supportFetchAPI: true,
-      // CORS-enabled: the renderer fetches this machine's bytes of a sha here (createBytesPreview). Each kind of response
-      // decides whom it lets read it: a sha address only the renderer's own origin, never a previewed page.
+      // CORS-enabled: the renderer fetches this machine's bytes of a sha here (createBytesPreview). Who may read an
+      // address is the request gate's call (preview-protocol.ts), not these responses' CORS headers.
       corsEnabled: true,
       // 视频要按字节范围取才能拖进度条;没有它,预览里的 <video> 只能从头播。
       stream: true,

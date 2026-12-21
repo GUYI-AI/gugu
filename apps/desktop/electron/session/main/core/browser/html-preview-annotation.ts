@@ -1,11 +1,12 @@
 import { browserAnnotationScript, type BrowserAnnotationInspection, type BrowserAnnotationTarget } from '@shared/browser-annotation';
-import { isAnnotationPreviewUrl, type HtmlPreviewAnnotationRequest } from '@shared/preview/html-preview-annotation';
+import type { HtmlPreviewAnnotationRequest } from '@shared/preview/html-preview-annotation';
+import { isPreviewPageUrl } from '@shared/preview/preview-url';
 import { resolveBrowserHostWindow } from './browser-page-views';
 
 /** The named iframe is kept in its opaque sandbox. Only the host reads and captures its visible contents. */
 export async function inspectHtmlPreviewAnnotation(args: HtmlPreviewAnnotationRequest, senderId: number): Promise<BrowserAnnotationInspection> {
   const host = resolveBrowserHostWindow(args.windowName);
-  if (!host || host.isDestroyed() || host.webContents.id !== senderId || !isAnnotationPreviewUrl(args.url)) throw new Error('The HTML preview is unavailable');
+  if (!host || host.isDestroyed() || host.webContents.id !== senderId || !isPreviewPageUrl(args.url)) throw new Error('The HTML preview is unavailable');
   const contents = host.webContents;
   const frame = contents.mainFrame.frames.find(child => child.name === args.frameName && child.url === args.url);
   if (!frame || frame.detached) throw new Error('The selected HTML preview is no longer open');
