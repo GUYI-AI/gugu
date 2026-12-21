@@ -356,10 +356,12 @@ function holdFeed(name: string, owner: string, args: unknown[]): string {
     stop = () => undefined
   }
   watches.set(id, { users: 1, stop })
-  const held = queryClient.getQueryCache().findAll({ queryKey: [name, owner] })
-    .filter((entry) => entry.state.data !== undefined && feedId(name, owner, entry.queryKey.slice(2)) === id)
-  // As `refresh`: a read already on its way began before the feed listened, so it is replaced (unless the model shares reads).
-  for (const entry of held) void queryClient.invalidateQueries({ queryKey: entry.queryKey, exact: true }, { cancelRefetch: !definition.refreshJoinsRead })
+  // Opening one feed (e.g. message stars) can cover many cached pages. Invalidate the group
+  // in one pass so each page does not trigger another search through the entire cache.
+  void queryClient.invalidateQueries({
+    queryKey: [name, owner],
+    predicate: (entry) => entry.state.data !== undefined && feedId(name, owner, entry.queryKey.slice(2)) === id,
+  }, { cancelRefetch: !definition.refreshJoinsRead })
   return id
 }
 
