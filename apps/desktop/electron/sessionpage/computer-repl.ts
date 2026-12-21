@@ -95,8 +95,9 @@ function worker(load: (id: string) => unknown) {
     const { result, exceptionDetails: thrown } = await post('Runtime.evaluate', { expression: code, replMode: true, awaitPromise: true })
     if (thrown) {
       const said = thrown.exception?.description ?? `${thrown.text} ${String(thrown.exception?.value ?? '')}`
-      // The lines below the script are this file's own.
-      return said.split('\n').filter((line, at) => at === 0 || line.includes('<anonymous>:')).join('\n')
+      // The whole message, then of the stack only the script's own lines: the others are this file's.
+      const lines = said.split('\n'), stack = lines.findIndex(line => /^\s+at /.test(line))
+      return stack < 0 ? said : [...lines.slice(0, stack), ...lines.slice(stack).filter(line => line.includes('<anonymous>:'))].join('\n')
     }
     if (result.objectId) await post('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { __write(this) }' })
     else if (result.type !== 'undefined') write(result.value)

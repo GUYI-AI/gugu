@@ -24,7 +24,7 @@ function withoutForeground(text: string) {
 }
 /** The driver's words name its own tools and options; an agent has only these words. */
 const inOurWords = (text: string) => /\bstart_minimized\b/.test(text)
-  ? 'It is not open, and Windows would not start it behind what the person is in; nothing was started. Start it from your shell, then find its window with cua.getState().'
+  ? 'It is not open, and Windows would not start it behind what the person is in; nothing was started. Ask the person to open it, wait for them, then find its window with cua.getState().'
   : withoutForeground(text.replace(/\bget_window_state\b(\([^)]*\))?/g, /screenshot/.test(text) ? 'getScreenshot()' : 'getAXState()'))
 async function said(call: Promise<CallToolResult>) {
   const result = await call

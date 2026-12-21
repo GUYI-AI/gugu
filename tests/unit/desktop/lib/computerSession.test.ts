@@ -141,9 +141,13 @@ describe('the js tool’s session', () => {
 
   it('says a refusal of the driver in words this agent has', async () => {
     const told = async (text: string) => (await session(undefined, vi.fn<ComputerUse>(async () => ({ isError: true, content: [{ type: 'text', text }] }))).js('await cua.getApp("notepad")')).error
-    expect(await told('Background minimized launch is unavailable. Launch without start_minimized only when asked.')).toMatch(/Start it from your shell/)
+    expect(await told('Background minimized launch is unavailable. Launch without start_minimized only when asked.')).toMatch(/Ask the person to open it, wait for them/)
     expect(await told('No screenshot frame for window 6: call get_window_state(pid:2, window_id:6) and take x,y from that image.')).toMatch(/call getScreenshot\(\) and take/)
     expect(await told('element_outside_target_window; take a fresh get_window_state snapshot')).toMatch(/fresh getAXState\(\) snapshot/)
+    // The agent gets every line of a refusal, not only the first.
+    const both = await told('Background click was refused.\nIf it did not land, re-call with delivery_mode:"foreground".')
+    expect(both).toMatch(/^Error: Background click was refused\.\nIf it did not land, look again with getScreenshot\(\)\. Never bring the window forward/)
+    expect(both).not.toMatch(/delivery_mode/)
   })
 
   it('types at a point or at the cursor however the place is given', async () => {
