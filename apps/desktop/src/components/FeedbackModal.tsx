@@ -311,7 +311,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         </button>}
 
         {submitted ? (
-          // 致谢态:表单让位给咕咕(墨线插画,与各处空态同一套 ui/Illustration)。进场沿用 Sheet 那条已调好的
+          // 致谢态:表单让位给咕咕(点阵插画,与各处空态同一套 ui/Illustration)。进场沿用 Sheet 那条已调好的
           // pop-in —— 时长曲线读 token,与 sheetMotion.ts 里桌面卡片那条同源(#4323);reduced-motion 下退化为静止。
           <div
             data-testid="feedback-thanks"
@@ -319,7 +319,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
             className="animate-[gg-sheet-pop-in_var(--dur-med)_var(--ease-spring)] motion-reduce:animate-none"
             style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 6px 4px', gap: 0 }}
           >
-            <Illustration name="feedback-thanks" className="w-[112px]" />
+            <Illustration name="feedback-thanks" />
             <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
             {submitted === 'support' && <p className="mt-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('feedback.thanks.reply')}</p>}
           </div>

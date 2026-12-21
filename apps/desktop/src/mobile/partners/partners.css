@@ -245,10 +245,6 @@
   min-block-size: var(--control-h-touch);
 }
 [data-phone-shell] .gg-phone-add-contact-empty { margin-top: 66px; }
-[data-phone-shell] .gg-phone-add-contact-empty [data-illustration='new-task'] { opacity: 1; }
-[data-theme='light'] [data-phone-shell] .gg-phone-add-contact-empty [data-illustration='new-task'] {
-  background-color: var(--image-bg);
-}
 [data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
