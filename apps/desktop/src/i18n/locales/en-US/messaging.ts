@@ -303,6 +303,8 @@ export default {
     "emptyHint": "Use “Create agent” above to start your first conversation",
     "emptyHintMobile": "Tap the pencil in the top right to create an agent and start chatting",
     "enableNotifications": "Enable notifications",
+    "markUnread": "Mark as unread",
+    "markedUnread": "Marked as unread",
     "markRead": "Mark as read",
     "markAllRead": "Mark all as read",
     "markAllReadConfirm": "Unread indicators will be cleared in all conversations, including muted conversations.",

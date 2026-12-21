@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chatContext'
 import { useToast } from '../components/toastContext'
+import { clearUnreadReminder } from '../lib/messages/unreadReminder'
 import { markChatsRead } from '../lib/chatUnreadLocator'
 import { chatsInReadScope } from '@renderer/lib/conversation-row-menu'
 import { messageForUser } from '../lib/userFacingError'
@@ -27,6 +28,7 @@ export function useMarkChatsRead() {
       } else if ([rootId].flat().some(id => !scope.some(chat => chat.id === id))) {
         throw new Error('Conversation is not loaded')
       }
+      for (const chat of scope) if (chat.marked_unread) clearUnreadReminder(chat.id)
       const devices = directoryDevices()
       const localDevice = platform.kind === 'electron' ? devices.find(device => device.is_current_device)?.device_id : undefined
       const nativeReads = nativeUnreadTargets(directoryRows(devices, liveDeviceSessions()), scope, rootId === undefined, localDevice)

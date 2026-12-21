@@ -151,6 +151,18 @@ it('phone group long-press keeps personal removal when the member cannot dissolv
   expect(state.select).not.toHaveBeenCalled()
 })
 
+it('a long press on a read phone row offers a reminder without opening the chat or writing a read receipt', async () => {
+  await render(true, [{ ...source, ...unread(0) }, { ...topic, ...unread(0) }])
+  await hold(row())
+  const action = document.querySelector<HTMLElement>('[data-testid=conversation-row-mark-unread]')!
+  expect(action.textContent).toContain('设为未读')
+  await clickElement(action)
+  expect(state.read).not.toHaveBeenCalled()
+  expect(state.open).not.toHaveBeenCalled()
+  expect(state.select).not.toHaveBeenCalled()
+  expect(document.querySelector('[role=menu]')).toBeNull()
+})
+
 it('short tap and a cancelled scroll retain ordinary row behavior', async () => {
   await render(true)
   vi.useFakeTimers()
@@ -169,14 +181,15 @@ it('short tap and a cancelled scroll retain ordinary row behavior', async () => 
   expect(state.read).not.toHaveBeenCalled()
 })
 
-it('desktop opens by right click and disables personal mark-read when only other rows are unread', async () => {
+it('desktop offers mark unread by right click when only other rows are unread', async () => {
   await render(false, [{ ...source, ...unread(0) }, { ...topic, ...unread(0) }, orphan])
   vi.useFakeTimers()
   await act(async () => { pointer(row(), 'pointerdown'); vi.advanceTimersByTime(650) })
   expect(document.querySelector('[role=menu]')).toBeNull()
   vi.useRealTimers()
   await act(async () => row().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 40 })))
-  expect(document.querySelector('[data-testid=conversation-row-mark-read]')?.getAttribute('aria-disabled')).toBe('true')
+  expect(readAction()).toBeNull()
+  expect(document.querySelector('[data-testid=conversation-row-mark-unread]')?.textContent).toContain('设为未读')
   expect(document.querySelector('[data-testid=conversation-row-mark-all-read]')).toBeNull()
 })
 

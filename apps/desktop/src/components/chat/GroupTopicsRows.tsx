@@ -2,7 +2,7 @@ import { Fragment, type ComponentType, type ReactNode } from 'react'
 import { CallBadge } from './CallBadge'
 import { useTranslation } from 'react-i18next'
 import { MessageSquare } from '@/lib/icons'
-import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Chip } from '../ui/Chip'
 import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
@@ -10,6 +10,7 @@ import { PinnedMark } from '../ui/PinnedMark'
 import { openTopicChat } from '@/hooks/useTopicSurface'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
+import { markChatUnread } from '@/lib/messages/unreadReminder'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { useLongPress } from '../../hooks/useLongPress'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -95,10 +96,10 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
   return <>
     {menu.menuPos && <ConversationRowContextMenu {...menu.menuPos} onClose={menu.closeMenu} entry="topic-popup"
       state={{ kind: 'topic', hasUnread: hasUnreadInRows([chat]), hasTopicsUnread: hasUnreadInRows(chats), pinned }}
-      run={{ 'mark-read': () => markRead(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
+      run={{ 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<>{mobile && pinned && <PinnedMark />}<TopicAttention calls={chatAttention(chat).askingYou} unread={chatHasUnread(chat)} latest={chat.latest_call} /></>} />
+      mark={<>{mobile && pinned && <PinnedMark />}<TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} latest={chat.latest_call} /></>} />
     {preview.card}
   </>
 }

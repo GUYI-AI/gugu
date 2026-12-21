@@ -303,6 +303,8 @@ export default {
     "emptyHint": "点击上方“新建智能体”开始对话",
     "emptyHintMobile": "点右上角的铅笔图标，新建智能体开始对话",
     "enableNotifications": "开启通知",
+    "markUnread": "设为未读",
+    "markedUnread": "已设为未读",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
     "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
