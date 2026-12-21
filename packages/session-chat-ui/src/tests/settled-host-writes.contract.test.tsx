@@ -28,7 +28,7 @@ const turn = (id: string, seq: number, items: ChatItem[]): TranscriptTurn =>
 function fixture(kind: Kind): TranscriptTurn[] {
   const delivery = msg('receipt', 'user',
     '<gugu_delivery route="chat" from="Default Agent" from_id="user:'+agent+'" from_type="agent" chat="'+chat
-    +'" chat_kind="group" msg="msg:ab000000-2222-4222-8222-000000000032"><![CDATA[Host-facts delivery. '
+    +'" chat_kind="dm" msg="msg:ab000000-2222-4222-8222-000000000032"><![CDATA[Host-facts delivery. '
     + 'A short, authenticated incoming message.]]></gugu_delivery>');
   const terminal = { kind: 'execute-tool-call', id: 'command', seq: 1, toolCallId: 'command', title: 'Find fixture facts',
     command: 'printf "fixture output"', terminalId: 'test-terminal', parentToolCallId: null, status: 'done' } as const;
@@ -182,13 +182,14 @@ function expectVisibleHostValue(kind: Kind, expanded: boolean, level: Level, ref
   const visibleText = reference.rows.map(row => row.text.replace(/\s+/g, ' ')).join(' | ');
   switch (kind) {
     case 'actor': {
-      expect.soft(visibleText).toContain(actorName(level));
+      expect.soft(visibleText).toContain('Received 1 · Sent 0 · 1 space');
       // The receipt's expanded body preserves the author stored in the delivery envelope.
       if (expanded) expect.soft(visibleText).toContain('Default Agent');
       break;
     }
     case 'group':
-      expect.soft(visibleText).toContain(groupName(level));
+      expect.soft(visibleText).toContain('Received 0 · Sent 1 · 1 space');
+      if (expanded) expect.soft(visibleText).toContain(groupName(level));
       break;
     case 'language':
       expect.soft(visibleText).toContain(level === 1 ? '1 步' : '1 step');
@@ -227,7 +228,7 @@ function assertFreshChange(
   if (!reference) throw new Error('Fresh reference must be visible');
   expectVisibleHostValue(kind, expanded, level, reference);
   const changed = compare(previous, reference);
-  const invisibleByDesign = kind === 'finished-subagent' || (kind === 'subagent' && !expanded);
+  const invisibleByDesign = kind === 'actor' || (kind === 'group' && !expanded) || kind === 'finished-subagent' || (kind === 'subagent' && !expanded);
   expect.soft(changed.text, 'fresh mount must demonstrate an actual update unless this payload is intentionally hidden or settled').toBe(invisibleByDesign);
   if ((kind === 'terminal' && expanded) || (kind === 'plan' && level === 2) || (kind === 'subagent' && expanded && level >= 2)) {
     expect.soft(changed.geometry, 'fresh reference must show the effect of the new host value on layout').toBe(false);
@@ -257,6 +258,13 @@ describe('settled transcript host facts match a fresh real Chromium view', () =>
       if(level===2)await position(live,expanded);
       else await untilStable('live host update races settle',()=>read(live));
       const observed=read(live);
+      if (kind === 'actor' || kind === 'group') {
+        const trigger = live.host.querySelector<HTMLButtonElement>('[data-activity-preview]')!;
+        trigger.click();
+        expect(live.host.querySelector('[data-activity-target]')?.getAttribute('aria-label')).toBe(
+          kind === 'actor' ? actorName(level) : groupName(level));
+        live.host.querySelector<HTMLElement>(':popover-open')!.hidePopover();
+      }
       const change = assertFreshChange(kind, expanded, level, preceding, reference);
       const result=compare(observed,reference);
       expect.soft(observed?.witnesses.map(x=>x?.visible),'previous and next mounted witnesses bracket the changed row').toEqual([true,true]);

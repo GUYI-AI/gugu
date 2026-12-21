@@ -47,7 +47,8 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   if (item.role !== 'user' || (item.sendStatus && item.sendStatus.state !== 'receiving')) return null;
   const segments = (item.guguDelivery ?? readDeliveryEnvelope(item.text))?.segments;
   if (!segments?.length) return null;
-  const sharedInput = segments.every(({ facts }) => facts?.route === 'chat' && facts.fromId
+  // A pending human input can still be rejected by the host. Keep it visible until accepted.
+  const sharedInput = !item.sendStatus && segments.every(({ facts }) => facts?.route === 'chat' && facts.fromId
     && (facts.chatKind === 'group' || facts.chatKind === 'topic'));
   if (!sharedInput && segments.some(part => {
     const facts = part.facts;

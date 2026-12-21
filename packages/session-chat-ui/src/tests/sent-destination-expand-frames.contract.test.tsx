@@ -35,7 +35,7 @@ describe('a sent message opened from its activity row', () => {
     host.style.cssText = 'position:fixed;top:0;left:0;width:1200px;height:700px';
     const view = createChatView({ context, state, parent: host });
     cleanup.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
-    await until('activity row', () => host.querySelector('[data-agent-activity]')?.textContent === 'Sent 1 message in work');
+    await until('activity row', () => host.querySelector('[data-agent-activity]')?.textContent === 'Received 0 · Sent 1 · 1 space');
     await untilStable('settled', () => [host.querySelector('[data-chat-canvas]')?.getBoundingClientRect().height]);
     const card = () => [...host.querySelectorAll<HTMLElement>('[data-user-card]')].find(c => !!c.querySelector('[data-slot="sent-to"]'));
     const recording = paintedFrames(() => {

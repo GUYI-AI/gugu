@@ -44,7 +44,13 @@ async function mount() {
   const head = () => host.querySelector<HTMLElement>('[data-agent-conversation-message="t5:process:head"]');
   await until('exchange and its outputs mounted', () => !!host.querySelector('[data-agent-activity]') && !!grid());
   await untilStable('initial geometry settled', () => [grid()?.getBoundingClientRect().top]);
-  return { host, header, toggle, grid, bubble, head };
+  // The counts own the center of the row. Use the chevron to expand the full transcript.
+  const clickToggle = () => {
+    const box = toggle().getBoundingClientRect();
+    const arrow = header().querySelector('svg:last-child')!.getBoundingClientRect();
+    return userEvent.click(toggle(), { position: { x: arrow.left + arrow.width / 2 - box.left, y: box.height / 2 } });
+  };
+  return { host, header, toggle, grid, bubble, head, clickToggle };
 }
 
 const rect = (element: Element | null | undefined) => element!.getBoundingClientRect();
@@ -57,13 +63,13 @@ describe('outputs of a group reply to the viewer', () => {
     expect(shown(t.bubble())).toBe(false);
     expect(rect(t.grid()).top - rect(t.header()).bottom).toBeLessThan(24);
 
-    await userEvent.click(t.toggle());
+    await t.clickToggle();
     await until('reply bubble open', () => shown(t.bubble()));
     await untilStable('opened geometry settled', () => [rect(t.grid()).top, rect(t.bubble()).top]);
     expect(rect(t.head()).bottom).toBeLessThanOrEqual(rect(t.grid()).top);
     expect(rect(t.grid()).bottom).toBeLessThanOrEqual(rect(t.bubble()).top);
 
-    await userEvent.click(t.toggle());
+    await t.clickToggle();
     await until('reply bubble folded', () => !shown(t.bubble()));
     await untilStable('folded geometry settled', () => [rect(t.grid()).top]);
     expect(rect(t.grid()).top - rect(t.header()).bottom).toBeLessThan(24);
@@ -71,7 +77,7 @@ describe('outputs of a group reply to the viewer', () => {
 
   it('draws the line\'s focus ring for the keyboard, not for a mouse click', async () => {
     const t = await mount();
-    await userEvent.click(t.toggle());
+    await t.clickToggle();
     await until('reply bubble open', () => shown(t.bubble()));
     expect(document.activeElement).toBe(t.toggle());
     expect(getComputedStyle(t.toggle()).outlineStyle).toBe('none');
