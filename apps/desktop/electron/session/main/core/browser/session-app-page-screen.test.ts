@@ -105,7 +105,7 @@ describe('a task page watched from another computer', () => {
       void viewer.receive({ type: 'input', generation, frame: 1, sequence, input: { kind: 'text', text: String(sequence) } });
     }
     await tick();
-    expect(page.input.mock.calls.map(([, params]) => (params as { text: string }).text))
+    expect(page.input.mock.calls.map(call => ((call as unknown[])[1] as { text: string }).text))
       .toEqual(Array.from({ length: 100 }, (_, index) => String(index + 1)));
     viewer.close();
   });

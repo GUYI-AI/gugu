@@ -488,7 +488,7 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
       binary: () => null, profile: '/unused', standalone: { ...standaloneFixture, preparePage: async () => {} },
       spawn: chrome.spawn, log: { info: vi.fn(), warn: vi.fn() },
     });
-    const page = await browser.pageFor('slow', 'https://slow.fixture.test/', AbortSignal.timeout(1_000));
+    const page = await browser.pageFor('slow', 'https://slow.fixture.test/', AbortSignal.timeout(1_000)) as PageTarget;
     expect(chrome.commands.filter(call => call.method === 'Page.navigate').map(call => call.params)).toEqual([{ url: 'https://slow.fixture.test/' }]);
     expect(page.state()).toEqual(expect.objectContaining({ url: 'https://slow.fixture.test/', isLoading: true }));
     chrome.exit();

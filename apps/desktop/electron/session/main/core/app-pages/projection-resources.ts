@@ -180,7 +180,8 @@ export class AppProjections {
           await resource.queue;
           throw new ProjectionInputFailure('Projection input generation reset after release barrier', true);
         };
-        if (resource.queued >= 64) {
+        // An ordered source hands input on at once: nothing waits behind it, so nothing is bounded or thrown away.
+        if (!resource.source.ordered && resource.queued >= 64) {
           if (releasesThisViewer()) {
             // No extra queue capacity: cancel the old generation and await its
             // disconnect barrier, which releases all native keys and buttons.
