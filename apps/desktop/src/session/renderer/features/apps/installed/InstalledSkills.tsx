@@ -182,7 +182,16 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   })
   if (apps.state === 'error') items.push({ id: 'app:error', name: t('installedManager.appSkillsFailed'), icon: skillIcon, group: appGroup })
   // The Apps' texts are this computer's Apps' (the `/` menu reads the same ones): another device's page leaves them out.
-  if (!host.remote) items.push(...appTexts(texts, appGroup, translate))
+  if (!host.remote) {
+    if (texts.appPromptsFailed) {
+      const retry = texts.appPromptsRetry;
+      items.push({ id: 'app-text:error', name: t('installedManager.appSkillsFailed'), icon: textSkillIcon, group: appGroup,
+        ...(retry ? { open: () => { void retry() } } : {}),
+      })
+    } else {
+      items.push(...appTexts(texts, appGroup, translate))
+    }
+  }
   // Imported, one folded heading per source with its switch. A group's own agents: the harness it is, or the harnesses
   // that read the shared folder themselves.
   const ownOf = new Map<string, string>()

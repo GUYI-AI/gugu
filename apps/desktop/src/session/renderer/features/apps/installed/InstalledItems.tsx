@@ -113,7 +113,10 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   const [confirming, setConfirming] = useState(false)
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const busyRef = useRef(false)
-  const shown = items.filter(({ name }) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const q = query.trim().toLocaleLowerCase()
+  const shown = items.filter(({ name, version }) =>
+    name.toLocaleLowerCase().includes(q) || (typeof version === 'string' && version.toLocaleLowerCase().includes(q))
+  )
   const groups = groupsOf(shown, query.trim() ? [] : [...groupHeads ?? []].filter(([, head]) => head.keep).map(([group]) => group))
   const restored = useRef(false)
   useLayoutEffect(() => {
