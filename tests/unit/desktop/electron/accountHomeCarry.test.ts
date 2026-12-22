@@ -81,10 +81,15 @@ describe('carrying the machine\'s home into an account\'s', () => {
   })
 
   it('takes no half-copied file of a carry cut short for the account\'s', async () => {
-    write(path.join(home, 'platform-access', 'grant.json.carrying'), 'acc')
+    write(path.join(home, '.machine-home-carrying'), 'acc')
+    // Two ordinary files whose names look like a copy's: one the account has, one the machine has.
+    write(path.join(home, 'platform-access', 'grant.json.carrying'), 'the account\'s own')
+    write(path.join(machine, 'platform-access', 'other.json.carrying'), 'the machine\'s')
     await carryMachineHome(machine, home, A)
     expect(readFileSync(path.join(home, 'platform-access', 'grant.json'), 'utf8')).toBe('access')
-    expect(existsSync(path.join(home, 'platform-access', 'grant.json.carrying'))).toBe(false)
+    expect(readFileSync(path.join(home, 'platform-access', 'grant.json.carrying'), 'utf8')).toBe('the account\'s own')
+    expect(readFileSync(path.join(home, 'platform-access', 'other.json.carrying'), 'utf8')).toBe('the machine\'s')
+    expect(existsSync(path.join(home, '.machine-home-carrying'))).toBe(false)
   })
 
   it('leaves the window free while it copies', async () => {

@@ -21,15 +21,17 @@ import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers'
  *   account's agents find through its launchers; left behind, every tool would have to be connected again.
  * `agent-homes` is not carried: it is one per harness, not per account, and account processes use the machine's where it
  * is (config-root.ts @@@agent-homes-shared).
- * A file is copied only where the account's home has none, and appears there whole (copied beside, then renamed), so a
- * carry cut short runs again to the same end, and whatever the account's process wrote already stays. The marker written
- * last says the carry is done; the machine's home is left as it was (the window and other accounts still read it).
+ * A file is copied only where the account's home has none, and appears there whole (copied to `PARTIAL`, the carry's one
+ * file of its own at the top of that home, then renamed), so a carry cut short runs again to the same end, and whatever
+ * is in the account's home already stays. The marker written last says the carry is done; the machine's home is left as
+ * it was (the window and other accounts still read it).
  * The account's process starts only once it is done: it opens the roster and the sign-ins as it starts. The window stays
  * responsive meanwhile (the copy is not on its thread), and it reports what it copied and how long that took.
  */
 const MARKER = '.machine-home-carried'
+const PARTIAL = '.machine-home-carrying'
 const MACHINE = new Set([AGENT_HOMES_DIRNAME, 'agents', 'bin', 'acp-bridges', 'cache', 'capability-packages', 'devices', 'device-runtime-owner.json',
-  'auth.json', 'engine-pids', 'desktop-user-data-path', 'agents.json', 'runtime-sessions', MARKER,
+  'auth.json', 'engine-pids', 'desktop-user-data-path', 'agents.json', 'runtime-sessions', MARKER, PARTIAL,
   'file-store', 'file-cache', 'attachments', 'device-reads', 'project-files'])
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PER_ACCOUNT = [path.join('private', 'password-vault', 'v1'), 'file-revisions']
@@ -82,7 +84,7 @@ async function carry(machineHome: string, accountHome: string, accountId: string
   }
   // A socket or a pipe is its process's, not data.
   if (!entry.isFile()) return 0
-  const partial = `${to}.carrying`
+  const partial = path.join(accountHome, PARTIAL)
   await rm(partial, { force: true })
   await cp(from, partial, { preserveTimestamps: true, mode: constants.COPYFILE_FICLONE })
   await rename(partial, to)

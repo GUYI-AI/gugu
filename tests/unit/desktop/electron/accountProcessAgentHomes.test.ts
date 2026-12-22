@@ -16,6 +16,8 @@ beforeEach(async () => {
   await mkdir(account, { recursive: true })
   vi.stubEnv('GUGU_HOME', account)
   vi.stubEnv('GUGU_MACHINE_HOME', machine)
+  // Antigravity reaches an HTTP server through Gugu's stdio relay; the host names its entry.
+  vi.stubEnv('GUGU_MCP_STDIO_RELAY_ENTRY', join(root, 'relay.mjs'))
 })
 afterEach(async () => {
   vi.unstubAllEnvs()
@@ -36,7 +38,7 @@ it.each([['kimi', '.kimi-code', 'mcp.json'], ['antigravity', '.gemini', 'config/
   })
   await applySessionMaterialization({ cwd: root, guguHome: account, materialization })
   const written = await readFile(join(machine, ...agentHomeSegments(provider, userPath), file), 'utf8')
-  expect(written).toContain('http://127.0.0.1:1/mcp')
+  expect(written).toContain('fixture')
   expect(existsSync(join(account, 'agent-homes'))).toBe(false)
 })
 
