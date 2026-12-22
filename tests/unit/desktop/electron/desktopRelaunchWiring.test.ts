@@ -62,17 +62,17 @@ describe('desktop relaunch route', () => {
   })
 
   it('asks the dev launcher for a new run instead of opening a window without its dev server', () => {
-    const f = setup(true, '/tmp/relaunch/requested')
+    const f = setup(true, '/relaunch/requested')
     f.request()
     f.setImmediate.mock.calls[0][0]()
-    expect(f.writeFileSync).toHaveBeenCalledExactlyOnceWith('/tmp/relaunch/requested', '')
+    expect(f.writeFileSync).toHaveBeenCalledExactlyOnceWith('/relaunch/requested', '')
     expect(f.app.relaunch).not.toHaveBeenCalled()
     expect(f.app.quit).toHaveBeenCalledTimes(1)
     expect(f.relaunchLogger.warn).not.toHaveBeenCalled()
   })
 
   it('ignores the dev launcher file in a packaged app', () => {
-    const f = setup(false, '/tmp/relaunch/requested')
+    const f = setup(false, '/relaunch/requested')
     f.request()
     f.setImmediate.mock.calls[0][0]()
     expect(f.writeFileSync).not.toHaveBeenCalled()
