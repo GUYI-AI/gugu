@@ -127,6 +127,11 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(byText(root, i18n.t('message.whisperOnlyYou', { ns: 'messaging' }))).toBeNull();
   });
 
+  it.each([[['agent-unknown']], [[]]])('such a whisper whose recipient is not known (%j) names only its sender, never an empty recipient', async (to_user_ids) => {
+    const root = await renderBubble({ content: '帮我看下预算', is_whisper: true, to_user_ids });
+    expect(byText(root, '林知夏 发的悄悄话')).not.toBeNull();
+  });
+
   it('the whisper label and the AI-sent badge are 12/18', async () => {
     const root = await renderBubble({ content: '只给你看', is_whisper: true, to_user_ids: ['user-1'], sent_by_agent: true });
     expect(tier(byText(root, i18n.t('message.whisperOnlyYou', { ns: 'messaging' })))).toEqual(CAPTION);

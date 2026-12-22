@@ -970,6 +970,7 @@ export default {
     "voice": "语音消息 {{duration}}",
     "whisperBetween": "{{from}} 给 {{to}} 的悄悄话",
     "whisperBoth": "仅你与对方可见的悄悄话",
+    "whisperFrom": "{{from}} 发的悄悄话",
     "whisperOnlyYou": "仅你可见的悄悄话",
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",

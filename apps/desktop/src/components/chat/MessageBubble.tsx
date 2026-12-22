@@ -248,7 +248,8 @@ export const MessageBubble = memo(function MessageBubble({
   const avatarIsAgent = memberProfile?.peerControls?.showAgent ?? (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
-  // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides.
+  // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides (only its sender
+  // while the recipient's profile is not known).
   const whisperBetween = msg.is_whisper && !msg.is_mine && !!user && !msg.to_user_ids?.includes(user.id)
     ? { from: avatarName, to: memberProfiles?.[msg.to_user_ids?.[0] ?? '']?.displayName ?? '' }
     : null
@@ -323,7 +324,7 @@ export const MessageBubble = memo(function MessageBubble({
                 ? t('message.whisperTo', { name: whisperRecipientName })
                 : t('message.whisperBoth')
               : whisperBetween
-                ? t('message.whisperBetween', whisperBetween)
+                ? whisperBetween.to ? t('message.whisperBetween', whisperBetween) : t('message.whisperFrom', whisperBetween)
                 : t('message.whisperOnlyYou')}
           </div>
         )}

@@ -973,6 +973,7 @@ export default {
     "voice": "Voice message {{duration}}",
     "whisperBetween": "Whisper from {{from}} to {{to}}",
     "whisperBoth": "Whisper visible only to you both",
+    "whisperFrom": "Whisper from {{from}}",
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
