@@ -55,8 +55,21 @@ const present = (file: string): Promise<boolean> => lstat(file).then(() => true,
   throw error
 })
 
-/** Copies what is at `relative` in the machine's home into the account's, where that has none. Returns the bytes copied. */
+/**
+ * Copies what is at `relative` in the machine's home into the account's, where that has none. Returns the bytes copied.
+ * The window goes on writing there meanwhile (a file written whole has a temporary name first): what is gone by the time
+ * it is read is no longer the machine's, and nothing is carried for it.
+ */
 async function carry(machineHome: string, accountHome: string, accountId: string, relative: string): Promise<number> {
+  try {
+    return await carryEntry(machineHome, accountHome, accountId, relative)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !await present(path.join(machineHome, relative))) return 0
+    throw error
+  }
+}
+
+async function carryEntry(machineHome: string, accountHome: string, accountId: string, relative: string): Promise<number> {
   const name = path.basename(relative)
   // Another account's folder (named by its id) stays; what is not named by an account (`v1/sync`) is carried.
   if (PER_ACCOUNT.includes(path.dirname(relative)) && ACCOUNT_ID.test(name) && name !== accountId) return 0

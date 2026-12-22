@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -90,6 +90,29 @@ describe('carrying the machine\'s home into an account\'s', () => {
     expect(readFileSync(path.join(home, 'platform-access', 'grant.json.carrying'), 'utf8')).toBe('the account\'s own')
     expect(readFileSync(path.join(home, 'platform-access', 'other.json.carrying'), 'utf8')).toBe('the machine\'s')
     expect(existsSync(path.join(home, '.machine-home-carrying'))).toBe(false)
+  })
+
+  // The window writes a file whole under a temporary name in the machine's home while the carry reads it.
+  it('passes over what is gone by the time it is read', async () => {
+    let writing = true
+    const churn = (async () => {
+      for (let i = 0; writing; i += 1) {
+        const temporary = path.join(machine, 'platform-access', `grant.json.${i}.tmp`)
+        writeFileSync(temporary, 'access')
+        await new Promise(resolve => setImmediate(resolve))
+        renameSync(temporary, path.join(machine, 'platform-access', 'grant.json'))
+      }
+    })()
+    try {
+      for (let i = 0; i < 40; i += 1) {
+        rmSync(home, { recursive: true, force: true })
+        await carryMachineHome(machine, home, A)
+        expect(readFileSync(path.join(home, 'platform-access', 'grant.json'), 'utf8')).toBe('access')
+      }
+    } finally {
+      writing = false
+      await churn
+    }
   })
 
   it('leaves the window free while it copies', async () => {

@@ -728,13 +728,25 @@ describe('the window following its sign-in', () => {
     }
   })
 
-  it('says the account\'s process will not serve when it cannot start, so nothing waits for it', async () => {
+  // The start that failed is tried again, so what the page asked waits for it: told that no process comes, the page's own
+  // start read nothing, and stayed empty once the process served.
+  it('keeps the account\'s process coming while a start that failed is tried again', async () => {
     const { createAccountProcessHost } = await hostModule()
-    deps.makeDirectory = () => { throw new Error('the directory is not made') }
+    const makeDirectory = deps.makeDirectory
+    let made = false
     const homes: unknown[] = []
-    const host = createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, () => undefined, (home) => homes.push(home))
-    await host.accountChanged()
-    expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, { accountId: A, deviceId: null, down: true }])
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    const following = createAccountProcesses({ ...deps, makeDirectory: id => { if (!made) throw new Error('the directory is not made'); return makeDirectory(id) }, deviceReported: () => host?.deviceReported() })
+    host = createAccountProcessHost(following, () => A, () => mint, () => undefined, (home) => homes.push(home), undefined, [20])
+    try {
+      await host.accountChanged()
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: false })
+      made = true
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
+      expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, host.home()])
+    } finally {
+      await host.stopAll()
+    }
   })
 
   // Before: an account's process that crashed, or whose first start was offline (no grant), stayed gone until the app restarted.
@@ -770,7 +782,7 @@ describe('the window following its sign-in', () => {
     host = createAccountProcessHost(following, () => A, () => mintOnline, (_account, error) => failures.push(error), undefined, undefined, [10, 20])
     try {
       await host.accountChanged()
-      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: true })
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: false })
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/), { timeout: 10_000 })
       expect(starts(A)).toHaveLength(4)
       expect(failures).toHaveLength(1)

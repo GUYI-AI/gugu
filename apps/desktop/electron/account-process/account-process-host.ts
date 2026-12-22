@@ -54,7 +54,9 @@ export function createAccountProcessHost(
    * @@@account-process-again - Accounts whose process is to run, from their first start to their sign-out: how many times
    * in a row it ended or failed, whether the person was told (once per row), and the start to come. One that ended by
    * itself is started again whichever account is shown (its agents answer in the background too); one that failed to
-   * start is tried again only while shown, as its grant comes from the window's sign-in.
+   * start is tried again only while shown, as its grant comes from the window's sign-in. Until then it is still coming up:
+   * what the page asked at its own start waits and is answered (told that it will not be home, the page asks no more and
+   * stays empty once it is).
    */
   const running = new Map<string, { failures: number; told: boolean; servedAt: number; again: ReturnType<typeof setTimeout> | null }>()
   const forget = (account: string) => {
@@ -84,7 +86,7 @@ export function createAccountProcessHost(
   const start = (account: string): Promise<void> => {
     const run = running.get(account) ?? { failures: 0, told: false, servedAt: 0, again: null }
     running.set(account, run)
-    // Requests waiting for it are told at once when it will not be home: it failed, or it ended before this saw it serve.
+    // Requests waiting for it are told at once when it will not be home: it was stopped, or ended before this saw it serve.
     const notComing = () => {
       if (comingUp !== account) return
       stopComingUp()
@@ -101,8 +103,7 @@ export function createAccountProcessHost(
       if (processes.device(account) === null) deviceDeadline = setTimeout(notComing, deviceWaitMs)
       publish()
     }, (error: unknown) => {
-      notComing()
-      if (error instanceof AccountProcessStoppedError || running.get(account) !== run) return
+      if (error instanceof AccountProcessStoppedError || running.get(account) !== run) return notComing()
       if (!run.told) failed(account, error)
       run.told = true
       if (current === account) startAgain(account)
