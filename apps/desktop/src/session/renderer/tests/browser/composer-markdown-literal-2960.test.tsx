@@ -63,8 +63,9 @@ describe('composer keeps markdown literal (#2960)', () => {
     editable.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
     await until('paste landed', () => editable.innerText.includes('greet'))
 
-    expect(editable.querySelector('code, strong, em')).toBeNull()
+    const formatted = editable.querySelector('code, strong, em')?.outerHTML ?? null
     expect(await submit()).toBe(code)
+    expect(formatted).toBeNull()
   })
 
   it('typed `code`, **bold** and __init__ stay as typed', async () => {
@@ -72,9 +73,11 @@ describe('composer keeps markdown literal (#2960)', () => {
     const { editable, submit } = await mount()
     editable.focus()
     await userEvent.keyboard(text)
-    await until('typed', () => editable.innerText.includes('_x'))
+    // The last key lands either way: as `_x_` typed, or as an italic `x` once the rule ate the underscores.
+    await until('typed', () => /and _?x_?$/.test(editable.innerText.trim()))
 
-    expect(editable.querySelector('code, strong, em')).toBeNull()
+    const formatted = editable.querySelector('code, strong, em')?.outerHTML ?? null
     expect(await submit()).toBe(text)
+    expect(formatted).toBeNull()
   })
 })
