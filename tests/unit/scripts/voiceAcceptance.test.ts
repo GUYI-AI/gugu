@@ -32,17 +32,25 @@ const body = (request: IncomingMessage) => new Promise<Record<string, unknown>>(
 
 /**
  * How the realtime service answers each connection's session.update (1 = the first): readies it after `after` ms, or
- * never; with `closeAfter`, closes it that long after readying it.
+ * never; with `closeAfter`, closes it that long after readying it; with `closeOnCommit`, closes it on the client's commit
+ * (its finish) instead of answering.
  */
-type Readies = (connection: number) => { after: number; closeAfter?: number } | null
+type Readies = (connection: number) => { after: number; closeAfter?: number; closeOnCommit?: true } | null
 
 /**
  * The script against a local service: the access endpoint refuses, or issues a ticket for a realtime service (wss, the
- * test identity) that readies connections as `readies` says. Returns what it said, and what each connection received.
+ * test identity) that readies connections as `readies` says. With `files`, it also issues one for file uploads to the
+ * same host, and answers each `files` ms after it arrived with `文件定稿。`; without, it refuses uploads, so a case's
+ * words are the live ones. Returns what it said, and what each connection received.
  */
-async function acceptance(service: { refuse: true } | { readies: Readies }, clip: Buffer) {
+async function acceptance(service: { refuse: true } | { readies: Readies; files?: number }, clip: Buffer) {
   const model = 'gpt-4o-transcribe'
-  const realtime = createTlsServer({ cert: TEST_CERT, key: TEST_KEY })
+  const realtime = createTlsServer({ cert: TEST_CERT, key: TEST_KEY }, (request, response) => {
+    request.resume().on('end', () => setTimeout(() => {
+      response.writeHead(request.url === '/v1/audio/transcriptions' ? 200 : 404, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ text: '文件定稿。' }))
+    }, 'files' in service ? service.files : 0))
+  })
   await new Promise<void>(resolve => realtime.listen(0, '127.0.0.1', resolve))
   const sockets = new WebSocketServer({ server: realtime, handleProtocols: protocols => protocols.has('realtime') ? 'realtime' : false })
   const timers: ReturnType<typeof setTimeout>[] = []
@@ -60,6 +68,7 @@ async function acceptance(service: { refuse: true } | { readies: Readies }, clip
         if (ready.closeAfter !== undefined) timers.push(setTimeout(() => socket.close(), ready.closeAfter))
       }, ready.after))
       if (event.type === 'input_audio_buffer.commit') {
+        if ('readies' in service && service.readies(connection)?.closeOnCommit) return socket.close()
         socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }))
         socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-1', content_index: 0, transcript: '语音输入。' }))
       }
@@ -73,12 +82,14 @@ async function acceptance(service: { refuse: true } | { readies: Readies }, clip
     if (request.url === '/rest/v1/rpc/capabilities') return answer(200, { release: 'test', capabilities: ['platform_models'] })
     if ('refuse' in service) return answer(403, { reason: 'membership_required' })
     const asked = await body(request)
+    const now = Date.now()
+    const times = { renew_at: new Date(now + 60_000).toISOString(), expires_at: new Date(now + 120_000).toISOString() }
+    if (asked.purpose === 'account_tools' && asked.action === 'issue' && 'files' in service) return answer(200, { session_id: asked.session_id, token: 'fixture',
+      relay_url: `https://127.0.0.1:${realtimePort}`, callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, ...times })
     if (asked.purpose !== 'voice_transcription') return answer(403, { reason: 'model_unavailable' })
     if (asked.action === 'voice_models') return answer(200, { models: [{ id: model, name: 'Transcribe' }], default: model })
     if (asked.action !== 'issue') return answer(200, {})
-    const now = Date.now()
-    return answer(200, { session_id: asked.session_id, token: 'fixture', model_id: model, ws_url: `wss://127.0.0.1:${realtimePort}/v1/realtime?model=${model}`,
-      renew_at: new Date(now + 60_000).toISOString(), expires_at: new Date(now + 120_000).toISOString() })
+    return answer(200, { session_id: asked.session_id, token: 'fixture', model_id: model, ws_url: `wss://127.0.0.1:${realtimePort}/v1/realtime?model=${model}`, ...times })
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-acceptance-'))
@@ -171,5 +182,17 @@ test('a connection the service closes after it was ready fails the case, though 
   expect(output).toMatch(/client failure connect:reconnected after ready \(ready on connection 1, (it closed|connection 2 opened)\)/)
   expect(output).toContain('FAIL clip')
   expect(events.length).toBeGreaterThanOrEqual(1)
+  expect(code).toBe(1)
+}, 60_000)
+
+test('a ready connection the service closes during the finish, before its last words, fails the case', async () => {
+  const { events, output, code } = await acceptance({ readies: () => ({ after: 0, closeOnCommit: true }), files: 1000 }, wav(1, true))
+  expect(events[0], output).toContain('input_audio_buffer.commit')
+  expect(output).toMatch(/connection: ready on connection 1 \(session\.updated\) → fed 10 frame\(s\) \(sent up: [1-9]\d* on connection 1\) → finished on connection 1/)
+  // The client finished from the file without a word about the lost connection: only the script says it.
+  expect(output).toContain('text: "文件定稿。"')
+  expect(output).toContain('client failure connect:closed during finish (connection 1)')
+  expect(output).not.toContain('client failure incomplete')
+  expect(output).toContain('FAIL clip')
   expect(code).toBe(1)
 }, 60_000)
