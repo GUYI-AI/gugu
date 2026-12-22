@@ -124,6 +124,7 @@ const STRINGS = {
     readOnly: '只读',
     liveSync: '实时同步',
     notApplied: '未应用',
+    applying: '正在应用…',
     readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
     writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
@@ -393,6 +394,7 @@ const STRINGS = {
     readOnly: 'Read-only',
     liveSync: 'Live sync',
     notApplied: 'Not applied',
+    applying: 'Applying…',
     readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
     writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
@@ -4824,14 +4826,19 @@ function applyMode() {
 
 /**
  * What becomes of an edit, said beside 只读 / 离线 (design review 12-05): a live text is shared as it is typed (实时同步,
- * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded. Nothing otherwise.
+ * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded, 正在应用… while
+ * Apply writes it. Nothing otherwise.
  */
 function showSyncWord() {
   const current = state.current
   const t = state.t
   const said = !!$('doc-status').textContent
   const live = !!current?.liveText && current.file.status === 'online' && !current.file.readOnly && document.body.dataset.mode !== 'preview'
-  $('doc-sync').textContent = said || !current ? '' : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
+  // A save on its way (a chat file's goes up to the server: seconds when it is slow) is said, and not pressed again meanwhile.
+  const saving = !!current?.source?.saving
+  $('json-apply').disabled = saving
+  $('json-discard').disabled = saving
+  $('doc-sync').textContent = said || !current ? '' : saving ? t.applying : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
 }
 
 // Every menu of the page is the host's shared menu (the same surface, rows, submenus and keyboard as the rest of the app,

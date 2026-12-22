@@ -437,6 +437,8 @@ const workspaceFileMethods = {
 export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
   /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
   createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** An html-render page in a message, at an address of its own (figures.ts `servePage`). */
+  createPagePreview: async (pageHtml: string) => ok(createDocumentPreview(pageHtml, 'page')),
   /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
   createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
     const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());

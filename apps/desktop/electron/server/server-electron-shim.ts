@@ -215,6 +215,4 @@ const shim = {
   crashReporter,
 }
 
-export const useHostSecretKey = headless.useHostSecretKey
-
 export default shim

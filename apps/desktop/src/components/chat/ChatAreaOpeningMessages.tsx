@@ -40,7 +40,7 @@ export function ChatAreaEmptyMessages({ viewportRef, mobile, groupChatId, origin
   const { t } = useTranslation('messaging')
   if (origin) return <div ref={viewportRef} className="min-h-0 flex-1 overflow-y-auto"><PhoneTopicOrigin origin={origin} /></div>
   return <div ref={viewportRef} style={mobile
-    ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 }
+    ? { flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', placeItems: 'center', padding: 16 }
     : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
     {mobile ? groupChatId !== null ? <PhoneGroupEmpty chatId={groupChatId} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
   </div>

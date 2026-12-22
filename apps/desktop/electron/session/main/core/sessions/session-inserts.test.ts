@@ -177,6 +177,29 @@ describe('an Agent card\'s opening pair', () => {
   });
 });
 
+describe('a runtime that dies mid-turn', () => {
+  // Its turn never commits through the runtime: the host writes its running copy on the worker's restart
+  // (`commitLeftRunningTurns`), and no turn ends here.
+  const gone = (rows: Row[], kind: LifeView['kind']) => ({ ...lifeOf('gone', rows), kind }) as LifeView;
+
+  it('ends its turn: the next message stands on its own, and the turn that takes it keeps it', () => {
+    view = lifeOf('gone', [{ id: 'e', state: 'dispatching' }]);
+    expect(holds('gone', 'e')).toBe(true);
+    view = lifeOf('gone', []);
+    runningTurnIs('gone', turn('E', [submitted('e')]));
+    // The runtime exits: the session is dormant, E's turn with it.
+    view = gone([], 'dormant');
+    expect(holds('gone', 'e')).toBe(false);
+    // The next message restarts the session; it is in no turn of the old runtime.
+    view = gone([{ id: 'f', state: 'dispatching' }], 'starting');
+    expect(sessionInserts('gone').find((one) => one.insert.id === 'f')?.place).toBeNull();
+    view = lifeOf('gone', []);
+    const F = { ...turn('F', [submitted('f')]), startedAt: 5000 };
+    runningTurnIs('gone', F);
+    expect(turnAsDrawn('gone', { ...F, endedAt: 6000, outcome: { kind: 'done' } }).items.map((item) => item.id)).toEqual(['native-f']);
+  });
+});
+
 describe('a terminal session', () => {
   it('is never held: no timeline draws it and no turn of its would ever let go', () => {
     view = lifeOf('pty-1', [{ id: 'a', state: 'dispatching' }]);

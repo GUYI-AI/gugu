@@ -146,6 +146,9 @@ let box: Outbox
 const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)
 beforeEach(() => {
   freshLink()
+  // The bell lives on globalThis and outlasts a file in the shared worker: a send the file before let fail
+  // (chatOpenFirstFrame's refused declaration) is still in it here.
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]
   box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1') })
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
 })

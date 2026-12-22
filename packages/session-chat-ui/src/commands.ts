@@ -9,6 +9,7 @@
 import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import type { SessionPatch } from '@gugu/session-core/acp';
 import type { ViewportProtection } from './core/viewport-protection';
+import type { ServedPage } from './core/markdown/figures';
 import type { ChatAttachment, ChatMessage, OpenedOutput } from './model';
 
 /** Recorded patch operations for one file on one completed turn's Edited card. */
@@ -70,10 +71,14 @@ export type ChatCommands = {
   /**
    * A quoted message's words as the host writes every quoted line (a file, a picture, a voice message by its kind; a
    * message that is gone says so), so the line a reply's bubble opens with reads as a chat's (@@@conversation-quote-line).
+   * `messageId` is the quoted message's own; `unloaded` marks words not read yet, which are not a sign it is gone.
    */
-  quoteLineText?: (content: string) => string;
-  /** Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side). */
-  onQuoteLineMount?: (target: { root: HTMLElement; sender: string | null; text: string; mine: boolean; label: string; onOpen?: () => void }) => void | (() => void);
+  quoteLineText?: (content: string, quoted: { messageId?: string; gone?: boolean; unloaded?: boolean }) => string;
+  /**
+   * Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side).
+   * `messageId`: a quoted message this transcript does not hold; the host reads it and hands it to `ChatState.session.setQuotedMessage`.
+   */
+  onQuoteLineMount?: (target: { root: HTMLElement; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
@@ -281,6 +286,8 @@ export type ChatCommands = {
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
   /** Opens a themed SVG figure in the host image viewer. */
   onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
+  /** Serves an html-render page at an address of its own (figures.ts `servePage`); without it a page is srcdoc. */
+  servePage?: () => ServedPage;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.

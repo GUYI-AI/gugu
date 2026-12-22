@@ -93,9 +93,12 @@ export type PreviewFailureCopy = { unavailable: string; outside: string; offline
 type ReadBesideDocument = (path: string, folders: PreviewFolders) => Promise<BesideDocument | null>;
 export type ChatPreviewFiles = Pick<ReturnType<typeof createAppFiles>, 'documentPlace' | 'besideDocument'>;
 
-/** 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。 */
+/**
+ * 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。`page`: an html-render page, sent as it is (it
+ * carries its own policy and bootstrap, htmlRenderDocument), at an address of its own so it can script its own frames.
+ */
 type DocumentPreviewRegistration = {
-  source: { kind: 'document' };
+  source: { kind: 'document' | 'page' };
   surface: 'pane';
   documentHtml: string;
   failureCopy?: never;
@@ -171,9 +174,9 @@ function serveBytes(registration: BytesPreviewRegistration, pathname: string, ra
   });
 }
 
-export function createDocumentPreview(documentHtml: string): { url: string; previewId: string } {
+export function createDocumentPreview(documentHtml: string, kind: 'document' | 'page' = 'document'): { url: string; previewId: string } {
   const previewId = newPreviewId();
-  registry.set(previewId, { source: { kind: 'document' }, surface: 'pane', documentHtml });
+  registry.set(previewId, { source: { kind }, surface: 'pane', documentHtml });
   return { url: `${PREVIEW_SCHEME}://${previewId}/index.html`, previewId };
 }
 
@@ -361,20 +364,25 @@ function previewReadFingerprint(read: Awaited<ReturnType<typeof readPreviewBytes
 export function setupPreviewProtocol(): void {
   if (protocol.isProtocolHandled(PREVIEW_SCHEME)) return;
   protocol.handle(PREVIEW_SCHEME, (request) => handlePreviewRequest(request, 'pane'));
-  claimBeforeRequest(session.defaultSession, 'preview-protocol (sha addresses)', (details, callback) => {
-    callback(bytesRequestRefused(details.url, details.frame?.origin) ? { cancel: true } : {});
+  claimBeforeRequest(session.defaultSession, 'preview-protocol (page and sha addresses)', (details, callback) => {
+    callback(previewRequestRefused(details.url, details.frame?.origin) ? { cancel: true } : {});
   });
 }
 
 /**
- * A sha address is read by the renderer alone. Pages previewed on this same scheme are untrusted content, and the
- * handler cannot tell who asks: Electron runs no CORS check on a protocol handler's response and passes it no `Origin`
- * or `Referer`. The asking frame, as the browser knows it, can: anything but the renderer's own origin is refused.
+ * Who may read a preview's address. Pages previewed on this same scheme are untrusted content, and the handler cannot
+ * tell who asks: Electron runs no CORS check on a protocol handler's response and passes it no `Origin` or `Referer`.
+ * The asking frame, as the browser knows it, can. A sha address is read by the renderer alone; a page's address by the
+ * renderer and by that page itself, whose frame keeps its own `gugu-preview://<id>` origin (HtmlPreviewSurface) — never
+ * by another preview's page, nor by an opaque frame, which could be any page's. A worker's requests never reach this
+ * gate (measured: no onBeforeRequest call), so a page's worker can still read an address it knows; each id is random.
  */
-export function bytesRequestRefused(url: string, frameOrigin: string | undefined): boolean {
+export function previewRequestRefused(url: string, frameOrigin: string | undefined): boolean {
   if (!url.startsWith(`${PREVIEW_SCHEME}://`)) return false;
-  const registration = registry.get(new URL(url).hostname);
-  return !!registration && 'file' in registration && frameOrigin !== rendererOrigin();
+  const { hostname } = new URL(url);
+  const registration = registry.get(hostname);
+  if (!registration || frameOrigin === rendererOrigin()) return false;
+  return 'file' in registration || frameOrigin !== `${PREVIEW_SCHEME}://${hostname}`;
 }
 
 /**
@@ -530,8 +538,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
     status: 200,
     headers: {
       'Content-Type': registration.source.kind === 'remote' ? withUtf8Charset(mimeType, read.bytes) : mimeType,
-      // 预览页跑在沙箱里(不透明源),它取自己旁边的模块脚本与字体会带 `Origin: null`,
-      // 不放行就会被 CORS 拦掉 —— 而那些字节本来就是它自己那一份,拦它没有任何意义。
+      // 页面取自己旁边的模块脚本与字体,一律放行跨源读;谁问得到这里,由 previewRequestRefused 按发问框架的源把关。
       'Access-Control-Allow-Origin': '*',
       // 编辑器里改一个字就要看见新的,缓存住等于「我明明改了,预览没变」。
       'Cache-Control': 'no-store',
@@ -717,7 +724,7 @@ function readRemoteChunk(
  * 只剩一件事:把「要离开这个预览」的点击交还给宿主(外链开浏览器面板、本机文件开新 tab)。
  */
 function htmlResponse(html: string, registration: PreviewRegistration | DocumentPreviewRegistration): Response {
-  return new Response(previewDocumentHtml(html, registration.source.kind === 'document'), {
+  return new Response(registration.source.kind === 'page' ? html : previewDocumentHtml(html, registration.source.kind === 'document'), {
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',

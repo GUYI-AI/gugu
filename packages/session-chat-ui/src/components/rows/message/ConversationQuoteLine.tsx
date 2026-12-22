@@ -18,7 +18,7 @@ export function ConversationQuoteLine(props: { line: Line; itemId: string; mine:
   createEffect(() => {
     const element = root(), mount = commands().onQuoteLineMount;
     if (!element || !mount) return;
-    const cleanup = mount({ root: element, sender: props.line.sender, text: props.line.text, mine: props.mine,
+    const cleanup = mount({ root: element, sender: props.line.sender, text: props.line.text, mine: props.mine, messageId: props.line.messageId,
       label: translate('transcript.showOriginalMessage'), onOpen: open() });
     if (cleanup) onCleanup(cleanup);
   });

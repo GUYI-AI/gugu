@@ -1013,6 +1013,7 @@ export default {
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",
     "gone": "原消息已不在",
+    "unloaded": "原消息",
     "image": "[图片]",
     "file": "[文件] {{name}}",
     "voice": "[语音]"

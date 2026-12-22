@@ -137,7 +137,7 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
   } else if (lookupId === null) {
     body = (
       <div className="mt-10">
-        <PaneEmptyState art={<Illustration name="join-group" className="w-[170px]" />} caption={t('joinGroup.emptyTitle')} hint={t('joinGroup.emptyHint')} />
+        <PaneEmptyState art={<Illustration name="join-group" />} caption={t('joinGroup.emptyTitle')} hint={t('joinGroup.emptyHint')} />
       </div>
     )
   } else if (failure) {
@@ -157,7 +157,7 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
   } else if (!group) {
     body = (
       <div className="mt-10" data-testid="join-group-not-found">
-        <PaneEmptyState art={<Illustration name="no-match" className="w-[112px]" />} caption={t('joinGroup.notFound', { id: lookupId })} hint={t('joinGroup.notFoundHint')} />
+        <PaneEmptyState art={<Illustration name="no-match" />} caption={t('joinGroup.notFound', { id: lookupId })} hint={t('joinGroup.notFoundHint')} />
       </div>
     )
   } else {

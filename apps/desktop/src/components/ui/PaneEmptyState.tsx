@@ -4,14 +4,14 @@
 // 消息侧栏 / 聊天主面板 / 通讯录右栏共用——改样式只改这里。
 // icon 可省(#6264 设置 → 设备):design.md 的 Reject 列表点名「icons dropped into tinted tiles」,
 // 新调用点不带图标,只留说明文字;存量调用点照旧。
-// art:页面级的大空白(加联系人、加群、新请求、没找到)放一张墨线插画(ui/Illustration),不进图标槽;
-// 这时 caption 升为标题、hint 是正文一句,下面接一个出口(action)。
+// art:页面级的大空白(加联系人、加群、新请求、没找到)放一张点阵插画(ui/Illustration),不进图标槽;
+// 这时 caption 升为标题、hint 是正文一句,下面接一个出口(action)。高度不够时画先缩,字和按钮不动。
 export function PaneEmptyState({ icon, art, caption, hint, action, captionAs: Caption = 'div', spacing = 'standard', hintClassName }: {
   icon?: React.ReactNode; art?: React.ReactNode; caption: string; captionAs?: 'div' | 'h2'; hint?: string; action?: React.ReactNode
   spacing?: 'standard' | 'caller'; hintClassName?: string
 }) {
   if (art) return (
-    <div className="flex flex-col items-center gap-2 text-center">
+    <div className="flex max-h-full min-h-0 flex-col items-center gap-2 text-center">
       {art}
       <div className="mt-3 text-[length:var(--font-title)] font-semibold leading-[var(--lh-body)] text-[var(--fg)]">{caption}</div>
       {hint && <div className="max-w-[420px] text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{hint}</div>}
