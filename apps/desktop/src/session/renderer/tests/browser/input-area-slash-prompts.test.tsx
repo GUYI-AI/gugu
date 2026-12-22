@@ -67,6 +67,7 @@ it('the + on the title opens the skills Installed page, by the pointer and by th
   await type(['Review'], '/')
   await until('the + is there', () => manage() !== null)
   await userEvent.click(manage()!)
+  await until('the Installed page is opened', () => openPlace.mock.calls.length === 1)
   expect(openPlace).toHaveBeenCalledWith({ tab: 'skills', installed: {} })
   await until('the menu is closed', () => menu() === null)
   expect(draft()).toBe('')
@@ -75,7 +76,7 @@ it('the + on the title opens the skills Installed page, by the pointer and by th
   await userEvent.keyboard('{ArrowUp}')
   await until('the + is selected', () => selected() === manage())
   await userEvent.keyboard('{Enter}')
-  expect(openPlace).toHaveBeenCalledTimes(2)
+  await until('opened again', () => openPlace.mock.calls.length === 2)
 })
 
 it('with no prompt yet the title and its + are still there, and Enter sends what was typed', async () => {

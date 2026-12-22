@@ -4,7 +4,6 @@ import { platform } from '@/platform';
 import { peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
-import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { withOverrides, type PromptLibrary, type PromptLibraryPrompt } from '@shared/prompt-library';
 
@@ -34,7 +33,8 @@ export function promptSlashItems(mine: readonly PromptLibraryPrompt[], overrides
 export function runPromptCommand({ id }: CommandItem): void {
   if (id !== MANAGE_PROMPTS) return;
   revealSessionpage();
-  openAppsLocation({ tab: 'skills', installed: {} });
+  // Loaded on use: apps-location brings the app state, which every composer importing this list would otherwise load.
+  void import('@renderer/features/apps/apps-location').then(({ openAppsLocation }) => openAppsLocation({ tab: 'skills', installed: {} }));
 }
 
 function item(id: string, title: string, otherTitle: string | undefined, text: string, section: string): CommandItem {
