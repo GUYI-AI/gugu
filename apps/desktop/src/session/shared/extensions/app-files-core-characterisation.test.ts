@@ -350,6 +350,25 @@ describe('App workspace file operations', () => {
     expect(beside).toMatchObject({ kind: 'offline', deviceId: 'peer', itemId: IMAGE });
   });
 
+  // A file kept on its sender's device that this reader cannot reach: the read asks that device to upload it, and the
+  // upload is classified as any upload is (gugu-supabase file-upload-settle): Markdown within the live-text limit is a live
+  // document from then on. The page that asked opens it as one, not as the bytes the read went for.
+  it('opens a kept text file live once the upload its read asked for made it a document', async () => {
+    const KEPT = '44444444-4444-4444-8444-44444444444a';
+    const text = new TextEncoder().encode('# kept\n');
+    const kept = { ...document, id: KEPT, kind: 'file', filename: 'kept.md', path: 'kept.md', size_bytes: text.length, host_device_id: 'peer' };
+    let uploaded = false;
+    backend.rpc.mockImplementation((name, args) => name === 'workspace_get_as' && args.p_item_id === KEPT
+      ? ok([uploaded ? { ...kept, kind: 'document', host_device_id: null, epoch: 7 } : kept]) : originalRpc(name, args));
+    const { files, resolveFile, sync } = fixture();
+    const handle = await verifiedFileHandle(text, { item_id: KEPT, chat_id: CHAT, file_name: 'kept.md', content_type: 'text/markdown', updated_at: AT });
+    resolveFile.mockImplementation(async () => { uploaded = true; return { ...handle, reader: { accountId: PERSON, actorId: PERSON }, revision: { ...handle.revision, source: 'local', host_device_id: 'peer' } }; });
+    const opened = await files.open({ ...surface, itemId: KEPT }, { ref: ref(KEPT) });
+    expect(opened).toMatchObject({ docName: `${KEPT}@7`, access: 'rw', entry: { id: KEPT } });
+    expect(opened.bytes).toBeUndefined();
+    expect(sync.grant.mock.calls[0]?.[1]).toMatchObject({ itemId: KEPT, access: 'rw' });
+  });
+
   it('returns bounded path text and a beside-document reader for a stored image', async () => {
     const { files, resolveFile } = fixture();
     expect(await files.readAtPath(CHAT, 'notes.md', 3)).toMatchObject({ state: 'ready', content: '', totalSize: 4, truncated: true });
