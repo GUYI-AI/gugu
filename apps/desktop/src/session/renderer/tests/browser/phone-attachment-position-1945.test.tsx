@@ -69,7 +69,7 @@ const screenshotHead = import.meta.env.VITE_QA_SOURCE_HEAD as string | undefined
 
 function GroupTaskComposer() {
   const base = useDevicesStore()
-  return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><PhoneGroupAgentCreation chatId="position-task" name="测试群" /></DevicesContext.Provider>
+  return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><PhoneGroupAgentCreation chatId="position-task" /></DevicesContext.Provider>
 }
 
 function Composer({ surface }: { surface: Surface }) {

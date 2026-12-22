@@ -150,7 +150,7 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
 
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
-type AgentCardGroup = { chatId: string; name: string }
+type AgentCardGroup = { chatId: string }
 type CreateSessionPageProps = {
   onBack?: () => void
   onCreated: (device: Device, ...created: Parameters<CreatedHandler>) => void
@@ -656,8 +656,8 @@ function CreateOnMachine({
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
-        <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder} groupName={agentCardGroup?.name}
+        <AgentCreationBody testId="agent-watch-create-thread"
+          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
           prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}

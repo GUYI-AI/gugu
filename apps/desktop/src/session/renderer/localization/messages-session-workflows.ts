@@ -141,7 +141,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.importOfferAction': 'Import earlier sessions ›',
 
   'session.newTask': 'New agent',
-  'session.newTaskHint': 'Describe what you want done. Pick the computer and folder below.',
   'session.lastUsed': 'Last used',
   'session.homeProjectUnavailable':
     'Could not prepare the agent\'s default folder. Choose a folder.',
@@ -796,7 +795,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.importOfferAction': '导入历史会话 ›',
 
   'session.newTask': '新建智能体',
-  'session.newTaskHint': '说说你想做的事，电脑和文件夹在下面选。',
   'session.lastUsed': '上次用的',
   'session.homeProjectUnavailable': '无法准备智能体的默认文件夹，请选择一个文件夹',
   'session.homeProjectFailed': '无法准备智能体的默认文件夹：{detail}',

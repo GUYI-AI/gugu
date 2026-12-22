@@ -24,7 +24,7 @@ const seen = () => row().classList.contains('invisible') ? [] : [...row().queryS
 
 function Page({ hasFolder }: { hasFolder?: boolean }) {
   useLayoutEffect(() => { frames.push(seen()); });
-  return <AgentCreationBody title="Create an Agent" hint="hint" draftKey="starters-test" hasFolder={hasFolder} controls={null} testId="create" />;
+  return <AgentCreationBody title="Create an Agent" draftKey="starters-test" hasFolder={hasFolder} controls={null} testId="create" />;
 }
 const render = async (hasFolder?: boolean) => { await act(async () => root.render(<Page hasFolder={hasFolder} />)); };
 

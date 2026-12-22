@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// GUYI-AI/gugu#2548 the one list's empty state, mounted (mock v33 新用户): the note while there are no tasks, the import
-// box under it while this computer has sessions to import, whether this computer is asked, and where the box goes.
+// GUYI-AI/gugu#2548 the one list's empty state, mounted (mock v33 新用户): the import box while there are no tasks and
+// this computer has sessions to import, whether this computer is asked, and where the box goes.
 
 type Session = { conversationId: string; agent?: { userId: string } };
 type HistoryState = { page: { matched: number } | null; error: string | null };
@@ -43,7 +43,6 @@ const { SidebarOneListEmpty } = await import('./sidebar-one-list-empty');
 let host: HTMLDivElement;
 let root: Root;
 const render = () => act(async () => root.render(<SidebarOneListEmpty />));
-const note = () => host.querySelector<HTMLElement>('[data-sidebar-empty-hint]');
 const offer = () => host.querySelector<HTMLElement>('[data-testid="sidebar-import-offer"]');
 const asked = () => state.queries.some((query) => query !== null);
 
@@ -64,10 +63,9 @@ afterEach(async () => {
 });
 
 describe('SidebarOneListEmpty', () => {
-  it('with no tasks: the note, then the import box naming the tools, when this computer has sessions to import', async () => {
+  it('with no tasks: the import box naming the tools, when this computer has sessions to import', async () => {
     await render();
     expect(state.queries.at(-1)).toEqual({ query: { status: 'not-imported', limit: 1 }, machines: ['local'] });
-    expect(note()?.textContent).toContain('sidebar.emptyHintCreatesidebar.emptyHintPlace');
     expect(offer()?.textContent).toBe('sessionHistory.importOffer {"tools":"Claude Code / Codex"}sessionHistory.importOfferAction');
   });
 
@@ -77,19 +75,17 @@ describe('SidebarOneListEmpty', () => {
     expect(state.navigate).toHaveBeenCalledWith('session-history', { source: 'all', status: 'not-imported' });
   });
 
-  it('with no tasks and nothing to import: only the note', async () => {
+  it('with no tasks and nothing to import: nothing', async () => {
     state.history = { page: { matched: 0 }, error: null };
     await render();
-    expect(note()).not.toBeNull();
-    expect(offer()).toBeNull();
+    expect(host.innerHTML).toBe('');
   });
 
-  it('with no tasks, before the import part is read: only the note', async () => {
+  it('with no tasks, before the import part is read: nothing', async () => {
     state.history = { page: null, error: null };
     await render();
     expect(asked()).toBe(true);
-    expect(note()).not.toBeNull();
-    expect(offer()).toBeNull();
+    expect(host.innerHTML).toBe('');
   });
 
   it('with tasks: nothing, and this computer is not asked', async () => {
