@@ -6,7 +6,7 @@ export const SKILL_FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[^\n]*(?:\n|
 
 /**
  * #1800 资源库 → 技能。不另存一份技能:列表是实时视图(引用原目录),分两类(owner msg:2eed1d6f、msg:0ae0d0b4):
- * - 主列表:人在「添加技能」里加的文件夹(`folder`),这台电脑上每个 Agent 都能用,开着才送进会话;
+ * - 主列表:人在「添加技能」里加的文件夹(`folder`)和从技能市场装的(`market`),这台电脑上每个 Agent 都能用,开着才送进会话;
  * - Imported:某家自己的技能目录(`harness`,含经「导入本机配置」拷进咕咕托管目录的那批)和数据导入复制进来的(`imported`),
  *   按来源(`group`)分组。一个来源一个开关(`shared`):开 = 给所有 Agent,关 = 只给它自己那一家(owner msg:98c39979:
  *   各家自带的技能不该自动共享给别家;反转 #4173)。默认:来源本身是 harness → 关;不是 → 开。
@@ -18,7 +18,9 @@ export type LibrarySkillSource =
   /** 人在「添加技能」里选的文件夹,引用原处。 */
   | { kind: 'folder'; path: string }
   /** 从外部来源导入,复制进咕咕的技能目录;`path` 是当时的原处。 */
-  | { kind: 'imported'; from: string; path: string };
+  | { kind: 'imported'; from: string; path: string }
+  /** 从技能市场(skills.sh)装的,复制进咕咕的技能目录:`id` 是 skills.sh 的 `<owner>/<repo>/<skill>`,`repo` 是 GitHub 仓库,`commit` 是装的那一版。 */
+  | { kind: 'market'; id: string; repo: string; commit: string };
 
 /**
  * `id`:技能文件夹的真实路径(同一个文件夹被几家共读也只算一个)。`group`:Imported 里的来源(一家 harness 的 id,几家共读的

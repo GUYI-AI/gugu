@@ -848,6 +848,8 @@ export interface AppFileOpened {
   docName: string;
   access: 'rw' | 'ro';
   self: { userId: string; name: string };
+  /** Authorized read-only Markdown on a host without live documents. Empty text is a valid snapshot. */
+  documentText?: string;
   /**
    * A stored file — an image, a clip, a sound, anything that is not a document: its bytes, read-only. Nothing is synced
    * for it (`docName` is empty); the page hands them over as `f.blob()`.

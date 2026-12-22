@@ -138,6 +138,7 @@ export default {
     "skillAudienceAll": "every agent",
     "skillAudienceOwn": "only {{names}}",
     "manageInApp": "Manage in {{app}}",
+    "viewInMarket": "View in market",
     "skillReadFailed": "Couldn't read this SKILL.md",
     "skillEditFailed": "Could not save the skill setting. Try again.",
     "source": {
@@ -145,6 +146,7 @@ export default {
       "shared": "Linked from the shared folder {{root}} ({{names}} read it themselves)",
       "folder": "Linked from {{path}}",
       "imported": "Copy imported from {{from}}",
+      "market": "From the skill market · {{repo}}",
       "app": "Connected app",
       "mcp": "Added by you · {{target}}"
     },
@@ -653,6 +655,7 @@ export default {
     "agents": "Agents",
     "apps": "Apps",
     "connectors": "Connectors",
+    "skills": "Skills",
     "installed": "Installed",
     "install": "Install",
     "connect": "Connect",
