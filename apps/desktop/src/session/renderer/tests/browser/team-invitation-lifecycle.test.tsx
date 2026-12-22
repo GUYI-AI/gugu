@@ -60,6 +60,19 @@ it('resends from the menu at once and says the previous link no longer works', a
   expect(Object.keys(localStorage).some(key => key.startsWith(prefix))).toBe(false)
 })
 
+it('says a resend refused by the mail limits sent nothing and left the earlier link working', async () => {
+  // The receipt the team-accounts function answers when the recipient cooldown refuses the new mail.
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 429, error: { code: 'rate_limited' }, data: {
+    invitation_id: 'invitation-next', operation_id: 'operation-next', invitation_created: true,
+    delivery: { operation_id: 'delivery-next', state: 'pending', reason_code: 'rate_limited' } } })
+  await mount(transport, command('resend'))
+  await until('the refusal is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '邮件发送过于频繁，这次没有发出新邮件。请稍后再重发。')
+  const text = document.querySelector('.gg-team-dialog')?.textContent
+  expect(text).toContain('之前发出的邀请链接仍然有效。')
+  expect(text).not.toContain('已失效')
+  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)).toEqual(['关闭'])
+})
+
 it('keeps an unknown resend to repeat with the same key, never a second resend', async () => {
   const transport = vi.fn<TeamTransport>().mockRejectedValueOnce(new Error('synthetic response loss'))
     .mockResolvedValue({ ok: true, data: teamInvitationFixture() })

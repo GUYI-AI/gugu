@@ -25,12 +25,14 @@ function browserStorage() {
 }
 /**
  * What a settled invitation receipt says to the administrator. Sending again is a resend from Invited (a new link); only
- * an unknown outcome repeats the original command (Continue), which never creates a second invitation.
+ * an unknown outcome repeats the original command (Continue), which never creates a second invitation. A resend whose
+ * mail was not sent says so: nothing went out, and the link sent earlier keeps working.
  */
-function inviteOutcome(receipt: TeamInvitationReceipt, hasLink: boolean) {
+function inviteOutcome(receipt: TeamInvitationReceipt, hasLink: boolean, resend: boolean) {
   if (receipt.invitation_created === null) return 'inviteOutcomeUnknown' as const
   if (receipt.invitation_created === false) return 'inviteNotCreated' as const
   const { state, reason_code: reason } = receipt.delivery
+  if (state === 'pending' && resend) return reason === 'rate_limited' ? 'resendMailRateLimited' as const : 'resendMailPending' as const
   if (state === 'pending') return reason === 'rate_limited' ? 'inviteMailRateLimited' as const : 'inviteMailPending' as const
   if (state === 'sending') return 'inviteMailSending' as const
   if (state === 'accepted') return 'inviteMailAccepted' as const
@@ -56,7 +58,7 @@ export function TeamInviteDialog({ resend, initialEmail, onClose, onSaved }: { r
   const unsettled = busy ? null : stored.intent
   // A version conflict already explains that the address has a seat.
   const status = unavailable ? 'inviteStorageUnavailable' : settled?.delivery.reason_code === 'version_conflict' ? null
-    : settled ? inviteOutcome(settled, Boolean(result)) : unsettled ? 'inviteOutcomeUnknown' : null
+    : settled ? inviteOutcome(settled, Boolean(result), Boolean(resend)) : unsettled ? 'inviteOutcomeUnknown' : null
   // The settled command and its buttons do not depend on a new roster read.
   const refreshRoster = () => { void Promise.resolve().then(onSaved).catch(() => undefined) }
   async function send() {
@@ -101,7 +103,8 @@ export function TeamInviteDialog({ resend, initialEmail, onClose, onSaved }: { r
     {resend ? <p>{resend.email}</p> : !result && <Field.Root><Field.Label>{t('memberEmail')}</Field.Label><Field.Input type="email" autoComplete="off" value={email} disabled={busy || unavailable}
       onChange={event => { setEmail(event.target.value); setResult(null); setSettled(null); setError('') }} /></Field.Root>}
     {status && <p role="status">{t(status)}</p>}
-    {resend && created && <p>{t('inviteLinkReplaced')}</p>}
+    {/* The earlier link stops working only once the mail server accepts the new one. */}
+    {resend && created && <p>{t(settled?.delivery.state === 'accepted' ? 'inviteLinkReplaced' : 'inviteLinkKept')}</p>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>
 }
