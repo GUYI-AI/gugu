@@ -20,12 +20,11 @@ jobs:
   desktop-build-mac:
     # Keep the published check name stable across runner pools.
     name: Dev desktop app build (macos-15)
-    # Only the canonical dev branch uses the shared ARM64 pool. Keep forks and other manual refs hosted.
+    # The push trigger above is scoped to dev. All manual runs (including other refs)
+    # and forks keep their original hosted runner.
     runs-on: >-
-      ${{ fromJSON(github.repository_id == '1428236928'
-          && github.workflow_ref == 'GUYI-AI/gugu/.github/workflows/ci-dev-mac.yml@refs/heads/dev'
-          && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-          && '["self-hosted","macOS","ARM64","gugu-ci"]' || '["macos-15"]') }}
+      ${{ fromJSON(github.event_name == 'push' && github.repository_id == '1428236928'
+          && github.repository == 'GUYI-AI/gugu' && '["self-hosted","macOS","ARM64","gugu-ci"]' || '["macos-15"]') }}
     timeout-minutes: 45
     permissions:
       contents: read
