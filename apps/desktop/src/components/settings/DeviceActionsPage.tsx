@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import type { DeviceActionSummary } from '@gugu/core/shared/deviceActions'
 import {
   DEVICE_ACTIONS_CHANNELS,
@@ -469,7 +470,7 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
     for (const action of actions ?? []) grouped.set(action.group, [...(grouped.get(action.group) ?? []), action])
     return grouped
   }, [actions])
-  if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={t('devices.phoneActions.localAgentOnly')} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
+  if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={PHONE_AGENT_HOSTING ? t('devices.phoneActions.localAgentOnly') : undefined} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
   if (device.capabilities.host_kind === 'server') return <SettingsNote data-testid="settings-device-actions-server">{t('devices.deviceActions.serverNone')}</SettingsNote>
   const readError = report?.read_error
   if (readError) return <SettingsNote role="alert" tone="danger" data-testid="settings-device-actions-read-failed">{t('devices.deviceActions.otherReadFailed', { message: readError })}</SettingsNote>

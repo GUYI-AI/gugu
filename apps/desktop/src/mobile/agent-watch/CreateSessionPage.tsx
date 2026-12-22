@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
+import { platform } from '@/platform'
 import { useDevicesStore } from '@/store/devicesContext'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
@@ -207,7 +208,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
   ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
   : place.unavailable && !loading && !error ? <>
-    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
+    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup || !platform.capabilities.phoneAgentHost ? 'noGroupComputer' : 'noOnlineComputer')}</p>
     {!agentCardGroup && <PhoneHostSetupEntry />}
   </> : null
   return (

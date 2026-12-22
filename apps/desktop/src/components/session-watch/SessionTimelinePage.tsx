@@ -16,10 +16,12 @@ import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
+import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
+import './session-flow-catalog'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
@@ -91,11 +93,14 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 }) {
   const { t } = useTranslation('main')
   const { t: tc } = useTranslation('common')
+  const { t: tFlow } = useTranslation('mobileTaskFlow')
   const chatSummaries = useChatSummaries()
   const mobile = useMobileShell()
   const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
+  // Its host does not come back: the page is its history and one line where the composer was, ❌ an offline machine to wait for.
+  const retired = phoneHost && !PHONE_AGENT_HOSTING
   const networkOnline = useNetworkOnline()
   const queuedInputs = useQueuedSessionInputs(session.conversationId)
   // The session menu's actions travel by device RPC, so it follows the network; the timeline itself is local over IPC.
@@ -190,7 +195,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         <SessionAvatar agentId={agentUserId} sessionId={session.conversationId} presentation={presentation} />
       </span>
     ),
-    subtitle: connection !== 'online' ? (
+    subtitle: connection !== 'online' && !retired ? (
       <ConnectionStatus
         state={connection}
         word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
@@ -280,7 +285,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       phoneHeaderRow
       bodyFill
     >
-      {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
+      {connection === 'device_offline' && !retired && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
@@ -318,6 +323,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
+          closedNote={retired ? tFlow('phoneAgentsRetired') : undefined}
           footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}

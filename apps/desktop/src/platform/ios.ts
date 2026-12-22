@@ -12,6 +12,7 @@ import { createUnsupportedPlatform } from './unsupported'
 import { rendererLogger } from '../lib/log'
 import { nativeTextSelection } from './nativeTextSelection'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
+import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import { iosCalendarPermissionsAvailable } from '../mobile/ios-calendar/iosCalendarPermissionsAvailability'
 import { iosOwnerSnapshotEntry } from './mobileRuntimeRegistry'
 import { readIOSAppVersion } from './iosAppVersion'
@@ -30,7 +31,7 @@ export const iosPlatform: AppPlatform = {
   textSelection: nativeTextSelection,
   capabilities: { ...base.capabilities, appVersion: true, clipboard: true, shareToApps: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },
     get phoneAgentHost() { return nativePhoneAgentHostAvailable('ios') },
-    get calendarSettings() { return iosCalendarPermissionsAvailable() },
+    get calendarSettings() { return PHONE_AGENT_HOSTING && iosCalendarPermissionsAvailable() },
   },
   get systemPermissions() { return Capacitor.isPluginAvailable('GuguPushNotifications') ? ['notifications'] as const : [] },
   async checkSystemPermission(permission) {
