@@ -659,6 +659,22 @@ describe('folder documents: writing', () => {
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
   })
 
+  test('an empty read-only document shows its title without writing instructions or actions', async () => {
+    $('mode-preview').click()
+    file.readOnly = true
+    try {
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: '' } })
+      await redraw()
+      expect($('doc-empty').hidden).toBe(false)
+      expect($('doc-empty-title').textContent).toBe('This document is empty')
+      for (const id of ['doc-empty-hint', 'empty-write', 'empty-draft']) expect($(id).hidden).toBe(true)
+    } finally {
+      file.readOnly = false
+      view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
+      await redraw()
+    }
+  })
+
   test('an empty document says what can be done where its reading would be: write, or ask an agent for a draft', async () => {
     $('mode-preview').click()
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: '' } })
@@ -666,6 +682,7 @@ describe('folder documents: writing', () => {
     expect($('doc-empty').hidden).toBe(false)
     expect(document.body.classList.contains('empty-doc')).toBe(true)
     expect($('doc-empty-title').textContent).toBe('This document is empty')
+    expect($('doc-empty-hint').hidden).toBe(false)
     $('empty-draft').click()
     expect(gugu.dispatch).toHaveBeenCalledWith('Draft this document for me: ', { draft: true, refs: [{ file: entry }] })
     $('empty-write').click()

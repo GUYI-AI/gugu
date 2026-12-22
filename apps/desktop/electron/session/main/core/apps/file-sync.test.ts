@@ -1,3 +1,4 @@
+import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { fileServiceUrl } from '@shared/extensions/file-sync-core';
 import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -105,8 +106,7 @@ it('uses the built address on both hosts unless the desktop overrides it at laun
     expect(fileServiceUrl('   ')).toBe('https://docs.example.test/live');
     expect(fileServiceUrl(' http://localhost:18320/ ')).toBe('http://localhost:18320');
     vi.stubEnv('VITE_GUGU_FILES_URL', '');
-    vi.stubEnv('VITE_SUPABASE_URL', 'https://api.example.test/');
-    expect(fileServiceUrl()).toBe('https://api.example.test/files');
+    expect(fileServiceUrl()).toBe(new URL('/files', getSupabaseUrl()).href);
   } finally {
     vi.unstubAllEnvs();
   }

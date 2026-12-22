@@ -3678,7 +3678,7 @@ async function mountText(current, preview) {
     const empty = !file.text.trim()
     document.body.classList.toggle('empty-doc', empty)
     $('doc-empty').hidden = !empty
-    $('empty-write').hidden = $('empty-draft').hidden = !!file.readOnly
+    $('doc-empty-hint').hidden = $('empty-write').hidden = $('empty-draft').hidden = !!file.readOnly
   }
   const noPreviewYet = () => document.body.dataset.mode === 'edit' && longFile()
   const changed = debounce(() => { if (noPreviewYet()) current.previewDeferred = true; else render() }, 120)
