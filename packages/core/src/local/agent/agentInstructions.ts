@@ -60,13 +60,19 @@ export function writeAgentInstructions(agentUserId: string, text: string, from: 
   return next
 }
 
-/** The block a session reads them in; cleared instructions say so, so the session drops what it was told before. */
-export function agentInstructionsBlock({ text, hash }: AgentInstructions, told: string | undefined): string | null {
+/** What a session is told of them; cleared instructions say so, so the session drops what it was told before. */
+export function agentInstructionsText({ text, hash }: AgentInstructions, told: string | undefined): string | null {
   const body = text.trim()
-  if (body) return `<owner_instructions>\n${body}\n</owner_instructions>`
+  if (body) return body
   // Never written, or emptied before this session heard any: nothing to say.
   if (!hash || !told) return null
-  return '<owner_instructions>\nYour owner removed their instructions; follow none from before.\n</owner_instructions>'
+  return 'Your owner removed their instructions; follow none from before.'
+}
+
+/** The block a session reads them in outside a delivery (its session context; the turn context a save hands over). */
+export function agentInstructionsBlock(instructions: AgentInstructions, told: string | undefined): string | null {
+  const said = agentInstructionsText(instructions, told)
+  return said === null ? null : `<owner_instructions>\n${said}\n</owner_instructions>`
 }
 
 // ── What each agent's session has been told ─────────────────────────────────────────────────────────────────────────
@@ -79,9 +85,9 @@ export function agentInstructionsBlock({ text, hash }: AgentInstructions, told: 
 const toldHash = new Map<string, string>()
 /**
  * Saved instructions handed to the agent's live session for its next turn, whatever starts it (a delivery, or someone
- * typing in the session): the hash and the block it was handed. They count as told once a turn carried that block.
+ * typing in the session): the hash, and the digest of the text it was handed. They count as told once a turn carried it.
  */
-const queued = new Map<string, { hash: string; block: string }>()
+const queued = new Map<string, { hash: string; sent: string }>()
 /** A told hash no file has: its session lost what it was told (`forgetInstructionsTold`). */
 const LOST = 'lost'
 
@@ -116,20 +122,20 @@ export function instructionsSessionKnown(agentUserId: string): boolean {
   return toldHash.has(agentUserId)
 }
 
-/** The block was handed to the agent's live session for its next turn (`announceSession` turn context). */
-export function recordInstructionsQueued(agentUserId: string, hash: string, block: string): void {
-  queued.set(agentUserId, { hash, block })
+/** The text whose digest is `sent` was handed to the agent's live session for its next turn (`announceSession` turn context). */
+export function recordInstructionsQueued(agentUserId: string, hash: string, sent: string): void {
+  queued.set(agentUserId, { hash, sent })
 }
 
-/** Whether any agent's handed-over block is among these texts (a turn's own words): only then is its agent looked up. */
-export function instructionsQueuedIn(texts: readonly string[]): boolean {
-  return [...queued.values()].some(({ block }) => texts.some((text) => text.includes(block)))
+/** Whether any agent's handed-over text is among the turn contexts a turn carried (their digests): only then is its agent looked up. */
+export function instructionsQueuedIn(sent: readonly string[]): boolean {
+  return [...queued.values()].some((pending) => sent.includes(pending.sent))
 }
 
-/** A turn of the agent's session carried these texts: the handed-over block among them makes it told. */
-export function instructionsCarried(agentUserId: string, texts: readonly string[]): boolean {
+/** A turn of the agent's session carried turn contexts with these digests: the handed-over one among them makes it told. */
+export function instructionsCarried(agentUserId: string, sent: readonly string[]): boolean {
   const pending = queued.get(agentUserId)
-  if (!pending || !texts.some((text) => text.includes(pending.block))) return false
+  if (!pending || !sent.includes(pending.sent)) return false
   queued.delete(agentUserId)
   toldHash.set(agentUserId, pending.hash)
   return true

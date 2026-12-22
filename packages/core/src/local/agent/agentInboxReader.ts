@@ -30,6 +30,7 @@ import {
   buildAgentMentionContext,
   formatDeliveryTimestamp,
   mergeDeliveryEnvelopes,
+  withOwnerInstructions,
   type AgentDeliveryToolNames,
   type GuguIdentity,
 } from './deliveryEnvelope'
@@ -38,7 +39,7 @@ import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
-import { agentInstructionsBlock, instructionsTold, instructionsToTell, readAgentInstructions, recordInstructionsTold, resetInstructionsToldForTests, type AgentInstructions } from './agentInstructions'
+import { agentInstructionsText, instructionsTold, instructionsToTell, readAgentInstructions, recordInstructionsTold, resetInstructionsToldForTests, type AgentInstructions } from './agentInstructions'
 import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
 import { turnFailureError } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
@@ -807,12 +808,12 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
   let completion: Promise<void> | undefined
   // The owner's changed instructions go ahead of this delivery; kept for the next unit if it is not admitted.
   const instructions = batch.instructions
-  const told = instructions ? agentInstructionsBlock(instructions, instructionsTold(agentUserId)) : null
+  const told = instructions ? agentInstructionsText(instructions, instructionsTold(agentUserId)) : null
   try {
     const result = await deps.inject({
       agentUserId,
       sourceMessageId: unit.members[0]!.row.id,
-      text: told ? `${told}\n\n${unit.text}` : unit.text,
+      text: told ? withOwnerInstructions(unit.text, told) : unit.text,
       sources: inboxDeliverySources(unit.members),
     })
     if (typeof result === 'string') {
