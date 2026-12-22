@@ -68,11 +68,12 @@ function ItemTile({ item, selected, managing, onSelect }: {
 }
 
 /**
- * A group drawn as a foldable heading (the Skills page's Imported sources, owner msg:2eed1d6f): one flat row — fold arrow,
- * `title`, how many rows, `aside` on the right; folded until opened or a search matches in it. `lead`:
- * a caption once above it (the first of a run of such groups). ❌ A box per group (owner msg:7a8551fa).
+ * A group drawn as a foldable heading (every group of the Skills page, owner msg:2eed1d6f, msg:bdfed5e1): one flat row —
+ * fold arrow, `title`, how many rows, `aside` on the right; folded until opened or a search matches in it. `lead`:
+ * a caption once above it (the first of a run of such groups). `keep`: drawn with no rows too, first (its `aside` adds
+ * the first). ❌ A box per group (owner msg:7a8551fa).
  */
-export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode }
+export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode; keep?: boolean }
 /** A plain heading's words when they are not its group key: a folder's group is keyed by its path, headed by its name. */
 export type InstalledGroupLabel = { text: string; title: string }
 export type InstalledItemsState = {
@@ -83,8 +84,8 @@ export type InstalledItemsState = {
 }
 
 /** Rows under their `group` headings, in first-seen order; rows without one form a single headless run. */
-function groupsOf(items: readonly InstalledItem[]): [string | undefined, InstalledItem[]][] {
-  const groups = new Map<string | undefined, InstalledItem[]>()
+function groupsOf(items: readonly InstalledItem[], kept: readonly string[]): [string | undefined, InstalledItem[]][] {
+  const groups = new Map<string | undefined, InstalledItem[]>(kept.map((group) => [group, []]))
   for (const item of items) groups.set(item.group, [...(groups.get(item.group) ?? []), item])
   return [...groups]
 }
@@ -113,6 +114,7 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const busyRef = useRef(false)
   const shown = items.filter(({ name }) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const groups = groupsOf(shown, query.trim() ? [] : [...groupHeads ?? []].filter(([, head]) => head.keep).map(([group]) => group))
   const restored = useRef(false)
   useLayoutEffect(() => {
     const page = scrollingAncestor(itemsRef?.current ?? null)
@@ -195,8 +197,8 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
         {loading && <div className="gg-installed-empty"><LoadingIndicator size="inline" /></div>}
         {!offline && error && <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>}
         {offline && onRetry ? <MachineConnectionEmpty reason={offlineReason ?? t('installedManager.offline')} onRetry={onRetry} />
-          : shown.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
-          : groupsOf(shown).map(([group, rows]) => {
+          : groups.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
+          : groups.map(([group, rows]) => {
             const head = group === undefined ? undefined : groupHeads?.get(group)
             const open = !head || !!query.trim() || unfolded.has(group!)
             return <Fragment key={group ?? ''}>
