@@ -57,7 +57,7 @@ export async function ownedAgentConversation(agentId: string, deps: {
   rows: readonly SessionDirectoryRow[]
   localContext: () => Promise<SessionpageAgentContext | null>
   /** The agent ran on a phone: only that phone's app kept its conversation, so a reinstall leaves none to find. */
-  onPhone: () => boolean
+  onPhone: () => boolean | Promise<boolean>
 }): Promise<{ kind: 'local'; projectId: string; sessionId: string } | ({ kind: 'remote' } & SessionDirectoryRow)> {
   const local = await deps.localContext()
   if (local && !local.projectionError) return { kind: 'local', projectId: local.projectId, sessionId: local.sessionId }
@@ -66,5 +66,5 @@ export async function ownedAgentConversation(agentId: string, deps: {
   if (rows[0]) return { kind: 'remote', ...rows[0] }
   if (local?.projectionError) throw new Error(local.projectionError)
   throw Object.assign(new Error('Agent conversation is not in the account session directory'),
-    { code: deps.onPhone() ? 'phone_agent_conversation_missing' : 'agent_conversation_missing' })
+    { code: await deps.onPhone() ? 'phone_agent_conversation_missing' : 'agent_conversation_missing' })
 }

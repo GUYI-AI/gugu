@@ -13,13 +13,11 @@ export function useKnownPhoneAgent(agentId: string | undefined): boolean {
   return useSyncExternalStore(subscribeDeviceSessions, () => isKnownPhone(deviceId), () => false)
 }
 
-/** The same answer read once, for an action rather than a rendered badge. */
-export function isKnownPhoneAgent(agentId: string): boolean { return isKnownPhone(agentDeviceId(agentId)) }
-
 function agentDeviceId(agentId: string | undefined): string | null {
   return readIdentityDirectoryBridge()?.getProfiles()?.[agentId ?? '']?.device_id ?? null
 }
-function isKnownPhone(deviceId: string | null): boolean {
+/** Known from the account's device list, on this phone or any other. */
+export function isKnownPhone(deviceId: string | null): boolean {
   return !!deviceId && directoryDevices().some((device) => device.device_id === deviceId && isPhoneDevice(device))
 }
 

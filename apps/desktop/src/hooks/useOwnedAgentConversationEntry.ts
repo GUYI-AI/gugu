@@ -1,5 +1,5 @@
 import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentResources } from '@/lib/ownedAgentResources'
-import { isKnownPhoneAgent } from './useKnownPhoneAgent'
+import { readIsPhoneAgent } from '@/lib/agents/readIsPhoneAgent'
 import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
@@ -71,7 +71,7 @@ export function useOwnedAgentConversationEntry(input: {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),
       localContext: async () => api ? parseSessionpageAgentContext(await api.invoke(AGENT_CONTEXT_CHANNEL, agentId)) : null,
-      onPhone: () => isKnownPhoneAgent(agentId),
+      onPhone: () => readIsPhoneAgent(agentId, store.getImRepository),
     }).then(async target => {
       const superseded = () => receipt?.reject?.(new Error('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()
