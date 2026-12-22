@@ -60,7 +60,7 @@ interface BubbleProps {
   // #1163 perf — 由父层(MessageListRow / thread map)按本消息预算好的发送/已读态(primitive 字符串)。
   // 旧版直接收整个 `memberReadSeqs` map 自己 derive：任一成员已读回执到达就换 map 引用 → 破 memo →
   // 全群可视气泡重渲。上移计算后，只有本消息状态真翻转时该 prop 才变，气泡才重渲。
-  sendState?: MessageSendState; /** Comma-joined agent ids: a primitive keeps this row's memo. */ undeliveredTo?: string; /** `<bot id>:<step>` pairs, comma-joined (MessageDeliveryNotice). */ botSteps?: string
+  sendState?: MessageSendState; /** Comma-joined agent ids: a primitive keeps this row's memo. */ undeliveredTo?: string;
   // @@@1345 已读回执做成进度圆环(替文字)：父层预算好的「已读数 / 收件总数」两个 primitive(memo 安全——
   // 传整个 memberReadSeqs map 会破 memo)。环填充比例=read/total；点击展开「谁已读/谁未读」名单(readReceiptHandle)。
   // total===1 → 私聊(满环=已读/空环=未读)；total>1 → 群聊(部分填充)。仅本人已发(非撤回/非发送中)显示。
@@ -104,7 +104,7 @@ const ABOUT_MESSAGE: MessageMenuTarget = { kind: 'message' }
 export const MessageBubble = memo(function MessageBubble({
   msg,
   onReaction,
-  sendState, undeliveredTo, botSteps,
+  sendState, undeliveredTo,
   readReceiptRead,
   readReceiptTotal,
   readReceiptHandle,
@@ -386,7 +386,7 @@ export const MessageBubble = memo(function MessageBubble({
             {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} hideTime={hideTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
-        {msg.is_mine && !msg.retracted_at && sendState && <MessageDeliveryNotice blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} botSteps={botSteps} />}
+        {msg.is_mine && !msg.retracted_at && sendState && <MessageDeliveryNotice blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} />}
 
         {/* 表情回应与气泡同侧(#6428):这一层是整列宽,我方气泡行靠 marginLeft:auto 贴右,回应条不跟着贴右就留在整列最左。 */}
         {msg.reactions?.length ? (

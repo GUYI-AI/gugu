@@ -37,16 +37,14 @@ const NAMED_TEXT: Record<DeliveryReason, string> = {
  * ("A, B, C: instance not running, not delivered"), names wrapping in full (a phone has no hover). It never sits
  * beside the bubble, so it never narrows or moves it.
  */
-export function MessageDeliveryNotice({ blocks, undeliveredTo, botSteps }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; botSteps?: string }) {
+export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const lines = new Map<DeliveryReason, string[]>()
   const add = (reason: DeliveryReason, agentId: string) => lines.set(reason, [...lines.get(reason) ?? [], agentId])
   for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
   for (const block of blocks ?? []) add(block.reason === 'agent_archived' ? 'archived' : block.reason === 'identity_removed' ? 'removed' : 'refused', block.agent_user_id)
-  // gugu-dev#2745 A bot my message woke: 等X来取 → X已取走 (its reply follows in the chat); 24 h unfetched, 已过期.
-  const steps = (botSteps ? botSteps.split(',') : []).map((pair) => pair.split(':') as [string, 'waiting' | 'taken' | 'expired'])
-  if (lines.size === 0 && steps.length === 0) return null
+  if (lines.size === 0) return null
   return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
     {[...lines].map(([reason, agentIds]) => {
       const names = agentIds.map(agentId => identitiesById[agentId]?.display_name).filter(Boolean).join(t('shareIntake.listSeparator'))
@@ -55,9 +53,6 @@ export function MessageDeliveryNotice({ blocks, undeliveredTo, botSteps }: { blo
         {names ? t(NAMED_TEXT[reason], { names }) : t(REASON_TEXT[reason])}
       </span>
     })}
-    {steps.map(([botId, step]) => <span key={botId} data-bot-step={step} data-agent-ids={botId}>
-      {t(`message.botStep.${step}`, { name: identitiesById[botId]?.display_name ?? '' })}
-    </span>)}
   </div>
 }
 
