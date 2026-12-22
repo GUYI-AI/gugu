@@ -204,6 +204,12 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     scanAgentHomes: async ({ providerIds }: { providerIds?: string[] }) => ({
       success: true, data: control.agentHomes.filter((home) => !providerIds || providerIds.includes(home.providerId)),
     }),
+    setSignInSource: async ({ providerId, source }: { providerId: string; source: 'terminal' | 'gugu' }) => {
+      const row = connectionsOf(providerId).find(item => item.id === 'native')!;
+      row.signInSource = source;
+      row.terminal = source === 'terminal';
+      return { success: true, data: undefined };
+    },
     listCustomModels: async () => ({ success: true, data: [] }),
     listConnections: async ({ providerId }: { providerId?: string } = {}) => control.connectionsError
       ? { success: false, error: { message: 'Connections offline' } }
@@ -502,6 +508,29 @@ async function signInWith(account: 'codex' | 'claude' | 'antigravity') {
   await userEvent.click(page.getByTestId(`subscription-plan-${account}`));
   await expect.element(page.getByTestId(`subscription-plan-${account}`)).not.toBeInTheDocument();
 }
+
+it('sets the sign-in source independently of CLI installation and other accounts', async () => {
+  enableAuthorizationFixture();
+  for (const id of ['claude', 'antigravity', 'codex']) {
+    connectionsOf(id).push({ id: 'native', kind: id === 'antigravity' ? 'account' : 'native', name: '', current: id !== 'codex' });
+  }
+  root.render(<ModelsFixture />);
+  for (const id of ['claude', 'antigravity', 'codex']) {
+    const choice = page.getByTestId('sign-in-source-' + id);
+    const line = () => host.querySelector('[data-subscription-model="' + id + ':native"]')?.textContent ?? '';
+    await expect.element(choice).toBeEnabled();
+    await choice.selectOptions('terminal');
+    await expect.element(choice).toHaveValue('terminal');
+    await until('the built-in row shows the terminal', () => line().includes('from terminal'));
+    await choice.selectOptions('gugu');
+    await expect.element(choice).toHaveValue('gugu');
+    await until('the same row shows Gugu storage', () => line().includes('from Gugu storage'));
+    expect(line()).not.toContain('from terminal');
+    expect(line().includes('In use')).toBe(id !== 'codex');
+  }
+  expect(connectionsOf('codex').find(row => row.current)?.id).toBe('existing-codex');
+  expect(control.starts).toEqual([]);
+});
 
 it('asks for no authorization until a row is picked, and Back returns to the rows', async () => {
   enableAuthorizationFixture();
@@ -883,7 +912,7 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps each 
   ];
   control.connectionsByProvider.claude = [
     { id: 'layout-claude-a', kind: 'account', name: 'yyh', current: true },
-    { id: 'native', kind: 'native', name: '现有 CLI 配置', current: false },
+    { id: 'native', kind: 'native', name: '现有 CLI 配置', current: false, terminal: true },
   ];
   control.usageByConnection = {
     'layout-codex-a': [{ windowMinutes: 300, usedPercent: 59 }, { windowMinutes: 10_080, usedPercent: 94 }],
@@ -987,7 +1016,7 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   control.signedOut = expired;
   control.expired = expired;
   control.nativeCredentialKind = 'subscription';
-  control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true }];
+  control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true, terminal: true }];
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
 
   const row = () => host.querySelector(`[data-subscription-model="${provider}:native"]`);
@@ -1074,14 +1103,14 @@ it('refreshes usage for every saved subscription without selecting an account', 
 });
 it.each([
   ['environment'], ['config-file'], [undefined],
-] as const)('keeps the active native connection without a redundant origin label: %s', async (origin) => {
+] as const)('does not infer the Claude sign-in source from the credential origin: %s', async (origin) => {
   await setLocalePreference('zh-CN');
   control.origin = origin;
   root.render(<ModelsFixture />);
   await until('the native configuration is listed', () => !!host.querySelector('[data-subscription-model="claude:native"]'));
   const row = host.querySelector('[data-subscription-model="claude:native"]')!;
-  // The terminal login says where it comes from once, in its line; the credential's origin is not repeated.
-  expect(row.textContent).toContain('来自终端');
+  expect(row.textContent).not.toContain('来自终端');
+  expect(row.textContent).not.toContain('来自咕咕专用目录');
   expect(row.textContent).toContain('使用中');
   expect(row.textContent).not.toContain('环境变量');
   expect(row.textContent).not.toContain('配置文件');
@@ -1110,7 +1139,7 @@ it.each([
   control.codex = true;
   control.nativeCredentialKind = credentialKind;
   control.nativePayer = payer;
-  control.connectionsByProvider.codex = [{ id: 'native', kind: 'native', name: '', current: true }];
+  control.connectionsByProvider.codex = [{ id: 'native', kind: 'native', name: '', current: true, terminal: true }];
   control.connectionsByProvider.claude = [{ id: 'claude-control', kind: 'account', name: 'Control plan', current: true }];
   root.render(<ModelsFixture />);
   const card = () => host.querySelector('[data-testid="settings-coding-plans"]');

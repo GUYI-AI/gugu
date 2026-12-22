@@ -176,6 +176,9 @@ export const subscriptionUsageRuntimeCommandSchema = subscriptionUsageCommandSch
 
 export const agentConfigContract = defineContract({
   ...commonAgentConfigContract,
+  setSignInSource: fallible({ input: z.object({
+    providerId: z.enum(['claude', 'codex', 'antigravity']), source: agentSignInSourceSchema,
+  }), data: z.void(), error: agentConfigAuthErrorSchema }),
   scanAgentHomes: fallible({ input: z.object({ providerIds: z.array(z.string()).optional(), upgradedOnly: z.boolean().optional(), firstInstallOnly: z.boolean().optional() }), data: z.array(agentHomeScanSchema), error: agentConfigAuthErrorSchema }),
   importAgentHome: fallible({ input: provider.extend({ groups: z.array(agentHomeGroupIdSchema), skip: z.boolean().optional(), signInSource: agentSignInSourceSchema.optional() }), data: agentHomeImportResultSchema, error: agentConfigAuthErrorSchema }),
   diffAgentHome: fallible({ input: provider, data: agentHomeDiffSchema, error: agentConfigAuthErrorSchema }),

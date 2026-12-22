@@ -149,7 +149,15 @@ async function resolveRunConnection(
   env: Record<string, string>,
   configRootEnv: Record<string, string>,
 ): Promise<Partial<AgentRunContext>> {
-  // Account credentials and the session's chosen model have separate owners.
+  // A custom model on these CLIs supplies its own credentials. Never open or validate
+  // the default subscription for that route, even when the caller is a side chat.
+  let custom: Partial<AgentRunContext> | undefined;
+  if (options.sessionId) {
+    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+    custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
+      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
+    if (custom.customModel && (providerId === 'codex' || providerId === 'claude' || providerId === 'antigravity')) return custom;
+  }
   const connection: Partial<AgentRunContext> = await import('./harness-connections').then(({ resolveHarnessConnection }) =>
     resolveHarnessConnection(providerId, {
       connectionId: options.connectionId,
@@ -159,12 +167,7 @@ async function resolveRunConnection(
       // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
       nativeEnv: env,
     }));
-  if (options.sessionId) {
-    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
-    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
-      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
-    Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
-  }
+  if (custom) Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
   if (providerId === 'claude') await applyClaudeReviewContext(options, env, configRootEnv, connection);
   return connection;
 }

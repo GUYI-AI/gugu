@@ -234,6 +234,14 @@ export function withHostResolvedCli(
     });
   return {
     ...client,
+    setSignInSource: ({ providerId, source }) => connectionOperation(async () => {
+      const { setNativeSignInSource } = await import('@main/core/agents/harness-connections');
+      await setNativeSignInSource(providerId, source);
+      if (providerId === 'codex') {
+        const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+        await clearCodexSubscriptionModelCatalog('native');
+      }
+    }),
     scanAgentHomes: ({ providerIds, upgradedOnly, firstInstallOnly }) => connectionOperation(() => scanAgentHomes(providerIds, upgradedOnly, firstInstallOnly)),
     importAgentHome: ({ providerId, groups, skip, signInSource }) => connectionOperation(() => importHarnessHome(providerId, groups, skip, false, signInSource)),
     diffAgentHome: ({ providerId }) => connectionOperation(() => diffHarnessHome(providerId)),
@@ -260,9 +268,16 @@ export function withHostResolvedCli(
     renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
     // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
     removeConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
+      if (input.connectionId === 'native') {
+        const { assertNativeSignOutAllowed } = await import('@main/core/agents/harness-connections');
+        await assertNativeSignOutAllowed(input.providerId);
+      }
       // 按原生解析取这份 env:❌ 解开要删的那把 key(它解不开时也得删得掉)。
-      const nativeEnv = (await runContextFor({ providerId: input.providerId, connectionId: 'native' })).env;
-      const current = (await listHarnessConnections(input.providerId)).some((connection) => connection.current && connection.id === input.connectionId);
+      const connections = await listHarnessConnections(input.providerId);
+      const current = connections.some((connection) => connection.current && connection.id === input.connectionId);
+      // Removing an inactive account must still work when the terminal has signed out.
+      const nativeEnv = !current && connections.some(row => row.signInSource === 'terminal')
+        ? {} : (await runContextFor({ providerId: input.providerId, connectionId: 'native' })).env;
       if (current) {
         // 删当前连接 = 一次切换,落回原生(#2507):与「切换连接」同一条路 —— 有会话在忙就先不切(拒绝带着
         // 「关掉并切换」的出路),在跑的会话停下、换回原生凭据,下一条消息接着原对话跑。
@@ -296,14 +311,15 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), {}, { stopBusySessions });
         return;
       }
-      const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) });
+      const target = await runContextFor(input);
+      const status = await client.refreshAuthStatus({ ...input, runContext: target });
       if (!status.success) throw new Error('Cannot read the connection’s sign-in status');
       if (input.connectionId !== 'native' && status.data.kind !== 'authenticated') throw new Error('Sign in before using this connection');
       if (harnessHasConnections(input.providerId)) {
         // 已有会话跟着默认订阅走:换凭据前要先停掉在跑的会话(#26)。API Key 连接的家(#2507)同一条:
         // 在跑的进程手里是旧的那把 key,停掉后下一条消息用新连接接着跑。
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
-        await switchSubscription(input.providerId, input.connectionId, (await runContextFor({ providerId: input.providerId })).env, { stopBusySessions });
+        await switchSubscription(input.providerId, input.connectionId, target.env, { stopBusySessions });
       } else {
         await selectHarnessConnection(input.providerId, input.connectionId);
       }

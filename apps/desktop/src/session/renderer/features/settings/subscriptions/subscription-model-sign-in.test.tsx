@@ -47,13 +47,39 @@ const agent = { id: 'codex', name: 'Codex' } as AgentPayload;
 function render(kind: 'native' | 'account') {
   const onSignIn = vi.fn();
   const html = renderToStaticMarkup(<SubscriptionModelRows agent={agent} machine={null} busy={false}
-    connections={[{ id: kind === 'native' ? 'native' : 'saved', kind, name: '', current: true }]}
+    connections={[{ id: kind === 'native' ? 'native' : 'saved', kind, name: '', current: true, terminal: kind === 'native' ? true : undefined }]}
     onSignIn={onSignIn} onRemove={vi.fn()} removable={() => true} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
   return { html, onSignIn };
 }
 
 it('leaves an authenticated saved account in its normal state', () => {
-  expect(render('account').html).not.toContain('subscriptions.connections.signInAgain');
+  const { html } = render('account');
+  expect(html).not.toContain('subscriptions.connections.signInAgain');
+  expect(html).not.toContain('subscriptions.connections.from');
+});
+
+function renderBuiltIn(id: string, terminal?: boolean) {
+  return renderToStaticMarkup(<SubscriptionModelRows agent={{ ...agent, id }} machine={null} busy={false}
+    connections={[{ id: 'native', kind: id === 'antigravity' ? 'account' : 'native', name: 'My account', current: true, terminal }]}
+    onSignIn={vi.fn()} onRemove={vi.fn()} removable={() => false} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
+}
+
+it.each(['codex', 'claude', 'antigravity'])('keeps the current %s account visible without guessing an unknown sign-in source', id => {
+  const html = renderBuiltIn(id);
+  expect(html).toContain('subscriptions.connections.current');
+  expect(html).toContain('fixture-account');
+  expect(html).not.toContain('subscriptions.connections.fromTerminal');
+  expect(html).not.toContain('subscriptions.connections.fromGugu');
+});
+
+it.each(['codex', 'claude', 'antigravity'])('shows the current %s account and its actual sign-in source', id => {
+  for (const terminal of [false, true]) {
+    const html = renderBuiltIn(id, terminal);
+    expect(html).toContain('subscriptions.connections.current');
+    expect(html).toContain('fixture-account');
+    expect(html.includes('subscriptions.connections.fromTerminal')).toBe(terminal);
+    expect(html.includes('subscriptions.connections.fromGugu')).toBe(!terminal);
+  }
 });
 it('lets the current saved account re-login when the runtime reports expiry despite the local auth file', () => {
   fixture.expired = true;

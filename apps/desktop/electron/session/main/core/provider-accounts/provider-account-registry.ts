@@ -105,6 +105,22 @@ export class ProviderAccountRegistry {
     private readonly secretStore: ProviderAccountSecretStore
   ) {}
 
+  /** Only change the native row. Preserve independently saved accounts, selection and migration metadata. */
+  setNativeSignInSource(providerId: string, source: 'terminal' | 'gugu'): void {
+    this.db.transaction((tx) => {
+      const current = tx.select().from(providerAccounts)
+        .where(and(eq(providerAccounts.providerId, providerId), eq(providerAccounts.accountId, 'native'))).get();
+      const connection = current?.meta?.harnessConnection;
+      if (!current || connection?.kind !== 'native') throw new Error('Missing native connection');
+      const meta: ProviderAccountMeta = { ...current.meta, version: '1', harnessConnection: {
+        ...connection, removed: false, signInSource: source,
+      } };
+      tx.update(providerAccounts).set({ meta, updatedAt: nextProviderAccountUpdate(current.updatedAt, Date.now()) })
+        .where(eq(providerAccounts.id, current.id)).run();
+    });
+    this.changed();
+  }
+
   /** Metadata-only rename, merged with the latest row in one transaction. */
   async renameAccount(providerId: string, accountId: string, displayName: string): Promise<ProviderAccount> {
     const renamed = this.db.transaction((tx) => {

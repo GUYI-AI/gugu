@@ -1,4 +1,5 @@
 import { confirmConnectionSignIn } from '@renderer/lib/acp/auth-login-binding'
+import { NativeSignInSource } from './NativeSignInSource'
 import { SubscriptionModelRows } from '@/components/settings/SubscriptionModelRows'
 import { signInAccount } from '@/components/settings/sign-in-accounts'
 import { metadataSeparator } from '@/i18n/format'
@@ -268,7 +269,7 @@ export function SubscriptionConnections({
   }
   // The CLI's own sign-in is removed like any account where its CLI can sign out; removing it signs the terminal out too.
   const signOut = method?.kind === 'cli-login' && !!method.logoutArgs
-  const removable = (connection: HarnessConnection) => connection.kind !== 'native' || signOut
+  const removable = (connection: HarnessConnection) => connection.signInSource !== 'terminal' && (connection.kind !== 'native' || signOut)
   const confirm = useSurfaceModal('confirmActionModal')
   const remove = ({ id, kind, terminal = agent.id === 'codex' }: HarnessConnection) => {
     if (kind !== 'native') return action.mutate({ kind: 'remove', id })
@@ -531,9 +532,14 @@ export function SubscriptionConnections({
         </DropdownMenu>
   )
   const modelReadError = connectionsError || nativeError
-  const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
+  const renderRows = () => modelRows ? <>
+    <NativeSignInSource provider={agent.id} name={agent.name} machine={machine}
+      ready={connections.state === 'value'} busy={action.isPending || rename.isPending}
+      source={connections.state === 'value' ? connections.value.find(row => row.id === 'native')?.signInSource : undefined}
+      onChanged={refresh} />
+    <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
         onSignIn={id => signIn(id)} onRemove={remove} removable={removable} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
-        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
+        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /></> : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
             queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
             prepare={async () => {
