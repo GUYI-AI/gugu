@@ -13,16 +13,36 @@ env:
   GUGU_SUPABASE_ANON_KEY: community-build-placeholder
   VITE_SUPABASE_ANON_KEY: community-build-placeholder
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  TZ: UTC
 jobs:
   desktop-build-mac:
+    # Keep the published check name stable across runner pools.
     name: Dev desktop app build (macos-15)
-    runs-on: macos-15
+    # Only the canonical dev branch uses the shared ARM64 pool. Keep forks and other manual refs hosted.
+    runs-on: >-
+      ${{ fromJSON(github.repository_id == '1428236928'
+          && github.workflow_ref == 'GUYI-AI/gugu/.github/workflows/ci-dev-mac.yml@refs/heads/dev'
+          && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+          && '["self-hosted","macOS","ARM64","gugu-ci"]' || '["macos-15"]') }}
     timeout-minutes: 45
     permissions:
       contents: read
       actions: read
     steps:
+      - name: Bind isolated application paths
+        shell: bash
+        run: |
+          profile="$RUNNER_TEMP/gugu-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$profile/home" "$profile/user-data"
+          chmod 700 "$profile" "$profile/home" "$profile/user-data"
+          printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          # setup-community clears stale source while keeping local dependency caches.
+          clean: ${{ runner.environment != 'self-hosted' }}
+          persist-credentials: false
       - run: command -v tmux || brew install tmux
       - uses: ./.github/actions/setup-community
       - run: pnpm build:vendor
