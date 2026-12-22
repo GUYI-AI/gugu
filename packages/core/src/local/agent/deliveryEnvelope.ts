@@ -100,7 +100,15 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   // 主人在和你的私聊里发的:怎么回由平台提示词 <gugu_transport> 定(普通 agent 在会话里回,助理用工具说话),信封只陈述这件事实。
   if (route === 'chat' && ownDm) return 'Sent by your owner in your private chat with you; answer it the way <gugu_transport> says for that chat.'
   const hint = `Sent to you through Gugu; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
-  return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
+  // 主人私聊以外的消息（别人的群聊/话题、另一个会话）原地答完就够了。会话里打出来的字会出现在主人单聊页里，
+  // 所以别再复述一遍刚发出去的话；只有真需要主人拍板、或发送失败/没确认时才单独告诉主人。
+  const shared = route === 'session-direct' || (route === 'chat' && (chatKind === 'dm' || chatKind === 'group' || chatKind === 'topic'))
+  if (!shared) return hint
+  const settled = 'finish this turn without repeating the answer or adding a separate summary here — what you print is shown to your owner in their DM. Tell your owner separately only about a decision you need, or a failed or unconfirmed send.'
+  if (route === 'chat' && (chatKind === 'group' || chatKind === 'topic')) {
+    return `${hint} After an acknowledgement, keep working and reply in the same chat. Once the full reply is sent, ${settled}`
+  }
+  return `${hint} After replying through ${RETURN_TOOL_BY_ROUTE[route]}, ${settled}`
 }
 
 /** #6562 没有发送者的系统消息是通知:不是请求。 */

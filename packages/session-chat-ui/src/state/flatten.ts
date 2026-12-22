@@ -5,7 +5,7 @@ import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
 import { planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
-import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
+import { answeredDelivery, continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, pendingActivity, replyActivityFor,
   type AgentActivityEvent, type AgentActivityGroup } from './agent-activity';
 /**
  * Flatten committed and active turns independently. ChatRoot reuses committed units across streaming updates
@@ -31,6 +31,13 @@ import { processHookNotice } from '@session-chat/lib/hook-notice';
 
 export { lastConversationMessage } from './conversation-density';
 export { turnProcessId } from '@session-chat/state/turn-fold';
+
+function isLocalText(item: ChatItem): boolean {
+  if (item.kind !== 'message' || item.role !== 'assistant') return false;
+  const message = item as ChatMessage;
+  return !message.id.includes(':sent:') && !message.sentTo && !message.sentAddresses
+    && !message.ownerNotification && !message.publicationFailed && !message.attachments?.length && !message.conversationReply;
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -348,11 +355,16 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const blocks = planConversationSegments(turn, live);
       let inputActivity: AgentActivityEvent | undefined;
       let sentActivity: AgentActivityEvent | undefined;
+      let answered = false;
       for (const block of blocks) {
         closeReply();
         if (block.kind === 'input') {
-          inputActivity = block.item.kind === 'message' ? incomingActivity(block.item as ChatMessage, ctx) ?? undefined : undefined;
+          // A missing tool record splits the process on replay, but the original sender is still the same.
+          if (block.item.kind !== 'session-notice' || block.item.code !== 'transcript-entry-missing') {
+            inputActivity = block.item.kind === 'message' ? incomingActivity(block.item as ChatMessage, ctx) ?? undefined : undefined;
+          }
           sentActivity = undefined;
+          answered = false;
           activityEvent = inputActivity;
           resultOwner = undefined; processItem(block.item); activityEvent = undefined; continue;
         }
@@ -361,9 +373,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
       function projectActivity(block: ConversationSegment, output: ReturnType<typeof conversationOutput>, ops: EmitOp[]) {
         activityEvent = output.reply
-          ? outgoingActivity(output.reply.id.replace(/:sent:[^:]+$/, ''), output.reply.sentAddresses, ctx,
-            output.reply.sentAttachments?.length ? new Set(output.reply.sentAttachments.map(file => file.messageId)).size : 1,
-            /:sent:([^:]+)$/.exec(output.reply.id)?.[1]) ?? undefined
+          ? replyActivityFor(output.reply, ctx, inputActivity)
           : pendingActivity(block.items as TranscriptItem[], sendInputs!, ctx) ?? inputActivity;
         // A successful send closes its segment before the trailing silence.
         // Keep that empty tail with its proven A2A owner, not a new process.
@@ -384,17 +394,26 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       // activity row. A segment that is nothing but the send has no process to keep. A run an agent's delivery started
       // is the same: while it runs, its process stays out of the delivery's fold; it folds in once the turn ends.
       function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
-        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined
+        return needsAttention(block) || block.items.some(item => 'status' in item && item.status === 'error')
+          || (live && block === blocks.at(-1) && event !== undefined
           && (event.direction === 'received' || event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
       }
 
-      function mustStayVisible(block: ConversationSegment) {
+      function needsAttention(block: ConversationSegment) {
         return hasUnconfirmedSend(block.items as TranscriptItem[], sendInputs!) || block.items.some(item =>
-          ('status' in item && item.status === 'error') || ('toolCallId' in item && ctx.pendingToolCallIds().has(item.toolCallId)));
+          'toolCallId' in item && ctx.pendingToolCallIds().has(item.toolCallId));
       }
 
       function emitSegment(block: ConversationSegment) {
         const output = conversationOutput(block.items, block.live);
+        if (answered && block === blocks.at(-1) && !block.resumedIdleMs && !output.stopReason
+          && (!turn.outcome || (turn.outcome.kind === 'done' && turn.outcome.reason !== 'refusal'))
+          && output.reply && block.items.every(item => item.kind === 'thinking' || isLocalText(item))) {
+          inlineCompletion = true;
+          return;
+        }
+        // An earlier tool error keeps the process visible without invalidating a confirmed reply.
+        answered = !!output.reply && answeredDelivery(output.reply, inputActivity, ctx.viewerId) && !needsAttention(block);
         let ops = planRows(outsideProcess(output.rest));
         const { replyActivity, standIn } = projectActivity(block, output, ops);
         if (standIn) ops = planRows(outsideProcess(output.rest.filter(item => item.id !== standIn.id)));

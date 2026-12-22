@@ -23,7 +23,7 @@ const scheduled = `<gugu_delivery route="scheduled" from="Gugu" from_id="system:
 
 1. 先对账：把这一小时里收到的每条主管回报逐条对应到现有任务。
 2. 更新看板：核对负责人、进度、下一步和截止时间。]]></gugu_delivery>`;
-const incoming = `<gugu_delivery route="chat" from="云端与后端主管（Claude）" from_id="user:cloud-lead" chat="test" chat_kind="group" msg="msg:incoming"><![CDATA[预发云电脑控制器已恢复，三个服务均正常。窗口里的验证按约进行；完成后先清理专用测试宿主和会话，再交验收原件。]]></gugu_delivery>`;
+const incoming = `<gugu_delivery route="chat" from="云端与后端主管（Claude）" from_id="user:cloud-lead" chat="test" chat_kind="dm" msg="msg:incoming"><![CDATA[预发云电脑控制器已恢复，三个服务均正常。窗口里的验证按约进行；完成后先清理专用测试宿主和会话，再交验收原件。]]></gugu_delivery>`;
 
 function mount(width: number, mode: string, layout: ChatLayout = { preset: 'double', userGutter: 0, agentConversation: true }, finalText = '[NO_REPLY]', commands: ChatCommands = {}) {
   const host = document.createElement('div');
@@ -44,7 +44,7 @@ function mount(width: number, mode: string, layout: ChatLayout = { preset: 'doub
   host.append(transcript);
   const view = createChatView({ context, state, parent: transcript, padTop: 32, padBottom: 0, commands: { conversationAgentName: () => '咕咕总主管（Claude）', ...commands } });
   // Shape from the owner's target turn: one user-initiated turn receives a
-  // scheduled delivery, completes a tool, then receives a chat delivery and
+  // scheduled delivery, completes a tool, then receives a direct delivery and
   // ends with explicit silence. All content/identifiers below are test data.
   state.transcript.history.seed([{
     id: 'owner-shape', seq: 579, initiator: 'user',

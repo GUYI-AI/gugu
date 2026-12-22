@@ -1,3 +1,13 @@
+export function unwrapCodexSendOutput(raw: unknown): unknown {
+  if (typeof raw !== 'string' || !raw.startsWith('Wall time: ')) return raw;
+  const frame = /^Wall time: \d+(?:\.\d+)? seconds\r?\nOutput:\r?\n/.exec(raw);
+  if (!frame) return raw;
+  try {
+    const blocks: unknown = JSON.parse(raw.slice(frame[0].length));
+    return Array.isArray(blocks) ? { content: blocks } : null;
+  } catch { return null; }
+}
+
 /**
  * The object a tool answered: the JSON itself, or the JSON in an MCP result's text content (a harness keeps either; Codex
  * keeps the MCP result and shows a "Wall time … Output:" text beside it). An error envelope answered nothing.
@@ -23,7 +33,7 @@ export function toolAnswer(raw: unknown, accepts: (value: Record<string, unknown
 /** A send receipt names a message or its recipients. Every done tool call is asked whether it is one, on every rebuild
  * of a transcript: the other tools' outputs are turned away unparsed. */
 export function sendReceipt(raw: unknown): Record<string, unknown> | null {
-  return toolAnswer(raw, (value) => typeof value.message_id === 'string' || Array.isArray(value.recipients), ['message_id', 'recipients']);
+  return toolAnswer(unwrapCodexSendOutput(raw), (value) => typeof value.message_id === 'string' || Array.isArray(value.recipients), ['message_id', 'recipients']);
 }
 
 /** A message attachment link carries its canonical source chat; the host still checks message access. */

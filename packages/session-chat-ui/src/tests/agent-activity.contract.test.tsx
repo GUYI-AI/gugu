@@ -229,13 +229,67 @@ describe('approved A2A activity', () => {
     expect(card.bottom).toBeLessThanOrEqual(viewport.bottom + 1);
     expect(card.top).toBeGreaterThanOrEqual(viewport.top - 1);
   });
-  it('keeps human deliveries and the final panel reply visible between the A2A regions', async () => {
-    const t = await mount(800, [turn('t', [delivery('a'), ordinary('First panel text'), ordinary('Second panel text'), delivery('human', 'Human group message', 'human'), delivery('b')])]);
-    expect(t.host.querySelector('[data-user-card="First panel text"]')).toBeNull();
-    expect(t.host.querySelector('[data-agent-conversation-message="Second panel text"]')).not.toBeNull();
-    expect(t.host.querySelector('[data-user-card="human"]')?.textContent).toContain('Human group message');
+  it('keeps direct human deliveries and the final panel reply outside the A2A regions', async () => {
+    const direct = delivery('human', 'Human DM', 'human');
+    direct.text = direct.text.replace('chat_kind="group"', 'chat_kind="dm"');
+    const t = await mount(800, [turn('t', [delivery('a'), direct, ordinary('Panel text'), delivery('b')])]);
+    expect(t.host.querySelector('[data-agent-conversation-message="Panel text"]')).not.toBeNull();
+    expect(t.host.querySelector('[data-user-card="human"]')?.textContent).toContain('Human DM');
     expect(t.host.querySelector('[data-user-card="a"]')).toBeNull();
     expect(t.host.querySelector('[data-user-card="b"]')).toBeNull();
+  });
+  it('shows only the question and delivered answer even after opening the exchange', async () => {
+    const sent: ChatMessage = { ...ordinary('reply:sent:receipt'), text: '北京今天晴，最高 4°C。',
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
+        recipients: ['user:33333333-3333-4333-8333-333333333333'], confirmed: true, chatKind: 'group', replyTo: null } };
+    const recap: ChatMessage = { ...ordinary('recap'), text: '已在群里回复北京今天的天气。' };
+    const t = await mount(800, [{ ...turn('shared', []), items: [delivery('question', '今天北京天气怎么样', 'human'), sent, recap] as TranscriptTurn['items'] }]);
+    expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
+    expect(t.head()!.textContent).toContain('Exchanged 2 messages');
+    expect(t.host.innerHTML).not.toContain('今天北京天气怎么样');
+    expect(t.host.textContent).not.toContain('北京今天晴');
+    expect(t.host.textContent).not.toContain('已在群里回复');
+    t.button().click();
+    await until('the group input opens inside the exchange', () => !!t.host.querySelector('[data-user-card="question"]'));
+    expect(t.host.textContent).toContain('北京今天晴');
+    expect(t.host.textContent).not.toContain('已在群里回复');
+    expect(t.host.querySelectorAll('[data-user-card]')).toHaveLength(2);
+  });
+  it('keeps a failed search visible without restoring the recap after a confirmed group reply', async () => {
+    const sent: ChatMessage = { ...ordinary('reply:sent:receipt'), text: '宜春转晴',
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
+        recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
+    const search = { kind: 'mcp-tool-call' as const, id: 'search', toolCallId: 'search', seq: 0,
+      title: 'Search', server: 'gugu', tool: 'web_search', status: 'error' as const, rawInput: '{}' };
+    const t = await mount(800, [{ ...turn('shared', []), items: [delivery('question', '宜春天气', 'human'),
+      search, sent, ordinary('已在群里回答宜春天气')] as TranscriptTurn['items'] }]);
+    expect(t.host.textContent).not.toContain('已在群里回答');
+    expect(t.host.textContent).toContain('1 step');
+    expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(2);
+    for (const button of t.host.querySelectorAll<HTMLElement>('[data-agent-activity] [data-collapse-id]')) button.click();
+    await until('sent answer opens', () => !!t.host.textContent?.includes('宜春转晴'));
+    expect(t.host.textContent).not.toContain('已在群里回答');
+  });
+  it('preserves the group input across missing tool records on replay', async () => {
+    const sent: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'Weather answer',
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
+        recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
+    const missing = { kind: 'session-notice', id: 'missing', seq: 0, code: 'transcript-entry-missing',
+      effectiveValue: 'tool:search', at: 1000 };
+    const t = await mount(800, [{ ...turn('shared', []), items: [delivery('question', 'Weather?', 'human'),
+      missing, sent, ordinary('Weather recap')] as TranscriptTurn['items'] }]);
+    expect(t.host.textContent).not.toContain('Weather recap');
+    t.button().click();
+    await until('original reply opens', () => !!t.host.textContent?.includes('Weather answer'));
+    expect(t.host.textContent).toContain('Weather?');
+    expect(t.host.textContent).not.toContain('Weather recap');
+  });
+  it('retains a separate panel message when delivery is unconfirmed', async () => {
+    const sent: ChatMessage = { ...ordinary('reply:sent:pending'), text: 'Pending',
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
+        recipients: [], confirmed: false, chatKind: 'group', replyTo: null } };
+    const t = await mount(800, [turn('pending', [delivery('question'), sent, ordinary('Check delivery')])]);
+    expect(t.host.textContent).toContain('Check delivery');
   });
   it('updates the same semantic row from pending to received receipt, and stops its light flow when settled', async () => {
     const t = await mount(800, [turn('base', [delivery('incoming')])]);

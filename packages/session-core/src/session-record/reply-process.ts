@@ -3,7 +3,7 @@ import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { isGuguServer } from '../acp/models/turns/opened-outputs';
 import { catalogCall, type McpToolCall, type ToolCallItem } from '../acp/models/turns/tool-calls';
 import { readDeliveryEnvelope, type DeliveryReadFacts } from '@gugu/core/local/agent/deliveryEnvelope';
-import { sendReceipt } from './send-receipt';
+import { sendReceipt, unwrapCodexSendOutput } from './send-receipt';
 import { asRecord, parseJson } from './sources/shared';
 
 export type ReplyProcess = { thinkingMs: number; thoughts: number; tools: number; commands: number };
@@ -269,7 +269,7 @@ export function sentMessageReceipt(item: McpToolCall): { id: string; chatId?: st
     }
     return null;
   };
-  return parse(item.rawOutput) ?? parse(item.outputText);
+  return parse(unwrapCodexSendOutput(item.rawOutput)) ?? parse(unwrapCodexSendOutput(item.outputText));
 }
 
 export function sentMessageId(item: McpToolCall): string | null {
