@@ -87,7 +87,7 @@ function createJsonlReadState<S>(
   format: TrackedFormat<S>,
   options: SessionRecordSourceOptions | undefined,
   warn: ReturnType<typeof warnOf>,
-  emit: (lines: string[], offsets: number[], file?: string | null) => void,
+  emit: (lines: string[], offsets: number[], file?: string | null) => Promise<void> | undefined,
   streamPrefixes: (path: string) => Promise<void>,
 ) {
   let reader: TailReader | null = null;
@@ -227,8 +227,8 @@ class JsonlTailSource<S> {
     this.record.sink?.onError?.(error);
   };
 
-  private readonly emit = (lines: string[], offsets: number[], file = this.record.path) => {
-    if (this.record.stopped || !this.record.sink) return;
+  private readonly emit = (lines: string[], offsets: number[], file = this.record.path): Promise<void> | undefined => {
+    if (this.record.stopped || !this.record.sink) return undefined;
     const { format, warn } = this;
     const events = this.record.sink;
     const committedLines = this.adapter.committedLines;
@@ -245,6 +245,7 @@ class JsonlTailSource<S> {
         else warn('重读失败', { path: this.record.path, error: (error as Error).message });
       });
     }
+    return events.room?.();
   };
 
   /** The committed turn written at `line`; null when the file there no longer holds a line of this format. */

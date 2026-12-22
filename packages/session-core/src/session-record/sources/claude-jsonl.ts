@@ -357,8 +357,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   /** `offsets` 只有尾读器读的行才有(串进来的续接文件的行没有):有它才给工具图记原文位置。 */
-  private emitLines(lines: string[], offsets?: number[]): void {
-    if (this.stopped || !this.events) return;
+  private emitLines(lines: string[], offsets?: number[]): Promise<void> | undefined {
+    if (this.stopped || !this.events) return undefined;
     if (offsets && this.reader) this.rememberConsumed(this.reader.currentPath,
       Math.max(this.consumedFiles.get(this.reader.currentPath) ?? 0, this.reader.consumedBytes));
     const events = this.events;
@@ -369,6 +369,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.again = this.readAgain(events).catch((error: unknown) => this.warn('重读失败', { path, error: (error as Error).message }))
         .finally(() => { this.again = null; });
     }
+    return events.room?.();
   }
 
   private decodeLine(record: Record<string, unknown>): RecordEntry[] {
@@ -591,7 +592,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       lines.push(line);
       chars += line.length;
       if (chars < CONTINUATION_BATCH_CHARS) continue;
-      this.emitLines(lines);
+      await this.emitLines(lines);
       lines = [];
       chars = 0;
     }

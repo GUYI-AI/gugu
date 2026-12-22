@@ -34,7 +34,7 @@ it('reads the file it looked at, though another replaces it while it reads', asy
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'S.jsonl');
   const seen: string[] = [];
-  const reader = new TailReader(file, 0, { onLines: (lines) => seen.push(...lines), onRestart: (reason) => seen.push(reason) }, () => {});
+  const reader = new TailReader(file, 0, { onLines: (lines) => { seen.push(...lines); }, onRestart: (reason) => seen.push(reason) }, () => {});
   await writeFile(file, '{"n":"old-one"}\n{"n":"old-');
   await reader.pump();
   expect(seen).toEqual(['{"n":"old-one"}']);

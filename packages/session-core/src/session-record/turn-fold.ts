@@ -209,6 +209,8 @@ const READ_BACK_TRIES = 2;
 const FAILED_STORE_TURNS = 512;
 /** While the record is first read, settled turns read from this much of it (characters) leave, whole segment or not. */
 const SETTLED_READ_CHARS = 4 << 20;
+/** How much of the sources (characters) may wait for the store in turns not written yet, before a read waits (`room`). */
+const UNWRITTEN_CHARS = 16 << 20;
 /**
  * Record entry keys remembered (`seenKeys`), the newest: a source sends an entry again only near where it reads (a row
  * updated at its watermark, a tail read again), never one far behind it.
@@ -293,6 +295,10 @@ export class TurnFold {
   /** Segments with an append not on disk yet: a read of one waits for it. */
   private writing = new Map<number, Promise<void>>();
   private writes: Promise<void> = Promise.resolve();
+  /** How much of both sources was read into turns held whole since turns last left memory: `unwritten` once they leave. */
+  private heldSince = 0;
+  /** How much was read of the turns that left and are not written yet (`room`). */
+  private unwritten = 0;
   private segments = new Map<number, TimelineSegment>();
   /** A generation a journal turn went into as its skeleton, not read back (`readBack`): no checkpoint names it. */
   private unread: string | null = null;
@@ -436,8 +442,11 @@ export class TurnFold {
       onEntries: (entries, size = 0) => {
         if (journal !== this.journalSource) return;
         this.readTotal += size;
+        // First read, a journal turn is held as its skeleton (`keepJournal`).
+        if (!this.suspended) this.heldSince += size;
         this.applyJournal(entries);
       },
+      room: () => this.room(),
       onReset: () => { if (journal === this.journalSource) this.reset('journal', 'source_replaced'); },
       onError: (error) => this.deps.onError?.(error),
     }, resume ?? undefined);
@@ -452,9 +461,19 @@ export class TurnFold {
     this.merged = null;
   }
 
+  /**
+   * @@@read-waits-for-store - a source reads on only once most of what left the fold is on disk. A turn is held until
+   * its segment is written, and a record is read several times faster than its segments are: unpaced, the first read of
+   * a record held most of it in memory (12-23: 2.8 GB of a 2.8 GB Claude record).
+   */
+  private room(): Promise<void> | undefined {
+    return this.unwritten < UNWRITTEN_CHARS || this.disposed ? undefined : this.writes;
+  }
+
   private startRecord(record: SessionRecordSource, resume?: SessionRecordResume): Promise<void> {
     return record.start({
       onEntries: (entries, size) => { if (record === this.record) this.apply(entries, size); },
+      room: () => this.room(),
       onReset: (reason) => {
         if (record !== this.record || this.disposed) return;
         if (!resume && this.suspended && this.reading) return this.rewind();
@@ -881,6 +900,7 @@ export class TurnFold {
   private apply(entries: RecordEntry[], size = 0): void {
     if (this.disposed) return;
     this.readSince += size;
+    this.heldSince += size;
     this.readTotal += size;
     let changed = false;
     for (const entry of entries) {
@@ -1256,6 +1276,8 @@ export class TurnFold {
     // A closed fold (an earlier record, `close`) holds nothing: its record has no next turn.
     const cut = this.closed ? value.length : this.settled(value, start);
     if (cut <= 0) return;
+    const size = this.heldSince;
+    this.heldSince = 0;
     this.readSince = 0;
     const leaving = value.slice(0, cut);
     const generation = this.stored.generation;
@@ -1301,6 +1323,8 @@ export class TurnFold {
       ends[index] = parts.reduce<number | null>((latest, { turn }) => { const from = ranFrom(turn); return from === undefined || (latest !== null && latest >= from) ? latest : from; }, ends[index] ?? null);
       first = until;
     }
+    this.unwritten += size;
+    void this.writes.then(() => { this.unwritten -= size; });
     const left = this.leave(leaving, lines, new Set(parking.flatMap(({ rows: ids }) => ids)));
     this.stored = { generation, count: start + cut, records: this.stored.records + left.length, ends };
     this.forgetRecordTurns(left);

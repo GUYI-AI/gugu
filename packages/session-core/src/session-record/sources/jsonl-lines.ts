@@ -1,5 +1,8 @@
-/** Complete lines read, each with the file position of its first byte (`RecordImageRef` records positions by it). */
-export type LineSink = (lines: string[], offsets: number[]) => void;
+/**
+ * Complete lines read, each with the file position of its first byte (`RecordImageRef` records positions by it). A
+ * promise returned: the reader reads on once it settles (`SessionRecordSourceEvents.room`).
+ */
+export type LineSink = (lines: string[], offsets: number[]) => void | Promise<void>;
 
 /**
  * JSONL bytes → complete lines, split on the newline byte before any decoding.
@@ -29,8 +32,8 @@ export class JsonlLines {
     this.lineOffset = lineOffset;
   }
 
-  /** The next bytes of the stream; hands `sink` the lines they complete. `chunk` may be reused by the caller after. */
-  push(chunk: Uint8Array, sink: LineSink): void {
+  /** The next bytes of the stream; hands `sink` the lines they complete, and returns what it returned. `chunk` may be reused by the caller after. */
+  push(chunk: Uint8Array, sink: LineSink): void | Promise<void> {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     const lines: string[] = [];
     const offsets: number[] = [];
@@ -58,7 +61,7 @@ export class JsonlLines {
       this.carry.push(Buffer.from(bytes.subarray(start)));
       this.carryBytes += bytes.length - start;
     }
-    if (lines.length) sink(lines, offsets);
+    if (lines.length) return sink(lines, offsets);
   }
 }
 
