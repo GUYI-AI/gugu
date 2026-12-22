@@ -30,7 +30,7 @@ import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
 import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
-import { connectionStateOf } from '@/components/connection/connectionState'
+import { connectionStateOf, type ConnectionState } from '@/components/connection/connectionState'
 import { CloudWakeAction } from './CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
 import { deriveAttention } from './agent-watch-store'
@@ -62,6 +62,12 @@ function useSessionApps(): Reading<Array<{ kind: string; name: string }>> {
   return useMemo(() => installed.state === 'value'
     ? { ...installed, value: installed.value.enabledTabContributions.map((entry) => ({ kind: entry.kind, name: installed.value.tabTitle(entry.kind) || entry.title || entry.extensionName })) }
     : installed, [installed])
+}
+
+/** A phone that no longer runs agents does not come back: its page is the history and one line where the composer was, ❌ an offline machine to wait for. */
+function hostView(phoneHost: boolean, connection: ConnectionState, retiredNote: string): { lost: Exclude<ConnectionState, 'online'> | null; closedNote?: string } {
+  if (phoneHost && !PHONE_AGENT_HOSTING) return { lost: null, closedNote: retiredNote }
+  return { lost: connection === 'online' ? null : connection }
 }
 
 /**
@@ -99,8 +105,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
-  // Its host does not come back: the page is its history and one line where the composer was, ❌ an offline machine to wait for.
-  const retired = phoneHost && !PHONE_AGENT_HOSTING
   const networkOnline = useNetworkOnline()
   const queuedInputs = useQueuedSessionInputs(session.conversationId)
   // The session menu's actions travel by device RPC, so it follows the network; the timeline itself is local over IPC.
@@ -151,6 +155,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,
   })
+  const { lost, closedNote } = hostView(phoneHost, connection, tFlow('phoneAgentsRetired'))
   const drawnInputIds = mobile ? [...hostedInputIds(conversation.queuedPrompts, conversation.turns)] : undefined
 
   // 提醒**不在这一页**发:它挂在看管入口的根上(useAgentWatchAlerts),这样在机器列表、
@@ -195,10 +200,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         <SessionAvatar agentId={agentUserId} sessionId={session.conversationId} presentation={presentation} />
       </span>
     ),
-    subtitle: connection !== 'online' && !retired ? (
+    subtitle: lost ? (
       <ConnectionStatus
-        state={connection}
-        word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
+        state={lost}
+        word={lost !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
         lastSeenAt={device.last_seen_at}
         detail={wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
         testId="agent-watch-connection-status"
@@ -285,7 +290,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       phoneHeaderRow
       bodyFill
     >
-      {connection === 'device_offline' && !retired && <DeviceOfflineHelp name={machineLabel(device)} />}
+      {lost === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
@@ -323,7 +328,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          closedNote={retired ? tFlow('phoneAgentsRetired') : undefined}
+          closedNote={closedNote}
           footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
