@@ -1,6 +1,6 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
-import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
+import { coveredBy, ownIds, ranFrom, recordCallId, turnAnchor } from './runtime-turn';
 import { hasRefs, resolveJournalTurn, type TranscriptPlace } from './journal-v2';
 
 /**
@@ -143,8 +143,9 @@ function withRecordedCalls(items: readonly TranscriptItem[], parts: readonly Tra
   const calls = new Map<string, TranscriptItem>();
   const learn = (list: readonly TranscriptItem[]): void => {
     for (const item of list) {
-      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
-      else if ('toolCallId' in item && typeof item.toolCallId === 'string') calls.set(`${item.kind}:${item.toolCallId}`, item);
+      if (item.kind === 'tool-group') { learn(item.children as TranscriptItem[]); continue; }
+      const call = recordCallId(item);
+      if (call) calls.set(`${item.kind}:${call}`, item);
     }
   };
   for (const part of parts) learn(part.items);
