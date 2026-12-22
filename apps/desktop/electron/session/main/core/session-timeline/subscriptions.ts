@@ -128,7 +128,12 @@ export async function subscribe(
     },
     processEnded: (entry: TimelineEntry, error: { code: string; message: string }, ended: FoldProcessEnd): void => {
       // Said again by every read the old timeline still tries until this left it: it is on its way already.
-      if (attaching > 0) { if (attached?.entry === entry) lost = error; return; }
+      if (attaching > 0) {
+        if (attached?.entry === entry) lost = error;
+        // The next one, gone before this was on it: `attach` reads the one after, and it counts as any other.
+        else if (attached && spent(ended)) mine.fail(error);
+        return;
+      }
       if (attached?.entry === entry) reopen(error, ended);
     },
   };
@@ -234,12 +239,15 @@ export async function subscribe(
       else failed(result.error);
     });
   };
-  const reopen = (error: { code: string; message: string }, { mayBeWhy }: FoldProcessEnd) => {
-    if (mayBeWhy) {
-      const now = Date.now();
-      reopened = [...reopened.filter((at) => now - at < REOPENS_WITHIN_MS), now];
-      if (reopened.length > REOPENS) return mine.fail(error);
-    }
+  /** Counts an end this session may be why of; true once there were too many. */
+  const spent = ({ mayBeWhy }: FoldProcessEnd): boolean => {
+    if (!mayBeWhy) return false;
+    const now = Date.now();
+    reopened = [...reopened.filter((at) => now - at < REOPENS_WITHIN_MS), now];
+    return reopened.length > REOPENS;
+  };
+  const reopen = (error: { code: string; message: string }, ended: FoldProcessEnd) => {
+    if (spent(ended)) return mine.fail(error);
     move(({ message }) => mine.fail({ code: 'record_watch_failed', message }));
   };
   const standInMoved = (entry: TimelineEntry) => {

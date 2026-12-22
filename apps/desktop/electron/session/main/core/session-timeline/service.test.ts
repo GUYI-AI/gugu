@@ -865,6 +865,22 @@ describe('session timeline service', () => {
       expect(factory).toHaveBeenCalledTimes(6);
     });
 
+    it('counts the ends that come while the next timeline still waits for the live runtime, and stops after as many', async () => {
+      const { opened, factory, statuses } = await openSession();
+      state.liveReadHeld = true;
+      for (let end = 0; end < 20 && statuses.length === 0; end += 1) {
+        const last = opened.length;
+        const read = state.readLive!;
+        state.readLive = null;
+        opened[last - 1]!.onError(ended('conv-1'));
+        read();
+        // The next one is registered, and its reader waits for the runtime's first reading.
+        await awaitFact('the next timeline opened, or the reader was told', () => (opened.length > last && state.readLive !== null) || statuses.length > 0 || undefined);
+      }
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'Session timeline fold process exited (SIGABRT)' } }]);
+      expect(factory).toHaveBeenCalledTimes(6);
+    });
+
     it('does not count the ends another session is why of: its reader goes on however many there are', async () => {
       const { opened, factory, statuses } = await openSession(Array.from({ length: 12 }, () => ended('conv-big')));
       opened[0]!.onError(ended('conv-big'));
