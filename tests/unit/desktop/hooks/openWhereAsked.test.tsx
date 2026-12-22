@@ -133,7 +133,7 @@ describe('opening links in the chat shell', () => {
     function Shell() {
       useLinkNavigation({
         ownerId: 'owner', chats: () => chats, readChat,
-        openChat, openSender, openFile: (chatId, _target, request, detail) => { opened(chatId); openedSource(request); openedAs(detail); }, openApp, openOwnApp,
+        openChat, openSender, openFile: (chatId, _target, request, detail) => { opened(chatId); openedSource(request); openedAs(detail); }, openApp, openOwnApp, openShareRoute: () => {},
       });
       return null;
     }

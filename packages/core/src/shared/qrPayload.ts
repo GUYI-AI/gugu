@@ -1,4 +1,4 @@
-import { siteOrigin } from './siteOrigin'
+import { isOwnLink, siteOrigin } from './siteOrigin'
 import { guguLinkScheme } from './ui/linkScheme.mjs'
 
 export type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
@@ -105,7 +105,7 @@ export function parseGuguQrPayload(value: unknown): GuguQrPayload | null {
 export function parseGuguShareLink(href: string): GuguQrPayload | null {
   let url: URL
   try { url = new URL(href.trim()) } catch { return null }
-  return url.origin === siteOrigin() || /^gugu(?:-[a-z0-9-]+)?:$/.test(url.protocol) ? parseGuguQrPayload(href) : null
+  return isOwnLink(url) ? parseGuguQrPayload(href) : null
 }
 
 /** A `…/j/?<code>` URL on any origin or scheme (the site hands `gugu://…` to the App). undefined = not a short link. */
