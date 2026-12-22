@@ -162,8 +162,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   define: {
     ...bakedSupabaseDefine,
-    // The Electron main process opens document sockets too, including in a packaged self-hosted desktop.
-    'import.meta.env.VITE_GUGU_FILES_URL': JSON.stringify(process.env.VITE_GUGU_FILES_URL ?? ''),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),

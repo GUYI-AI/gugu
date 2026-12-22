@@ -105,7 +105,9 @@ The opt-in only applies to local debug builds and the loopback hosts `localhost`
 
 ## Files and optional services
 
-Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md).
+Attachments use your own Supabase Storage. If the server does not offer `collab_files`, you can still read Markdown documents in chat folders. Live editing requires the backend's [document service](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md). Restart the client after enabling it.
+
+The client connects to the backend's `/files` endpoint by default. To use a separate document service, set `VITE_GUGU_FILES_URL` to its public HTTPS endpoint in the selected backend's `.envs/local.env` before building. The desktop main process and the mobile host use the same build setting. Set `GUGU_FILES_URL` at desktop launch to override it for that process.
 
 A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
 
