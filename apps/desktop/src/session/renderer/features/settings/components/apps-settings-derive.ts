@@ -197,6 +197,7 @@ export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
 
 /** The search box's placeholder for the tab (the experts tab: for the kind it shows). */
 export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate, expertKind: 'expert' | 'team' = 'expert'): string {
+  if (tab === 'skills') return translate('apps.searchSkills');
   return translate(tab === 'agents' ? 'apps.searchAgents'
     : tab === 'connectors' ? 'apps.searchConnectors'
     : tab === 'experts' ? (expertKind === 'team' ? 'expert.searchTeams' : 'expert.searchExperts') : 'apps.searchApps');

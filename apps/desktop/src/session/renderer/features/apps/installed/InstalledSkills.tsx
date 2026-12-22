@@ -15,6 +15,8 @@ import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
+import { openAppsLocation } from '@renderer/features/apps/apps-location'
+import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
 import { SHARED_SKILLS_GROUP, SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
 import type { InstalledItem } from './installed-item'
@@ -26,6 +28,9 @@ type Render = (items: readonly InstalledItem[], state: { loading?: boolean; erro
 
 export const skillIcon = (size: number) =>
   <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><BookOpen size={Math.round(size * .5)} /></span>
+
+/** A market skill's row icon: its publisher's picture, like the market's rows. */
+const marketFace = (name: string, repo: string) => () => <SkillFace skill={{ name, source: repo }} />
 
 /** Agent names by id, for "linked from Claude Code's skills folder" and "read by Codex, Kimi". */
 export function useAgentNames(): (ids: readonly string[]) => string {
@@ -47,6 +52,7 @@ function useSkillSource(): (skill: LibrarySkill) => string {
   const names = useAgentNames()
   return ({ source }) => {
     switch (source.kind) {
+      case 'market': return t('installedManager.source.market', { repo: source.repo })
       case 'harness': return source.shared
         ? t('installedManager.source.shared', { root: source.root, names: names(source.readers) })
         : t('installedManager.source.harness', { names: names(source.readers) })
@@ -120,19 +126,25 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   const added = reading.value.filter((skill) => skill.group === undefined)
   const imported = reading.value.filter((skill) => skill.group !== undefined)
   // Main list: the skills added in Gugu, each with its own switch.
-  const items: InstalledItem[] = added.map((skill) => ({
-    id: skill.id,
-    name: skill.name,
-    version: sourceOf(skill),
-    icon: skillIcon,
-    open: open(skill, t('installedManager.skillFrom.library')),
-    enabled: skill.enabled,
-    setEnabled: async (value) => {
-      try { await library.setEnabled(skill.id, value) }
-      catch { notify({ tier: 'error', title: t('installedManager.skillEditFailed') }) }
-    },
-    remove: () => library.remove(skill.id),
-  }))
+  const items: InstalledItem[] = added.map((skill) => {
+    const market = skill.source.kind === 'market' ? skill.source : null
+    return {
+      id: skill.id,
+      name: skill.name,
+      version: sourceOf(skill),
+      icon: market ? marketFace(skill.name, market.repo) : skillIcon,
+      // One from the market says so and leads back to its page there.
+      open: open(skill, market ? <span className="gg-installed-skill-meta">{t('installedManager.skillFrom.library')}
+        <MarketButton size="xs" variant="link" onClick={() => openAppsLocation({ tab: 'skills', detail: { page: 'skill', extensionId: market.id } })}>
+          {t('installedManager.viewInMarket')}</MarketButton></span> : t('installedManager.skillFrom.library')),
+      enabled: skill.enabled,
+      setEnabled: async (value) => {
+        try { await library.setEnabled(skill.id, value) }
+        catch { notify({ tier: 'error', title: t('installedManager.skillEditFailed') }) }
+      },
+      remove: () => library.remove(skill.id),
+    }
+  })
   // An App's skills come and go with the App: listed under their own heading, no switch here; its page is one click away.
   // Before the App skills are read there are none to show; a failed read is said as that group's only row.
   const appGroup = t('installedManager.appSkills')

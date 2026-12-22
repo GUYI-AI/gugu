@@ -134,6 +134,7 @@ export default {
     "skillAudienceAll": "给所有智能体",
     "skillAudienceOwn": "只给 {{names}}",
     "manageInApp": "在 {{app}} 里管理",
+    "viewInMarket": "在市场查看",
     "skillReadFailed": "无法读取这份 SKILL.md",
     "skillEditFailed": "无法保存技能设置，请重试。",
     "source": {
@@ -141,6 +142,7 @@ export default {
       "shared": "引用共享目录 {{root}}（{{names}} 自己会读）",
       "folder": "引用 {{path}}",
       "imported": "从 {{from}} 导入的副本",
+      "market": "来自技能市场 · {{repo}}",
       "app": "连接应用",
       "mcp": "自己添加 · {{target}}"
     },
@@ -636,6 +638,7 @@ export default {
     "agents": "智能体",
     "apps": "应用",
     "connectors": "连接器",
+    "skills": "技能",
     "installed": "已安装",
     "install": "安装",
     "connect": "连接",

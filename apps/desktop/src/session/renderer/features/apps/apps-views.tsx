@@ -35,10 +35,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
   const installed = location.installed;
-  // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`). Experts show
-  // their Installed in their own tab (AppsSettingsCard), not on the Installed page.
-  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const, section: 'skills' as const }
-    : location.tab === 'experts' ? undefined
+  // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page.
+  const listing = location.tab === 'experts' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
   const [operations] = useState(createAppOperations);
 
@@ -100,7 +98,7 @@ export const appsView = {
   modal: true,
   onModalClose: () => {
     const location = currentAppsLocation();
-    return !!location.detail && closeAppsDetail(location.installed || location.tab === 'skills' ? { ...location, detail: undefined } : undefined);
+    return !!location.detail && closeAppsDetail(location.installed || location.detail.page === 'skill' ? { ...location, detail: undefined } : undefined);
   },
 } satisfies ViewDefinition<AppsViewParams>;
 
