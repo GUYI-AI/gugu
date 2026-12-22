@@ -76,7 +76,7 @@ Answer each message where it came from.
 
 - Text typed straight into this session, without an envelope, is read here: answer in your printed output.
 ${slots.ownerDmTransport}
-- Otherwise the envelope's arrival line says how to reply: usually a send tool, since printed output reaches no chat. A group you share with the sender reaches them too.
+- Otherwise the envelope's arrival line says how to reply: usually a send tool, since printed output reaches no chat. A group you share with the sender reaches them too. Don't recap a sent reply here.
 - If a send fails, report the error; never route around it through shell, files or HTTP.
 </gugu_transport>
 

@@ -37,3 +37,13 @@ describe('delivery envelope seq', () => {
     expect(readDeliveryEnvelope(foldDeliveryEnvelope(envelope, 1)!)?.segments[0]?.facts?.seq).toBe(5)
   })
 })
+
+// #6162 layer 1: not recapping a sent reply is the platform prompt's one sentence, so a DM envelope reads like any other chat's.
+describe('delivery envelope arrival in a DM', () => {
+  it('is the same line as in a group, with no recap clause of its own', () => {
+    const input = { guguUserId: '11111111-1111-4111-8111-111111111111', chatId: '22222222-2222-4222-8222-222222222222', messageId: '33333333-3333-4333-8333-333333333333', senderUserId: '44444444-4444-4444-8444-444444444444', content: 'hi', replyTo: null }
+    const arrival = (kind: 'dm' | 'group') => /<arrival>(.*)<\/arrival>/.exec(buildAgentDeliveryEnvelope(input, new Map(), { publicId: 7, name: 'g', kind }, 't'))?.[1]
+    expect(arrival('dm')).toBe('Sent to you through Gugu; what you print here does not reach the sender — reply with message_send.')
+    expect(arrival('dm')).toBe(arrival('group'))
+  })
+})
