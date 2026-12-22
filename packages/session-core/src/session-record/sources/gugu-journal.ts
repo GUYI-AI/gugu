@@ -6,7 +6,7 @@ import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { JournalRecord, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
-import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
+import { decodeJournalTurn, parseJournalLine, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import type { LineSink } from './jsonl-lines';
 import { TailReader } from './tail-reader';
@@ -109,7 +109,8 @@ export async function journalRecordsIn(locator: SessionRecordLocator): Promise<J
   await readJournalPrefix(path, (await stat(path)).size, (lines) => {
     for (const raw of lines) {
       // A path learned later is that seq's line again: the last one says it.
-      const record = raw.startsWith('{"k":"source"') ? decodeV2(JSON.parse(raw) as JournalV2Line)?.[0]?.record : undefined;
+      const line = raw.startsWith('{"k":"source"') ? parseJournalLine(raw) : null;
+      const record = line ? decodeV2(line)?.[0]?.record : undefined;
       if (record) named.set(record.seq, record);
     }
   });
