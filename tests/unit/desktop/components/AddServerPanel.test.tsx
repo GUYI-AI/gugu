@@ -657,6 +657,11 @@ describe('AddServerPanel · 连不上时改用远程隧道', () => {
     expect(document.querySelector('[data-testid="server-login-approve-allow"]')?.textContent).toContain('build-box')
     expect(input().value).toBe('')
     expect(body()).not.toContain(inSettings('devices.addServer.oneLine.approveLinkInvalid'))
+    // Once the machine is online there is nothing left to paste.
+    await harness.render(withDevices([device('new-1', 'Linux 2')])(panel({ method: 'tunnel' })))
+    expect(document.querySelector('[data-testid="add-server-one-line-status"]')?.textContent).toBe('Linux 2 已添加')
+    expect(input()).toBeNull()
+    expect(body()).not.toContain(inSettings('devices.addServer.oneLine.nextPaste'))
     harness.cleanup()
 
     installApi()
