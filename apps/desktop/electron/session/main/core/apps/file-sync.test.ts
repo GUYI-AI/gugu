@@ -1,3 +1,4 @@
+import { fileServiceUrl } from '@shared/extensions/file-sync-core';
 import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import * as encoding from 'lib0/encoding';
@@ -96,6 +97,20 @@ afterEach(() => {
 });
 
 const { fileSync } = await import('./file-sync');
+
+it('uses the built address on both hosts unless the desktop overrides it at launch', () => {
+  try {
+    vi.stubEnv('VITE_GUGU_FILES_URL', 'https://docs.example.test/live/');
+    expect(fileServiceUrl()).toBe('https://docs.example.test/live');
+    expect(fileServiceUrl('   ')).toBe('https://docs.example.test/live');
+    expect(fileServiceUrl(' http://localhost:18320/ ')).toBe('http://localhost:18320');
+    vi.stubEnv('VITE_GUGU_FILES_URL', '');
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://api.example.test/');
+    expect(fileServiceUrl()).toBe('https://api.example.test/files');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 let nextId = 100;
 /** A page: its webContents, the port main posted to it, and what it has been told. */

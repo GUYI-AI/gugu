@@ -1,3 +1,4 @@
+import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { accessTokenExpirySeconds, userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import type { ExtensionCapability } from './manifest';
@@ -159,6 +160,12 @@ const ACCOUNT_CHECK_MS = 60_000;
  * One that has not within this long is closed by main: past its call, a program writes nothing.
  */
 const LET_GO_MS = 5_000;
+
+// A desktop override is resolved at launch. Both hosts otherwise use the address in the build.
+export function fileServiceUrl(override?: string): string {
+  const configured = override?.trim() || (import.meta.env.VITE_GUGU_FILES_URL as string | undefined)?.trim();
+  return (configured || `${getSupabaseUrl().replace(/\/+$/, '')}/files`).replace(/\/+$/, '');
+}
 
 /** `http(s)://…` → `ws(s)://…`. */
 export function webSocketUrl(httpUrl: string): string {
