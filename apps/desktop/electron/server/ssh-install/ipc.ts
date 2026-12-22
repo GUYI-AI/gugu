@@ -18,7 +18,7 @@ import {
   type ServerSshInstallState,
 } from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
-import { serverInstallTarget } from '../server-download'
+import { OFFICIAL_SERVER_DOWNLOAD_BASE, serverInstallTarget } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
 import { downloadServerOnDesktop } from './desktop-download'
 import { oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
@@ -78,6 +78,7 @@ export function registerServerSshInstallIpc(options: {
     return {
       installCommand: oneLineInstallCommand(downloadBase, backend, options.channel),
       installCommandWget: oneLineInstallCommand(downloadBase, backend, options.channel, 'wget'),
+      selfHosted: downloadBase !== OFFICIAL_SERVER_DOWNLOAD_BASE,
     }
   })
 

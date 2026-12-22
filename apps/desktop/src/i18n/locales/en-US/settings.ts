@@ -698,6 +698,9 @@ export default {
       "oneLine": {
         "runThis": "Run on the device (no root needed):",
         "next": "Then open the link it prints and click “Allow”. The code expires in 15 minutes.",
+        "nextPaste": "Then paste the link it prints here. It is valid for 15 minutes.",
+        "approveLink": "Paste the link",
+        "approveLinkInvalid": "Not a sign-in link for this backend",
         "wgetToggle": "No curl? Use wget",
         "curlToggle": "Use curl",
         "limitCheckFailed": "Couldn’t check the machine limit just now; checking again.",
