@@ -69,7 +69,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 请用当前源码的安装脚本更新这两个位置，再启动重新构建的桌面端。远程隧道的 curl 和 wget 命令都会把下载站地址（`GUGU_SERVER_DOWNLOAD_BASE`）和桌面端的后端地址（`GUGU_SERVER_BACKEND`）传给安装脚本。目标机器必须能访问后端，手动安装时还须能访问下载站。安装脚本会拒绝缺少后端标识的旧包。
 
-执行 `gugu-server login` 后，在连接同一后端、已登录的咕咕桌面端或手机端里点开终端给出的完整链接。例如，把链接发到只有你自己的群里，再点开它。请勿转给他人。核对机器名和短码，只在刚刚亲自发起登录时点「允许」。有些 Supabase 网关会禁止网页提交表单，或[把网页显示成纯文本](https://supabase.com/docs/guides/functions/limits)。在咕咕里确认无需另建网站。
+执行 `gugu-server login` 后，复制终端给出的完整链接。在连接同一后端、已登录的咕咕桌面端里打开「设置 → 设备 → 添加一台机器 → 远程隧道」，粘贴到安装命令下方的输入框。请勿把链接转给他人。核对机器名和短码，只在刚刚亲自发起登录时点「允许」。有些 Supabase 网关会禁止网页提交表单，或[把网页显示成纯文本](https://supabase.com/docs/guides/functions/limits)。在咕咕里确认无需另建网站。
 
 ## 你的网站(分享链接、Google 登录、条款页)
 

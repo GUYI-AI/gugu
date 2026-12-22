@@ -698,6 +698,9 @@ export default {
       "oneLine": {
         "runThis": "在该设备上运行（无需 root）：",
         "next": "然后打开输出的链接，点击「允许」。短码 15 分钟内有效。",
+        "nextPaste": "然后把输出的链接粘贴到这里。15 分钟内有效。",
+        "approveLink": "粘贴链接",
+        "approveLinkInvalid": "不是这个后端的登录链接",
         "wgetToggle": "没有 curl？用 wget",
         "curlToggle": "改用 curl",
         "limitCheckFailed": "暂时查不到机器上限，稍后再查。",
