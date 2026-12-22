@@ -309,10 +309,40 @@ describe('App workspace file operations', () => {
     expect(identities.mock.calls.some(([, ids]) => ids.includes(PERSON))).toBe(true);
   });
 
-  it('refuses a live document where the installation runs no document service, before any grant', async () => {
+  it('reads Markdown as the caller and grants no live connection without collab_files', async () => {
     offering();
     const { files, sync } = fixture();
+    const opened = await files.open(surface, { ref: ref(DOC), deferDetails: true });
+    expect(opened).toMatchObject({ docName: '', access: 'ro', documentText: 'note', entry: { id: DOC, createdBy: { name: 'Librarian' } } });
+    expect(opened.entry.detailsPending).toBeUndefined();
+    expect(backend.document).toHaveBeenCalledExactlyOnceWith('test-account', DOC, null);
+    backend.document.mockResolvedValueOnce('');
+    expect(await files.open(writer, { ref: ref(DOC) })).toMatchObject({ documentText: '', access: 'ro' });
+    expect(backend.document).toHaveBeenLastCalledWith('test-account', DOC, ACTOR);
+    expect(sync.ensureFor).not.toHaveBeenCalled();
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed read distinct from an empty document and respects the App grant', async () => {
+    offering();
+    const { files, sync } = fixture([]);
+    await expect(files.open(writer, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'denied' });
+    expect(backend.document).not.toHaveBeenCalled();
+    const { ChatFolderReadError } = await import('./chat-folder-text');
+    for (const [status, code] of [[403, 'denied'], [404, 'not-found'], [503, 'failed']] as const) {
+      backend.document.mockRejectedValueOnce(new ChatFolderReadError('attachments', 'unavailable', status));
+      await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code });
+    }
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('keeps the refusal for a document requiring the live JSON API', async () => {
+    offering();
+    backend.rpc.mockImplementation((name, args) => name === 'workspace_get_as'
+      ? ok([{ ...document, filename: 'data.json', content_type: 'application/json', path: 'data.json' }]) : originalRpc(name, args));
+    const { files, sync } = fixture();
     await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable', detail: { reason: 'no-live-documents' } });
+    expect(backend.document).not.toHaveBeenCalled();
     expect(sync.grant).not.toHaveBeenCalled();
   });
 

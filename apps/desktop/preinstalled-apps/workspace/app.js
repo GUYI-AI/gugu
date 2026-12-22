@@ -114,6 +114,7 @@ const STRINGS = {
     openBeside: '在旁边',
     more: '更多',
     downloadOnly: '这个文件在这里只能下载，不能在这里看和改。',
+    documentSnapshot: '此服务器未启用协同编辑，文档以只读方式打开。',
     storedTextReadOnly: '这个文件按原样存着，在这里只能看，不能改。',
     remove: '删除',
     confirmRemove: '确认删除',
@@ -384,6 +385,7 @@ const STRINGS = {
     openBeside: 'Beside',
     more: 'More',
     downloadOnly: 'This file can only be downloaded here; it cannot be shown or changed here.',
+    documentSnapshot: 'This document is read-only because collaborative editing is off on this server.',
     storedTextReadOnly: 'This file is kept as it was stored: you can read it here, not change it.',
     remove: 'Delete',
     confirmRemove: 'Confirm delete',
@@ -683,6 +685,7 @@ const canWriteHere = (entry) => canWrite() && !outsideFolder(entry ? entry.id : 
 const inCopy = (entry) => 'workspace' in entry
 // A read-only file changes by a writable copy of it: a chat's file only (`files.copy`); a working copy's has none.
 const copiesToChange = (entry) => !!entry.readOnly && !inCopy(entry) && canWriteHere(entry)
+  && !(state.current?.entry.id === entry.id && state.current.file.readOnlyReason === 'no-live-documents')
 // The roots this page has: its conversation's folder, and — in a session's tab — that session's working copy.
 // A group's mounted folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
 const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
@@ -4476,6 +4479,7 @@ function watchStatus(current) {
     showSyncWord()
     if (status === 'gone') goneState(current)
     else if (status === 'offline') showBanner(t.offline, 'info')
+    else if (file.readOnlyReason === 'no-live-documents') showBanner(t.documentSnapshot, 'info', true)
     else if (file.readOnlyReason === 'stored-bytes') showBanner(t.storedTextReadOnly, 'info', true)
     else if (!$('banner').dataset.sticky) hideBanner()
   }

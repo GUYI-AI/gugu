@@ -22,7 +22,7 @@ A community installation answers no capabilities, so every entry below is absent
 | `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
 | `support` | The customer-support conversation: finding the support account and confirming questions sent to it |
 | `hosted_agents` | Agents hosted by the installation. Listed by the backend; no client feature reads it yet |
-| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, opening a document live is refused (`unavailable`) rather than shown empty; a document's text is read through the attachments function, which answers it from the service where there is one and from the folder row where there is not |
+| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, Markdown documents open read-only using the text returned by the attachments function. Documents that require live editing report `unavailable`. When the service is enabled, it remains the source of the current text |
 
 Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
 `useCapabilityAnswer(name)` where "not answered yet" must wait) in React (`apps/desktop/src/lib/installationCapabilities.ts`),
