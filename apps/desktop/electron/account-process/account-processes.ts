@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
+import { resolveGuguHome } from '@gugu/core'
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
 import { randomBytes } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -42,8 +43,9 @@ export type AccountProcessesDeps = {
   app: { path: string; version: string; packaged: boolean }
   log: AccountProcessLog
   /** Before an account's process starts: its directory made, under the root's lock, after the desktop's shared session
-   * data was split per account (session-data-dir.ts `makeAccountDirectory`). The process never makes it. */
-  makeDirectory: (accountId: string) => void
+   * data was split per account (session-data-dir.ts `makeAccountDirectory`), and what of the machine's home is the
+   * account's carried into its own (account-home-carry.ts). The process starts once this is done; it never makes it. */
+  makeDirectory: (accountId: string) => void | Promise<void>
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
@@ -54,6 +56,8 @@ export type AccountProcessesDeps = {
   /** A process reported its account's unread badge (server/account-unread.ts): first, then on each change; null once
    * that process ended (no number while none counts, design §3). */
   unreadReported?: (accountId: string, count: number | null) => void
+  /** A process that served ended by itself: nobody stopped it. */
+  exited?: (accountId: string) => void
 }
 
 /** The window stopped the process (a stop, a sign-out, quitting) before it said whether it serves: no start failure. */
@@ -137,9 +141,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   // Quitting (stopAll): final, nothing starts any more.
   let quitting = false
 
-  /** The account's process, its first line written; `ended` settles once, however it ends. */
+  /** The account's process, its first line written; `ended` settles once, however it ends. Its directory is made. */
   function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
-    deps.makeDirectory(accountId)
     const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
@@ -150,6 +153,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       ], {
         env: {
           ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes'),
+          // Its own home is in its directory (applyAccountEnv); its harnesses stay in the window's (config-root.ts @@@agent-homes-shared).
+          GUGU_MACHINE_HOME: resolveGuguHome(deps.env),
           GUGU_TASK_HOST_APP_PATH: deps.app.path, GUGU_TASK_HOST_VERSION: deps.app.version, GUGU_TASK_HOST_PACKAGED: deps.app.packaged ? '1' : '0',
         },
         stdio: ['pipe', logFd, logFd, 'pipe'],
@@ -263,9 +268,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       for (const asked of entry.pageSignIns.values()) asked.reject(new Error('The account process ended before it gave the page a sign-in'))
       if (entries.get(accountId) === entry) entries.delete(accountId)
       entry.device = null
-      const byItself = !entry.stopping
+      const byItself = !entry.stopping, served = settled
       fail(new Error('spawnError' in outcome ? `it could not be started: ${outcome.spawnError.message}` : 'it exited before it served'))
       if (byItself) over()
+      if (byItself && served) deps.exited?.(accountId)
     })
     return entry
   }
@@ -292,6 +298,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const generation = ifPresent(() => readFileSync(record, 'utf8'))
     // None: a sign-out queued before it already removed the sign-in for it.
     if (generation === undefined) return
+    await deps.makeDirectory(accountId)
     if (quitting) throw new AccountProcessStoppedError(`The app is quitting: the sign-out of ${accountId} is done at its next start`)
     const { child, ended, logFile } = spawnAccount(accountId, { signOut: true, generation })
     const signOut: Proc = { child, ended, stopping: false, stop() { signOut.stopping = true } }
@@ -338,6 +345,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (after) await after
       // A sign-out the window recorded and did not finish: done first, or this run fails (never runs on the old sign-in).
       await clearSignIn(accountId)
+      if (intent.cancelled) throw stopped()
+      await deps.makeDirectory(accountId)
       if (intent.cancelled) throw stopped()
       const entry = start(accountId, mint, over)
       entries.set(accountId, entry)

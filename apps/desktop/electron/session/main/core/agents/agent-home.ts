@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { agentHomesHome } from '@gugu/session-core/agents/plugins';
 import {
   applyAgentFirstRunState,
   createLocalPluginFs,
@@ -57,7 +58,7 @@ export async function prepareAgentFirstRunState(
   if (bundle.injectionMode !== 'managed-config-root') return undefined;
   const spec = bundle.configRoot;
   if (!spec) return undefined;
-  const guguHome = process.env.GUGU_HOME ?? '';
+  const guguHome = agentHomesHome(process.env);
   const home = resolveAgentHome({
     providerId,
     injectionMode: bundle.injectionMode,
@@ -101,7 +102,7 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
     providerId,
     injectionMode: bundle.injectionMode,
     configRoot,
-    guguHome: process.env.GUGU_HOME ?? '',
+    guguHome: agentHomesHome(process.env),
     osHomeDir,
     sourceEnv: process.env,
   });

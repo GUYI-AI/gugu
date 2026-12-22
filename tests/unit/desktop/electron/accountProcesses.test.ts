@@ -66,7 +66,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     process.on('exit', () => { if (fs.readFileSync(lockFile(), 'utf8') === String(process.pid)) fs.rmSync(lockFile()) })
     fs.appendFileSync(path.join(input.directory, 'starts.log'), process.pid + '\\n')
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
-    fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME, app: [process.env.GUGU_TASK_HOST_APP_PATH, process.env.GUGU_TASK_HOST_VERSION, process.env.GUGU_TASK_HOST_PACKAGED] }))
+    fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME, machineHome: process.env.GUGU_MACHINE_HOME, app: [process.env.GUGU_TASK_HOST_APP_PATH, process.env.GUGU_TASK_HOST_VERSION, process.env.GUGU_TASK_HOST_PACKAGED] }))
     if (fs.existsSync(session())) return serve()
     waitingGrant = true
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
@@ -130,6 +130,7 @@ const signedOutRecord = (account: string) => path.join(deps.userData, 'account-s
 
 describe('account processes', () => {
   it('starts the account in its own directory, grants it when it asks, and is ready when it reports so', async () => {
+    deps.env = { ...deps.env, GUGU_HOME: '/window/home', GUGU_MACHINE_HOME: '/inherited' }
     const running = await processes.ensure(A, mint)
     expect(running.socket).toBe(`/run/${A}.sock`)
     // No key is handed over: the process keeps its own beside its credentials (electron-shim.ts @@@host-secret-key).
@@ -137,7 +138,7 @@ describe('account processes', () => {
     expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
     expect(existsSync(path.join(deps.userData, 'account-keys'))).toBe(false)
     const launch = JSON.parse(readFileSync(path.join(dir(A), 'launch.json'), 'utf8'))
-    expect(launch).toMatchObject({ argv: ['desktop-account'], runAsNode: '1', home: path.join(deps.userData, 'account-processes'), app: ['/opt/Gugu/resources/app.asar', '9.8.7', '1'] })
+    expect(launch).toMatchObject({ argv: ['desktop-account'], runAsNode: '1', home: path.join(deps.userData, 'account-processes'), machineHome: '/window/home', app: ['/opt/Gugu/resources/app.asar', '9.8.7', '1'] })
   })
 
   it('reuses a running process, and restarts a stopped one with no new grant', async () => {
@@ -736,6 +737,62 @@ describe('the window following its sign-in', () => {
     expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, { accountId: A, deviceId: null, down: true }])
   })
 
+  // Before: an account's process that crashed, or whose first start was offline (no grant), stayed gone until the app restarted.
+  it('starts a process that ended by itself again, and is home again', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    const failures: unknown[] = []
+    const following = createAccountProcesses({ ...deps, deviceReported: () => host?.deviceReported(), exited: account => host?.exited(account) })
+    host = createAccountProcessHost(following, () => A, () => mint, (_account, error) => failures.push(error), undefined, undefined, [20])
+    try {
+      await host.accountChanged()
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
+      const before = host.home()!.deviceId
+      process.kill((await following.ready(A)!).pid, 'SIGKILL')
+      // Home no more at once, and coming: the page's requests wait for it.
+      await vi.waitFor(() => expect(host!.home()).toEqual({ accountId: A, deviceId: null, down: false }))
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
+      expect(host.home()!.deviceId).not.toBe(before)
+      expect(starts(A)).toHaveLength(2)
+      expect(failures).toEqual([])
+    } finally {
+      await host.stopAll()
+    }
+  })
+
+  it('starts one that got no grant again until it does, telling the person once', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let offline = 3
+    const mintOnline: MintGrant = async () => (offline-- > 0 ? { error: 'grantFailed', detail: 'offline' } : { deviceCode: 'grant-online' })
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    const failures: unknown[] = []
+    const following = createAccountProcesses({ ...deps, deviceReported: () => host?.deviceReported() })
+    host = createAccountProcessHost(following, () => A, () => mintOnline, (_account, error) => failures.push(error), undefined, undefined, [10, 20])
+    try {
+      await host.accountChanged()
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: true })
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/), { timeout: 10_000 })
+      expect(starts(A)).toHaveLength(4)
+      expect(failures).toHaveLength(1)
+    } finally {
+      await host.stopAll()
+    }
+  })
+
+  it('starts none again that was signed out or stopped by quitting', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    deps.env = { ...deps.env, FAKE_FAIL: '1' }
+    const failing = createAccountProcesses(deps)
+    const host = createAccountProcessHost(failing, () => A, () => mint, () => undefined, undefined, undefined, [30])
+    await host.accountChanged()
+    await host.leave(null)
+    await vi.waitFor(() => expect(existsSync(signedOutRecord(A))).toBe(false))
+    const count = starts(A).length
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(starts(A)).toHaveLength(count)
+    await host.stopAll()
+  })
+
   it('shows on the window why an account cannot run', async () => {
     const { createAccountProcessHost, showAccountProcessFailure } = await hostModule()
     deps.makeDirectory = () => { throw new Error('the directory is not made') }
@@ -757,9 +814,20 @@ describe('the window following its sign-in', () => {
 
 // Review (round 10, round 14): the window makes an account's directory (its shared session data split first) before the
 // account's process starts; the process never makes it, so it opens the account's sessions where the window would.
-it('makes an account\'s directory before its process starts', async () => {
-  await processes.ensure(A, mint)
-  expect(made[0]).toEqual([A, false])
+it('makes an account\'s directory before its process starts, and starts it only once that is done', async () => {
+  const making = Promise.withResolvers<void>()
+  const slow = createAccountProcesses({ ...deps, makeDirectory: async (id) => { made.push([id, existsSync(dir(id))]); await making.promise } })
+  try {
+    const starting = slow.ensure(A, mint)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(made).toEqual([[A, false]])
+    expect(slow.running()).toEqual([])
+    making.resolve()
+    await starting
+    expect(starts(A)).toHaveLength(1)
+  } finally {
+    await slow.stopAll()
+  }
 })
 
 // An account first started by a build that sealed its key with the system keychain (account-keys/<id>.enc, handed to
