@@ -232,7 +232,9 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       close: () => { socket.destroy() },
       onBytes: (listener) => { socket.on('data', listener) },
       onEnd: (listener) => {
-        let failure: LinkFailure = { reason: 'disconnected', detail: 'the account process closed the link' }
+        // It closed because that process ended. Never `disconnected`: that is the person's own pause of a link, which the
+        // page keeps closed, and this one opens again once the process is back (account-process-host.ts @@@account-process-again).
+        let failure: LinkFailure = { reason: 'notRunning', detail: 'the account process closed the link' }
         socket.on('error', (error: NodeJS.ErrnoException) => {
           failure = error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
             ? { reason: 'notRunning', detail: `the account process is not listening (${error.code})` }

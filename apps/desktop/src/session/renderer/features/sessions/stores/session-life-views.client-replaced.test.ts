@@ -11,7 +11,7 @@
  *
  * Can it judge false: bind `machineEventOn` / `subscribeMachineLink` to the client again (the old code) and both go red.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LifeView } from '@shared/core/sessions/session-life';
 
 const MACHINE = 'device-client-replaced';
@@ -85,6 +85,7 @@ const { machineRegistry } = await import('@renderer/lib/machine-routing');
 const { closeMachineClient, machineClient, onEachMachine } = await import('@renderer/lib/machine-clients');
 const { onMachineEvent } = await import('@renderer/lib/ipc');
 const { sessionLifeView } = await import('./session-life-views');
+const { hostTimeline } = await import('@/components/session-watch/host-timeline');
 
 function view(sessionId: string, version: number, kind: LifeView['kind']): LifeView {
   return { sessionId, version, kind, pending: { count: 0, items: [] }, hold: null, failure: null } as unknown as LifeView;
@@ -131,6 +132,46 @@ describe('a machine client replaced under the session-life mirror', () => {
     fake.views.set(id, view(id, 3, 'failed'));
     client.emit('life-view', view(id, 3, 'failed'));
     expect(sessionLifeView(id)?.kind).toBe('failed');
+  });
+});
+
+// With accounts in their own processes this computer's host is one, and it is started again after a crash
+// (account-process-host.ts @@@account-process-again). Before: its views were kept, so a session that had started once
+// drew "opening session" for good: every version of the new process was below the kept one.
+describe('this computer\'s own host started again under the session-life mirror', () => {
+  let state = 'open';
+  const listeners = new Set<(next: string) => void>();
+  const link = (next: string) => { state = next; for (const cb of [...listeners]) cb(next); };
+  beforeEach(() => {
+    vi.stubGlobal('__GUGU_TASK_HOST_BRIDGE__', {
+      invoke: async (channel: string, ...args: unknown[]) => channel.endsWith('lifeView') ? fake.views.get(args[0] as string) : undefined,
+      eventSend: () => {}, eventOn: () => () => {}, getPathForFile: () => '', requestWirePort: async () => {},
+      connection: { state: () => state, onStateChange: (cb: (next: string) => void) => { listeners.add(cb); return () => listeners.delete(cb); } },
+    });
+  });
+
+  it('takes the views of the new process, whose versions count from 1 again', async () => {
+    const id = '0e5a7c1d-0000-4000-8000-000000000003';
+    fake.views.set(id, view(id, 7, 'starting'));
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)?.kind).toBe('starting');
+    link('closed');
+    fake.views.set(id, view(id, 1, 'dormant'));
+    link('connecting'); link('open');
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)?.kind).toBe('dormant');
+  });
+
+  it('tells the session timelines it follows, which subscribe again: the new process knows no subscription', () => {
+    const heard: boolean[] = [];
+    const stop = hostTimeline(null).onLinkChange('', (open) => heard.push(open));
+    link('closed'); link('connecting'); link('open');
+    expect(heard).toEqual([false, true]);
+    stop();
+    link('closed'); link('open');
+    expect(heard).toEqual([false, true]);
   });
 });
 
