@@ -33,6 +33,8 @@ const sent = () => fetch.mock.calls.flatMap(([, init]) => (JSON.parse(String(ini
 const report = (event: unknown) => ipcMain.emit('product-event:report', { sender: {} }, event)
 /** Disk work is real and nobody waits for it: let it finish. */
 const settled = async () => { for (let i = 0; i < 40; i += 1) await new Promise(resolve => setImmediate(resolve)) }
+/** However long the disk takes on a busy machine, not a number of rounds. */
+const until = async (condition: () => boolean) => { const from = performance.now(); while (!condition() && performance.now() - from < 5_000) await new Promise(resolve => setImmediate(resolve)) }
 const flush = async () => { await settled(); await vi.advanceTimersByTimeAsync(10_000); await settled() }
 
 function start(build = PUBLISHED) {
@@ -79,7 +81,7 @@ describe('product events host', () => {
   it('sends opened and reported events under the hashed account, without cookies or unlisted fields', async () => {
     start()
     report({ event: 'agent_create', result: 'ok', engine: 'codex', text: 'private words' })
-    await settled()
+    await until(waiting)
     expect(waiting()).toBe(true)
     await flush()
     expect(sent().map(row => [row.event, row.distinct_id])).toEqual([['app_opened', hash('u1')], ['agent_create', hash('u1')]])
@@ -87,15 +89,16 @@ describe('product events host', () => {
     const [url, init] = fetch.mock.calls[0]!
     expect(url).toBe('https://events.example.test/i/v1/analytics/events')
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' })
+    await until(() => !waiting())
     expect(waiting()).toBe(false)
   })
 
   it('sends nothing for an account that turned it off, and drops what was waiting when it does', async () => {
     start()
-    await settled()
+    await until(waiting)
     expect(waiting()).toBe(true)
     ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
-    await settled()
+    await until(() => !waiting())
     expect(waiting()).toBe(false)
     report({ event: 'agent_create', result: 'ok' })
     await flush()
