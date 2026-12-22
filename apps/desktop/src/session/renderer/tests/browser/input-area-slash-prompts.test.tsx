@@ -4,21 +4,21 @@ import { page, userEvent } from 'vitest/browser'
 import { ChatComposer, MessageProvider, type CommandItem } from '@gugu/session-ui/react/components'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
-import { UI_EVENTS } from '@/lib/uiEvents'
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 
 const library = vi.hoisted(() => ({ value: [] as { id: string; title: string; prompt: string }[], overrides: {} }))
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({ usePromptLibrary: () => library }))
+const openPlace = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/features/apps/apps-location', () => ({ openAppsLocation: openPlace }))
 
 let root: Root
 let host: HTMLDivElement
 const onSend = vi.fn(async (_text: string) => {})
-const openSettings = vi.fn((event: Event) => (event as CustomEvent<{ section: string }>).detail.section)
 const menu = () => document.querySelector<HTMLElement>('[data-slot="composer-menu"][role="listbox"]')
 const selected = () => menu()?.querySelector('[aria-selected="true"]') ?? null
-const manage = () => menu()?.querySelector<HTMLElement>('[aria-label="Manage my prompts"]') ?? null
+const manage = () => menu()?.querySelector<HTMLElement>('[aria-label="Manage my skills"]') ?? null
 const draft = () => page.getByTestId('chat-composer').element().textContent
 
 async function type(prompts: string[], text: string, width = 1100) {
@@ -33,14 +33,12 @@ beforeEach(() => {
   registerSessionLocaleResources()
   setLocalePreference('en-US')
   onSend.mockClear()
-  openSettings.mockClear()
-  window.addEventListener(UI_EVENTS.openSettings, openSettings)
+  openPlace.mockClear()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
 })
 afterEach(() => {
-  window.removeEventListener(UI_EVENTS.openSettings, openSettings)
   root.unmount()
   host.remove()
 })
@@ -65,11 +63,12 @@ it('ArrowDown moves on from the first prompt; Escape closes the menu and Enter t
   expect(onSend.mock.calls[0]![0]).toBe('/')
 })
 
-it('the + on the title opens the prompt settings, by the pointer and by the keyboard', async () => {
+it('the + on the title opens the skills Installed page, by the pointer and by the keyboard', async () => {
   await type(['Review'], '/')
   await until('the + is there', () => manage() !== null)
   await userEvent.click(manage()!)
-  expect(openSettings).toHaveReturnedWith('prompts')
+  await until('the Installed page is opened', () => openPlace.mock.calls.length === 1)
+  expect(openPlace).toHaveBeenCalledWith({ tab: 'skills', installed: {} })
   await until('the menu is closed', () => menu() === null)
   expect(draft()).toBe('')
   await userEvent.keyboard('/')
@@ -77,17 +76,17 @@ it('the + on the title opens the prompt settings, by the pointer and by the keyb
   await userEvent.keyboard('{ArrowUp}')
   await until('the + is selected', () => selected() === manage())
   await userEvent.keyboard('{Enter}')
-  expect(openSettings).toHaveBeenCalledTimes(2)
+  await until('opened again', () => openPlace.mock.calls.length === 2)
 })
 
 it('with no prompt yet the title and its + are still there, and Enter sends what was typed', async () => {
   await type([], 'this or that /')
   await until('the + is there', () => manage() !== null)
-  expect(menu()!.textContent).toContain('My prompts')
+  expect(menu()!.textContent).toContain('My skills')
   expect(selected()).toBeNull()
   await userEvent.keyboard('{Enter}')
   await until('the words are sent', () => onSend.mock.calls.length === 1)
-  expect(openSettings).not.toHaveBeenCalled()
+  expect(openPlace).not.toHaveBeenCalled()
 })
 
 it('words that match no prompt close the menu, title and all', async () => {
