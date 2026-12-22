@@ -34,7 +34,7 @@ async function mount() {
   root = createRoot(host)
   root.render(
     <SessionLocalizationProvider>
-      <ChatComposer editorApiRef={editor} onAttachmentsChange={() => {}} onSubmit={(text: string) => submitted.push(text)} />
+      <ChatComposer editorApiRef={editor} onAttachmentsChange={() => {}} onSubmit={(text: string) => { submitted.push(text) }} />
     </SessionLocalizationProvider>,
   )
   await until('editor mounted', () => host?.querySelector('[contenteditable="true"]') != null && editor.current != null)
