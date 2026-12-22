@@ -82,7 +82,7 @@ it.each([null, 'source'])('keeps the online child and grandchild through parent 
     await act(async () => publish(online, cached))
     stages.push(shown())
     const rows = directoryRows(directoryDevices(), liveDeviceSessions())
-    expect(await ownedAgentConversation('child', { rows, localContext: async () => null }))
+    expect(await ownedAgentConversation('child', { rows, localContext: async () => null, onPhone: () => false }))
       .toMatchObject({ kind: 'remote', deviceId: childHost, session: { conversationId: 'child' } })
   }
   expect(stages).toEqual(Array(4).fill(['dm-child', 'dm-leaf']))

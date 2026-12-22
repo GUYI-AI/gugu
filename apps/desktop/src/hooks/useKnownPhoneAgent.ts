@@ -9,9 +9,18 @@ import { directoryDevices, subscribeDeviceSessions } from '@/session/renderer/li
 export function useKnownPhoneAgent(agentId: string | undefined): boolean {
   const bridge = readIdentityDirectoryBridge()
   // The agent's device is its profile cell (@@@profile-cell), held for my agents (the contacts read).
-  const deviceId = useSyncExternalStore(bridge?.subscribe ?? noSubscribe, () => bridge?.getProfiles()?.[agentId ?? '']?.device_id ?? null, () => null)
-  return useSyncExternalStore(subscribeDeviceSessions, () =>
-    !!deviceId && directoryDevices().some((device) => device.device_id === deviceId && isPhoneDevice(device)), () => false)
+  const deviceId = useSyncExternalStore(bridge?.subscribe ?? noSubscribe, () => agentDeviceId(agentId), () => null)
+  return useSyncExternalStore(subscribeDeviceSessions, () => isKnownPhone(deviceId), () => false)
+}
+
+/** The same answer read once, for an action rather than a rendered badge. */
+export function isKnownPhoneAgent(agentId: string): boolean { return isKnownPhone(agentDeviceId(agentId)) }
+
+function agentDeviceId(agentId: string | undefined): string | null {
+  return readIdentityDirectoryBridge()?.getProfiles()?.[agentId ?? '']?.device_id ?? null
+}
+function isKnownPhone(deviceId: string | null): boolean {
+  return !!deviceId && directoryDevices().some((device) => device.device_id === deviceId && isPhoneDevice(device))
 }
 
 const noSubscribe = () => () => undefined
