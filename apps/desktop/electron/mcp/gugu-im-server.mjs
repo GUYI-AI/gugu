@@ -994,7 +994,8 @@ export async function appApprovalChatOf(context, destination, injected = {}) {
  */
 /**
  * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
- * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * the harness's SessionStart hook; read by the host when the session opens for a harness without one): who it is,
+ * who its owner is, its expert, and the rules of every group and topic it is in.
  * Read now, never remembered: a name or a room's rules may have changed since the last start.
  */
 export async function sessionContextOf(context, injected = {}) {
