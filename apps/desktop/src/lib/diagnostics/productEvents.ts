@@ -5,11 +5,6 @@ export function reportProductEvent(event: ProductEvent): void {
   window.electronAPI?.eventSend('product-event:report', event)
 }
 
-/** Called as an agent is being created: main tells how its first turn ends. */
-export function awaitFirstTurn(sessionId: string): void {
-  window.electronAPI?.eventSend('product-event:await-first-turn', sessionId)
-}
-
 /** Milliseconds since this call, for an event's `duration_ms`. */
 export function startClock(now: () => number = () => performance.now()): () => number {
   const from = now()

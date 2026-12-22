@@ -4,7 +4,8 @@ import { isCodexStartupFailure } from '../session-input-failure-copy';
 import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
-import { awaitFirstTurn, reportProductEvent, startClock } from '@/lib/diagnostics/productEvents';
+import { reportProductEvent, startClock } from '@/lib/diagnostics/productEvents';
+import { awaitFirstTurn } from '../first-turn-event';
 import { useCallback, useRef, useState } from 'react';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import {
