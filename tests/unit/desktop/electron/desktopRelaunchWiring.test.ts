@@ -3,15 +3,16 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(dev = false) {
+function setup(dev = false, devRelaunchFile?: string) {
   const relaunchLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() }
   const app = { relaunch: vi.fn(), quit: vi.fn() }
-  const process = { env: { VITE_DEV_SERVER_URL: dev ? 'http://localhost:5173' : undefined }, pid: 19, kill: vi.fn() }
+  const process = { env: { VITE_DEV_SERVER_URL: dev ? 'http://localhost:5173' : undefined, GUGU_DEV_RELAUNCH_FILE: devRelaunchFile }, pid: 19, kill: vi.fn() }
+  const writeFileSync = vi.fn()
   const unref = vi.fn()
   const setImmediate = vi.fn((_run: () => void) => {})
   const setTimeout = vi.fn((_run: () => void, _delay: number) => ({ unref }))
   const ipcMain = { handle: vi.fn((_channel: string, _run: () => unknown) => {}) }
-  const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain }
+  const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain, writeFileSync }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf("ipcMain.handle('app:relaunch'")
   const end = source.indexOf('registerSessionpageShellIpcHandlers({', start)
@@ -58,5 +59,23 @@ describe('desktop relaunch route', () => {
     expect(f.relaunchLogger.warn).toHaveBeenCalledExactlyOnceWith({}, expect.stringContaining('vite dev server'))
     expect(f.app.relaunch).toHaveBeenCalledTimes(1)
     expect(f.app.quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks the dev launcher for a new run instead of opening a window without its dev server', () => {
+    const f = setup(true, '/tmp/relaunch/requested')
+    f.request()
+    f.setImmediate.mock.calls[0][0]()
+    expect(f.writeFileSync).toHaveBeenCalledExactlyOnceWith('/tmp/relaunch/requested', '')
+    expect(f.app.relaunch).not.toHaveBeenCalled()
+    expect(f.app.quit).toHaveBeenCalledTimes(1)
+    expect(f.relaunchLogger.warn).not.toHaveBeenCalled()
+  })
+
+  it('ignores the dev launcher file in a packaged app', () => {
+    const f = setup(false, '/tmp/relaunch/requested')
+    f.request()
+    f.setImmediate.mock.calls[0][0]()
+    expect(f.writeFileSync).not.toHaveBeenCalled()
+    expect(f.app.relaunch).toHaveBeenCalledTimes(1)
   })
 })
