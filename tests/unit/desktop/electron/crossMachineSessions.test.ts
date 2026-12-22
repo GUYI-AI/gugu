@@ -20,6 +20,8 @@ import {
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '../../../../packages/core/src/cloud/deviceRpcRequester'
 import { registerRPCRouter } from '../../../../apps/desktop/src/session/shared/lib/ipc/rpc'
 import { agentSessionController, setAgentSessionHost } from '../../../../apps/desktop/electron/session/main/core/sessions/agent-session-controller'
+// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
+vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 
 const NOW = Date.parse('2026-09-30T04:00:00.000Z')
 
