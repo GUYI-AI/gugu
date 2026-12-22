@@ -483,7 +483,7 @@ if (SERVER_MODE) {
   serveAccountAuth(readAuth)
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
-// @@@account-processes - behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are built: each signed-in account's sessions in a
+// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
 /** account id → its unread badge, as its process last reported it (an account whose process runs and has counted). */

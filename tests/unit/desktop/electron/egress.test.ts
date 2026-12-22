@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEgress, egressErrorText, type EgressBackend } from '@gugu/core/shared/egress'
 import { nodeEgressBackend } from '../../../../apps/desktop/electron/foundation/egress/node'
 import { cachedProxyAnswers, chromiumRoutes, envRoutes, installProxyRoutes, parseProxyAnswer } from '../../../../apps/desktop/electron/foundation/egress/proxy-route'
+import { TEST_CERT, TEST_KEY } from '../../../support/testTlsIdentity'
 
 const cleanups: (() => Promise<unknown> | unknown)[] = []
 afterEach(async () => {
@@ -25,24 +26,6 @@ function nodeTransport(routes: Parameters<typeof nodeEgressBackend>[0]['routes']
   cleanups.push(() => backend.closeConnections?.())
   return createEgress(backend)
 }
-
-// Test-only self-signed identity for localhost and 127.0.0.1 (trusted only through the transport's `ca` in these tests).
-const TEST_CERT = `-----BEGIN CERTIFICATE-----
-MIIBmzCCAUGgAwIBAgIUMa+hP4AL/6IIX93lsJj2uG+i1qQwCgYIKoZIzj0EAwIw
-FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTExOTE3MTIwM1oYDzIxMjYxMDI2
-MTcxMjAzWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
-PQMBBwNCAAT0qMbUq9Y79Rh9LqJ8CezK69M0AhQIsTxD3S+diJQHWluslh+697nr
-urAEXst/HqNET6cg/Gn2a64p896Vpn5Ao28wbTAdBgNVHQ4EFgQUUK+rYl1+HQsU
-FsawkWWB5o0IIFkwHwYDVR0jBBgwFoAUUK+rYl1+HQsUFsawkWWB5o0IIFkwDwYD
-VR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZI
-zj0EAwIDSAAwRQIhAOTChybn3aIT2YcpTMm0UpDVlDExdoh0R+OatS4qtd2EAiAw
-pZieFsfnFyMpjIga3WShZZgJ9PclN//iSMt6vqJWng==
------END CERTIFICATE-----`
-const TEST_KEY = `-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgM7tYU7yasr1GbXNw
-CHDXxHavN2N2/E5h71Wuu4hu2bihRANCAAT0qMbUq9Y79Rh9LqJ8CezK69M0AhQI
-sTxD3S+diJQHWluslh+697nrurAEXst/HqNET6cg/Gn2a64p896Vpn5A
------END PRIVATE KEY-----`
 
 // A second self-signed identity for the same names, trusted nowhere.
 const OTHER_CERT = `-----BEGIN CERTIFICATE-----

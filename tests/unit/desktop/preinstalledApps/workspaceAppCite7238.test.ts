@@ -534,6 +534,31 @@ test('a code file keeps a local edit and a disk edit made while its editor is pa
   await until('the successful save marks the buffer clean', () => !document.body.classList.contains('json-dirty'))
 })
 
+// A chat file's Apply goes up to the server and can take seconds: the page says it is on its way, and a second press joins it.
+test('Apply says it is applying until the write lands, and a second press writes nothing more', async () => {
+  contextChanged(ctxOf(codeEntry.id))
+  await until('the code file is shown, nothing unsaved', () =>
+    $('doc-title').textContent === 'bound.py' && document.querySelector('.code-view') !== null && !document.body.classList.contains('json-dirty'))
+  view().dispatch({ changes: { from: 0, insert: '# held\n' } })
+  expect($('doc-sync').textContent).toBe('Not applied')
+  let landed: () => void = () => undefined
+  gugu.files.writeText.mockClear()
+  gugu.files.writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { landed = resolve }))
+  $('json-apply').click()
+  await until('the write is on its way', () => gugu.files.writeText.mock.calls.length === 1)
+  expect($('doc-sync').textContent).toBe('Applying…')
+  expect(($('json-apply') as HTMLButtonElement).disabled).toBe(true)
+  expect(($('json-discard') as HTMLButtonElement).disabled).toBe(true)
+  command('gugu.file.save:fixture-file-tab')
+  await setImmediate()
+  expect(gugu.files.writeText).toHaveBeenCalledOnce()
+  landed()
+  await until('the save lands and the buffer is clean', () => !document.body.classList.contains('json-dirty'))
+  expect($('doc-sync').textContent).toBe('')
+  expect(($('json-apply') as HTMLButtonElement).disabled).toBe(false)
+  expect(gugu.files.writeText).toHaveBeenCalledOnce()
+})
+
 test('the same Files app shows a changed read-only, absolute file in a group folder without writing it', async () => {
   const groupWorkspace = 'folder:test-device//scratch/project'
   const outside = { ...sessionEntry, workspace: groupWorkspace, id: '/scratch/outside/notes.md', name: 'outside.md', readOnly: true }

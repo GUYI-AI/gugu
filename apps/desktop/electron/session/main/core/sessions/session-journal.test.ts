@@ -645,7 +645,15 @@ describe('a journal of format 3 (@@@journal-v3-migration)', () => {
 
 describe('a journal of format 4 (@@@journal-v3-migration, @@@fill-kept)', () => {
   const recorded = { ...committed(undefined), items: [...committed(undefined).items, { kind: 'background-command-done-tool-call', id: 'S:turn:7:done', seq: 2, toolCallId: 'call-1', status: 'done', title: 'sleep', outputText: 'bg-finished' }] } as TranscriptTurn;
-  const line = (turn: TranscriptTurn, whole: string[] = []) => JSON.stringify({ k: 'turn', key: 'S:turn:7@1000', at: 1000, src: 0, turn: encodeJournalTurn(turn, true, new Set(whole)) });
+  // Recreate the format 4 writer: it referred to a derived completion unless a fill supplied it.
+  const line = (turn: TranscriptTurn, whole: string[] = []) => {
+    const saved = encodeJournalTurn(turn, true, new Set(whole));
+    if (!whole.includes('done:call-1')) {
+      const { outputText: _output, ...shell } = recorded.items[2] as typeof recorded.items[number] & { outputText?: string };
+      saved.items[2] = { r: 'done:call-1', s: shell };
+    }
+    return JSON.stringify({ k: 'turn', key: 'S:turn:7@1000', at: 1000, src: 0, turn: saved });
+  };
   // A format 4 file is one format 3 became (`journalV4Lines`): its fills written over are still to be held whole again.
   const lay = async (lines: string[], v = 4, harness = 'codex') => {
     await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });

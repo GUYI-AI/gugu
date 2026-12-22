@@ -80,6 +80,47 @@ describe('a v2 journal turn drawn from the transcript', () => {
   });
 });
 
+describe('background command completion after its launch turn ends', () => {
+  const done = { kind: 'background-command-done-tool-call', id: `${T}:tool:command-done:launch`, seq: 2,
+    toolCallId: 'command-done:launch', launchToolCallId: 'launch', name: 'run job', title: 'run job', status: 'done',
+    outcome: 'completed', summary: 'finished', at: 9_000, completedAt: 9_000 } as const;
+  const old = ref('done:command-done:launch', shellOf(done));
+  const launch = { kind: 'execute-tool-call', id: `${T}:tool:launch`, seq: 1, toolCallId: 'launch',
+    title: 'run job', status: 'done', backgroundTaskDone: true } as const;
+
+  it('keeps the entire derived row and looks up only the actual command', () => {
+    const encoded = encodeJournalTurn(record([launch, done]), true);
+    expect(encoded.items).toEqual([{ r: 'tool:launch', s: launch }, { o: done }]);
+    const decoded = decodeJournalTurn(encoded)!;
+    const actual = record([{ ...launch, outputText: 'recorded launch' }]);
+    const result = resolveJournalTurn(decoded, [actual], true, PLACE);
+    expect(result.missing).toEqual([]);
+    expect(result.turn.items).toEqual([{ ...launch, outputText: 'recorded launch' }, done]);
+  });
+
+  it('reads older completion shells without borrowing a later turn or replacing a corrected outcome', () => {
+    const journal = line([old]);
+    expect(hasRefs(journal)).toBe(false);
+    expect(journal.items).toEqual([done]);
+    const earlier = { ...record([{ ...done, outcome: 'failed', summary: 'older' }]), id: T };
+    const later = { ...record([said('other', 'later')]), id: 'other', startedAt: 9_000 };
+    const folded = foldJournal([earlier, later], [journal], PLACE, true);
+    expect(folded.map(item => item.turn.id)).toEqual([T, 'other']);
+    expect(folded[0]!.turn.items).toEqual([done]);
+    expect(folded[0]!.missing).toBeUndefined();
+    expect(resolveJournalTurn(line([ref('done:command-done:launch', shellOf(done), { final: true })]), [], true, PLACE).turn.items).toEqual([done]);
+  });
+
+  it('preserves a nested completion beside a truly missing launch', () => {
+    const group = shell('tool-group', 'group', 0, { children: [ref('tool:launch', launch), old] });
+    const resolved = resolveJournalTurn(line([ref('group:group', group)]), [], true, PLACE);
+    expect(resolved.missing).toEqual(['tool:launch']);
+    expect(resolved.turn.items[0]).toMatchObject({ kind: 'tool-group', children: [
+      { kind: 'session-notice', code: 'transcript-entry-missing', effectiveValue: 'tool:launch' }, done,
+    ] });
+  });
+});
+
 // gugu-dev#2927, as Claude Code 2.1.336 streamed and wrote it: the adapter's compaction is its `compacting` status frame's
 // uuid, which no transcript holds; the transcript holds the compaction as its `compact_boundary` line. The adapter names
 // that line live (`recordId`), and the compaction is referred to by it.

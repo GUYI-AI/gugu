@@ -114,6 +114,31 @@ describe('claude jsonl 记录源', () => {
     ]);
   });
 
+  it('recognizes only a launched background task when its notification arrives after a resume', async () => {
+    const { root, file } = await stage([JSON.stringify({
+      uuid: 'spawn', sessionId: SESSION_ID, type: 'user', toolUseResult: { backgroundTaskId: 'active' },
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }] },
+    })]);
+    const source = () => createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    const first = source();
+    await startAll(first);
+    const point = await first.resumePoint!();
+    expect(point).not.toBeNull();
+    first.stop();
+    for (const id of ['other', 'active']) {
+      const content = `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>completed</status></task-notification>`;
+      await appendFile(file, JSON.stringify({ uuid: id, sessionId: SESSION_ID, type: 'user', message: { role: 'user', content } }) + '\n');
+    }
+    const resumed = source();
+    disposers.push(() => resumed.stop());
+    const entries: RecordEntry[] = [];
+    const reset = vi.fn();
+    await resumed.start({ onEntries: batch => entries.push(...batch), onReset: reset }, point!);
+    expect(reset).not.toHaveBeenCalled();
+    expect(entries.map(entry => entry.event).filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state'))
+      .toEqual([{ kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state: 'completed' }]);
+  });
+
   it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
     const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
     const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';
