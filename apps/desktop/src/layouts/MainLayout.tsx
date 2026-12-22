@@ -98,6 +98,7 @@ import { OPEN_AGENT_FILE_CHANNEL } from '../session/shared/lib/ipc/shell-port'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
 import { useQrScan } from './mainLayout/useQrScan'
+import type { QrScanRoute } from '../lib/qrScanRoute'
 import { RemoteMachinesHost } from '../components/sessionpage/RemoteMachinesHost'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { IconButton } from '../components/ui/IconButton'
@@ -307,7 +308,7 @@ type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openS
 
 function useShellLinkRoutes({
   user, readChats, openChatTarget, closeTopicOntoAgent,
-  setOpenedPhoneApp, openSender, openSettings,
+  setOpenedPhoneApp, openSender, openSettings, openScanRoute,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
@@ -316,6 +317,7 @@ function useShellLinkRoutes({
   setOpenedPhoneApp: SetState<PhoneApp | null>
   openSender: OpenLinkSender
   openSettings: OpenSettingsSection
+  openScanRoute: (route: QrScanRoute) => void
 }) {
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
@@ -352,6 +354,7 @@ function useShellLinkRoutes({
     },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
     closeTopicOntoAgent,
+    openShareRoute: openScanRoute,
   })
   return { appDetail, clearAppDetail }
 }
@@ -1400,8 +1403,10 @@ function InnerLayout({
   const closeTopicOntoAgent = (chatId: string, topic: string) => openOwnedAgent(chatId, undefined, undefined, undefined, undefined, {
     shown: () => { if (activeChatIdRef.current === topic) leaveShellPhoneChat(shellTab, setActiveChatId, true) },
   })
+  const { toast } = useToast()
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, openChatTarget, closeTopicOntoAgent, setOpenedPhoneApp,
+    user, readChats, openChatTarget, closeTopicOntoAgent, setOpenedPhoneApp, openScanRoute,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
@@ -1433,8 +1438,6 @@ function InnerLayout({
     mobile, shellTab, setActiveTab, setWatchParentTab, setWatchCreateFromCurrentRoute, setWatchCreateRequest,
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
-  const { toast } = useToast()
-  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
 
   const openSettingsSection = useOpenSettingsSection({ mobile, linkSettings: shellTab.linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
 
