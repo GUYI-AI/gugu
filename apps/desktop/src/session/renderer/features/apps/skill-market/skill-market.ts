@@ -3,7 +3,7 @@
 // skill on each computer (its skill library, `skillLibrary.installFromMarket` on that computer).
 import { useEffect, useRef, useState } from 'react'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
-import { replica, useReplica, type Reading } from '@/lib/replica'
+import { replica, useReplica, useReplicas, type Reading } from '@/lib/replica'
 import { libraryHostOf } from '@renderer/features/library/library-host'
 import type { LibrarySkill } from '@shared/skill-library'
 import { librarySkills } from '@renderer/features/apps/installed/use-skill-library'
@@ -41,19 +41,11 @@ export const SKILL_CATEGORIES = ['all', 'official', 'office', 'writing', 'design
 export type SkillCategory = (typeof SKILL_CATEGORIES)[number]
 export const SKILL_PAGE = 48
 
+/** One page of a category's ranking, one request; the function hands at most 60 a request. */
 const marketList = replica({
   name: 'skillMarketList', scope: 'device', fresh: 10 * 60_000,
-  read: (_owner: string, category: string, pages: number): Promise<Page> =>
-    ask<Page>({ op: 'list', category, offset: '0', limit: String(Math.min(pages * SKILL_PAGE, 60)) }).then(async (first) => {
-      // The function hands at most 60 a request: further pages come in more of them.
-      const items = [...first.items]
-      while (items.length < Math.min(pages * SKILL_PAGE, first.total)) {
-        const next = await ask<Page>({ op: 'list', category, offset: String(items.length), limit: '60' })
-        if (!next.items.length) break
-        items.push(...next.items)
-      }
-      return { items: items.slice(0, pages * SKILL_PAGE), total: first.total }
-    }),
+  read: (_owner: string, category: string, page: number): Promise<Page> =>
+    ask<Page>({ op: 'list', category, offset: String(page * SKILL_PAGE), limit: String(SKILL_PAGE) }),
 })
 const marketSearch = replica({
   name: 'skillMarketSearch', scope: 'device', fresh: 10 * 60_000, keep: 60_000,
@@ -64,16 +56,38 @@ export const marketSkillDetail = replica({
   read: (_owner: string, id: string): Promise<MarketSkillDetail> => ask<MarketSkillDetail>({ op: 'skill', id }),
 })
 
-/** The list for a category or a search typed (debounced: every keystroke would be a request to the shared budget). */
-export function useSkillCatalog(query: string, category: string): { reading: Reading<Page>; query: string; more: () => void } {
+/** What stands under a list with more to come: its next page can be asked for, is on its way, or failed (that reading). */
+type Rest = 'more' | 'loading' | Extract<Reading<Page>, { state: 'error' }> | null
+
+/**
+ * The list for a category or a search typed (debounced: every keystroke would be a request to the shared budget). A
+ * category's list is its pages read so far, and `more` asks for the next only once the last one is here: a page that
+ * fails leaves what is shown, and is retried where it failed.
+ */
+export function useSkillCatalog(query: string, category: string): { reading: Reading<Page>; query: string; rest: Rest; more: () => void } {
   const [typed, setTyped] = useState(query.trim())
   useEffect(() => { const timer = setTimeout(() => setTyped(query.trim()), 250); return () => clearTimeout(timer) }, [query])
-  const [pages, setPages] = useState({ key: '', n: 1 })
-  const key = `${category}\n${typed}`, n = pages.key === key ? pages.n : 1
+  const [pages, setPages] = useState({ category, n: 1 })
+  const n = pages.category === category ? pages.n : 1
   const searching = typed.length >= 2
-  const list = useReplica(marketList, searching ? null : [category, n], { keepPrevious: true })
+  const first = useReplica(marketList, searching ? null : [category, 0], { keepPrevious: true })
+  const later = useReplicas(marketList, searching ? [] : Array.from({ length: n - 1 }, (_, index) => [category, index + 1] as [string, number]))
   const search = useReplica(marketSearch, searching ? [typed.toLowerCase()] : null, { keepPrevious: true })
-  return { reading: searching ? search : list, query: searching ? typed : '', more: () => setPages({ key, n: n + 1 }) }
+  const more = () => setPages({ category, n: n + 1 })
+  if (searching) return { reading: search, query: typed, rest: null, more }
+  // Another category's list stands in until this one's first page is here.
+  if (first.state !== 'value' || first.previous) return { reading: first, query: '', rest: null, more }
+  const items = new Map(first.value.items.map((skill) => [skill.id, skill]))
+  let rest: Rest = null
+  let last = first.value
+  for (const page of later) {
+    if (page.state !== 'value') { rest = page.state === 'error' ? page : 'loading'; break }
+    last = page.value
+    // The ranking may have moved between two pages: a skill on both is shown once.
+    for (const skill of last.items) if (!items.has(skill.id)) items.set(skill.id, skill)
+  }
+  if (!rest && last.items.length && n * SKILL_PAGE < first.value.total) rest = 'more'
+  return { reading: { ...first, value: { items: [...items.values()], total: first.value.total } }, query: '', rest, more }
 }
 
 /** Load the next page when the sentinel scrolls into view. */
