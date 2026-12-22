@@ -244,7 +244,8 @@ function heldFileUploadRequest(value: unknown): HeldFileUploadRequest {
 /**
  * Someone who cannot read a file where this device keeps it asked for it (`chat.file_upload_request`): its bytes, read
  * where the ask says they are and checked against its sha and size, go up with the ordinary uploader, and the attachments
- * function settles them on the file (`file-upload-settle`), a stored file read like any other from then on. The server
+ * function settles them on the file (`file-upload-settle`), from then on a file like any uploaded one (a live document
+ * when it is text within the live-text limit). The server
  * checks that this device keeps the file and these are its bytes. One upload per file at a time.
  */
 function createHeldFileUploader(deps: {
