@@ -479,6 +479,7 @@ export function ensurePhoneAgentHostStopped(userId: string): Promise<void> {
   if (!phoneAgentAvailable()) return Promise.resolve()
   const stopping = withPhoneHostAuthHandoff(() => nativeAgent.stopHost({ ownerId: userId, clearCredentials: true }))
   previousSessionDrain = Promise.all([previousSessionDrain, stopping]).then(() => undefined)
+  void previousSessionDrain.catch(() => undefined) // this call's caller reports it; a later boot still waits on it
   return stopping
 }
 
