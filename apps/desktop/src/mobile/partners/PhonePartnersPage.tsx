@@ -14,6 +14,8 @@ import { ModalBack } from '@/components/ui/ModalClose'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useReadContacts } from '@/hooks/useReadContacts'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
+import { useTeamColleagues } from '@/features/team/colleagues'
+import { ColleaguesFailed } from '@/features/team/ColleaguesFailed'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
 import { Button } from '@/components/ui/Button'
@@ -87,6 +89,13 @@ function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChat
   )
 }
 
+function PersonRow({ person, testId, open }: { person: ContactUser; testId: string; open: (id: string) => void }) {
+  const select = () => open(person.id)
+  return <ListRow mobile role="button" tabIndex={0} data-testid={testId}
+    leading={<Avatar name={displayName(person)} avatarUrl={person.avatar} seed={person.id} size={32} />}
+    title={displayName(person)} onClick={select} onKeyDown={rowKeyActivate(select)} />
+}
+
 export function PhonePartnersPage({
   user,
   active,
@@ -142,6 +151,7 @@ export function PhonePartnersPage({
   const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
   const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
+  const colleagues = useTeamColleagues()
   const requestAgent = useCallback(async (agent: ContactUser) => {
     if (requestingAgentId) return
     setRequestingAgentId(agent.id)
@@ -169,7 +179,7 @@ export function PhonePartnersPage({
       case 'add':
         return <AddFriendSearch seed={top.seed} autoFocus showHeader phoneDirectory onBack={pop} />
       case 'friend': {
-        const contact = contacts.find((item) => item.id === top.contactId) ?? sharedGroupAgents.find((item) => item.id === top.contactId) ?? null
+        const contact = contacts.find((item) => item.id === top.contactId) ?? [...sharedGroupAgents, ...colleagues.people].find((item) => item.id === top.contactId) ?? null
         return (
           <ContactDetail
             contact={contact}
@@ -225,15 +235,11 @@ export function PhonePartnersPage({
               {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
               {devices.length ? <SectionLabel>{ct('panel.devicesHeading')}</SectionLabel> : null}
               {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} trailing={pushMark} />)}
+              <ColleaguesFailed reading={colleagues.reading} />
+              {colleagues.people.length ? <SectionLabel>{sectionTitle(ct('panel.teamSectionTitle'), colleagues.people.length)}</SectionLabel> : null}
+              {colleagues.people.map((person) => <PersonRow key={person.id} person={person} testId="phone-partners-teammate" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {friends.length ? <SectionLabel>{sectionTitle(ct('common.person'), friends.length)}</SectionLabel> : null}
-              {friends.map((friend) => {
-                const open = () => push({ kind: 'friend', contactId: friend.id })
-                return (
-                  <ListRow key={friend.id} mobile role="button" tabIndex={0} data-testid="phone-partners-friend"
-                    leading={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size={32} />}
-                    title={displayName(friend)} onClick={open} onKeyDown={rowKeyActivate(open)} />
-                )
-              })}
+              {friends.map((friend) => <PersonRow key={friend.id} person={friend} testId="phone-partners-friend" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
               {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
             </div>

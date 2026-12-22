@@ -159,10 +159,9 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
 }
 
 /** The address book and then the team's other members, each person once. */
-export function withColleagues(contacts: ContactUser[], colleagues: readonly { identity_id: string; name: string; avatar: string | null }[], currentUserId: string | null): ContactUser[] {
+export function withColleagues(contacts: ContactUser[], colleagues: readonly ContactUser[]): ContactUser[] {
   const known = new Set(contacts.map((contact) => contact.id))
-  return [...contacts, ...colleagues.filter(({ identity_id }) => identity_id !== currentUserId && !known.has(identity_id))
-    .map(({ identity_id, name, avatar }): ContactUser => ({ id: identity_id, display_name: name, avatar, type: 'human' }))]
+  return [...contacts, ...colleagues.filter((colleague) => !known.has(colleague.id))]
 }
 
 /** 一台设备里有不止一个项目时,项目作为这台设备里的一排筛选;一个项目就不出。 */
