@@ -902,6 +902,25 @@ describe('session timeline service', () => {
       service.unsubscribe('sub-1');
     });
 
+    // The old timeline fails with the process while its reader is on its way to the next one, which fails to open too.
+    it.each([['the process', ended()], ['the record', new Error('EACCES')]])('a move under way when the process ends does not leave its reader on the old timeline: the next open failed by %s', async (_by, failure) => {
+      const { opened, factory, statuses } = await openSession();
+      service.setSessionTimelineFactory(async () => {
+        service.setSessionTimelineFactory(factory);
+        opened[0]!.onError(ended());
+        throw failure;
+      });
+      const { closeEntry } = await import('./timeline-entries');
+      const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+      await closeEntry('conv-1');
+      broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: {} });
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      if (_by === 'the process') expect(statuses).toEqual([]);
+      else expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'Session timeline fold process exited (SIGABRT)' } }]);
+      expect(opened[0]!.timeline.listenerCount()).toBe(0);
+      service.unsubscribe('sub-1');
+    });
+
     it('fails its reader when the record cannot be read again', async () => {
       const { opened, factory, statuses } = await openSession([new Error('EACCES')]);
       opened[0]!.onError(ended());

@@ -12,10 +12,10 @@ type Pending = {
   resolve(value: unknown): void;
   reject(error: Error): void;
   sessionId: string | null;
+  /** The process reads for it now: its turn came (`began`), or it is a call of a live fold, which waits for none. */
+  reads: string | null;
   startedAt: number | null;
   fileBytes: number | null;
-  /** The session a call of its live fold reads, not logged as a fold is. */
-  calls?: string;
 };
 
 /**
@@ -77,7 +77,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     folding: [...pending.values()].flatMap(({ sessionId, fileBytes }) => sessionId ? [{ sessionId, fileBytes }] : []),
     open: [...new Set([...feeds.values()].map(({ sessionId }) => sessionId))],
   });
-  const reading = () => [...new Set([...pending.values()].flatMap(({ sessionId, startedAt, calls }) => calls ?? (sessionId && startedAt !== null ? sessionId : [])))];
+  const reading = () => [...new Set([...pending.values()].flatMap(({ reads }) => reads ?? []))];
   const receive = (reply: FoldReply) => {
     if ('warning' in reply) { warn('sessionTimeline: fold process', { warning: reply.warning }); return; }
     if ('feed' in reply) {
@@ -92,6 +92,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     }
     const request = pending.get(reply.id);
     if (!request) return;
+    if ('began' in reply) { request.reads = request.sessionId; return; }
     if ('started' in reply) {
       request.fileBytes = reply.started.fileBytes;
       request.startedAt = reply.started.at;
@@ -142,7 +143,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     void own.then((process) => process.send(message)).catch((error: unknown) => warn('sessionTimeline: fold process unreachable', { error: String(error) }));
   };
   /** A request answered by the process; `sessionId`: a fold, logged as it starts and finishes. */
-  function ask(message: (id: number) => FoldMessage, sessionId: string | null, calls?: string): Promise<unknown> {
+  function ask(message: (id: number) => FoldMessage, sessionId: string | null, reads: string | null = null): Promise<unknown> {
     const own = running ??= start(generation);
     const id = ++nextId;
     return new Promise((resolve, reject) => {
@@ -150,7 +151,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
         sessionId, fileBytes: entry.fileBytes, success, durationMs: entry.startedAt === null ? 0 : Date.now() - entry.startedAt,
         started: entry.startedAt !== null, errorCode: (error as NodeJS.ErrnoException | undefined)?.code ?? error?.name,
       });
-      const entry: Pending = { sessionId, startedAt: null, fileBytes: null, ...(calls ? { calls } : {}),
+      const entry: Pending = { sessionId, reads, startedAt: null, fileBytes: null,
         resolve: value => { finished(true); resolve(value); }, reject: error => { finished(false, error); reject(error); } };
       pending.set(id, entry);
       const refused = (what: string, error: unknown) => {

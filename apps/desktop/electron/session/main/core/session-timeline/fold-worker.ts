@@ -105,6 +105,7 @@ const warnFor = (request: FoldRequest) => (warning: string) => send({ warning: `
 
 /** Both sources read to now and the checkpoint written, for the index; a live fold of the session writes its own. */
 async function foldOnce(id: number, request: FoldRequest): Promise<void> {
+  send({ id, began: true });
   try {
     const known = sessions.get(request.checkpoint);
     let withheld: string | null;
@@ -125,6 +126,7 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
 
 /** The session's v1 journal converted, then checked against it: the verdict is the answer (`journal-convert.ts`). */
 async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
+  send({ id, began: true });
   try {
     // One set of bounds for both: the check folds the session's files exactly as far as the conversion did.
     const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new ReadBounds() };
@@ -136,6 +138,7 @@ async function convertOnce(id: number, request: FoldRequest, conversion: Convers
 }
 
 async function openLive(id: number, request: FoldRequest): Promise<void> {
+  send({ id, began: true });
   const opening = (async (): Promise<Live> => {
     const live: Live = { key: request.checkpoint, request: { ...request }, opened: undefined!, hostEnds: request.hostEnds ?? [], feeds: new Map(), queued: null, timer: null, stop: () => {} };
     live.opened = await openFold(live.request, { live: true, receipts: receipts(request.sessionId), warn: warnFor(request),

@@ -38,6 +38,8 @@ export type FeedCall =
   | { catchUp: true };
 
 export type FoldReply =
+  /** Its turn came, before anything is read (`started` is said once the first read is done): it is read from here on. */
+  | { id: number; began: true }
   | { id: number; started: { fileBytes: number | null; at: number } }
   | { id: number; folded: true }
   | { id: number; opened: FeedPush }

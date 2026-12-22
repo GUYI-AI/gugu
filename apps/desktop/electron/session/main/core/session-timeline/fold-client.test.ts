@@ -71,14 +71,14 @@ describe('the fold process', () => {
     const folding = client.fold(request('big'), 'open');
     await settle();
     const fold = started[0]!.sent[1] as Extract<FoldMessage, { fold: FoldRequest }>;
-    started[0]!.reply({ id: fold.id, started: { fileBytes: 215_000_000, at: 1 } });
+    started[0]!.reply({ id: fold.id, began: true });
     const queued = client.fold(request('queued'), 'index');
     started[0]!.stderr('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n');
     // Electron's utility process says a V8 fatal error before it exits: said as it comes, and the process is not ended by it.
     started[0]!.error(new Error('V8 FatalError'));
     await settle();
     expect(started[0]!.disposed).toBe(false);
-    expect(warnings).toContainEqual(['sessionTimeline: fold process error', expect.objectContaining({ folding: [{ sessionId: 'big', fileBytes: 215_000_000 }, { sessionId: 'queued', fileBytes: null }] })]);
+    expect(warnings).toContainEqual(['sessionTimeline: fold process error', expect.objectContaining({ folding: [{ sessionId: 'big', fileBytes: null }, { sessionId: 'queued', fileBytes: null }] })]);
     started[0]!.exit({ code: null, signal: 'SIGABRT', willRestart: false });
 
     // Who it was reading is said to everyone it failed: `live` was only kept, `queued` had not started.
@@ -87,7 +87,7 @@ describe('the fold process', () => {
     expect(failures).toMatchObject([{ name: 'FoldProcessError', reading: ['big'] }]);
     expect(started[0]!.disposed).toBe(true);
     expect(warnings).toContainEqual(['sessionTimeline: fold process ended', expect.objectContaining({
-      signal: 'SIGABRT', errors: ['Error: V8 FatalError'], folding: [{ sessionId: 'big', fileBytes: 215_000_000 }, { sessionId: 'queued', fileBytes: null }], open: ['live'],
+      signal: 'SIGABRT', errors: ['Error: V8 FatalError'], folding: [{ sessionId: 'big', fileBytes: null }, { sessionId: 'queued', fileBytes: null }], open: ['live'],
       stderr: expect.stringContaining('JavaScript heap out of memory'),
     })]);
 
