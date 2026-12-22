@@ -8,7 +8,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
-import { botStepsOf, wakesOnlyBots } from '@/lib/groups/groupBots'
+import { expiredBotsOf } from '@/lib/groups/groupBots'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
@@ -200,7 +200,7 @@ type RowView = {
   groupedWithNext: boolean
   sendState: MessageSendState | undefined
   undeliveredTo: string | undefined
-  botSteps: string | undefined
+  expiredFor: string | undefined
   readReceiptRead: number | undefined
   readReceiptTotal: number | undefined
   memberProfile: MemberProfileCardModel | null
@@ -227,7 +227,7 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
-/** A group's bots, and those seated now: a removed bot will never fetch here, so its old messages show no step for it. */
+/** A group's bots, and those seated now: a removed bot will never fetch here, so its old messages do not say they expired for it. */
 type GroupBotIds = { all: ReadonlySet<string>; seated: ReadonlySet<string> }
 
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, groupBots: GroupBotIds): Map<string, RowView> {
@@ -240,9 +240,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const msg = row.message
     const album = albums.get(msg.id)
     const counted = album ? { ...msg, seq: newestDelivered(album).seq } : msg // read as far as its last file
-    // A message that woke bots only shows their steps, not the read ring (gugu-dev#2745, 月魁 12-19).
-    const readReceipt = props.showReadReceipts === false || wakesOnlyBots(msg, bots)
-      ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts)
+    const readReceipt = props.showReadReceipts === false ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts)
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
@@ -259,9 +257,9 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
       groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      // A bot is never 「未送达」: it fetches when it fetches; its steps say where that is (gugu-dev#2745).
+      // A bot is never 「未送达」: no instance holds it, it reads when it connects (gugu-dev#2745).
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
-      botSteps: msg.is_mine ? botStepsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
+      expiredFor: msg.is_mine ? expiredBotsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -364,7 +362,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       onReaction={handlers.onReaction}
       sendState={view.sendState}
       undeliveredTo={view.undeliveredTo}
-      botSteps={view.botSteps}
+      expiredFor={view.expiredFor}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
       // #2098 Each outgoing row with receipt counts shows its own ring.
@@ -586,7 +584,7 @@ export function MessageList({
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.
   const memberProfiles = useStructurallyShared(rowProps.memberProfiles)
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
-  // The group's bots (gugu-dev#2745): the messages that wake one say whether it has fetched them yet.
+  // The group's bots (gugu-dev#2745): a message one of them did not read in time says it expired.
   const botMap = useGroupBotMap(rowProps.messages[0]?.chat_id ?? null)
   const botKey = [...botMap.values()].map((bot) => `${bot.id}:${bot.seated}`).sort().join(',')
   const botIds = useMemo((): GroupBotIds => {

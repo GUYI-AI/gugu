@@ -18,7 +18,7 @@ import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
 import { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions, groupBotPollLine, isOwnBot, type GroupBot } from '../../lib/groups/groupBots'
 import { groupBotList, type GroupBotsState } from './useGroupBots'
 
-// gugu-dev#2745 群详情 → 机器人:列表(还没有 / 有几个 / 满 10 个)、新建框、接入页(等第一次来取 / 已接通)、设置页。
+// gugu-dev#2745 群详情 → 机器人:列表(还没有 / 有几个 / 满 10 个)、新建框、接入页(还没连上 / 已接通)、设置页。
 // 设计稿 sha256 367c43588b989a9e…(12-17)。照群管理里 Webhook 那几页画。设置只有创建者进得去;收到什么由群主和管理员改。
 
 type Head = (title: ReactNode, action?: ReactNode) => ReactNode

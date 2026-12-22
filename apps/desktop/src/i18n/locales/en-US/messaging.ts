@@ -620,9 +620,9 @@ export default {
       "bioPlaceholder": "One line, e.g. sums up competitor news, sends and receives files",
       "create": "Create",
       "connect": "Connect",
-      "waitingFor": "Waiting for {{name}} to fetch messages for the first time",
+      "waitingFor": "Waiting for {{name}} to connect",
       "linked": "Connected",
-      "polledAgo": "fetched messages {{time}}",
+      "polledAgo": "last connected {{time}}",
       "key": "Key",
       "copy": "Copy",
       "keyCopied": "Key copied",
@@ -633,8 +633,8 @@ export default {
       "tokenPlaceholder": "(the key shown when the bot was created or its key regenerated)",
       "instructions": "You are joining a Gugu group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates(offset) every 30 seconds to fetch messages; set offset to the largest update_id you have seen + 1. Messages not fetched are kept for 24 hours.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. A 429 means too fast: wait parameters.retry_after seconds and call again. Ready-made libraries (grammY and others) poll continuously, so they will see 429s; that is normal, and they wait retry_after themselves.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// On the way out, bot.stop() confirms the offset once more; within 30 seconds that call answers 429, but the offset is already confirmed, so catch it\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "Profile",
-      "lastPoll": "Last fetch",
-      "neverPolled": "Not yet",
+      "lastPoll": "Last connected",
+      "neverPolled": "Not connected yet",
       "reset": "Regenerate key",
       "inGroup": "Group",
       "receives": "Receives",
@@ -642,7 +642,7 @@ export default {
       "listenActive": "Every new message in the group",
       "sectionSwitch": "Disable and delete",
       "disable": "Disable",
-      "disabledOn": "While disabled it can neither fetch nor send messages; switched back on, the same key works again.",
+      "disabledOn": "While disabled it can neither receive nor send messages; switched back on, the same key works again.",
       "delete": "Delete bot",
       "deleted": "Deleted",
       "resetTitle": "Regenerate the key of \"{{name}}\"?",
@@ -652,14 +652,14 @@ export default {
       "deleteBody": "It leaves the group and its key stops working at once. Its messages stay.",
       "deleteConfirm": "Delete",
       "disabledLine": "Disabled",
-      "waitingLine": "Waiting for its first fetch",
+      "waitingLine": "Not connected yet",
       "notLinked": "Not connected",
-      "idleHours": "No fetch for {{count}} hours",
-      "idleHours_one": "No fetch for {{count}} hour",
-      "idleHours_other": "No fetch for {{count}} hours",
-      "idleDays": "No fetch for {{count}} days",
-      "idleDays_one": "No fetch for {{count}} day",
-      "idleDays_other": "No fetch for {{count}} days"
+      "idleHours": "Not connected for {{count}} hours",
+      "idleHours_one": "Not connected for {{count}} hour",
+      "idleHours_other": "Not connected for {{count}} hours",
+      "idleDays": "Not connected for {{count}} days",
+      "idleDays_one": "Not connected for {{count}} day",
+      "idleDays_other": "Not connected for {{count}} days"
     },
     "webhooks": {
       "dmIntro": "A system with the address can post to this private chat. Treat the address like a password: give it only to the systems that need it.",
@@ -856,11 +856,6 @@ export default {
   "message": {
     "myAgentTag": "my agent",
     "removedMemberName": "{{name}} (removed)",
-    "botStep": {
-      "waiting": "Waiting for {{name}} to fetch it",
-      "taken": "{{name}} fetched it",
-      "expired": "{{name}} never fetched it; it has expired"
-    },
     "botTag": "Bot",
     "webhookTag": "Webhook",
     "webhookCardBody": "An external system posted this message through a webhook. Replies do not reach that system.",
@@ -916,6 +911,7 @@ export default {
       "archived": "archived, not delivered",
       "removed": "removed, not delivered",
       "refused": "not delivered",
+      "expired": "unread for 24 hours, expired",
       "failed": "Failed to send",
       "albumImagesFailed": "{{count}} not sent",
       "albumFilesFailed": "{{count}} not sent",
@@ -926,7 +922,8 @@ export default {
         "undelivered": "{{names}}: instance not running, not delivered",
         "archived": "{{names}}: archived, not delivered",
         "removed": "{{names}}: removed, not delivered",
-        "refused": "{{names}}: not delivered"
+        "refused": "{{names}}: not delivered",
+        "expired": "{{names}}: unread for 24 hours, expired"
       },
       "sending": "Sending",
       "failure": {
