@@ -82,7 +82,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
-  const origin = useMyBot(contact.id)?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
+  const origin = useMyBot(contact.id, { read: false })?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
   const shown = origin ? `${name} · ${origin}` : name
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   return (

@@ -17,7 +17,9 @@ type Options = {
 
 /** Shared by the chat row, the viewer and the folder. A menu read never starts a download. */
 export function chatFileActions(options: Options): ChatFileActions {
-  return async (context, pick, scope) => {
+  return async (context, request, scope) => {
+    // A native folder popup must supply a complete tree. Chat and preview can mount programs on demand.
+    const pick = request === 'menu' ? undefined : request
     const words = options.labels()
     const metadata = await options.metadata(context)
     if (metadata.status !== 'ready' || !metadata.revision.sha256) {
@@ -35,7 +37,7 @@ export function chatFileActions(options: Options): ChatFileActions {
     const optionsForFile: FileOption[] = [path
       ? { label: system, pick: { sha, action: 'reveal' } }
       : { label: words.download, pick: { sha, action: 'download' } }]
-    const handlers = await options.programs(path, sanitizeRemoteFileName(name))
+    const handlers = request === 'menu' ? [] : await options.programs(path, sanitizeRemoteFileName(name))
     if (handlers.length) optionsForFile.push({ label: words.open, choices: handlers.map(handler => ({
       label: handler.label, pick: { action: 'open', handler: handler.id, sha },
     })) })

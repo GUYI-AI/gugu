@@ -635,9 +635,10 @@ describe('a journal of format 3 (@@@journal-v3-migration)', () => {
   });
 
   it('says so when it cannot be migrated, and leaves the journal as it was for the next open', async () => {
-    const broken = [...lines.slice(0, 2).map((line) => JSON.stringify(line)), '{"k":"turn","key":"S:turn:1@1000",'].join('\n') + '\n';
+    // It goes on from a base that is not there.
+    const broken = [lines[0], { k: 'base', file: 'S.v2base.jsonl', from: { v1: 'S.jsonl', size: 10 } }, ...lines.slice(1)].map((line) => JSON.stringify(line)).join('\n') + '\n';
     await lay(broken);
-    await expect(ensureJournal('S')).rejects.toThrow(SyntaxError);
+    await expect(ensureJournal('S')).rejects.toThrow('ENOENT');
     expect(await readFile(journalFile(), 'utf8')).toBe(broken);
     expect((await readdir(join(mocks.userData, 'session-journal'))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
@@ -710,13 +711,65 @@ describe('a journal of format 4 (@@@journal-v3-migration, @@@fill-kept)', () => 
     await ensureJournal('S');
     expect((await readFile(journalFile(), 'utf8')).trim().split('\n').slice(2)).toEqual(lines);
   });
+});
 
-  it('throws on a line it cannot read, and leaves the journal as it was, with no file of its own left', async () => {
-    await lay([line(recorded), '{"k":"turn","key":']);
-    const before = await readFile(journalFile(), 'utf8');
-    await expect(ensureJournal('S')).rejects.toThrow(SyntaxError);
-    expect(await readFile(journalFile(), 'utf8')).toBe(before);
-    expect((await readdir(join(mocks.userData, 'session-journal'))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+// @@@torn-line - a power loss, a kill or a full disk leaves half of the last line, with no end. The journal source always
+// skipped it; what rewrites the file (a migration) and what reads it before a commit threw on it, so the session did not
+// open and none of its new turns was kept.
+describe('a journal whose last line was cut short (@@@torn-line)', () => {
+  const head = (v: number) => JSON.stringify({ k: 'head', v, journalId: 'J', sessionId: 'S', createdAt: 1 });
+  const source = JSON.stringify({ k: 'source', seq: 0, at: 1, harness: 'codex', providerSessionId: 'T' });
+  const first = { ...committed(undefined), id: 'S:turn:6', referenceId: 'source:6', seq: 6, startedAt: 500 } as TranscriptTurn;
+  const lineOf = (turn: TranscriptTurn, extra: object = { src: 0 }) =>
+    JSON.stringify({ k: 'turn', key: `${turn.id}@${turn.startedAt}`, at: turn.startedAt, ...extra, turn: encodeJournalTurn(turn, true) });
+  const next = { ...committed(undefined), id: 'S:turn:8', referenceId: 'source:8', seq: 8, startedAt: 9000 } as TranscriptTurn;
+  const commitNext = () => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: next });
+  const lay = async (text: string) => {
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    await writeFile(journalFile(), text);
+  };
+  const rawLines = async () => (await readFile(journalFile(), 'utf8')).split('\n');
+  /** The turns a page draws of it. */
+  const drawn = async () => {
+    const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+      sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
+    });
+    try { return (await timeline.getSnapshot()).turns.map((turn) => turn.id); } finally { timeline.dispose(); }
+  };
+
+  // Cut in the middle of the turn, inside its key, and right before its end (whole: only its end is missing).
+  const whole = lineOf(committed(undefined));
+  const cuts: [string, string, string[]][] = [
+    ['in the turn', whole.slice(0, Math.floor(whole.length / 2)), []],
+    ['in its key', whole.slice(0, 20), []],
+    ['after zeros a power loss left', '\0\0\0\0', []],
+    ['before its end only', whole, ['S:turn:7']],
+  ];
+  describe.each([2, 3, 4, 5])('of format %i', (v) => {
+    it.each(cuts)('cut %s: it opens, a new turn is kept and read, and every line before is as it was', async (_where, torn, kept) => {
+      const old = lineOf(first, v === 2 ? { recorded: true } : { src: 0 });
+      await lay([head(v), ...(v === 2 ? [] : [source]), old, v === 2 ? torn.replace('"src":0', '"recorded":true') : torn].join('\n'));
+      mocks.row = { provider: 'codex', providerSessionId: 'T', config: null };
+      await ensureJournal('S');
+      await commitNext();
+      expect((await journalTurns('S')).map((turn) => turn.id)).toEqual(['S:turn:6', ...kept, 'S:turn:8']);
+      expect(await drawn()).toEqual(['S:turn:6', ...kept, 'S:turn:8']);
+      const lines = await rawLines();
+      expect(JSON.parse(lines[0]!)).toMatchObject({ k: 'head', v: 5, journalId: 'J' });
+      expect(lines.slice(1, 3)).toEqual([expect.stringContaining('"k":"source"'), lineOf(first)]);
+      // The cut line stays as it was, on a line of its own; the new turn is a whole line after it.
+      if (!kept.length) expect(lines[3]).toBe(v === 2 ? torn.replace('"src":0', '"recorded":true') : torn);
+      expect(JSON.parse(lines[4]!)).toMatchObject({ k: 'turn', key: 'S:turn:8@9000' });
+      expect(await journalTurnIndexBase('S')).toBe(9);
+    });
+  });
+
+  // The host was killed as it wrote the turn's line: the copy of the turn is all there is of it.
+  it('commits the running copy of the turn whose line was cut short', async () => {
+    await keepRunningTurn('S', CODEX, { ...committed(undefined), outcome: undefined, endedAt: undefined } as TranscriptTurn);
+    await lay([head(5), source, whole.slice(0, -40)].join('\n'));
+    expect(await commitLeftRunningTurns()).toEqual(['S']);
+    expect((await journalTurns('S')).map((turn) => [turn.id, turn.outcome])).toEqual([['S:turn:7', { kind: 'error', reason: 'process_closed' }]]);
   });
 });
 

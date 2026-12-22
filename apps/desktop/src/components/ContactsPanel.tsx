@@ -751,9 +751,9 @@ export const ContactsPanel = memo(function ContactsPanel({
   // ── three-section sidebar derived state ────────────────────────────────────
   const selectedSidebarContact = useMemo(
     () => contacts.find((c) => c.id === selectedContactId)
-      ?? sharedGroupAgents.find((c) => c.id === selectedContactId)
+      ?? [...sharedGroupAgents, ...sections.flatMap((s) => s.people)].find((c) => c.id === selectedContactId)
       ?? null,
-    [contacts, selectedContactId, sharedGroupAgents]
+    [contacts, selectedContactId, sharedGroupAgents, sections]
   )
   const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
   const selectedSidebarGroup = useMemo(

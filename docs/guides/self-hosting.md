@@ -44,6 +44,19 @@ Run `rebuild:native` after each dependency installation to compile native module
 
 After signing in and completing onboarding, use your local CLI login or connect your credentials under Settings → Subscriptions, then create a local Agent.
 
+### Connect another computer
+
+Every computer builds its own client. Clone the client there and copy `.envs/local.env` from the first computer into the same place. It holds only public connection settings, so you can send it to the people who use your backend. Then follow [Start the client](#start-the-client).
+
+The address in that file must be reachable from the other computer:
+
+- With HTTPS configured for your Docker backend, or with Supabase Cloud, the file works as it is.
+- A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
+
+With a certificate from a private authority, install its root certificate in the system store and also start the client with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
+
+When the backend address changes, run setup again, copy the new file to every computer and restart the clients. Accounts and messages stay on the backend.
+
 ## Headless servers
 
 In Settings → Devices → Add a machine, choose Remote SSH to install automatically or Remote tunnel to copy a command to the other machine. Both methods require a Gugu server package built for the same backend as the desktop app. The installer checks the backend URL before activation and sign-in. A mismatch stops the installation and leaves the current version in place.

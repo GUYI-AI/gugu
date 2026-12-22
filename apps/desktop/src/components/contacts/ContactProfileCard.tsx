@@ -187,7 +187,7 @@ export function PersonContactProfileCard({
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} />
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent={false} />
       </div>
       <div className={styles.name}><span className={nameClampClass} title={displayName(contact)}>{displayName(contact)}</span></div>
       {hasAlias ? (

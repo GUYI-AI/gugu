@@ -6,15 +6,30 @@
 <g transform="translate(140.5 140.5) scale(0.138671875)">
 <clipPath id="lc"><rect width="512" height="512" rx="112"/></clipPath>
 <g clip-path="url(#lc)">
-<rect width="512" height="512" fill="#89D2B5"/>
-<ellipse cx="285" cy="472" rx="322" ry="416" transform="rotate(-12 285 472)" fill="#FAF8F3" stroke="#181F2B" stroke-width="22"/>
-<ellipse cx="128" cy="296" rx="26" ry="30" fill="#181F2B"/>
-<ellipse cx="393" cy="222" rx="25" ry="28" fill="#181F2B"/>
-<rect x="232" y="258" width="82" height="80" rx="12" transform="rotate(20 273 298)" fill="#FCD763" stroke="#181F2B" stroke-width="14"/>
-<ellipse cx="93" cy="366" rx="38" ry="33" fill="#FCBDBC"/>
-<ellipse cx="455" cy="273" rx="38" ry="33" fill="#FCBDBC"/>
-<rect x="215" y="415" width="370" height="126" rx="26" transform="rotate(-24 400 478)" fill="#66BE9A" stroke="#181F2B" stroke-width="16"/>
-<circle cx="379" cy="486" r="15" fill="#FFF"/><circle cx="417" cy="470" r="14" fill="#FFF"/><circle cx="455" cy="458" r="14" fill="#FFF"/>
+<rect width="512" height="512" fill="#1a1c1f"/>
+<g transform="scale(0.5)">
+<g fill="#ffffff" transform="translate(28.50 33.70)">
+<g transform="scale(0.25) translate(0.000000,4096.000000) scale(0.100000,-0.100000)">
+  <path d="M3871 33308 c57 -107 7021 -12168 7054 -12218 171 -253 458 -473 760 -584 69 -26 11096 -2978 11102 -2973 2 3 -3702 6427 -3928 6812 -188 319 -328 477 -589 657 -49 34 -14267 8252 -14388 8317 l-24 13 13 -24z M29590 25940 c-816 -78 -1586 -394 -2190 -899 -112 -94 -839 -774 -1719 -1611 -206 -195 -400 -380 -433 -410 -70 -67 -71 -75 -15 -182 70 -133 1057 -1714 1815 -2905 512 -805 712 -1128 712 -1151 0 -13 -225 -66 -1135 -268 -901 -199 -1705 -381 -2745 -623 -426 -98 -813 -187 -860 -197 -124 -27 -77 44 -565 -844 -621 -1128 -917 -1659 -1825 -3265 -1165 -2061 -1530 -2716 -1530 -2745 0 -31 176 17 875 239 657 208 2908 969 4005 1354 1662 583 2502 1117 3180 2022 430 573 949 1443 2102 3520 386 694 1879 3398 2171 3930 l290 531 456 108 c1319 312 2652 645 2674 666 15 13 -96 96 -1983 1481 -996 731 -1227 870 -1745 1046 -482 164 -1094 244 -1535 203z"/>
+</g>
+  <circle cx="308.03" cy="256.42" r="15.12"/>
+  <circle cx="370.38" cy="292.42" r="15.12"/>
+  <circle cx="432.73" cy="328.42" r="21.60"/>
+  <circle cx="495.09" cy="364.42" r="21.60"/>
+  <circle cx="557.44" cy="400.42" r="27.36"/>
+  <circle cx="583.80" cy="498.77" r="27.36"/>
+  <circle cx="391.50" cy="608.30" r="27.36"/>
+  <circle cx="463.50" cy="608.30" r="27.36"/>
+  <circle cx="247.50" cy="680.30" r="15.12"/>
+  <circle cx="319.50" cy="680.30" r="21.60"/>
+  <circle cx="391.50" cy="680.30" r="27.36"/>
+  <circle cx="463.50" cy="680.30" r="27.36"/>
+  <circle cx="175.50" cy="752.30" r="15.12"/>
+  <circle cx="247.50" cy="752.30" r="15.12"/>
+  <circle cx="319.50" cy="752.30" r="21.60"/>
+  <circle cx="391.50" cy="752.30" r="27.36"/>
+</g>
+</g>
 </g></g>
 <text x="176.0" y="354" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#181F2B">咕咕群 · Gugu group</text>
 <text x="176.0" y="378" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="15" fill="#59636E">gugu.nextmind.space</text>

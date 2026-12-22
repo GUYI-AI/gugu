@@ -4,7 +4,7 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate,
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, turnLine, undoneFills, wholeNames, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -151,6 +151,7 @@ async function createJournalFile(sessionId: string): Promise<void> {
   if (current.has(file)) return;
   if (await exists(file)) {
     await migrateJournal(sessionId);
+    await endLastLine(file);
     current.add(file);
     return;
   }
@@ -167,6 +168,12 @@ async function createJournalFile(sessionId: string): Promise<void> {
   await writeFile(tmp, `${JSON.stringify(head)}\n`, 'utf8');
   await rename(tmp, file);
   current.add(file);
+}
+
+/** A last line cut short (@@@torn-line) is ended, or the next line appended would be the rest of it and be lost with it. */
+async function endLastLine(file: string): Promise<void> {
+  const { size } = await stat(file);
+  if (size > 0 && !endsLineAt(file, size)) await appendFile(file, '\n', 'utf8');
 }
 
 /**
@@ -207,8 +214,8 @@ async function claudeSeqs(file: string): Promise<Set<number>> {
   for await (const raw of readAllLines(file)) {
     // Only a `source` line is parsed: a turn line can be longer than a string may be.
     if (!raw.startsWith('{"k":"source"')) continue;
-    const line = JSON.parse(raw) as JournalV2Line;
-    if (line.k === 'source' && line.harness === 'claude') seqs.add(line.seq);
+    const line = parseJournalLine(raw);
+    if (line?.k === 'source' && line.harness === 'claude') seqs.add(line.seq);
   }
   return seqs;
 }
@@ -289,8 +296,8 @@ async function sourcesOf(sessionId: string): Promise<{ records: Map<string, Name
   if (known) return known;
   const found = { records: new Map<string, Named[]>(), next: 0 };
   await linesOf(file, (raw) => {
-    if (!raw.startsWith('{"k":"source"')) return;
-    const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
+    const line = raw.startsWith('{"k":"source"') ? parseJournalLine(raw) : null;
+    if (line?.k !== 'source') return;
     const list = found.records.get(sourceName(line)) ?? [];
     const again = list.find((one) => one.seq === line.seq);
     if (again) again.path = line.path; else list.push({ seq: line.seq, at: line.at, ...(line.path ? { path: line.path } : {}) });
@@ -380,7 +387,13 @@ async function appendLine(sessionId: string, line: JournalV2Line): Promise<void>
   if (!known) written.set(file, known = new Map());
   const hash = digest(text);
   if (key !== null && known.get(key) === hash) return;
-  await appendFile(file, `${text}\n`, 'utf8');
+  try {
+    await appendFile(file, `${text}\n`, 'utf8');
+  } catch (error) {
+    // It may have written part of the line (a full disk): the next write looks at the file again (`endLastLine`).
+    forget(file);
+    throw error;
+  }
   if (key !== null) known.set(key, hash);
   if (line.k === 'turn') kept.get(file)?.set(line.key, wholeNames(line.turn));
 }
@@ -398,8 +411,8 @@ async function keptWhole(sessionId: string, key: string): Promise<Set<string>> {
   if (!known) {
     const found = new Map<string, Set<string>>();
     const read = (raw: string) => {
-      if (v2Key(raw) === null) return;
-      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+      const line = parseJournalLine(raw);
+      if (line?.k !== 'turn') return;
       found.set(line.key, wholeNames(line.turn));
     };
     if ((await leadOf(file))?.base) await linesOf(baseFileOf(sessionId), read);
@@ -418,50 +431,56 @@ async function linesOf(file: string, take: (raw: string) => void): Promise<void>
   }
 }
 
-/** A line's key as written first in it (`{"k":"turn","key":…` / v1 `{"id":…`), parsing only that. */
+/**
+ * A line's key as written first in it (`{"k":"turn","key":…` / v1 `{"id":…`), parsing only that: a line cut short after
+ * its key (@@@torn-line) still has one, and is no line once it is parsed.
+ */
 const v2Key = (raw: string): string | null => {
   const key = /^\{"k":"turn","key":("(?:[^"\\]|\\.)*")/.exec(raw)?.[1];
   if (key !== undefined) return JSON.parse(key) as string;
-  const line = JSON.parse(raw) as JournalV2Line;
-  return line.k === 'turn' ? line.key : null;
+  const line = parseJournalLine(raw);
+  return line?.k === 'turn' ? line.key : null;
 };
-const v1Id = (raw: string): string => {
+const v1Id = (raw: string): string | null => {
   const id = /^\{"id":("(?:[^"\\]|\\.)*")/.exec(raw)?.[1];
-  return id === undefined ? (JSON.parse(raw) as JournalLine).id : (JSON.parse(id) as string);
+  return id === undefined ? parseJournalLine<JournalLine>(raw)?.id ?? null : (JSON.parse(id) as string);
 };
 
 /**
  * Each turn line of a session's journal, oldest first, read as a stream: the history its v2 file goes on from (the
  * conversion its `base` line names, else all of the v1 file its head names, nothing writing it since), then the v2
- * file's turn lines. `read` parses one, its references as their shells (`decodeJournalTurn`); `raw` is the line as
- * written. A journal written before a turn was kept once per change can be larger than the longest string a read of
+ * file's turn lines. `read` parses one, its references as their shells (`decodeJournalTurn`), null when it was
+ * cut short (@@@torn-line); `raw` is the line as written. A journal written before a turn was kept once per change can be larger than the longest string a read of
  * the whole file may make.
  */
-async function eachTurnLine(sessionId: string, take: (id: string, read: () => JournalLine, raw: string) => void): Promise<void> {
+async function eachTurnLine(sessionId: string, take: (id: string, read: () => JournalLine | null, raw: string) => void): Promise<void> {
   const v2 = fileOf(sessionId);
   const lead = await leadOf(v2);
   const v2Lines = (file: string) => linesOf(file, (raw) => {
     const key = v2Key(raw);
     if (key === null) return;
     take(key, () => {
-      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
-      return { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] } };
+      const line = parseJournalLine(raw);
+      return line?.k !== 'turn' ? null : { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] } };
     }, raw);
   });
   // A base the v2 file names and that is not there is a journal that cannot be read, as the journal source finds it.
   if (lead?.base && !(await exists(baseFileOf(sessionId)))) throw new Error(`session ${sessionId}: the journal goes on from ${lead.base.file}, which is not there`);
   if (lead?.base) await v2Lines(baseFileOf(sessionId));
-  else if (lead === undefined || lead.head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => take(v1Id(raw), () => JSON.parse(raw) as JournalLine, raw));
+  else if (lead === undefined || lead.head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => {
+    const id = v1Id(raw);
+    if (id !== null) take(id, () => parseJournalLine<JournalLine>(raw), raw);
+  });
   if (lead === undefined) return;
   await v2Lines(v2);
 }
 
 /** A v2 file's head and `base` line (null when its first lines are not those); undefined: there is no v2 file. */
 async function leadOf(file: string): Promise<{ head: Extract<JournalV2Line, { k: 'head' }> | null; base: Extract<JournalV2Line, { k: 'base' }> | null } | undefined> {
-  const lines: JournalV2Line[] = [];
+  const lines: (JournalV2Line | null)[] = [];
   try {
     for await (const raw of readAllLines(file)) {
-      lines.push(JSON.parse(raw) as JournalV2Line);
+      lines.push(parseJournalLine(raw));
       if (lines.length === 2) break;
     }
   } catch (error) {
@@ -536,7 +555,12 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
 /** The journal's turns, in order (the last line of each id), a reference as its item's shell (`decodeJournalTurn`). */
 export async function journalTurns(sessionId: string): Promise<TranscriptTurn[]> {
   const lines = new Map<string, TranscriptTurn>();
-  await eachTurnLine(sessionId, (id, read) => { lines.delete(id); lines.set(id, read().turn); });
+  await eachTurnLine(sessionId, (id, read) => {
+    const line = read();
+    if (!line) return;
+    lines.delete(id);
+    lines.set(id, line.turn);
+  });
   return [...lines.values()];
 }
 
@@ -549,7 +573,10 @@ const turnIdOf = (lineId: string) => lineId.replace(/@\d+$/, '');
  */
 export async function journalLinesOf(sessionId: string, wanted: (turnId: string) => boolean): Promise<Map<string, JournalLine>> {
   const lines = new Map<string, JournalLine>();
-  await eachTurnLine(sessionId, (id, read) => { if (wanted(turnIdOf(id))) lines.set(id, read()); });
+  await eachTurnLine(sessionId, (id, read) => {
+    const line = wanted(turnIdOf(id)) ? read() : null;
+    if (line) lines.set(id, line);
+  });
   return lines;
 }
 
@@ -576,9 +603,9 @@ export async function journalTurnIndexBase(sessionId: string): Promise<number> {
     const id = turnIdOf(lineId);
     take(id);
     const seq = TURN_SEQ.exec(raw)?.[1];
-    max = Math.max(max, seq !== undefined ? Number(seq) : read().turn.seq);
+    max = Math.max(max, seq !== undefined ? Number(seq) : read()?.turn.seq ?? -1);
     if (!id.startsWith(OWNER_NOTIFICATION_ID)) return;
-    for (const item of read().turn.items) {
+    for (const item of read()?.turn.items ?? []) {
       if (item.kind === 'message' && item.ownerNotification?.sourceTurnId) take(item.ownerNotification.sourceTurnId);
     }
   });
@@ -671,8 +698,8 @@ async function v1Turns(v1: string, from: number, size: number, held: Held): Prom
 /** Each turn of `written` the journal does not hold (its base and v2 file), appended whole. */
 async function appendUnheld(sessionId: string, lead: Awaited<ReturnType<typeof leadOf>>, held: Held, written: Map<string, JournalLine>): Promise<void> {
   const own = (raw: string) => {
-    if (v2Key(raw) === null) return;
-    const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+    const line = parseJournalLine(raw);
+    if (line?.k !== 'turn') return;
     hold(held, line.key, decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] });
   };
   if (lead?.base) await linesOf(baseFileOf(sessionId), own);
@@ -984,7 +1011,7 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
   if (left.owner === runId) return false;
   const key = journalLineId(left.turn);
   let saved = false;
-  await eachTurnLine(sessionId, (id) => { saved ||= id === key; });
+  await eachTurnLine(sessionId, (id, read) => { saved ||= id === key && read() !== null; });
   if (!saved) {
     const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'error', reason: 'process_closed' }, endedAt: left.at };
     keepNativePromptReceipts(sessionId, turn);

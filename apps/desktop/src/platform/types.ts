@@ -180,9 +180,10 @@ export interface AppPlatform {
   openRemoteFile: (file: FileHandle, filename: string) => Promise<void>
   /**
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
-   * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * announced:系统已经自己告诉过人存好了,界面别再报一遍。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
+  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean; announced?: boolean }>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
