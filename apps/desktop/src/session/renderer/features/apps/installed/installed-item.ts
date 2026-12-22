@@ -19,7 +19,8 @@ export type InstalledItem = {
   enabled?: boolean
   setEnabled?: (value: boolean) => void | Promise<void>
   update?: () => void | Promise<void | boolean>
-  remove?: () => void | Promise<void>
+  /** Like `update`: false when it did not happen, so a bulk removal keeps the row selected. */
+  remove?: () => void | Promise<void | boolean>
   updateVersion?: string
   updateError?: string
   busyLabel?: string

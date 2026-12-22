@@ -6,28 +6,34 @@ import { userEvent } from 'vitest/browser'
 import { setLocalePreference } from '@/i18n'
 import { queryClient } from '@/lib/replica'
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager'
+import { reloadPrompts } from '@renderer/features/library/prompts/use-prompt-library'
 import { MarketShell } from '@renderer/features/apps/panel/market-rail'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
 import '@renderer/lib/stores/app-state'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
+type Text = { id: string; title: string; prompt: string }
 const installed = vi.hoisted(() => ({ reading: {} as object }))
+/** The account's texts as main answers them; `refused`: the one it will not delete. `most`: deletes out at one time. */
+const account = vi.hoisted(() => ({ items: [] as Text[], refused: '', asked: [] as string[], out: 0, most: 0 }))
+const listSkills = vi.hoisted(() => vi.fn(async (): Promise<object[]> => []))
+const TEXTS: Text[] = [
+  { id: 'notes', title: 'Release notes', prompt: 'Tell people what changed\nGroup it by feature' },
+  { id: 'review', title: 'Review', prompt: 'Read the diff' },
+  { id: 'standup', title: 'Standup', prompt: 'What moved since yesterday' },
+]
 
 vi.mock('@renderer/features/apps/installed/use-installed-machines', () => ({
-  useInstalledMachines: () => [{ id: 'local', label: 'This computer', isLocal: true, isOnline: true }],
+  useInstalledMachines: () => [
+    { id: 'local', label: 'This computer', isLocal: true, isOnline: true },
+    { id: 'away', label: 'Office desktop', isLocal: false, isOnline: false },
+  ],
 }))
-vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
-  savePrompt: vi.fn(), deletePrompt: vi.fn(), overridePrompt: vi.fn(),
-  usePromptLibrary: () => ({
-    value: [
-      { id: 'notes', title: 'Release notes', prompt: 'Tell people what changed\nGroup it by feature' },
-      { id: 'review', title: 'Review', prompt: 'Read the diff' },
-    ],
-    overrides: {}, isLoading: false, isSaving: false, error: null, hasData: true, reload: vi.fn(),
-  }),
-}))
+vi.mock('@/lib/shellIdentity', async original => ({ ...await original<object>(), useShellIdentity: () => ({ ownerId: 'me' }) }))
 vi.mock('@renderer/features/apps/installed-apps', async original => ({
   ...(await original<object>()), useInstalledApps: () => installed.reading,
 }))
@@ -35,30 +41,51 @@ vi.mock('@renderer/lib/ipc', async original => {
   const actual = await original<typeof import('@renderer/lib/ipc')>()
   return { ...actual, rpc: { ...actual.rpc,
     agents: { ...actual.rpc.agents, listManagement: async () => [] },
-    skillLibrary: { projects: async () => [], list: async () => [], readSkill: async () => '', appSkills: async () => [] },
+    promptLibrary: {
+      ...actual.rpc.promptLibrary,
+      get: async () => ({ items: account.items, overrides: {} }),
+      delete: async (id: string) => {
+        account.asked.push(id)
+        account.most = Math.max(account.most, ++account.out)
+        await new Promise((done) => setTimeout(done, 20))
+        account.out--
+        if (id === account.refused) throw new Error('refused')
+        account.items = account.items.filter((one) => one.id !== id)
+        return { items: account.items, overrides: {} }
+      },
+    },
+    skillLibrary: { projects: async () => [], list: listSkills, readSkill: async () => '', appSkills: async () => [] },
   } }
 })
 
 /** The page with its place kept, as the Apps page keeps it: the search box is drawn from it. */
-function Page() {
-  const [place, setPlace] = useState({})
+function Page({ at }: { at: { deviceId?: string } }) {
+  const [place, setPlace] = useState(at)
   return <MarketShell tabs={null}>
     <InstalledManager section="skills" place={place} onPlace={setPlace} onOpenAgent={vi.fn()} onOpenApp={vi.fn()} />
   </MarketShell>
 }
 
-async function renderPage() {
+async function renderPage(at: { deviceId?: string } = {}, expected = 2) {
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
   onTestFinished(() => { root.unmount(); host.remove(); queryClient.clear() })
-  root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><Page /></SessionLocalizationProvider></QueryClientProvider>)
+  root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><Page at={at} /></SessionLocalizationProvider></QueryClientProvider>)
   const groups = () => [...host.querySelectorAll<HTMLElement>('.gg-installed-fold-toggle')]
-  await until('both groups listed', () => groups().length === 2)
+  await until('the groups and the texts listed', () => groups().length === expected && groups()[0]!.textContent.includes('3'))
   const rows = () => [...host.querySelectorAll<HTMLElement>('[data-installed-id]')].map((row) => row.dataset.installedId)
   return { host, groups, rows }
 }
 
-beforeEach(() => { setLocalePreference('en-US') })
+const button = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find((one) => (one.ariaLabel ?? one.textContent) === name)
+
+beforeEach(() => {
+  setLocalePreference('en-US')
+  Object.assign(account, { items: TEXTS, refused: '', asked: [], out: 0, most: 0 })
+  reloadPrompts()
+  listSkills.mockReset().mockResolvedValue([])
+  installed.reading = { state: 'value', value: { appPrompts: [] } }
+})
 
 it("finds a text by any line of its body, the person's own and an App's, and leaves the others out", async () => {
   installed.reading = { state: 'value', value: { appPrompts: [
@@ -86,4 +113,42 @@ it("says the Apps' texts could not be read, and clicking that row reads them aga
   expect(retry).not.toHaveBeenCalled()
   await userEvent.click(failed()!)
   expect(retry).toHaveBeenCalledOnce()
+})
+
+it("keeps the person's own texts, to edit and to add to, while the picked device is offline", async () => {
+  const { host, groups, rows } = await renderPage({ deviceId: 'away' }, 1)
+  expect(groups()[0]!.textContent).toContain('My skills')
+  expect(host.querySelector('[data-testid="machine-connection-empty"]')).not.toBeNull()
+  expect(listSkills).not.toHaveBeenCalled()
+  expect(button(host, 'New skill')!.disabled).toBe(false)
+  await userEvent.click(groups()[0]!)
+  await until('the texts', () => rows().join() === 'mine:notes,mine:review,mine:standup')
+  expect(host.querySelector<HTMLButtonElement>('[data-installed-id="mine:notes"]')!.disabled).toBe(false)
+  await userEvent.fill(host.querySelector<HTMLInputElement>('input[type="search"]')!, 'yesterday')
+  await until('the search reads them too', () => rows().join() === 'mine:standup')
+})
+
+it("keeps the person's own texts when the device's skills cannot be read", async () => {
+  listSkills.mockRejectedValue(new Error('no library'))
+  const { host, groups } = await renderPage({}, 1)
+  await until('the failed read is said', () => !!host.textContent?.includes('Could not read installed items'))
+  expect(groups()[0]!.textContent).toContain('My skills')
+})
+
+it('removes several one after another; one that fails stays listed and selected, the rest go', async () => {
+  account.refused = 'review'
+  const { host, groups, rows } = await renderPage({}, 1)
+  await userEvent.click(button(host, 'Manage')!)
+  await userEvent.click(groups()[0]!)
+  await until('the texts', () => rows().length === 3)
+  for (const id of ['notes', 'review', 'standup']) await userEvent.click(host.querySelector(`[data-installed-id="mine:${id}"]`)!)
+  await userEvent.click(button(host, 'Uninstall')!)
+  await until('asked first', () => !!button(document.body, 'Confirm uninstall'))
+  await userEvent.click(button(document.body, 'Confirm uninstall')!)
+  await until('all three were tried', () => account.asked.length === 3 && account.out === 0)
+  await until('only the failed one is left', () => rows().join() === 'mine:review')
+  expect(account.asked).toEqual(['notes', 'review', 'standup'])
+  expect(account.most).toBe(1)
+  await until('and still selected', () => host.querySelector('[data-installed-id="mine:review"]')!.getAttribute('aria-pressed') === 'true'
+    && !button(host, 'Uninstall')!.disabled)
 })

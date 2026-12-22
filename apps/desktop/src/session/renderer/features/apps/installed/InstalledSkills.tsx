@@ -127,16 +127,10 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   const texts = usePromptLibraryActions()
   const { translate } = useSessionMessages()
   if (opened) return <SkillFileView {...opened} onBack={() => setOpened(null)} />
-  const reading = library.list
-  if (reading.state !== 'value' || apps.state === 'unknown') {
-    return render([], { loading: reading.state === 'unknown' || apps.state === 'unknown', error: reading.state === 'error' })
-  }
-  const open = (skill: Opened['skill'], meta: ReactNode) => () => setOpened({ skill, meta })
-  const added = reading.value.filter((skill) => skill.group === undefined)
-  const imported = reading.value.filter((skill) => skill.group !== undefined)
   const groupHeads = new Map<string, InstalledGroupHead>()
   const items: InstalledItem[] = []
-  // My skills: the same on every device, so whichever is picked; the heading's + writes a new one, also before there is any.
+  // My skills: the same on every device, so whichever is picked, and also while that device is away or not read yet; the
+  // heading's + writes a new one, also before there is any.
   groupHeads.set(MINE, { title: t('installedManager.mySkills'), keep: true, aside: <MarketButton variant="ghost" size="icon-sm"
     aria-label={translate('prompts.new')} title={translate('prompts.new')} disabled={texts.isBusy} onClick={texts.createPrompt}><Plus aria-hidden /></MarketButton> })
   if (texts.error && !texts.hasData) items.push({ id: 'mine:error', name: translate('prompts.loadFailed'), icon: textSkillIcon, group: MINE })
@@ -144,6 +138,14 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
     id: `mine:${prompt.id}`, name: prompt.title, version: prompt.prompt.split(/\r?\n/, 1)[0], searchText: prompt.prompt, icon: textSkillIcon, group: MINE,
     open: () => texts.editPrompt(prompt), remove: () => texts.deletePrompt(prompt), busy: texts.isBusy,
   })
+  if (host.remote?.online === false) return render(items, { groupHeads })
+  const reading = library.list
+  if (reading.state !== 'value' || apps.state === 'unknown') {
+    return render(items, { groupHeads, loading: reading.state === 'unknown' || apps.state === 'unknown', error: reading.state === 'error' })
+  }
+  const open = (skill: Opened['skill'], meta: ReactNode) => () => setOpened({ skill, meta })
+  const added = reading.value.filter((skill) => skill.group === undefined)
+  const imported = reading.value.filter((skill) => skill.group !== undefined)
   // The skills added in Gugu, each with its own switch.
   const libraryGroup = t('installedManager.librarySkills')
   groupHeads.set(libraryGroup, { title: libraryGroup })

@@ -98,7 +98,10 @@ export const InstalledManager = observer(function InstalledManager({
             ))}
           </MarketRailList>
         </MarketShellSlot>
-        {host.remote?.online === false ? renderItems([]) : section === 'skills' || section === 'connectors' ? (
+        {host.remote?.online === false ? (
+          // The person's own texts are the account's: they stay while the device they are looked at from is away.
+          section === 'skills' ? <InstalledSkills render={renderItems} onOpenApp={openApp} /> : renderItems([])
+        ) : section === 'skills' || section === 'connectors' ? (
           <FolderInstallations key={section} section={section} render={renderItems}>
             {withFolders => section === 'skills'
               ? <InstalledSkills render={withFolders} onOpenApp={openApp} />
