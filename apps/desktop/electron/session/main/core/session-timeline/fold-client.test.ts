@@ -72,20 +72,22 @@ describe('the fold process', () => {
     await settle();
     const fold = started[0]!.sent[1] as Extract<FoldMessage, { fold: FoldRequest }>;
     started[0]!.reply({ id: fold.id, started: { fileBytes: 215_000_000, at: 1 } });
+    const queued = client.fold(request('queued'), 'index');
     started[0]!.stderr('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n');
     // Electron's utility process says a V8 fatal error before it exits: said as it comes, and the process is not ended by it.
     started[0]!.error(new Error('V8 FatalError'));
     await settle();
     expect(started[0]!.disposed).toBe(false);
-    expect(warnings).toContainEqual(['sessionTimeline: fold process error', expect.objectContaining({ folding: [{ sessionId: 'big', fileBytes: 215_000_000 }] })]);
+    expect(warnings).toContainEqual(['sessionTimeline: fold process error', expect.objectContaining({ folding: [{ sessionId: 'big', fileBytes: 215_000_000 }, { sessionId: 'queued', fileBytes: null }] })]);
     started[0]!.exit({ code: null, signal: 'SIGABRT', willRestart: false });
 
-    await expect(folding).rejects.toBeInstanceOf(FoldProcessError);
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toBeInstanceOf(FoldProcessError);
+    // Who it was reading is said to everyone it failed: `live` was only kept, `queued` had not started.
+    await expect(folding).rejects.toMatchObject({ name: 'FoldProcessError', reading: ['big'] });
+    await expect(queued).rejects.toMatchObject({ name: 'FoldProcessError', reading: ['big'] });
+    expect(failures).toMatchObject([{ name: 'FoldProcessError', reading: ['big'] }]);
     expect(started[0]!.disposed).toBe(true);
     expect(warnings).toContainEqual(['sessionTimeline: fold process ended', expect.objectContaining({
-      signal: 'SIGABRT', errors: ['Error: V8 FatalError'], folding: [{ sessionId: 'big', fileBytes: 215_000_000 }], open: ['live'],
+      signal: 'SIGABRT', errors: ['Error: V8 FatalError'], folding: [{ sessionId: 'big', fileBytes: 215_000_000 }, { sessionId: 'queued', fileBytes: null }], open: ['live'],
       stderr: expect.stringContaining('JavaScript heap out of memory'),
     })]);
 
@@ -121,6 +123,33 @@ describe('the fold process', () => {
     expect(warnings).toContain('sessionTimeline: fold process ended');
     // One process at a time: the refused send did not start another.
     expect(started).toHaveLength(1);
+  });
+
+  // Each process numbers its feeds from 1: a feed let go of after its process ended has the number of another session's.
+  it('a feed of a process that ended says nothing to the next one, whose feed of that number stays open', async () => {
+    const { host, started } = fakeHost();
+    const client = createFoldClient(() => {}, undefined, host);
+    const opened = (feed: number) => ({ feed, change: { reset: 'source_replaced' as const }, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: [], order: [],
+      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [], partial: [] });
+    const open = async (process: number, sessionId: string) => {
+      const opening = client.open(request(sessionId), { failed: () => {} });
+      await settle();
+      started[process]!.reply({ id: (started[process]!.sent.at(-1) as { id: number }).id, opened: opened(1) });
+      return opening;
+    };
+    const old = await open(0, 'a');
+    started[0]!.exit({ code: null, signal: 'SIGABRT', willRestart: false });
+    const next = await open(1, 'b');
+    const changes: unknown[] = [];
+    next.subscribe((change) => changes.push(change));
+
+    const read = expect(old.segment(0)).rejects.toBeInstanceOf(FoldProcessError);
+    const closed = old.dispose();
+    await settle();
+    expect(started[1]!.sent).toHaveLength(1);
+    await Promise.all([read, closed]);
+    started[1]!.reply({ feed: 1, push: { ...opened(1), change: {} } });
+    expect(changes).toHaveLength(1);
   });
 
   it('a process that never started fails its requests, and the next request starts one', async () => {

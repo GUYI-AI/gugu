@@ -14,7 +14,7 @@ import {
 import { opensOnJournal, readSessionRow, recordReadable } from './session-rows';
 import { stopRecordWait, waitForRecord } from './record-arrival';
 import { sessionLife } from '@main/core/sessions/session-life';
-import { acquireForReader, entries, evict, fail, onRecordSourceFailed, release, standInOutdated, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
+import { acquireForReader, entries, evict, fail, foldProcessEnd, onRecordSourceFailed, release, standInOutdated, type FoldProcessEnd, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
 
 /** 正文订阅:接上、跟着行换记录、记录源失败时的出口。 */
 
@@ -22,16 +22,41 @@ type ActiveSubscription = {
   conversationId: string;
   stop: () => void;
   fail?: (error: { code: string; message: string }) => void;
+  /** Its timeline's fold process ended: read the session again, from a new one (@@@fold-process-ended). */
+  reopen?: (error: { code: string; message: string }, ended: FoldProcessEnd) => void;
 };
 
 const subscriptions = new Map<string, ActiveSubscription>();
 
+/** A cursor of no timeline's epoch: the one it is given to answers with a reset and a whole snapshot. */
+const NO_EPOCH: RecordCursor = { epoch: 'record-moved', seq: 0 };
+
 /** A session in one of these life kinds runs no agent: no record is coming from it (session-life `terminal`). */
 const SESSION_STOPPED: ReadonlySet<string> = new Set(['dormant', 'failed', 'archived']);
 
-function recordSourceFailed(conversationId: string, error: unknown): void {
+/**
+ * @@@fold-process-ended - one process folds every open session, so one session it cannot hold ends the others' folds
+ * with it. Those have nothing wrong with them: each subscription opens its session again (a new process, on from its
+ * checkpoint) and goes on with a reset, as when a row moves to another record. Bounded for the session that may be why
+ * (`foldProcessEnd`): one that ends each process it is read in would go round for good, so past this many within this
+ * long its subscription fails as for a record. The others are not counted: they would be ended with it.
+ */
+const REOPENS = 5;
+const REOPENS_WITHIN_MS = 10 * 60_000;
+
+function recordSourceFailed(conversationId: string, error: unknown, failed: TimelineEntry | undefined): void {
   const failure = { code: 'record_watch_failed', message: (error as Error)?.message ?? String(error) };
-  for (const subscription of [...subscriptions.values()]) if (subscription.conversationId === conversationId) subscription.fail?.(failure);
+  const reading = [...subscriptions.values()].filter((subscription) => subscription.conversationId === conversationId);
+  const ended = foldProcessEnd(conversationId, error);
+  if (ended) {
+    // Said once for a timeline: until its readers left it, every read it still tries fails alike.
+    if (!failed || failed.evicted) return;
+    // Out of the cache first: what they open is the next one.
+    evict(failed);
+    for (const subscription of reading) subscription.reopen?.(failure, ended);
+    return;
+  }
+  for (const subscription of reading) subscription.fail?.(failure);
   const entry = entries.get(conversationId);
   if (entry) evict(entry);
 }
@@ -82,6 +107,7 @@ export async function subscribe(
   let leaveRecordWait: (() => void) | null = null;
   // Arrivals followed that still found no record to read: past a few, the record is there but cannot be read. Say so.
   let arrivalsUnread = 0;
+  let reopened: number[] = [];
   const mine = {
     conversationId: input.conversationId,
     stop: () => {
@@ -97,6 +123,22 @@ export async function subscribe(
       status?.({ subscriptionId, error });
       mine.stop();
       forget();
+    },
+    reopen: (error: { code: string; message: string }, { mayBeWhy }: FoldProcessEnd): void => {
+      // Not attached yet: its attach finds the timeline evicted, and reads the next one.
+      if (stopped || !attached) return;
+      if (mayBeWhy) {
+        const now = Date.now();
+        reopened = [...reopened.filter((at) => now - at < REOPENS_WITHIN_MS), now];
+        if (reopened.length > REOPENS) return mine.fail(error);
+      }
+      void attach(NO_EPOCH).then((result) => {
+        if (result.ok || stopped) return;
+        const failure = { code: 'record_watch_failed', message: result.error.message };
+        // The next process ended too while this session was opening in it.
+        if (result.error.foldProcess) mine.reopen(failure, result.error.foldProcess);
+        else mine.fail(failure);
+      });
     },
   };
   subscriptions.set(subscriptionId, mine);
@@ -118,6 +160,11 @@ export async function subscribe(
     // reading. ❌ attached at once: its first push would say no turn is running (a frame with the turn's progress gone,
     // 1–17 ms before the reading arrives). ❌ on a first attach: a stuck runtime must not keep a reader from the record.
     if (attached && entry !== attached.entry) await entry.liveRead;
+    // Its fold failed, or the row moved on, meanwhile: the next one is read.
+    if (entry.evicted && !stopped) {
+      release(entry);
+      return attach(cursor);
+    }
     if (stopped || entry === attached?.entry) {
       release(entry);
       return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
@@ -180,7 +227,7 @@ export async function subscribe(
   // follow it. A cursor from no epoch of the new timeline makes it answer with a reset and a whole snapshot, which the
   // viewer swaps in for what it holds.
   const follow = () => {
-    void attach({ epoch: 'record-moved', seq: 0 }).then((result) => {
+    void attach(NO_EPOCH).then((result) => {
       if (!result.ok && result.error.code !== 'unsubscribed') {
         log.warn('sessionTimeline: following the moved record failed', { conversationId: input.conversationId, error: result.error });
       }

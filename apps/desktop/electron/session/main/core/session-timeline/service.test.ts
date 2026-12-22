@@ -817,6 +817,107 @@ describe('session timeline service', () => {
     service.unsubscribe('sub-1');
   });
 
+  describe('the fold process ended under an open session (@@@fold-process-ended)', () => {
+    const ended = (...reading: string[]) => Object.assign(new Error('Session timeline fold process exited (SIGABRT)'), { name: 'FoldProcessError', reading });
+    /** `outcomes`: what each open after the first does, in order; then every one opens. */
+    const openSession = async (outcomes: Array<Error | 'open'> = []) => {
+      const opened: Array<{ timeline: ReturnType<typeof makeTimeline>['timeline']; onError: (error: unknown) => void }> = [];
+      const factory = vi.fn(async ({ onError }: { onError?: (error: unknown) => void }) => {
+        const outcome = factory.mock.calls.length === 1 ? 'open' : outcomes.shift() ?? 'open';
+        if (outcome !== 'open') throw outcome;
+        const { timeline } = makeTimeline();
+        opened.push({ timeline, onError: onError! });
+        return timeline;
+      });
+      service.setSessionTimelineFactory(factory);
+      state.rows = [row()];
+      const statuses: unknown[] = [];
+      expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN }, () => {}, (status) => statuses.push(status))).toMatchObject({ ok: true });
+      return { opened, factory, statuses };
+    };
+    const reading = (one: { timeline: { listenerCount(): number } } | undefined) => one?.timeline.listenerCount() === 1 || undefined;
+
+    it('its subscription reads it again from the next process, and is told of no failure', async () => {
+      const { opened, factory, statuses } = await openSession();
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      expect(opened[0]!.timeline.listenerCount()).toBe(0);
+      expect(opened[0]!.timeline.disposed).toBe(1);
+      expect(factory).toHaveBeenCalledTimes(2);
+      service.unsubscribe('sub-1');
+    });
+
+    it('asks again when the next process ends too before the session is open in it', async () => {
+      const { opened, factory, statuses } = await openSession([ended(), ended()]);
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(4);
+      service.unsubscribe('sub-1');
+    });
+
+    it('stops after a few: a session that ends every process it is read in fails its reader', async () => {
+      const { opened, factory, statuses } = await openSession(Array.from({ length: 20 }, () => ended('conv-1')));
+      opened[0]!.onError(ended('conv-1'));
+      await awaitFact('the reader is told', () => statuses.length > 0 || undefined);
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'Session timeline fold process exited (SIGABRT)' } }]);
+      expect(factory).toHaveBeenCalledTimes(6);
+    });
+
+    it('does not count the ends another session is why of: its reader goes on however many there are', async () => {
+      const { opened, factory, statuses } = await openSession(Array.from({ length: 12 }, () => ended('conv-big')));
+      opened[0]!.onError(ended('conv-big'));
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(14);
+      service.unsubscribe('sub-1');
+    });
+
+    it('takes one end once, however many reads of the old timeline fail with it, and leaves the next timeline alone', async () => {
+      const { opened, factory, statuses } = await openSession();
+      for (let read = 0; read < 10; read += 1) opened[0]!.onError(ended());
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      for (let read = 0; read < 10; read += 1) opened[0]!.onError(ended());
+      await Promise.resolve();
+      expect(statuses).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(2);
+      expect(reading(opened[1])).toBe(true);
+      service.unsubscribe('sub-1');
+    });
+
+    it('a process that ends after the fold opened and before its timeline is registered fails that open: the reader is not left on it', async () => {
+      const { opened, factory, statuses } = await openSession();
+      const { timeline: dead } = makeTimeline();
+      service.setSessionTimelineFactory(async ({ onError }) => {
+        service.setSessionTimelineFactory(factory);
+        onError!(ended());
+        return dead;
+      });
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is on a timeline, or told of a failure', () => reading(opened[1]) || dead.listenerCount() > 0 || statuses.length > 0 || undefined);
+      expect(dead.listenerCount()).toBe(0);
+      expect(dead.disposed).toBe(1);
+      expect(statuses).toEqual([]);
+      service.unsubscribe('sub-1');
+    });
+
+    it('fails its reader when the record cannot be read again', async () => {
+      const { opened, factory, statuses } = await openSession([new Error('EACCES')]);
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is told', () => statuses.length > 0 || undefined);
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'EACCES' } }]);
+      expect(factory).toHaveBeenCalledTimes(2);
+    });
+
+    it('a failure of the record itself still fails its reader, without reading again', async () => {
+      const { opened, factory, statuses } = await openSession();
+      opened[0]!.onError(new Error('EIO'));
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'EIO' } }]);
+      expect(factory).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('单一目录之前绑在非原生连接上的会话:用户根优先,那条连接自己的配置根排最后兜底;原生会话不带它', async () => {
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
