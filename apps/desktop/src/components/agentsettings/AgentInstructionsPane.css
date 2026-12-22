@@ -1,0 +1,60 @@
+/* 尺寸照 T3 Code（MIT, Copyright (c) 2026 T3 Tools Inc.）量出来的，收到 4 的倍数；颜色、字号、圆角用咕咕的 */
+.gg-ai { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; margin: -24px -28px; padding: 24px 28px; overflow: hidden auto; }
+.gg-ai[data-mobile] { margin: -20px -16px calc(-1 * max(24px, env(safe-area-inset-bottom))); padding: 16px 16px max(24px, env(safe-area-inset-bottom)); }
+.gg-ai-main[hidden] { display: none; }
+.gg-ai-main, .gg-ai-file { min-width: 0; }
+.gg-ai-file { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.gg-ai-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.gg-ai-title { flex: 1; min-width: 0; }
+.gg-ai-title h3 { margin: 0; font-size: var(--font-title); line-height: var(--lh-title); font-weight: 600; overflow-wrap: anywhere; }
+.gg-ai-title p { margin: 0; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); overflow-wrap: anywhere; }
+.gg-ai-back { margin-left: -8px; padding-left: 4px; color: var(--muted-fg); }
+.gg-ai-card { flex: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg); }
+.gg-ai-card:has(textarea:focus-visible:not([data-pointer-focus])) { border-color: var(--border-strong); }
+.gg-ai-pane { box-sizing: border-box; display: block; width: 100%; height: calc(200px * var(--text-scale, 1) + 24px); }
+.gg-ai textarea { resize: none; border: 0; outline: none; padding: 12px; background: transparent; color: var(--fg); font-family: var(--font-family-mono); font-size: var(--text-code); line-height: calc(20px * var(--text-scale, 1)); }
+.gg-ai textarea::placeholder { color: var(--muted-fg); opacity: 1; }
+/* 手机键盘弹起、地方变矮时编辑框跟着变矮，存没存好那一行一直看得到 */
+/* The phone sheet's body is a block box: a size container gets no height from its content, so it takes the body's whole
+   height (out to the edges its negative margins reach). */
+.gg-ai[data-mobile] { container-type: size; box-sizing: border-box; height: calc(100% + 20px + max(24px, env(safe-area-inset-bottom))); }
+.gg-ai[data-mobile] .gg-ai-pane { height: clamp(96px, 100cqh - 108px * var(--text-scale, 1), 240px * var(--text-scale, 1) + 24px); }
+.gg-ai[data-mobile] textarea { font-size: var(--font-size-md); line-height: calc(24px * var(--text-scale, 1)); }
+.gg-ai-read { padding: 12px 16px; overflow-y: auto; overflow-wrap: anywhere; font-size: var(--font-body); }
+.gg-ai-file-card { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* An open file fills what the page has, and is never shorter than the own editor (a modal that sizes to its content gives it no height to fill). */
+.gg-ai-file-card .gg-ai-read, .gg-ai-file-card .gg-ai-pane { flex: 1; height: auto; min-height: calc(200px * var(--text-scale, 1) + 24px); }
+.gg-ai[data-mobile] .gg-ai-file-card .gg-ai-pane, .gg-ai[data-mobile] .gg-ai-file-card .gg-ai-read { flex: 1; height: auto; min-height: 0; }
+/* 手机上路径单独一行，下面一行放按钮 */
+.gg-ai[data-mobile] .gg-ai-head[data-edit] { flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; }
+.gg-ai[data-mobile] .gg-ai-head[data-edit] .gg-ai-title { flex-basis: 100%; }
+.gg-ai-quiet { margin: 0; color: var(--muted-fg); }
+.gg-ai-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0 8px; min-height: 32px; box-sizing: border-box; padding: 0 12px; border-top: 1px solid var(--border); font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); }
+/* 带按钮和不带按钮时一样高，状态变了下面的内容不跳 */
+.gg-ai-foot .gg-btn, .gg-ai-foot button { height: 24px; min-height: 0; margin-right: -8px; padding: 0 8px; }
+.gg-ai-acts { display: flex; gap: 8px; }
+.gg-ai[data-mobile] .gg-ai-foot { min-height: 44px; }
+.gg-ai[data-mobile] .gg-ai-foot button { height: 36px; }
+.gg-ai-foot .gg-ai-count { margin-right: auto; font-variant-numeric: tabular-nums; }
+.gg-ai-count[data-over], .gg-ai-warn { color: var(--warn-fg); }
+.gg-ai-label { margin: 20px 0 4px; padding: 0 16px; font-size: var(--font-body); line-height: calc(28px * var(--text-scale, 1)); font-weight: 400; color: var(--muted-fg); }
+.gg-ai-list, .gg-ai-sub { margin: 0; padding: 0; list-style: none; }
+/* Not `li + li`: a sibling combinator on a tag recomputes every later row on each change (check-css-parses). */
+.gg-ai-list > li:not(:first-child) { border-top: 1px solid var(--border); }
+.gg-ai-group { padding: 8px 16px 4px; background: color-mix(in oklab, var(--muted) 40%, transparent); font-size: var(--font-caption); line-height: var(--lh-caption); font-weight: 600; }
+.gg-ai-row { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 8px 16px; border: 0; border-radius: 0; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-body); line-height: var(--lh-body); text-align: left; cursor: pointer; }
+.gg-ai-row:hover, .gg-ai-sub button:hover { background: var(--hover); }
+.gg-ai-row:active, .gg-ai-sub button:active { background: var(--press); }
+.gg-ai-row:focus-visible:not([data-pointer-focus]), .gg-ai-sub button:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--focus-ring, var(--live)); outline-offset: -2px; }
+.gg-ai-row b { font-weight: 500; }
+.gg-ai-row small { display: block; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); overflow-wrap: anywhere; }
+.gg-ai-row svg { flex: none; color: var(--muted-fg); }
+.gg-ai-row-text { flex: 1; min-width: 0; }
+.gg-ai-sub { padding-bottom: 4px; }
+.gg-ai-sub button { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 16px 8px 28px; border: 0; border-radius: 0; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-body); line-height: var(--lh-body); text-align: left; cursor: pointer; }
+.gg-ai-sub span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gg-ai-sub small { flex: none; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); }
+.gg-ai[data-mobile] .gg-ai-row, .gg-ai[data-mobile] .gg-ai-sub button { min-height: 44px; }
+.gg-ai-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 12px 16px; font-size: var(--font-body); line-height: var(--lh-body); color: var(--muted-fg); }
+.gg-ai-note.gg-ai-pane { display: flex; align-content: flex-start; }
+.gg-ai-wait { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; font-size: var(--font-body); line-height: var(--lh-body); }

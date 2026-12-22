@@ -7,6 +7,7 @@ export interface AgentSettingsPaneProps {
 
 export type AgentSettingsTab =
   | 'profile'
+  | 'instructions'
   | 'share-act'
   | 'tasks'
   | 'aimodel'
