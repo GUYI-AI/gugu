@@ -1,5 +1,5 @@
 import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronRight, X } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
@@ -90,7 +90,7 @@ function groupsOf(items: readonly InstalledItem[], kept: readonly string[]): [st
   return [...groups]
 }
 
-export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
+export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, remoteLabel, itemsRef, scroll, focusId, query, setQuery, unfolded, setUnfolded, searchLabel: searchLabelOverride }: InstalledItemsState & {
   items: readonly InstalledItem[]
   offline?: boolean
   offlineReason?: string
@@ -103,6 +103,9 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   focusId?: string
   query: string
   setQuery: (query: string) => void
+  /** The foldable groups drawn open, held by the page: a skill opened in place takes this list down until Back. */
+  unfolded: ReadonlySet<string>
+  setUnfolded: Dispatch<SetStateAction<ReadonlySet<string>>>
   /** The search box names what it searches when it is not "installed on this device". */
   searchLabel?: string
 }) {
@@ -111,7 +114,6 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const busyRef = useRef(false)
   const q = query.trim().toLocaleLowerCase()
   const shown = items.filter(({ name, searchText }) => name.toLocaleLowerCase().includes(q) || !!searchText?.toLocaleLowerCase().includes(q))
