@@ -13,7 +13,7 @@ vi.mock('@/components/chat/useGroupBots', async (original) => ({
   useGroupBotMap: () => new Map([['bot-1', { id: 'bot-1', name: 'Juice', seated: true }]]),
 }))
 
-// gugu-dev#2745 A bot reads like any member: the ring and its list say read or unread, and only expiry adds a line.
+// gugu-dev#2745 A bot reads like any member: the ring and its list say read or unread, with no line under the bubble.
 const HOUR = 3_600_000
 const profile = (id: string, displayName: string): MemberProfileCardModel => ({ id, displayName, avatar: null, email: null, type: 'agent', role: 'member' })
 const memberProfiles = { 'bot-1': profile('bot-1', 'Juice'), 'agent-1': profile('agent-1', 'Planner') }
@@ -67,8 +67,8 @@ describe.each([['desktop', false], ['phone', true]] as const)('%s: a message tha
   it('read: a read ring, the bot under read, no line', async () => {
     expect(await draw({ readSeq: 10, mobile })).toEqual({ ring: 'Read', notice: [], readers: ['Juice'], unreaders: [] })
   })
-  it('unread for over 24 hours: still unread, with one line saying it expired', async () => {
-    expect(await draw({ readSeq: 9, hoursAgo: 25, mobile })).toEqual({ ring: 'Unread', notice: ['Juice: unread for 24 hours, expired'], readers: [], unreaders: [['Juice', false]] })
+  it('unread for over 24 hours: the same as any unread message', async () => {
+    expect(await draw({ readSeq: 9, hoursAgo: 25, mobile })).toEqual({ ring: 'Unread', notice: [], readers: [], unreaders: [['Juice', false]] })
   })
 })
 

@@ -911,7 +911,6 @@ export default {
       "archived": "archived, not delivered",
       "removed": "removed, not delivered",
       "refused": "not delivered",
-      "expired": "unread for 24 hours, expired",
       "failed": "Failed to send",
       "albumImagesFailed": "{{count}} not sent",
       "albumFilesFailed": "{{count}} not sent",
@@ -922,8 +921,7 @@ export default {
         "undelivered": "{{names}}: instance not running, not delivered",
         "archived": "{{names}}: archived, not delivered",
         "removed": "{{names}}: removed, not delivered",
-        "refused": "{{names}}: not delivered",
-        "expired": "{{names}}: unread for 24 hours, expired"
+        "refused": "{{names}}: not delivered"
       },
       "sending": "Sending",
       "failure": {

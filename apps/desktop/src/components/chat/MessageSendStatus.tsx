@@ -21,16 +21,15 @@ export function MessageSendStatus(props: Props) {
   return <MessageTransportStatus {...props} />
 }
 
-type DeliveryReason = 'undelivered' | 'archived' | 'removed' | 'refused' | 'expired'
+type DeliveryReason = 'undelivered' | 'archived' | 'removed' | 'refused'
 const REASON_TEXT: Record<DeliveryReason, string> = {
   undelivered: 'message.sendStatus.undelivered', archived: 'message.sendStatus.archived',
-  removed: 'message.sendStatus.removed', refused: 'message.sendStatus.refused', expired: 'message.sendStatus.expired',
+  removed: 'message.sendStatus.removed', refused: 'message.sendStatus.refused',
 }
 // Each reason is one whole sentence with the names in it, so a translator sees the line as it is read.
 const NAMED_TEXT: Record<DeliveryReason, string> = {
   undelivered: 'message.sendStatus.named.undelivered', archived: 'message.sendStatus.named.archived',
   removed: 'message.sendStatus.named.removed', refused: 'message.sendStatus.named.refused',
-  expired: 'message.sendStatus.named.expired',
 }
 
 /**
@@ -38,14 +37,13 @@ const NAMED_TEXT: Record<DeliveryReason, string> = {
  * ("A, B, C: instance not running, not delivered"), names wrapping in full (a phone has no hover). It never sits
  * beside the bubble, so it never narrows or moves it.
  */
-export function MessageDeliveryNotice({ blocks, undeliveredTo, expiredFor }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; /** gugu-dev#2745 Bots that did not read it in the 24 hours it is kept for them. */ expiredFor?: readonly string[] }) {
+export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const lines = new Map<DeliveryReason, string[]>()
   const add = (reason: DeliveryReason, agentId: string) => lines.set(reason, [...lines.get(reason) ?? [], agentId])
   for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
   for (const block of blocks ?? []) add(block.reason === 'agent_archived' ? 'archived' : block.reason === 'identity_removed' ? 'removed' : 'refused', block.agent_user_id)
-  for (const botId of expiredFor ?? []) add('expired', botId)
   if (lines.size === 0) return null
   return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
     {[...lines].map(([reason, agentIds]) => {

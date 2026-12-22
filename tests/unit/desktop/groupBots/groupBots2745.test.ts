@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { createThenDescribe, expiredBotsOf, groupBotLink, groupBotMentionHint } from '../../../../apps/desktop/src/lib/groups/groupBots'
+import { createThenDescribe, groupBotLink, groupBotMentionHint } from '../../../../apps/desktop/src/lib/groups/groupBots'
 import { canEditAgentListenMode } from '../../../../apps/desktop/src/lib/groups/groupMemberPermissions'
 import { pickerModel } from '../../../../apps/desktop/src/components/member-picker/memberPickerModel'
-import { contactWithProfile, message } from '../../../support/testHarness'
+import { contactWithProfile } from '../../../support/testHarness'
 
 // gugu-dev#2745 群机器人:别处运行的智能体拿密钥接进它的群。
 const NOW = Date.parse('2026-12-19T12:00:00Z')
@@ -22,27 +22,6 @@ describe('what the last poll says', () => {
     expect(groupBotMentionHint(t, { disabled: false, lastPolledAt: ago(3 * MIN) }, NOW)).toBeNull()
     expect(groupBotMentionHint(t, { disabled: false, lastPolledAt: null }, NOW)).toBe('group.bots.notLinked')
     expect(groupBotMentionHint(t, { disabled: true, lastPolledAt: null }, NOW)).toBe('group.bots.disabledLine')
-  })
-})
-
-describe('the bots a message expired for', () => {
-  const bots = new Set(['bot-1', 'bot-2'])
-  const sent = (overrides = {}) => message({ seq: 10, is_mine: true, wakes: ['bot-1', 'agent-1'], created_at: ago(25 * HOUR), ...overrides })
-  it('only bots it woke that did not read it in 24 hours', () => {
-    expect(expiredBotsOf(sent(), bots, { 'bot-1': 9 }, undefined, NOW)).toBe('bot-1')
-    expect(expiredBotsOf(sent({ wakes: ['bot-1', 'bot-2'] }), bots, {}, undefined, NOW)).toBe('bot-1,bot-2')
-    expect(expiredBotsOf(sent(), bots, { 'bot-1': 10 }, undefined, NOW)).toBeUndefined()
-    expect(expiredBotsOf(sent({ created_at: ago(23 * HOUR) }), bots, {}, undefined, NOW)).toBeUndefined()
-  })
-  it('none for a message that woke no bot, an unsent one or a retracted one', () => {
-    expect(expiredBotsOf(sent({ wakes: ['agent-1'] }), bots, {}, undefined, NOW)).toBeUndefined()
-    expect(expiredBotsOf(sent({ seq: 0 }), bots, {}, undefined, NOW)).toBeUndefined()
-    expect(expiredBotsOf(sent({ retracted_at: ago(0) }), bots, {}, undefined, NOW)).toBeUndefined()
-    expect(expiredBotsOf(sent(), new Set(), {}, undefined, NOW)).toBeUndefined()
-  })
-  it('not a bot added back after the message: its new read position does not speak for it', () => {
-    expect(expiredBotsOf(sent(), bots, { 'bot-1': 0 }, { 'bot-1': 23 }, NOW)).toBeUndefined()
-    expect(expiredBotsOf(sent(), bots, { 'bot-1': 9 }, { 'bot-1': 4 }, NOW)).toBe('bot-1')
   })
 })
 

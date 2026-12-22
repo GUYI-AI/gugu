@@ -908,7 +908,6 @@ export default {
       "archived": "已归档、未送达",
       "removed": "已移除、未送达",
       "refused": "未送达",
-      "expired": "24 小时未读、已过期",
       "failed": "发送失败",
       "albumImagesFailed": "{{count}} 张未发出",
       "albumFilesFailed": "{{count}} 个未发出",
@@ -919,8 +918,7 @@ export default {
         "undelivered": "{{names}}：所在实例未运行、未送达",
         "archived": "{{names}}：已归档、未送达",
         "removed": "{{names}}：已移除、未送达",
-        "refused": "{{names}}：未送达",
-        "expired": "{{names}}：24 小时未读、已过期"
+        "refused": "{{names}}：未送达"
       },
       "sending": "发送中",
       "failure": {

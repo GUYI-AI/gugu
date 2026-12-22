@@ -8,7 +8,6 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
-import { expiredBotsOf } from '@/lib/groups/groupBots'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
@@ -200,7 +199,6 @@ type RowView = {
   groupedWithNext: boolean
   sendState: MessageSendState | undefined
   undeliveredTo: string | undefined
-  expiredFor: string | undefined
   readReceiptRead: number | undefined
   readReceiptTotal: number | undefined
   memberProfile: MemberProfileCardModel | null
@@ -227,12 +225,7 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
-/** A group's bots, and those seated now: a removed bot will never fetch here, so its old messages do not say they expired for it. */
-type GroupBotIds = { all: ReadonlySet<string>; seated: ReadonlySet<string> }
-
-function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, groupBots: GroupBotIds): Map<string, RowView> {
-  const { all: bots, seated } = groupBots
-  const now = Date.now()
+function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, bots: ReadonlySet<string>): Map<string, RowView> {
   const views = new Map<string, RowView>()
   // Every phone conversation draws today's first normal message with its bubble clock only.
   const phoneToday = props.mobile ? new Date() : undefined
@@ -259,7 +252,6 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       // A bot is never 「未送达」: no instance holds it, it reads when it connects (gugu-dev#2745).
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
-      expiredFor: msg.is_mine ? expiredBotsOf(msg, seated, props.memberReadSeqs, props.recipientFacts.joins, now) : undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -362,7 +354,6 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       onReaction={handlers.onReaction}
       sendState={view.sendState}
       undeliveredTo={view.undeliveredTo}
-      expiredFor={view.expiredFor}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
       // #2098 Each outgoing row with receipt counts shows its own ring.
@@ -584,13 +575,9 @@ export function MessageList({
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.
   const memberProfiles = useStructurallyShared(rowProps.memberProfiles)
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
-  // The group's bots (gugu-dev#2745): a message one of them did not read in time says it expired.
-  const botMap = useGroupBotMap(rowProps.messages[0]?.chat_id ?? null)
-  const botKey = [...botMap.values()].map((bot) => `${bot.id}:${bot.seated}`).sort().join(',')
-  const botIds = useMemo((): GroupBotIds => {
-    const entries = botKey ? botKey.split(',').map((entry) => entry.split(':')) : []
-    return { all: new Set(entries.map(([id]) => id)), seated: new Set(entries.filter(([, seated]) => seated === 'true').map(([id]) => id)) }
-  }, [botKey])
+  // The group's bots (gugu-dev#2745): never named as undelivered under a bubble.
+  const botKey = [...useGroupBotMap(rowProps.messages[0]?.chat_id ?? null).keys()].sort().join(',')
+  const botIds = useMemo((): ReadonlySet<string> => new Set(botKey ? botKey.split(',') : []), [botKey])
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)

@@ -1,11 +1,10 @@
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { botApiRoot, type GroupBot } from '@gugu/core/cloud/groupBots'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { formatRelativeTime } from '@/i18n/format'
 
 export { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, type GroupBot, type MyBot } from '@gugu/core/cloud/groupBots'
 
-// gugu-dev#2745 群机器人在 App 里怎么说:接通状态、最近连接那一行、接入说明、哪条过期了没读。读写在 components/chat/useGroupBots。
+// gugu-dev#2745 群机器人在 App 里怎么说:接通状态、最近连接那一行、接入说明。读写在 components/chat/useGroupBots。
 
 /** 「一小时以上没连接」从这里起算(设计稿:@ 选人的提示、列表那一行)。 */
 const IDLE_MS = 60 * 60 * 1000
@@ -46,20 +45,6 @@ export function groupBotInstructions(t: MessagingT, name: string, token: string 
 
 /** Bots this viewer may manage: its creator only (rename, picture, key, origin, switch, delete). */
 export const isOwnBot = (bot: Pick<GroupBot, 'ownerUserId'>, viewer: string | null | undefined) => !!viewer && bot.ownerUserId === viewer
-
-const BOT_KEEP_MS = 24 * 60 * 60 * 1000
-
-/**
- * Comma-joined ids of the bots my message woke that did not read it in the 24 hours the Bot API keeps it: they can no
- * longer get it. Whether a bot read it is the read receipt's to say, as for any member. A bot seated again after the
- * message (removed, added back) has a new read position that says nothing about it: left out (`joins`, as the message's
- * recipients count them).
- */
-export function expiredBotsOf(msg: MessageItem, bots: ReadonlySet<string>, readSeqs: Readonly<Record<string, number>>,
-  joins: Readonly<Record<string, number>> | undefined, now: number): string | undefined {
-  if (!bots.size || msg.seq <= 0 || msg.retracted_at || !msg.wakes || now - Date.parse(msg.created_at) <= BOT_KEEP_MS) return undefined
-  return msg.wakes.filter((id) => bots.has(id) && (joins?.[id] ?? -1) < msg.seq && (readSeqs[id] ?? 0) < msg.seq).join(',') || undefined
-}
 
 /**
  * 新建机器人: create first, then its bio and picture. Once the bot exists, the bot (and its key, shown only once) is the
