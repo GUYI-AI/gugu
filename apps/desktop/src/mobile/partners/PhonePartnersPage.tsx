@@ -92,7 +92,7 @@ function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChat
 function PersonRow({ person, testId, open }: { person: ContactUser; testId: string; open: (id: string) => void }) {
   const select = () => open(person.id)
   return <ListRow mobile role="button" tabIndex={0} data-testid={testId}
-    leading={<Avatar name={displayName(person)} avatarUrl={person.avatar} seed={person.id} size={32} />}
+    leading={<Avatar name={displayName(person)} avatarUrl={person.avatar} seed={person.id} size={32} isAgent={false} />}
     title={displayName(person)} onClick={select} onKeyDown={rowKeyActivate(select)} />
 }
 

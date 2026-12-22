@@ -106,7 +106,7 @@ function HumanDetail({
   return (
     <>
       <div className="flex items-start gap-4 gg-directory-profile-identity">
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" />
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent={false} />
         <div className="min-w-0 flex-1">
           <h2 className={detailTitleClass}>{name}</h2>
           {contact.alias ? (
