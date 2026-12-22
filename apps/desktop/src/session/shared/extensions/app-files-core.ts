@@ -1021,7 +1021,7 @@ async function openAppFile(runtime: AppFileRuntime, surface: FileSurface, args: 
     if (opened) return opened;
     const live = await claimEntry(entryOf(now!), platform.claimant);
     const grant = appFileOpenGrant(platform, surface, { readOnly: args.readOnly || live.readOnly }, handedOver, false);
-    return openLiveAppFile(platform, surface, args, now!.epoch, token, actor, live, self, grant);
+    return openDocument(platform, surface, args, now!.epoch, token, actor, live, self, grant);
   }
   const epoch = liveOpening ? liveOpening.epoch : row!.epoch;
   return openDocument(platform, surface, args, epoch, token, actor, entry, self, { access, needs });
