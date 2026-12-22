@@ -2,31 +2,41 @@ package app.gugu.chat;
 
 import android.content.ClipData;
 import android.content.ComponentName;
+import android.Manifest;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Parcelable;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.MimeTypeMap;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,6 +46,7 @@ import java.util.HashSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -45,7 +56,7 @@ import java.util.regex.Pattern;
 /**
  * 与其他 App 互传(product spec)—— 这一层只做搬运,两个方向:
  *
- * 出:把文字或已校验的私有文件交给分享面板、打开方式(open)或保存(save)。文件分块写入
+ * 出:把文字或已校验的私有文件交给分享面板、打开方式(open)或保存(save:图片和视频进相册,其余走系统「保存到…」)。文件分块写入
  *    cache/share-out/<一次一个目录>/,经 FileProvider 交出去 —— 微信收的是文件本身,不是链接。
  * 进:别的 App 的「分享」(SEND / SEND_MULTIPLE)与「用其他应用打开」(VIEW,微信对文件就是这一条)
  *    落到 MainActivity。对方给的 content:// 授权只在这次投递里有效,所以当场把字节拷进
@@ -54,7 +65,8 @@ import java.util.regex.Pattern;
  * 发到哪条会话、发不发、发之前给谁看,全在页面(apps/desktop/src/mobile/share-intake/)。
  * 这里不认识会话,也 ❌ 自己发任何东西。
  */
-@CapacitorPlugin(name = "GuguShare")
+// Writing the shared Pictures/Movies folders needs a permission only before Android 10.
+@CapacitorPlugin(name = "GuguShare", permissions = @Permission(alias = "album", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }))
 public class GuguSharePlugin extends Plugin {
     static final String EVENT_RECEIVED = "shareReceived";
     // res/xml/file_paths.xml 里 share_out 那一行把这个目录开放给接收方读,两处要一起改。
@@ -229,23 +241,59 @@ public class GuguSharePlugin extends Plugin {
     }
 
     /**
-     * { id, name, mimeType? } opens the existing system save picker. Its saved Activity state contains only the
-     * private committed path, never file bytes. Cancellation still returns saved:false and deletes that private copy.
+     * { id, name, mimeType?, albumMessage? }. A picture or video goes straight into the phone's album and says so with
+     * albumMessage; {saved:true, announced:true}. Any other file opens the system save picker, whose saved Activity state
+     * contains only the private committed path, never file bytes. Cancellation returns saved:false and deletes that copy.
      */
     @PluginMethod
     public void save(PluginCall call) {
+        if (!SHARE_ID.matcher(call.getString("id", "")).matches()) { call.reject("Invalid file token"); return; }
+        if (albumType(call) != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && getPermissionState("album") != PermissionState.GRANTED) {
+            requestPermissionForAlias("album", call, "albumPermissionAnswered");
+            return;
+        }
+        saveStaged(call);
+    }
+
+    /** Refused: the picture can still be saved through the system picker, as on iOS. */
+    @PermissionCallback
+    private void albumPermissionAnswered(PluginCall call) {
+        saveStaged(call);
+    }
+
+    private String albumType(PluginCall call) {
+        String declared = call.getString("mimeType", "");
+        String type = declared == null ? "" : declared.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        if (type.isEmpty() || type.equals("application/octet-stream")) type = guessType(safeName(call.getString("name"), "file"));
+        return AlbumMedia.accepts(type) ? type : null;
+    }
+
+    private void saveStaged(PluginCall call) {
         String id = call.getString("id", "");
-        if (!SHARE_ID.matcher(id).matches()) { call.reject("Invalid file token"); return; }
         String name = safeName(call.getString("name"), "file");
-        String type = call.getString("mimeType", "");
+        String declared = call.getString("mimeType", "");
+        String album = albumType(call);
+        boolean toAlbum = album != null
+                && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || getPermissionState("album") == PermissionState.GRANTED);
         io.execute(() -> {
             File batch = new File(new File(getContext().getCacheDir(), OUT_DIR), id);
             try {
                 File staged = sharedFile(id, name);
+                if (toAlbum) {
+                    saveToAlbum(staged, name, album);
+                    deleteTree(batch);
+                    announce(call.getString("albumMessage", ""));
+                    JSObject saved = new JSObject();
+                    saved.put("saved", true);
+                    saved.put("announced", true);
+                    call.resolve(saved);
+                    return;
+                }
                 call.getData().put("staged", staged.getAbsolutePath());
                 Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 create.addCategory(Intent.CATEGORY_OPENABLE);
-                create.setType(type == null || type.isEmpty() ? guessType(name) : type);
+                create.setType(declared == null || declared.isEmpty() ? guessType(name) : declared);
                 create.putExtra(Intent.EXTRA_TITLE, name);
                 getActivity().runOnUiThread(() -> {
                     try {
@@ -263,6 +311,61 @@ public class GuguSharePlugin extends Plugin {
         });
     }
 
+    /** Pictures/Gugu or Movies/Gugu, the folders gallery apps list. A failed write leaves nothing behind. */
+    @SuppressWarnings("deprecation")
+    private void saveToAlbum(File source, String name, String type) throws IOException {
+        boolean video = type.startsWith("video/");
+        String folder = video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            File directory = new File(Environment.getExternalStoragePublicDirectory(folder), "Gugu");
+            if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create " + directory);
+            File target = uniqueFile(directory, name);
+            try (OutputStream out = new FileOutputStream(target)) {
+                copy(source, out);
+            } catch (IOException | RuntimeException error) {
+                target.delete();
+                throw error;
+            }
+            MediaScannerConnection.scanFile(getContext(), new String[] { target.getAbsolutePath() }, new String[] { type }, null);
+            return;
+        }
+        ContentResolver resolver = getContext().getContentResolver();
+        Uri collection = video ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, type);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder + "/Gugu");
+        // Hidden from other apps until every byte is written.
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri target = resolver.insert(collection, values);
+        if (target == null) throw new IOException("The album did not accept the file");
+        try {
+            try (OutputStream out = resolver.openOutputStream(target, "w")) {
+                if (out == null) throw new IOException("No output stream for " + target);
+                copy(source, out);
+            }
+            values.clear();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(target, values, null, null);
+        } catch (IOException | RuntimeException error) {
+            resolver.delete(target, null, null);
+            throw error;
+        }
+    }
+
+    private void announce(String message) {
+        if (message == null || message.isEmpty()) return;
+        getActivity().runOnUiThread(() -> Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show());
+    }
+
+    private static void copy(File source, OutputStream out) throws IOException {
+        try (InputStream in = new FileInputStream(source)) {
+            byte[] buffer = new byte[64 * 1024];
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+        }
+    }
+
     @ActivityCallback
     private void saveTargetPicked(PluginCall call, ActivityResult result) {
         File staged = new File(call.getString("staged", ""));
@@ -275,11 +378,9 @@ public class GuguSharePlugin extends Plugin {
             return;
         }
         io.execute(() -> {
-            try (InputStream in = new java.io.FileInputStream(staged);
-                 OutputStream out = getContext().getContentResolver().openOutputStream(target, "w")) {
+            try (OutputStream out = getContext().getContentResolver().openOutputStream(target, "w")) {
                 if (out == null) throw new IOException("No output stream for " + target);
-                byte[] buffer = new byte[64 * 1024];
-                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                copy(staged, out);
                 JSObject saved = new JSObject();
                 saved.put("saved", true);
                 call.resolve(saved);

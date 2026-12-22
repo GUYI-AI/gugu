@@ -42,8 +42,8 @@ it('exports all PNG paths after drawing a real cross-origin member avatar', asyn
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
     clicked.push({ href: this.href, filename: this.download })
   })
-  downloadPoster(canvas, 'group-poster.png')
-  expect(clicked).toEqual([{ href: png, filename: 'group-poster.png' }])
+  await downloadPoster(canvas, 'group-poster.png')
+  expect(clicked).toEqual([{ href: expect.stringMatching(/^blob:/), filename: 'group-poster.png' }])
 })
 
 
