@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { manageDownloads, type DownloadSaver } from './standalone-downloads';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const fs = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...fs, rename: vi.fn(fs.rename) };
-});
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -155,22 +150,6 @@ describe('standalone browser downloads', () => {
     f.answer.resolve(null);
     await f.settle();
     expect(f.sent.filter(call => call.method === 'Browser.cancelDownload').map(call => call.params?.guid)).toEqual(['g1', 'g2']);
-  });
-
-  it.each([false, true])('keeps a completed file after the last tab closes (cross-volume: %s)', async crossVolume => {
-    const f = await fixture();
-    if (crossVolume) vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('different volume'), { code: 'EXDEV' }));
-    f.begin();
-    const temporary = path.join(f.scratch, 'g1');
-    await writeFile(temporary, 'finished before the last tab closed');
-    f.progress('completed', 'g1', temporary);
-    f.events.emit('closed');
-    await f.settle();
-    expect(await readFile(temporary, 'utf8')).toBe('finished before the last tab closed');
-    f.answer.resolve(f.destination);
-    await vi.waitFor(async () => expect(await readFile(f.destination, 'utf8')).toBe('finished before the last tab closed'));
-    await vi.waitFor(async () => expect(stat(f.scratch)).rejects.toThrow());
-    expect(f.saver.failed).not.toHaveBeenCalled();
   });
 
   it('removes the scratch directory when the browser exits and fails what was waiting for it', async () => {

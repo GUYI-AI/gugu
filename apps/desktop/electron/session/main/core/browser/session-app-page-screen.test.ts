@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { projectionInput, type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
@@ -31,12 +31,6 @@ describe('the person\'s input on a task page\'s picture, as page input (#1607 no
     expect(sessionAppPageInput({ kind: 'key', action: 'down', key: 'a', modifiers: ['meta'] }, frame, own)[0]!.params)
       .toMatchObject({ key: 'a', modifiers: 4, windowsVirtualKeyCode: 65 });
     expect(sessionAppPageInput({ kind: 'text', text: '你好' }, frame, own)).toEqual([{ method: 'Input.insertText', params: { text: '你好' } }]);
-    // An IME's uncommitted text is shown in the page; '' ends it without text.
-    expect(sessionAppPageInput({ kind: 'composition', text: 'nih', cursor: 3 }, frame, own))
-      .toEqual([{ method: 'Input.imeSetComposition', params: { text: 'nih', selectionStart: 3, selectionEnd: 3 } }]);
-    expect(projectionInput({ kind: 'composition', text: 'nih', cursor: 3 })).toEqual({ kind: 'composition', text: 'nih', cursor: 3 });
-    expect(() => projectionInput({ kind: 'composition', text: 'ni', cursor: 3 })).toThrow();
-    expect(() => projectionInput({ kind: 'composition', text: 'ni', cursor: 0.5 })).toThrow();
     // Leaving releases exactly what is still held.
     expect(releaseHeld(own).map(command => command.params)).toEqual([
       { type: 'keyUp', key: 'Enter' }, { type: 'keyUp', key: 'ArrowDown' }, { type: 'keyUp', key: 'a' },
@@ -99,22 +93,6 @@ describe('a task page watched from another computer', () => {
     changed();
     // A viewer that left hears nothing more.
     expect(states).toHaveLength(2);
-  });
-
-  it('shares one target between local and remote views, even while another tab opens in the same task', async () => {
-    const first = fakePage(), second = fakePage();
-    const local = await connectSessionAppPageScreen('local-1', async () => first.page, () => {});
-    const remote = await connectSessionAppPageScreen('task', async () => first.page, () => {});
-    const replacement = await connectSessionAppPageScreen('task', async () => second.page, () => {});
-    local.close();
-    await tick();
-    expect(first.page.stopScreen).not.toHaveBeenCalled();
-    expect(second.page.startScreen).toHaveBeenCalledOnce();
-    remote.close();
-    replacement.close();
-    await tick();
-    expect(first.page.stopScreen).toHaveBeenCalledOnce();
-    expect(second.page.stopScreen).toHaveBeenCalledOnce();
   });
 
   it('watching never opens a page, and a closed page ends its viewers', async () => {

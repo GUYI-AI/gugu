@@ -56,6 +56,7 @@ export function bindBrowserPageEvents(
 
   const onDomReady = () => {
     isDomReady = true;
+    // 双指捏合(#6456)由主进程在网页每次 dom-ready 时打开(browser-page-views.ts)。
     applySessionZoom();
     syncHistoryState();
     options.onDomReady?.();

@@ -5,10 +5,14 @@ import path from 'node:path';
 import { StandaloneKernelService } from './standalone-kernel-service';
 import { publishInstallation, readInstallation } from './standalone-kernel-files';
 
+const settings = vi.hoisted(() => ({ kernel: 'standalone', update: vi.fn(async (_key: string, value: { kernel: string }) => { settings.kernel = value.kernel; }) }));
 const provider = vi.hoisted(() => ({ digest: 'one', info: vi.fn() }));
 const warn = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ app: {} }));
 vi.mock('@main/lib/logger', () => ({ log: { warn } }));
+vi.mock('../settings/settings-service', () => ({
+  appSettingsService: { get: async () => ({ kernel: settings.kernel }), update: settings.update },
+}));
 vi.mock('./standalone-kernel-installer', () => ({
   engineInstaller: () => ({ program: '/same/installer.mjs', provider: 'ready', digest: provider.digest }),
   readStandaloneKernelAsset: provider.info,
@@ -33,6 +37,8 @@ async function install() {
 }
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'kernel-service-'));
+  settings.kernel = 'standalone';
+  settings.update.mockClear();
   warn.mockClear();
   provider.digest = 'one';
   provider.info.mockReset().mockResolvedValue(asset);
@@ -48,7 +54,7 @@ describe('device browser installation', () => {
     provider.info.mockResolvedValue({ ...asset, version: '156', sha256: 'b'.repeat(64) });
     expect((await service.status()).asset?.version).toBe('156');
     expect(provider.info).toHaveBeenCalledTimes(2);
-    await expect(service.action({ type: 'download', pin: asset.sha256 })).rejects.toThrow('changed');
+    await expect(service.action({ type: 'download-and-switch', pin: asset.sha256 })).rejects.toThrow('changed');
   });
 
   it('publishes only a validated executable and never replaces a good record on failure', async () => {
@@ -67,6 +73,8 @@ describe('device browser installation', () => {
     await writeFile(path.join(item.directory, 'INSTALLATION_COMPLETE'), '');
     await expect(publishInstallation(root, item)).rejects.toThrow();
     expect(await service.status()).toMatchObject({ installation: null, needsRepair: true });
+    await expect(service.action({ type: 'use-installed', version: item.version })).rejects.toThrow();
+    expect(settings.update).not.toHaveBeenCalled();
     expect(await service.action('remove')).toMatchObject({ installation: null, needsRepair: false });
   });
 
@@ -95,14 +103,15 @@ describe('device browser installation', () => {
     await install();
     await writeFile(record(), '{"version":');
     expect(await service.status()).toMatchObject({ installation: null, needsRepair: true });
-    expect(await service.action('remove')).toMatchObject({ installation: null });
+    expect(await service.action('remove')).toMatchObject({ installation: null, selected: 'builtin' });
     expect(await readdir(root)).toEqual([]);
   });
 
-  it('keeps removal functional when the installed App cannot answer info', async () => {
+  it('keeps switch and remove functional when the installed App cannot answer info', async () => {
     await install();
     provider.info.mockRejectedValue(new Error('timeout'));
     expect(await service.status()).toMatchObject({ provider: 'unavailable', installation: { version: '155' } });
+    expect((await service.action('builtin')).selected).toBe('builtin');
     expect((await service.action('remove')).installation).toBeNull();
   });
 
@@ -123,6 +132,7 @@ describe('device browser installation', () => {
     const closing = pool.closeTab('a');
     await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
     await expect(service.action('remove')).rejects.toThrow('still in use');
+    expect(settings.update).not.toHaveBeenCalled();
     expect(await readFile(item.executablePath, 'utf8')).toBe('chrome');
     exited();
     await closing;
@@ -131,7 +141,7 @@ describe('device browser installation', () => {
     await pool.dispose();
   });
 
-  it('refuses active and incomplete installer locks, then permits removal of a stale lock', async () => {
+  it('refuses active and incomplete installer locks, then fences new tabs throughout removal', async () => {
     await install();
     const pool = service.createPool({ profilesRoot: root, create: () => { throw new Error('not reached'); } });
     const lock = path.join(root, '.lock');
@@ -139,8 +149,13 @@ describe('device browser installation', () => {
       await writeFile(lock, owner);
       await expect(service.action('remove')).rejects.toThrow('busy');
       expect(await readFile(lock, 'utf8')).toBe(owner);
+      expect(settings.update).not.toHaveBeenCalled();
     }
     await writeFile(lock, '999999999');
+    settings.update.mockImplementationOnce(async () => {
+      expect(await readFile(lock, 'utf8')).toBe(String(process.pid));
+      expect(() => pool.reserveTab('a', partition)).toThrow('being removed');
+    });
     await service.action('remove');
     expect(await readdir(root)).toEqual([]);
     pool.reserveTab('a', partition);

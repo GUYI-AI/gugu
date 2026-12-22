@@ -23,15 +23,16 @@ type Pending = {
 };
 
 /**
- * A headless Chrome dialog blocks the page until the host or an agent answers it.
+ * The same rules the built-in browser applies to a page's alert / confirm / prompt (browser-page-dialogs.ts), on a page that
+ * lives in a headless Chrome, where nothing answers a dialog unless Gugu does and the page stays blocked until then:
  * - the person sees the dialog only on the page they are looking at, over the Gugu window;
  * - a page nobody is looking at: an alert is let through (and shown when the page comes into view), a confirm is cancelled;
  *   unless an agent holds the page, which receives the dialog and decides;
  * - whoever answers first wins; an answer from elsewhere (the agent, or Chrome closing it when the page moves on) closes the one
  *   in front of the person;
- * - prompt and beforeunload are cancelled at once.
+ * - prompt and beforeunload are cancelled at once, as in the built-in browser.
  */
-export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): { hostChanged(): void } {
+export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): void {
   let pending: Pending | null = null;
 
   const close = (current: Pending) => {
@@ -84,7 +85,7 @@ export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): { h
 
   // Somebody else answered, or the page moved on: the dialog in front of the person goes away. Our own answers do not count.
   page.on('javascript-dialog-closed', () => {
-    if (!pending?.open) return;
+    if (!pending) return;
     pending.open = false;
     close(pending);
   });
@@ -96,17 +97,11 @@ export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): { h
     if (pending.open && !page.isScreening()) answerInBackground(pending);
   });
 
-  const hostChanged = () => {
-    if (!pending) return;
-    pending.showing?.abort();
-    pending.showing = null;
-    if (page.isScreening()) show(pending);
-    else if (pending.open && !pending.agent) answerInBackground(pending);
-  };
-  page.on('screening', hostChanged);
+  page.on('screening', () => {
+    if (pending && page.isScreening()) show(pending);
+  });
 
   page.on('destroyed', () => {
     if (pending) close(pending);
   });
-  return { hostChanged };
 }

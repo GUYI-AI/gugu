@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { replica, useReplica } from '@/lib/replica';
 import { messageForUser } from '@/lib/userFacingError';
 import { SettingsNote } from '@/components/settings/SettingsPrimitives';
@@ -14,11 +14,10 @@ const kernelStatus = replica({
   read: () => rpc.browser.kernelStatus(),
 });
 
-export function BrowserKernelSettingsConnected({ onInstalled }: { onInstalled?: () => void } = {}) {
+export function BrowserKernelSettingsConnected() {
   const reading = useReplica(kernelStatus, []);
   const [error, setError] = useState<unknown>(null);
   const status: BrowserKernelStatus | null = reading.state === 'value' ? reading.value : null;
-  useEffect(() => { if (status?.installation) onInstalled?.(); }, [status?.installation, onInstalled]);
   const readError = reading.state === 'unknown' ? null : reading.error;
   return <>
     {reading.state === 'unknown' && <Unknown className="h-8 w-full" />}
