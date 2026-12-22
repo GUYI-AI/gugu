@@ -48,7 +48,7 @@ export function PersonContactRow({
         leading={
           <>
             {selectionMode ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="sm" />
+            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent={false} />
           </>
         }
         title={displayName(contact)}
