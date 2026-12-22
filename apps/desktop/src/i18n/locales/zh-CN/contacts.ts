@@ -92,6 +92,7 @@ export default {
     "title": "新建群聊"
   },
   "memberPicker": {
+    "colleaguesFailed": "团队同事没有读到：{{detail}}",
     "sources": "成员来源",
     "selectionUnavailable": "所选成员不可用或无法邀请加入此群。",
     "allProjects": "全部",

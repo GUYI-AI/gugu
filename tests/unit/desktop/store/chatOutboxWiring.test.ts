@@ -636,7 +636,7 @@ it('keeps a refused nonfriend DM failed and puts Gugu\'s own refusal in the bell
   await h.wiring.enqueue({ ...enqueueInput('not-friends'), toUserIds: ['human-peer'] })
   await vi.advanceTimersByTimeAsync(25_000)
   expect(h.messages()[0]).toMatchObject({ id: 'not-friends', local_send_state: 'failed', local_send_error: 'dm_friendship_required', seq: -1 })
-  expect(failuresInBell().map(entry => entry.detail)).toEqual(['请先添加对方为好友，再发送消息。'])
+  expect(failuresInBell().map(entry => entry.detail)).toEqual(['当前无法私聊，双方需为好友或同一团队的在职成员'])
   h.wiring.dispose()
 })
 

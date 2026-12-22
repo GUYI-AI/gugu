@@ -1,4 +1,5 @@
 import { isImeComposing } from '@/lib/ime'
+import { messageForUser } from '@/lib/userFacingError'
 import { metadataSeparator } from '@/i18n/format'
 import { useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
@@ -31,9 +32,11 @@ import { IconButton } from '../ui/IconButton'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { pickerModel, pickerSourceLabel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { pickerModel, pickerSourceLabel, projectsOf, withColleagues, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { myBotList } from '../chat/useGroupBots'
-import { useReplica, valueOf } from '../../lib/replica'
+import { refreshFailure, retryOf, useReplica, valueOf } from '../../lib/replica'
+import { useTeamAccount } from '@/features/team/context'
+import { teamColleagues } from '@/features/team/replicas'
 import { Chip } from '../ui/Chip'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
@@ -89,8 +92,12 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
   useReadContacts()
-  const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
+  const { contacts: addressBook, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
+  const colleagues = useReplica(teamColleagues, useTeamAccount() ? [] : null)
+  const colleagueFailure = refreshFailure(colleagues)
+  const colleagueList = valueOf(colleagues)
+  const contacts = useMemo(() => withColleagues(addressBook, colleagueList ?? [], currentUserId), [addressBook, colleagueList, currentUserId])
   const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
@@ -307,6 +314,10 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
           }} /> : null}
         </div>
       </div>
+      {colleagueFailure ? <div role="alert" className="flex shrink-0 items-center gap-2 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">
+        {t('memberPicker.colleaguesFailed', { detail: messageForUser(colleagueFailure) })}
+        <Button variant="ghost" size="sm" onClick={retryOf(colleagues)}>{t('common.retry')}</Button>
+      </div> : null}
       {!loadingContacts && contactsStatus === 'ready' && selectionUnavailable ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
       </>
   )

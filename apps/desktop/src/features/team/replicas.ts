@@ -2,7 +2,7 @@ import { replica } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from '../../session/shared/team/types'
+import type { CurrentTeamContext, TeamMemberState, TeamDirectoryMember, TeamProfile, TeamRole } from '../../session/shared/team/types'
 import type { BirthGroup, RosterFilter, RosterQuery } from '../../session/shared/team/organization'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
@@ -31,6 +31,21 @@ function sameTeam<T extends { team_id: string }>(value: T, teamId: string): T {
   if (value.team_id !== teamId) throw new TeamApiError('team_identity_required')
   return value
 }
+
+/** Everyone in the team, read page by page when a member picker opens: colleagues need no friendship. */
+export const teamColleagues = replica({
+  name: 'teamColleagues', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }) => {
+    const members: TeamDirectoryMember[] = []
+    let cursor: string | undefined
+    do {
+      const page = await teamApi.directory({ cursor, limit: 100 }, signal)
+      members.push(...page.members)
+      cursor = page.next_cursor ?? undefined
+    } while (cursor)
+    return members
+  },
+})
 
 /** The account menu's read of the team's pool. */
 export const teamDirectoryPage = replica({

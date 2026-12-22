@@ -6,6 +6,7 @@ import { friendIds } from '@/lib/contactsReplicas'
 import { useReplica, useReplicaFetching } from '@/lib/replica'
 import { messageForUser } from '@/lib/userFacingError'
 import { useContactsStore } from '@/store/contactsContext'
+import { useTeamAccount } from '@/features/team/context'
 import { useToast } from '../toastContext'
 import { Button } from '../ui/Button'
 import './system-message-notice.css'
@@ -19,7 +20,9 @@ type Props = {
 
 /** Desktop and phone share this stream footer; friends not read, or a read that failed, prove nothing. */
 export function HumanDmFriendshipNotice({ chatId, kind, currentUserId, peer }: Props) {
-  const asks = kind === 'dm' && !!currentUserId && peer?.type === 'human' && peer.id !== currentUserId
+  // A team account's peer may be a colleague, who needs no request; a refused send still says why.
+  const team = useTeamAccount()
+  const asks = !team && kind === 'dm' && !!currentUserId && peer?.type === 'human' && peer.id !== currentUserId
   const friends = useReplica(friendIds, asks ? [] : null)
   const reading = useReplicaFetching(friendIds, [])
   if (!asks || reading || friends.state !== 'value' || friends.error || friends.value.includes(peer.id)) return null
