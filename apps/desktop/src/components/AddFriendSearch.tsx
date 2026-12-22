@@ -5,6 +5,10 @@ import { useAuth } from '../store/auth'
 import { userSearch } from '../lib/contactsReplicas'
 import { useReplica, useReplicaFetching, refreshFailure, retryOf } from '../lib/replica'
 import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gugu/core/shared/qrPayload'
+import { resolveQrScanRoute } from '../lib/qrScanRoute'
+import { openLinkTarget } from '../lib/guguLinks'
+import { notify } from '../lib/notices'
+import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { friendIds } from '../lib/contactsReplicas'
@@ -220,7 +224,8 @@ export function AddFriendSearch({
   const [sendError, setSendError] = useState<string | null>(null)
   const [showQr, setShowQr] = useState(false)
 
-  useEffect(() => { setSubmitted(submissionOf(typed)) }, [typed])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!joinPasted(typed)) setSubmitted(submissionOf(typed)) }, [typed])
 
   // @@@scan-seed (#537-A) - 扫码得到的咕咕号路由到这里：填入搜索框并立即提交这次搜索，命中的人带「添加」按钮。
   useEffect(() => {
@@ -247,6 +252,15 @@ export function AddFriendSearch({
     setQuery(''); setSettled(''); setSubmitted(null); setOpenId(null); setActive(0)
     input.current?.focus()
   }
+  // A pasted group invite is no one to search for: it opens the group's join confirm, as a scan or a click on it does.
+  const joinPasted = (text: string) => {
+    const route = resolveQrScanRoute(text.trim())
+    if (route?.nav !== 'group_join') return false
+    clearSearch()
+    onBack?.()
+    void openLinkTarget({ kind: 'share', route }).catch((error: unknown) => notify({ tier: 'error', title: messageForUser(error) }))
+    return true
+  }
   const change = (value: string) => {
     setQuery(value)
     if (!composing) setSettled(value)
@@ -254,6 +268,7 @@ export function AddFriendSearch({
     setActive(0)
   }
   const searchNow = () => {
+    if (joinPasted(query)) return
     const next = submissionOf(query)
     if (next && next.query === submitted?.query) void userSearch.refresh(next.query)
     setSettled(query)

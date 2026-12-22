@@ -8,6 +8,7 @@ import { platform } from '../../platform'
 import { notify } from '../notices'
 import { loadPhoneHost } from '../phoneHost'
 import { handlesServerLogin } from './inAppLinks'
+import { resolveShareLinkRoute, type QrScanRoute } from './qrScanRoute'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
@@ -15,8 +16,10 @@ export const OPEN_LINK_TARGET = 'gugu:open-link-target'
 export type SenderFile = { path: string; at?: FilePlace }
 /** `beside`: a Ctrl/Cmd-click (a message's avatar): the sender's 1:1 opens beside what the screen view shows, as a row's does. */
 export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
+/** A share link (a group invite, a contact): it opens where a scan of its code does. */
+export type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
 export type LinkNavigation = {
-  target: GuguLinkTarget | SenderChatTarget
+  target: GuguLinkTarget | SenderChatTarget | ShareLinkTarget
   /** The message it was clicked in: its chat is where a file's tab waits for the host's answer. */
   message?: MessageItem
   restore?: () => void
@@ -74,7 +77,7 @@ export class OpenSuperseded extends Error { constructor() { super('The file open
 export class OpenOffline extends Error { constructor(cause: unknown) { super('The file opener could not be asked offline', { cause }) } }
 
 export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'closes' | 'among' | 'origin'>
-export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
+export function openLinkTarget(target: LinkNavigation['target'], source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
   return new Promise((resolve, reject) => {
     const detail: LinkNavigation = { target, ...source, resolve, reject }
     if (window.dispatchEvent(new CustomEvent(OPEN_LINK_TARGET, { detail, cancelable: true }))) reject(new Error('The chat shell is not ready to open this link'))
@@ -83,6 +86,8 @@ export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source
 
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
 export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> | null {
+  const route = typeof raw === 'string' ? resolveShareLinkRoute(raw) : null
+  if (route) return openLinkTarget({ kind: 'share', route }).then(() => true)
   const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: handlesServerLogin(readMobileShell()) ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)

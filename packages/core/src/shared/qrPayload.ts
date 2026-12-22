@@ -1,7 +1,7 @@
 import { siteOrigin } from './siteOrigin'
 import { guguLinkScheme } from './ui/linkScheme.mjs'
 
-type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
+export type GuguQrPayload = GuguGroupInviteQrPayload | GuguContactQrPayload
 
 type GuguGroupInviteQrPayload = {
   version: 1
@@ -96,6 +96,16 @@ export function parseGuguQrPayload(value: unknown): GuguQrPayload | null {
     return { version: 1, kind: 'contact', gugu_number: payload.gugu_number }
   }
   return null
+}
+
+/**
+ * A share link this app writes, clicked or pasted: its site's (`<site>/j/?<code>`) or an App scheme's (`gugu…://…`).
+ * A scan reads a code from anywhere (`parseGuguQrPayload`); a link of another site is that site's page.
+ */
+export function parseGuguShareLink(href: string): GuguQrPayload | null {
+  let url: URL
+  try { url = new URL(href.trim()) } catch { return null }
+  return url.origin === siteOrigin() || /^gugu(?:-[a-z0-9-]+)?:$/.test(url.protocol) ? parseGuguQrPayload(href) : null
 }
 
 /** A `…/j/?<code>` URL on any origin or scheme (the site hands `gugu://…` to the App). undefined = not a short link. */

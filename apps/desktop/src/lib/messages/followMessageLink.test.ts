@@ -59,3 +59,28 @@ it('opens a login request for the configured backend in the desktop approval she
   await vi.waitFor(() => expect(extensionsOpenLink).toHaveBeenCalledTimes(1))
   expect(extensionsOpenLink).toHaveBeenCalledWith({ target: { kind: 'server-login', code: 'ABCDEF' } })
 })
+
+it('opens a group invite or contact link of this app where a scan of its code goes, and leaves another site\'s /j/ to the browser', async () => {
+  const { createGroupInviteQrPayload, createContactQrPayload, createGuguQrUrl } = await import('@gugu/core/shared/qrPayload')
+  const asked: unknown[] = []
+  const take = (event: Event) => {
+    const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
+    event.preventDefault()
+    asked.push(detail.target)
+    detail.resolve()
+  }
+  window.addEventListener('gugu:open-link-target', take)
+  try {
+    const token = '0123456789abcdef0123456789abcdef'
+    expect(followMessageLink(createGuguQrUrl(createGroupInviteQrPayload(200123, token)))).toBe(true)
+    expect(followMessageLink(createGuguQrUrl(createContactQrPayload(108369)))).toBe(true)
+    expect(followMessageLink('gugu-beta://open/j/?108369')).toBe(true)
+    expect(followMessageLink('https://example.com/j/?2024')).toBe(false)
+    expect(asked).toEqual([
+      { kind: 'share', route: { nav: 'group_join', publicId: 200123, joinToken: token } },
+      { kind: 'share', route: { nav: 'add_friend', query: '108369' } },
+      { kind: 'share', route: { nav: 'add_friend', query: '108369' } },
+    ])
+    expect(extensionsOpenLink).not.toHaveBeenCalled()
+  } finally { window.removeEventListener('gugu:open-link-target', take) }
+})

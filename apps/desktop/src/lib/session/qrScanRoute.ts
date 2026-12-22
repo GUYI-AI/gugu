@@ -1,4 +1,4 @@
-import { parseGuguQrPayload } from '@gugu/core/shared/qrPayload'
+import { parseGuguQrPayload, parseGuguShareLink, type GuguQrPayload } from '@gugu/core/shared/qrPayload'
 
 // @@@scan-route (#537-A) - a camera scan is just another way to produce the string a user would
 // @@@1169 (b) - a group_invite QR resolves to a direct token-gated JOIN intent (publicId + joinToken),
@@ -11,7 +11,15 @@ export type QrScanRoute =
   | { nav: 'new_requests' }
 
 export function resolveQrScanRoute(raw: string): QrScanRoute | null {
-  const payload = parseGuguQrPayload(raw)
+  return routeOf(parseGuguQrPayload(raw))
+}
+
+/** A share link clicked in a message or handed to the App: the scan's route, for this app's own links only. */
+export function resolveShareLinkRoute(href: string): QrScanRoute | null {
+  return routeOf(parseGuguShareLink(href))
+}
+
+function routeOf(payload: GuguQrPayload | null): QrScanRoute | null {
   if (!payload) return null
   if (payload.kind === 'contact') return { nav: 'add_friend', query: String(payload.gugu_number) }
   if (payload.kind === 'group_invite') return { nav: 'group_join', publicId: payload.group_public_id, joinToken: payload.join_token }
