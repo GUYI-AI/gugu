@@ -62,7 +62,7 @@ type FileHandle = {
 }
 
 type NativeFileReadRequest = {
-  pick?: FilePick
+  pick?: FilePick | 'menu'
   op: string
   id?: string
   revision?: FileRevision
