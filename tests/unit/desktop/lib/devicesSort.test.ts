@@ -1,6 +1,8 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { partitionPhones, sortDevices } from '@/lib/devicesSort'
 import { device } from '../../../support/testHarness'
+// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
+vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 
 const labels = (list: readonly { label: string }[]) => list.map(d => d.label)
 
