@@ -201,18 +201,21 @@ export default function App() {
         <ToastProvider>
           <ContentContextMenuHost />
           <AuthContext.Provider value={authContextValue}>
-            <TeamInvitationHandoff />
-            <IOSHostRoot />
-            <ReferralLinkPrompt />
-            {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
-            {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
-            {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
-            {hasTeamAccountMarker(user) ? <TeamProvider key={user.id} user={user}>
-              <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
-              {platform.kind === 'electron' && <QueryClientProvider client={queryClient}><AgentInstallHost /></QueryClientProvider>}
-            </TeamProvider> : <FirstRunGate key={user.id} user={user}>
-              <AuthenticatedProduct user={user} />
-            </FirstRunGate>}
+            {/* One query client above every signed-in branch: team accounts skip the first-run gate, and the shell's own pages (Settings → Models) use query hooks. */}
+            <QueryClientProvider client={queryClient}>
+              <TeamInvitationHandoff />
+              <IOSHostRoot />
+              <ReferralLinkPrompt />
+              {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
+              {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
+              {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
+              {hasTeamAccountMarker(user) ? <TeamProvider key={user.id} user={user}>
+                <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
+                {platform.kind === 'electron' && <AgentInstallHost />}
+              </TeamProvider> : <FirstRunGate key={user.id} user={user}>
+                <AuthenticatedProduct user={user} />
+              </FirstRunGate>}
+            </QueryClientProvider>
           </AuthContext.Provider>
         </ToastProvider>
       </Tooltip.Provider>
