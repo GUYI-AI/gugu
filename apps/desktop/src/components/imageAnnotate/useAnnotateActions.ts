@@ -55,7 +55,10 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
     onDone()
   })
   const copy = () => run(async () => { await writeImageBlobToClipboard(await output()); if (mobile) confirm(); else toast(t('copied'), 'success') })
-  const save = () => run(async () => { if ((await downloadBlob(await output(), filename)).saved) toast(t('saved'), 'success') })
+  const save = () => run(async () => {
+    const result = await downloadBlob(await output(), filename)
+    if (result.saved && !result.announced) toast(t('saved'), 'success')
+  })
   const saveToFolder = () => run(async () => {
     const source = await sourceOf()
     if (!source) throw new Error(t('noSource'))

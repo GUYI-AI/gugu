@@ -3,6 +3,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { IncomingShare, IncomingShareFailure, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
+import { hostCatalog } from '../../shared/host-localization'
+import { getLocaleSnapshot } from '@/i18n/runtime'
 import { stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
 import { fileSha256 } from '@gugu/core/shared/fileDigest'
 import { bytesToBase64 } from '../session/shared/lib/base64'
@@ -29,7 +31,7 @@ interface GuguSharePlugin {
   stage(options: Omit<FileStageCommand, 'bytes'> & { bytes?: string }): Promise<unknown>
   share(options: { text?: string; title?: string; files?: Array<{ id: string; name: string; mimeType?: string }> }): Promise<void>
   open(options: { id: string; name: string }): Promise<void>
-  save(options: { id: string; name: string; mimeType: string }): Promise<{ saved: boolean }>
+  save(options: { id: string; name: string; mimeType: string; albumMessage: string }): Promise<{ saved: boolean; announced?: boolean }>
   release(options: { id: string }): Promise<void>
   addListener(event: 'shareReceived', listener: (share: NativeIncomingShare) => void): Promise<PluginListenerHandle>
 }
@@ -59,9 +61,13 @@ async function stageBlob(blob: Blob, name: string): Promise<string> {
   return stageFileSource({ revision: { size_bytes: blob.size, sha256, content_type: blob.type }, stream, dispose: async () => {} }, name, sendStage)
 }
 
-/** A generated Blob uses the same bounded native staging, then the existing system save picker. */
-export async function saveToDevice(blob: Blob, name: string): Promise<{ saved: boolean }> {
-  return plugin.save({ id: await stageBlob(blob, name), name, mimeType: blob.type })
+/**
+ * A generated Blob uses the same bounded native staging, then the native save: pictures and videos into the photo album,
+ * other files through the system save picker. Android says "saved to the album" itself (`announced`).
+ */
+export async function saveToDevice(blob: Blob, name: string): Promise<{ saved: boolean; announced?: boolean }> {
+  const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
+  return plugin.save({ id: await stageBlob(blob, name), name, mimeType: blob.type, albumMessage })
 }
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */

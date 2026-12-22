@@ -95,6 +95,9 @@ const HOST_CATALOG = {
       restore: '还原',
       close: '关闭',
     },
+    album: {
+      saved: '已保存到相册',
+    },
     barcodeScan: {
       hint: '将二维码放入框内',
       cancel: '取消',
@@ -297,6 +300,9 @@ const HOST_CATALOG = {
       maximize: 'Maximize',
       restore: 'Restore',
       close: 'Close',
+    },
+    album: {
+      saved: 'Saved to your photo album',
     },
     barcodeScan: {
       hint: 'Place the QR code inside the frame',
