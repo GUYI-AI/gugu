@@ -1038,7 +1038,7 @@ describe('NewSessionPage', () => {
     folderDialog.open.mockClear();
     await act(async () => {
       root.render(localized(React.createElement(AgentCreationBlock, {
-        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
       })));
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -1068,7 +1068,7 @@ describe('NewSessionPage', () => {
     try {
       await act(async () => {
         root.render(localized(React.createElement(AgentCreationBlock, {
-          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
         })));
       });
       const trigger = () => container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent;

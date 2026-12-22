@@ -13,10 +13,9 @@ const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'gro
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export const AgentCreationBody = observer(function AgentCreationBody({
-  title, hint, draftKey, hasFolder, prompts, onStarter, groupName, notice, controls, children, testId,
+  title, draftKey, hasFolder, prompts, onStarter, notice, controls, children, testId,
 }: {
   title?: string;
-  hint: string;
   draftKey: string;
   /**
    * Whether the new agent gets a folder, as soon as that is known (picked, or the default of the folders already read);
@@ -25,7 +24,6 @@ export const AgentCreationBody = observer(function AgentCreationBody({
   hasFolder?: boolean;
   prompts?: readonly string[];
   onStarter?: (prompt: string) => void;
-  groupName?: string;
   notice?: ReactNode;
   controls: ReactNode;
   children?: ReactNode;
@@ -47,7 +45,6 @@ export const AgentCreationBody = observer(function AgentCreationBody({
         <div className="my-auto flex flex-col items-center gap-2 text-center" data-testid={phone ? 'agent-watch-create-hero' : undefined}>
           <Illustration name="new-task" className="mb-0.5" />
           {title && <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>}
-          <p className="m-0 text-balance text-[length:var(--font-body)] text-[var(--text-secondary)]">{hint}</p>
           <div data-slot="composer-empty-starters" className={cn('mt-3 flex flex-wrap justify-center gap-2', hidden && 'invisible')} aria-hidden={hidden || undefined}>
             {starters.map((prompt) => (
               <Button key={prompt} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]"
@@ -59,10 +56,6 @@ export const AgentCreationBody = observer(function AgentCreationBody({
       <div className={phone ? 'gg-aw-create-dock' : sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
           {notice}
-          {groupName && <div className="flex items-center gap-2 px-2 py-1 text-[length:var(--font-body)]" data-testid="phone-group-agent-destination">
-            <span className="shrink-0 text-[var(--text-secondary)]">{t('groupAgent.postTo')}</span>
-            <span className="truncate">{groupName}</span>
-          </div>}
           <div className={phone ? 'gg-aw-thread-extras' : sessionComposerTrayClassName}>{controls}</div>
           {children && <div className={phone ? undefined : sessionComposerFrameLiftClassName}>{children}</div>}
         </div>

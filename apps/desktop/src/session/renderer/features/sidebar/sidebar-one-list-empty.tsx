@@ -24,9 +24,8 @@ const IMPORTABLE_TOOLS = Object.values(LOCAL_SESSION_ENGINE_LABEL).join(' / ');
 
 /**
  * GUYI-AI/gugu#2548 the one list, under its rows, while the list has no
- * tasks yet (mock v33 新用户): two lines saying what will appear here, in the list's muted note style (as the inner
- * sidebar's empty sections); and when this computer also has sessions from other tools, a dashed box under them that
- * opens 会话历史 at its import part. This computer is asked only while the list has no tasks, with the same reading
+ * tasks yet (mock v33 新用户) and this computer has sessions from other tools: a dashed box that opens 会话历史 at its
+ * import part (owner 12-22: no lines explaining what will appear here). This computer is asked only while the list has no tasks, with the same reading
  * (useSessionHistoryDirectories on this computer, same status) as that part of the page. Collapsed, the sidebar has no room for either.
  */
 export function SidebarOneListEmpty() {
@@ -47,24 +46,18 @@ export function SidebarOneListEmpty() {
   useEffect(() => {
     if (readError) log.error('[sidebar] reading importable sessions failed', { error: readError });
   }, [readError]);
-  if (!isLeftOpen || noSessions !== true || filters.length > 0) return null;
+  if (!isLeftOpen || noSessions !== true || filters.length > 0 || !importOfferShown(noSessions, importable?.page?.matched ?? null)) return null;
   return (
-    <div className="flex flex-col gap-4 px-5 pt-2 pb-4 text-xs leading-relaxed text-foreground-muted" data-sidebar-empty-hint="">
-      <div>
-        <p className="m-0">{translate('sidebar.emptyHintCreate')}</p>
-        <p className="m-0">{translate('sidebar.emptyHintPlace')}</p>
-      </div>
-      {importOfferShown(noSessions, importable?.page?.matched ?? null) ? (
-        <Button
-          variant="ghost"
-          className="h-auto w-full flex-col items-start rounded-md border-dashed border-border px-3 py-2 text-left text-xs leading-relaxed whitespace-normal text-foreground"
-          onClick={() => navigate('session-history', SESSION_HISTORY_IMPORT_PART)}
-          data-testid="sidebar-import-offer"
-        >
-          <span>{translate('sessionHistory.importOffer', { tools: IMPORTABLE_TOOLS })}</span>
-          <span>{translate('sessionHistory.importOfferAction')}</span>
-        </Button>
-      ) : null}
+    <div className="px-5 pt-2 pb-4 text-xs leading-relaxed text-foreground-muted" data-sidebar-empty-hint="">
+      <Button
+        variant="ghost"
+        className="h-auto w-full flex-col items-start rounded-md border-dashed border-border px-3 py-2 text-left text-xs leading-relaxed whitespace-normal text-foreground"
+        onClick={() => navigate('session-history', SESSION_HISTORY_IMPORT_PART)}
+        data-testid="sidebar-import-offer"
+      >
+        <span>{translate('sessionHistory.importOffer', { tools: IMPORTABLE_TOOLS })}</span>
+        <span>{translate('sessionHistory.importOfferAction')}</span>
+      </Button>
     </div>
   );
 }

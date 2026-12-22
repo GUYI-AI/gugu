@@ -448,17 +448,12 @@ it.each([
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet).toBeVisible()
   expect(sheet.element().getAttribute('data-sheet-fullscreen')).toBe('true')
-  await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent(title)
   await expect.element(sheet.getByTestId('agent-watch-create-folder')).toBeEnabled()
   // The place is read (the memory, the mounts) before the folder key names it.
   await until('the folder key names the group folder', () => sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')?.includes('gugu') === true)
-  // owner 12-19: the group is named on its own row above the place, the desktop's one row, so the place and the model
-  // keep half the caption each (❌ a 「Post to」 squeezed into the caption beside them).
-  const destination = sheet.getByTestId('phone-group-agent-destination').element()
+  // owner 12-19: the place and the model keep half the caption each.
   const caption = sheet.getByTestId('phone-task-target-caption').element()
-  expect(caption.contains(destination)).toBe(false)
-  expect(destination.getBoundingClientRect().bottom).toBeLessThanOrEqual(caption.getBoundingClientRect().top)
-  // The model's words keep about half the caption (191 of 388 px on a 412 phone; ❌ 69 px, 「Codex · G…」, beside a 「Post to」).
+  // The model's words keep about half the caption (191 of 388 px on a 412 phone; ❌ 69 px, 「Codex · G…」).
   await until('the model is named beside the place', () => caption.querySelector('[data-testid="phone-task-target-model"]') !== null)
   const model = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
   expect(model.getBoundingClientRect().width).toBeGreaterThanOrEqual(caption.getBoundingClientRect().width * 0.45)
@@ -569,7 +564,7 @@ it('owner 12-19: a topic has a drawer head, its name over its group, with creati
   await page.elementLocator(more).click()
   await page.getByRole('menuitem', { name: '新建智能体', exact: true }).click()
   const sheet = page.getByTestId('phone-group-agent-sheet')
-  await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent('设计组')
+  await expect.element(sheet).toBeVisible()
   expect(f18.create).not.toHaveBeenCalled()
 })
 

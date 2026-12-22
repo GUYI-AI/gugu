@@ -39,7 +39,6 @@ export const NewSessionPage = observer(function NewSessionPage({
         memoryKey={NEW_SESSION_DRAFT_KEY}
         draftKey={NEW_SESSION_DRAFT_KEY}
         title={translate('session.newTask')}
-        hint={translate('session.newTaskHint')}
         lastUsedLabel={translate('session.lastUsed')}
         initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
