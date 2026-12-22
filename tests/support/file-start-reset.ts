@@ -13,6 +13,8 @@ type WorkerStart = {
   globals?: PropertyDescriptorMap
   /** Undoes what the file before left behind: the timers it scheduled, the listeners its modules added. */
   pending: Set<() => void>
+  /** The `gugu` keys (@@@gugu-globals) on globalThis and process before any repo code ran: the config's, kept. */
+  gugu?: Map<object, Map<PropertyKey, PropertyDescriptor>>
 }
 const start = (globalThis as { __guguWorkerStart?: WorkerStart }).__guguWorkerStart ??= {
   env: process.env,
@@ -58,6 +60,24 @@ if (globals) {
     const before = globals[key as string], now = Object.getOwnPropertyDescriptor(globalThis, key)
     if (now?.value !== before.value || now?.get !== before.get || now?.set !== before.set) Reflect.defineProperty(globalThis, key, before)
   }
+}
+
+// @@@gugu-globals - Repo modules keep some state on globalThis or process, under `Symbol.for('gugu.…')` or `__GUGU_…__`, so
+// that the app's two bundles share one copy (the bell, persistent notices, …). The modules are evaluated anew per file;
+// what they put there is not, and a file read what the file before left (a delivery failure in the bell, gugu-dev#2939).
+// Removed by prefix, after the restore above (which would put the first file's back), so a key added later is covered.
+// What was there before any repo code ran (vitest.config.ts `define`: __GUGU_TARGET__, __GUGU_MARKET_URL__) is the
+// config's, and is put back as it was. The setup files' own markers sit on functions (fetch, the schedulers) and stay.
+const isGugu = (key: PropertyKey) => typeof key === 'symbol'
+  ? Symbol.for(key.description ?? '') === key && (key.description ?? '').startsWith('gugu.')
+  : typeof key === 'string' && key.startsWith('__GUGU_')
+const hosts = [globalThis, process] as object[]
+const configured = start.gugu ??= new Map(hosts.map(host => [host, new Map(Reflect.ownKeys(host).filter(isGugu)
+  .map(key => [key, Object.getOwnPropertyDescriptor(host, key)!]))]))
+for (const host of hosts) {
+  const kept = configured.get(host)!
+  for (const key of Reflect.ownKeys(host)) if (isGugu(key) && !kept.has(key)) Reflect.deleteProperty(host, key)
+  for (const [key, descriptor] of kept) Reflect.defineProperty(host, key, descriptor)
 }
 
 // The jsdom window (the global itself in a jsdom worker) stays: libraries loaded once hold its objects. vitest's jsdom
