@@ -859,7 +859,12 @@ async function resolveAppFileHandle(runtime: AppFileRuntime, surface: FileSurfac
 // @@@stored-read - a stored file is read through one held read per page, keyed by the stamp of the content it opened
 // (`entry.updatedAt`): every range of it comes from that same content, and a read after the file changed is refused
 // (`content-changed`) rather than mixing two contents.
-async function openStoredAppFile(runtime: AppFileRuntime, surface: FileSurface, entry: AppFileEntry, access: Grant['access'], self: AppFileOpened['self']): Promise<AppFileOpened> {
+// @@@kept-became-document - a file kept on a device that this reader cannot reach is uploaded by that device for this read
+// (fileResolver's uploadedRevision), and its upload is classified as any upload is: text within the live-text limit
+// becomes a live document. So after a kept file's read its row is read again (`listedNow`), and null says it is a
+// document now, to open as one.
+async function openStoredAppFile(runtime: AppFileRuntime, surface: FileSurface, entry: AppFileEntry, access: Grant['access'], self: AppFileOpened['self'],
+  listedNow: () => Promise<ItemRow>): Promise<AppFileOpened | null> {
   const { snapshot } = runtime.readSnapshots;
   const at = entry.updatedAt;
   if (!at) throw new AppFileError('failed', `${entry.name}: the server did not say when its content last changed`);
@@ -869,6 +874,7 @@ async function openStoredAppFile(runtime: AppFileRuntime, surface: FileSurface, 
     const { size } = await readAppFileRange(runtime, surface, { ref, offset: 0, length: 0 });
     const whole = new Uint8Array(size);
     for (let from = 0; from < size; from += FILE_CHUNK_BYTES) whole.set((await readAppFileRange(runtime, surface, { ref, offset: from, length: Math.min(FILE_CHUNK_BYTES, size - from) })).data, from);
+    if ((await snapshot(surface, entry.id, at).file)?.revision.source === 'local' && (await listedNow()).kind === 'document') return null;
     return { entry, docName: '', access, self, bytes: whole.buffer };
   }
   const file = await resolveAppFileHandle(runtime, surface, { id: entry.id });
@@ -1008,7 +1014,15 @@ async function openAppFile(runtime: AppFileRuntime, surface: FileSurface, args: 
   const stored = !!row && row.kind !== 'document';
   const { access, needs } = appFileOpenGrant(platform, surface, { readOnly: args.readOnly || entry.readOnly }, handedOver, stored);
   const self = { userId: personId(actor), name: await appFileReaderName(runtime, token, actor) };
-  if (stored) return openStoredAppFile(runtime, surface, await appFileEntry(runtime, token, row!, actor), access, self);
+  if (stored) {
+    let now: ItemRow | undefined;
+    const listedNow = async () => (now = (await resolve(surface, { token, userId }, args.ref)).row);
+    const opened = await openStoredAppFile(runtime, surface, await appFileEntry(runtime, token, row!, actor), access, self, listedNow);
+    if (opened) return opened;
+    const live = await claimEntry(entryOf(now!), platform.claimant);
+    const grant = appFileOpenGrant(platform, surface, { readOnly: args.readOnly || live.readOnly }, handedOver, false);
+    return openDocument(platform, surface, args, now!.epoch, token, actor, live, self, grant);
+  }
   const epoch = liveOpening ? liveOpening.epoch : row!.epoch;
   return openDocument(platform, surface, args, epoch, token, actor, entry, self, { access, needs });
 }

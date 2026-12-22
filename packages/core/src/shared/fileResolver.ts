@@ -204,7 +204,8 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 
 /**
  * A file kept on a device this reader cannot read it on: that device is asked to upload it, and the reader waits until
- * the server names it as a stored object, which it then reads like any other (and so does everyone after it). The ask is
+ * the server names it in the cloud (a stored object, or the live document its text became), which it then reads like any
+ * other (and so does everyone after it). The ask is
  * made again every DEVICE_UPLOAD_ASK_MS while the file is still on the device (a device that missed it hears it again;
  * the server passes no more on). The server answers at once when the device is offline; a device that goes offline
  * while asked is said the same way. A file too large to upload is refused by the server (`file_transfer_too_large`).
