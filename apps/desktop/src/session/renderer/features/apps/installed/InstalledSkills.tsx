@@ -141,7 +141,7 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
     aria-label={translate('prompts.new')} title={translate('prompts.new')} disabled={texts.isBusy} onClick={texts.createPrompt}><Plus aria-hidden /></MarketButton> })
   if (texts.error && !texts.hasData) items.push({ id: 'mine:error', name: translate('prompts.loadFailed'), icon: textSkillIcon, group: MINE })
   for (const prompt of texts.prompts) items.push({
-    id: `mine:${prompt.id}`, name: prompt.title, version: prompt.prompt.split(/\r?\n/, 1)[0], icon: textSkillIcon, group: MINE,
+    id: `mine:${prompt.id}`, name: prompt.title, version: prompt.prompt.split(/\r?\n/, 1)[0], searchText: prompt.prompt, icon: textSkillIcon, group: MINE,
     open: () => texts.editPrompt(prompt), remove: () => texts.deletePrompt(prompt), busy: texts.isBusy,
   })
   // The skills added in Gugu, each with its own switch.
@@ -184,10 +184,9 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   // The Apps' texts are this computer's Apps' (the `/` menu reads the same ones): another device's page leaves them out.
   if (!host.remote) {
     if (texts.appPromptsFailed) {
-      const retry = texts.appPromptsRetry;
+      const retry = texts.appPromptsRetry
       items.push({ id: 'app-text:error', name: t('installedManager.appSkillsFailed'), icon: textSkillIcon, group: appGroup,
-        ...(retry ? { open: () => { void retry() } } : {}),
-      })
+        ...(retry && { version: t('staleRead.retry', { ns: 'common' }), open: () => { void retry() } }) })
     } else {
       items.push(...appTexts(texts, appGroup, translate))
     }
@@ -246,7 +245,7 @@ const MINE = 'mine'
  */
 function appTexts(texts: PromptLibraryActions, group: string, translate: ReturnType<typeof useSessionMessages>['translate']): InstalledItem[] {
   return (texts.appPrompts ?? []).map((prompt) => ({
-    id: `app-text:${prompt.key}`, name: prompt.title, icon: textSkillIcon, group,
+    id: `app-text:${prompt.key}`, name: prompt.title, searchText: prompt.prompt, icon: textSkillIcon, group,
     version: prompt.state === 'modified' ? `${prompt.appName} · ${translate('prompts.modified')}` : prompt.appName,
     open: prompt.state === 'hidden' ? undefined : () => texts.editAppPrompt(prompt),
     enabled: prompt.state !== 'hidden', busy: texts.isBusy,

@@ -1,7 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { setLocalePreference } from '@/i18n'
 import { queryClient } from '@/lib/replica'
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager'
 import { MarketShell } from '@renderer/features/apps/panel/market-rail'
@@ -11,9 +13,7 @@ import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
-// The mine row carries its text as `version`; the search matches it, not only the title.
-const prompts = [{ id: 'p1', title: '发版说明', prompt: '把变更讲给用户听\n按列表分组' }]
-const retryApps = vi.fn()
+const installed = vi.hoisted(() => ({ reading: {} as object }))
 
 vi.mock('@renderer/features/apps/installed/use-installed-machines', () => ({
   useInstalledMachines: () => [{ id: 'local', label: 'This computer', isLocal: true, isOnline: true }],
@@ -21,13 +21,16 @@ vi.mock('@renderer/features/apps/installed/use-installed-machines', () => ({
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
   savePrompt: vi.fn(), deletePrompt: vi.fn(), overridePrompt: vi.fn(),
   usePromptLibrary: () => ({
-    value: prompts, overrides: {}, isLoading: false, isSaving: false, error: null, hasData: true, reload: vi.fn(),
+    value: [
+      { id: 'notes', title: 'Release notes', prompt: 'Tell people what changed\nGroup it by feature' },
+      { id: 'review', title: 'Review', prompt: 'Read the diff' },
+    ],
+    overrides: {}, isLoading: false, isSaving: false, error: null, hasData: true, reload: vi.fn(),
   }),
 }))
-// The Apps' installed state fails: their texts show an error row whose opening retries that read.
-vi.mock('@renderer/features/apps/installed-apps', async original => {
-  return { ...(await original<object>()), useInstalledApps: () => ({ state: 'error', error: new Error('no apps'), retry: retryApps }) }
-})
+vi.mock('@renderer/features/apps/installed-apps', async original => ({
+  ...(await original<object>()), useInstalledApps: () => installed.reading,
+}))
 vi.mock('@renderer/lib/ipc', async original => {
   const actual = await original<typeof import('@renderer/lib/ipc')>()
   return { ...actual, rpc: { ...actual.rpc,
@@ -36,36 +39,51 @@ vi.mock('@renderer/lib/ipc', async original => {
   } }
 })
 
+/** The page with its place kept, as the Apps page keeps it: the search box is drawn from it. */
+function Page() {
+  const [place, setPlace] = useState({})
+  return <MarketShell tabs={null}>
+    <InstalledManager section="skills" place={place} onPlace={setPlace} onOpenAgent={vi.fn()} onOpenApp={vi.fn()} />
+  </MarketShell>
+}
+
 async function renderPage() {
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
   onTestFinished(() => { root.unmount(); host.remove(); queryClient.clear() })
-  root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <MarketShell tabs={null}><InstalledManager section="skills" place={{}} onPlace={vi.fn()} onOpenAgent={vi.fn()} onOpenApp={vi.fn()} /></MarketShell>
-  </SessionLocalizationProvider></QueryClientProvider>)
-  const mine = () => host.querySelector<HTMLElement>('[data-installed-id="mine:p1"]')
-  await until('my text listed', () => !!mine())
-  return { host, mine }
+  root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><Page /></SessionLocalizationProvider></QueryClientProvider>)
+  const groups = () => [...host.querySelectorAll<HTMLElement>('.gg-installed-fold-toggle')]
+  await until('both groups listed', () => groups().length === 2)
+  const rows = () => [...host.querySelectorAll<HTMLElement>('[data-installed-id]')].map((row) => row.dataset.installedId)
+  return { host, groups, rows }
 }
 
-beforeEach(() => { retryApps.mockClear() })
+beforeEach(() => { setLocalePreference('en-US') })
 
-it('searches a text by its body, not only its title', async () => {
-  const { host, mine } = await renderPage()
+it("finds a text by any line of its body, the person's own and an App's, and leaves the others out", async () => {
+  installed.reading = { state: 'value', value: { appPrompts: [
+    { key: 'desk/plan', appName: 'Desk', title: 'Plan', prompt: 'List the work\nMark what blocks', otherTitles: [] },
+  ] } }
+  const { host, rows } = await renderPage()
   const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  await userEvent.type(search, '按列表分组')
-  await until('body match keeps the row', () => !!mine() && mine()!.offsetParent !== null)
-  expect(mine()).not.toBeNull()
+  await userEvent.fill(search, 'group it BY')
+  await until('only the text with those words', () => rows().join() === 'mine:notes')
+  await userEvent.fill(search, 'what blocks')
+  await until("only the App's text with those words", () => rows().join() === 'app-text:desk/plan')
+  await userEvent.fill(search, 'review')
+  await until('a title still matches', () => rows().join() === 'mine:review')
 })
 
-it("shows a retry row when the Apps' texts read fails and clicking it retries", async () => {
-  const { host } = await renderPage()
+it("says the Apps' texts could not be read, and clicking that row reads them again", async () => {
+  const retry = vi.fn(async () => {})
+  installed.reading = { state: 'error', error: new Error('no apps'), retry }
+  const { host, groups } = await renderPage()
+  await userEvent.click(groups()[1]!)
   const failed = () => host.querySelector<HTMLElement>('[data-installed-id="app-text:error"]')
-  await until('failed row in DOM', () => !!failed())
-  // The App skills group is folded by default; a search unfolds every group that matches.
-  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
-  await userEvent.type(search, 'app')
-  await until('failed row visible', () => !!failed() && failed()!.offsetParent !== null)
+  await until('the failed row', () => !!failed())
+  expect(failed()!.textContent).toContain("Couldn't read the skills Apps bring")
+  expect(failed()!.textContent).toContain('Retry')
+  expect(retry).not.toHaveBeenCalled()
   await userEvent.click(failed()!)
-  expect(retryApps).toHaveBeenCalled()
+  expect(retry).toHaveBeenCalledOnce()
 })

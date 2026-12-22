@@ -10,6 +10,8 @@ export type InstalledItem = {
   id: string
   name: string
   version?: string | null
+  /** What the search reads besides the name: a text's whole body, of which the row shows one line at most. */
+  searchText?: string
   icon: (size: number) => ReactNode
   /** A heading the list groups rows under, in the order they come (one per folder for folder installations). */
   group?: string
