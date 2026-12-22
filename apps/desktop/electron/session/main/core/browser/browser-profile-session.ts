@@ -1,8 +1,10 @@
-import { app, session, type Session } from 'electron';
+import { app, session, type DownloadItem, type Session } from 'electron';
+import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { setupBrowserPreviewProtocol } from '@main/core/files/preview-protocol';
 import { applyEmbeddedPagePermissions } from '@main/core/shared/embedded-page-permissions';
 import type { AppSettings } from '@shared/core/app-settings';
+import { browserDownloadFailedChannel } from '@shared/events/browserEvents';
 import {
   applyLocalDevelopmentCorsRelaxation,
   localDevelopmentCorsRelaxationRequest,
@@ -29,12 +31,25 @@ export function setBrowserCorsRelaxationSettings(browser: AppSettings['browser']
  * user agent without Electron tokens, and a Firefox user agent on Google auth
  * hosts so third-party "Sign in with Google" flows are not rejected.
  */
+/** Tells the person once when a download stops short, whether or not Electron would let it resume. */
+function reportFailedDownload(item: DownloadItem): void {
+  let told = false;
+  const check = (_event: unknown, state: string) => {
+    if (state !== 'interrupted' || told) return;
+    told = true;
+    events.emit(browserDownloadFailedChannel, { filename: item.getFilename() });
+  };
+  item.on('updated', check);
+  item.once('done', check);
+}
+
 export function configureBrowserProfileSession(partition: string): Session {
   const ses = session.fromPartition(partition);
   if (configuredPartitions.has(partition)) return ses;
   configuredPartitions.add(partition);
 
   ses.setUserAgent(stripEmbeddedBrowserTokens(ses.getUserAgent(), app.getName()));
+  ses.on('will-download', (_event, item) => reportFailedDownload(item));
   // #6264 别的机器上会话做出来的网页在这个分区里以 `gugu-preview://` 加载(见 preview-protocol.ts)。
   setupBrowserPreviewProtocol(ses);
   // #6264 别的机器上会话的浏览器页签:页面里的 localhost 请求到那台机器(remote-loopback-requests.ts)。

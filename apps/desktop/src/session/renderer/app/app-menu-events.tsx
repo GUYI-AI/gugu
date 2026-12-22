@@ -60,6 +60,7 @@ import {
   sessionOpenAppInPaneChannel,
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
+import { listenForBrowserNotices } from '@renderer/features/browser/browser-notices';
 import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
 
 export function AppMenuEvents() {
@@ -86,6 +87,8 @@ export function AppMenuEvents() {
       });
     });
   }, [showConfirmQuitModal]);
+
+  useEffect(() => listenForBrowserNotices(), []);
 
   useEffect(() => {
     return events.on(browserLinkCopiedChannel, ({ kind }) => {

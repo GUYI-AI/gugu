@@ -401,6 +401,11 @@ function wirePage(page: BrowserPage): void {
     // 只认整页:页里某个子框架(广告、埋点)没载上,❌ 把整页换成「打不开」。
     if (isMainFrame) emitPageEvent(page, 'did-fail-load', { errorCode, errorDescription, validatedURL });
   });
+  // The page's renderer died under it: the tab shows that it crashed, and reloading opens the page again.
+  webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return;
+    emitPageEvent(page, 'did-fail-load', { errorCode: -2, errorDescription: 'ERR_PAGE_CRASHED', validatedURL: webContents.getURL() });
+  });
   webContents.on('console-message', (event) => {
     const params = event as unknown as { level: string; message: string; lineNumber: number; sourceId: string };
     emitPageEvent(page, 'console-message', {

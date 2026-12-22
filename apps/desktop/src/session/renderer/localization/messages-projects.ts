@@ -98,6 +98,9 @@ export const enUSProjectMessages = {
   'browser.loadError.certDetail': "{host}'s security certificate is not trusted.",
   'browser.loadError.invalidUrl': "The web address is not valid.",
   'browser.loadError.genericDetail': '{host} could not be loaded.',
+  'browser.loadError.crashedHeading': 'This page crashed',
+  'browser.loadError.crashedDetail': '{host} stopped working. Reload to open it again.',
+  'browser.download.failedTitle': 'Download failed: {filename}',
 
   // ── projects: home, titlebar and view shell ────────────────────────────
   'projects.dirTree.homeUnavailable': 'Could not find the home directory on the host',
@@ -212,6 +215,9 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.loadError.certDetail': '{host} 的安全证书不受信任。',
   'browser.loadError.invalidUrl': '该网址无效。',
   'browser.loadError.genericDetail': '无法加载 {host}。',
+  'browser.loadError.crashedHeading': '页面已崩溃',
+  'browser.loadError.crashedDetail': '{host} 停止运行了，重新加载即可再次打开。',
+  'browser.download.failedTitle': '下载失败：{filename}',
 
   // ── projects: home, titlebar and view shell ────────────────────────────
   'projects.dirTree.homeUnavailable': '找不到宿主的家目录',
