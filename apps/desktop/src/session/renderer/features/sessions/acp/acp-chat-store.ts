@@ -40,7 +40,7 @@ import type { AgentState, HistoryPage, PermissionWaitKind, SessionState } from '
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
-import { creationMessageId, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
+import { creationMessageId, lifeAtRest, lifeIsStarting, startPhase, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sendThroughCustody } from './queue-native-input';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
@@ -886,6 +886,11 @@ export class AcpChatStore {
 
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
     const session = this.chatState.session;
+    // What the person's stop holds waits in the queue above the composer (`waitingMessage`): drawn there from here, whatever
+    // drew it in the conversation before. The host's timeline has none of it, so nothing there would take the copy over.
+    if (view?.pending.items.some(row => row.messageId === session.state.pendingPrompt?.id && waitingMessage(row, view.hold))) {
+      runInAction(() => { session.setPendingPrompt(null); this._syncMessageCount(); });
+    }
     const prior = session.state.pendingPrompt;
     const starting = this._nextTurnStart;
     // The drawn ordinary input first: every other one its host does not hold yet is drawn after it (`projectSenderSessionInputs`).
@@ -923,12 +928,10 @@ export class AcpChatStore {
     starting: PendingPrompt['starting'],
   ): boolean {
     const ordinarySender = sender.filter(row => row.admission !== 'rejected');
-    const newOrdinaryInput = ordinarySender.some(row => row.queued === false && !view?.pending.items.some(host => host.messageId === row.id));
-    const stoppedOnHost = view?.hold === 'user-stop' && view.pending.items.some(row => row.messageId === prior?.id);
-    if ((!stoppedOnHost || newOrdinaryInput) && (prior?.delivery || ordinarySender.some(row => row.queued === false))) {
+    if (prior?.delivery || ordinarySender.some(row => row.queued === false)) {
       const transcript = this.chatState.transcript.state;
       const pending = projectSessionPendingInput(prior, sender, view?.pending.items ?? [],
-        [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts());
+        [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts(), view !== null && lifeAtRest(view));
       runInAction(() => {
         // Once the host holds it, its row draws it, not this copy.
         this.transcriptPendingId = pending?.id ?? ordinarySender.find(row => row.queued === false && !view?.pending.items.some(host => host.messageId === row.id))?.id ?? null;

@@ -1263,6 +1263,45 @@ describe('the first message keeps one place while its session starts', () => {
     expect(queued(store)).toEqual([]);
   });
 
+  // A host that draws the messages it holds in its timeline draws none of one the stop holds: the page's own copy, which
+  // waited for that timeline, stayed in the conversation beside the queue's, and the composer stayed busy with no stop (#6002).
+  it.each([
+    ['sent from this page', true],
+    ['the first message of a session this page created', false],
+  ])('stopped mid-start on a host that draws its held messages, %s: it waits in the queue alone, and deleting it leaves nothing', async (_name, sent) => {
+    inserts.local = true;
+    onTestFinished(() => { inserts.local = false; inputState().rows = []; inputsChanged(); });
+    const { store } = storeFor({ providerId: 'claude', ...(sent ? { providerSessionId: 'prov-old' } : { initialQueue: [{ text: '说一句你好', origin: 'manual' }] }) });
+    store.bootstrap();
+    await parked(store);
+    if (sent) {
+      Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [{ id: 'm-first', sessionId: store.runtimeSessionId,
+        accountId: 'test-owner', deviceId: null, text: '说一句你好', createdAt: 5000, queued: false }] });
+      inputsChanged();
+    } else runInAction(() => {
+      store.transcriptPendingId = 'm-first';
+      store.chatState.session.setPendingPrompt({ id: 'm-first', text: '说一句你好', sentAt: 5000, starting: 'starting', held: true });
+    });
+    life.pend(store.sessionId, 'starting', [row('queued')]);
+    inputState().rows = [];
+    inputsChanged();
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
+    expect(store.affordances).toMatchObject({ isWorking: true, canCancel: true });
+
+    for (const kind of ['stopping', 'dormant'] as const) {
+      life.pend(store.sessionId, kind, [{ ...row('queued'), held: true }], 'user-stop');
+      expect(drawnCopies(store, 'm-first'), kind).toEqual([]);
+      expect(queued(store)).toEqual([{ id: 'm-first', text: '说一句你好', locked: false }]);
+      expect(store.affordances, kind).toMatchObject({ isWorking: false, canCancel: false });
+    }
+
+    life.pend(store.sessionId, 'dormant', [], 'user-stop');
+    expect(drawnCopies(store, 'm-first')).toEqual([]);
+    expect(queued(store)).toEqual([]);
+    expect(store.affordances.isWorking).toBe(false);
+    store.dispose();
+  });
+
   it('reopening a session the person stopped does not start it: the held message waits in the queue', async () => {
     create.mockImplementation(async () => liveSession());
     // A session the page itself starts on open (a persistent fork not yet forked): its stop still holds.

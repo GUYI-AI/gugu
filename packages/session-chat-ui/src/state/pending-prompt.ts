@@ -25,6 +25,7 @@ export type PendingPrompt = {
   delivery?: InputSendStatus;
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
+  /** Where its host's row stands, once this page saw one. */
   hostSequence?: number;
   /** The sender's own copy (a refusal, or an input its host does not hold yet): rebuilt from the outbox, never retained as a host receipt. */
   fromSender?: boolean;
