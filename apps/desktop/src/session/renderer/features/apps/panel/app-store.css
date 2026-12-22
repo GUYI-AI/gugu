@@ -771,21 +771,6 @@
   font-weight: 600;
   background: transparent;
 }
-.mk-scope {
-  gap: 0;
-  height: 32px;
-  padding: 2px;
-  background: var(--background-2);
-  overflow: visible;
-}
-.mk-scope [data-slot='toggle-group-item'] {
-  min-width: 65px;
-  border-radius: calc(var(--radius-control) - 2px);
-}
-.mk-scope [data-slot='toggle-group-item'][data-pressed] {
-  background: var(--foreground);
-  color: var(--background);
-}
 .mk-market-section > h3 {
   font-size: var(--font-title);
   font-weight: 600;

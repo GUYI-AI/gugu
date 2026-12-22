@@ -122,6 +122,8 @@ export default {
     "importedShared": "The shared folder {{root}}",
     "shareOwn": "Only {{names}}",
     "shareAll": "All agents",
+    "sharedWithAll": "Every agent can use these",
+    "shareMenu": "Who gets {{source}}",
     "shareAllConfirmTitle": "Give to all agents instead?",
     "shareAllConfirmBody_one": "Every agent on this computer will see and be able to use this {{count}} skill from {{source}}. You can switch back any time.",
     "shareAllConfirmBody_other": "Every agent on this computer will see and be able to use these {{count}} skills from {{source}}. You can switch back any time.",

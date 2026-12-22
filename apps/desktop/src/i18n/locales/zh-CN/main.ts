@@ -118,6 +118,8 @@ export default {
     "importedShared": "共用目录 {{root}}",
     "shareOwn": "只给 {{names}}",
     "shareAll": "给所有智能体",
+    "sharedWithAll": "所有智能体可用",
+    "shareMenu": "{{source}} 给谁用",
     "shareAllConfirmTitle": "改成给所有智能体？",
     "shareAllConfirmBody_one": "这台电脑上的所有智能体都能看到、使用来自 {{source}} 的这 {{count}} 个技能。之后随时可以切回来。",
     "shareAllConfirmBody_other": "这台电脑上的所有智能体都能看到、使用来自 {{source}} 的这 {{count}} 个技能。之后随时可以切回来。",

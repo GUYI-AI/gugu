@@ -1,9 +1,9 @@
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ChevronLeft, Plus } from '@/lib/icons'
+import { BookOpen, ChevronLeft, Ellipsis, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
-import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
 import { onAccountChange, replicaAccount, retryOf, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
@@ -177,8 +177,7 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
       groupHeads.set(group, {
         title,
         lead: groupHeads.size === 0 ? t('installedManager.importedSkills') : undefined,
-        aside: <ToggleGroup className="mk-scope" size="sm" aria-label={title} value={[skill.enabled ? 'all' : 'own']}
-          onValueChange={([value]) => pickShare(value, {
+        aside: <SourceShareMenu source={title} own={own} shared={skill.enabled} onPick={(value) => pickShare(value, {
             shared: skill.enabled,
             confirmed: confirmedReading.state === 'value' && confirmedReading.value,
             ask: (go) => confirm({
@@ -190,10 +189,7 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
               rendererLogger('installed/skills').error({ error: String(error) }, 'remember share-all confirmation failed')
             }),
             share: (all) => void library.setShared(skill.group!, all).catch(() => notify({ tier: 'error', title: t('installedManager.shareSaveFailed') })),
-          })}>
-          <ToggleGroupItem value="own">{t('installedManager.shareOwn', { names: own })}</ToggleGroupItem>
-          <ToggleGroupItem value="all">{t('installedManager.shareAll')}</ToggleGroupItem>
-        </ToggleGroup>,
+          })} />,
       })
     }
     const head = groupHeads.get(group)!
@@ -208,6 +204,28 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
     })
   }
   return render(items, { groupHeads })
+}
+
+/**
+ * Who an Imported source's skills reach. Rarely changed, so the heading says it only once they reach every agent and the
+ * switch sits in a menu (owner msg:0b87db44: an always-on segmented control per source outshouted the skills).
+ */
+function SourceShareMenu({ source, own, shared, onPick }: { source: string; own: string; shared: boolean; onPick: (value: string) => void }) {
+  const { t } = useTranslation('main')
+  return <>
+    {shared && <span className="gg-installed-fold-count">{t('installedManager.sharedWithAll')}</span>}
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<MarketButton variant="ghost" size="icon-sm" aria-label={t('installedManager.shareMenu', { source })} />}>
+        <Ellipsis aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={shared ? 'all' : 'own'} onValueChange={(value) => onPick(value as string)}>
+          <DropdownMenuRadioItem value="own">{t('installedManager.shareOwn', { names: own })}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="all">{t('installedManager.shareAll')}</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </>
 }
 
 /** 「添加技能」: a folder on this computer, linked where it is (it must hold a SKILL.md with a name and a description). */
