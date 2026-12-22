@@ -38,6 +38,7 @@ import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
+import { agentInstructionsBlock, instructionsTold, instructionsToTell, readAgentInstructions, recordInstructionsTold, resetInstructionsToldForTests, type AgentInstructions } from './agentInstructions'
 import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
 import { turnFailureError } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
@@ -179,6 +180,8 @@ export interface AgentInboxReaderDeps {
   failureAutoReply?: (agentUserId: string) => Promise<boolean>
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
+  /** The agent's instructions now; default: its file on this machine (`agentInstructions.ts`). */
+  readInstructions?: (agentUserId: string) => Promise<AgentInstructions>
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
   onBatch?: (batch: { agentUserId: string; rows: number; units: number }) => void
   nowIso?: () => string
@@ -202,6 +205,7 @@ const batchAudit: Array<{ agentUserId: string; rows: number; units: number }> = 
 export function resetAgentInboxReaderStateForTests(): void {
   resetInboxRetries()
   resetSessionContextRulesForTests()
+  resetInstructionsToldForTests()
   inFlightByAgent.clear()
   for (const wait of sendWaits.values()) if (wait.timer) clearTimeout(wait.timer)
   sendWaits.clear()
@@ -705,6 +709,8 @@ type InboxBatch = {
   cloudRevision: number | undefined
   /** Rooms whose rules an earlier envelope of this batch already tells: room → trimmed text. */
   rulesTold: Map<string, string>
+  /** The owner's instructions the session does not have yet: told with the next unit admitted, then null. */
+  instructions: AgentInstructions | null
 }
 
 type InboxAdmission = {
@@ -727,7 +733,7 @@ async function injectBatch(
   // Nothing left to hand over on this page (all claimed or held): the scan goes on to the next one.
   if (rows.length === 0) return { injected: 0, verdict: 'enqueued' }
 
-  const batch: InboxBatch = { agentUserId, deps, env, toolNames, cloudRevision, rulesTold: new Map() }
+  const batch: InboxBatch = { agentUserId, deps, env, toolNames, cloudRevision, rulesTold: new Map(), instructions: await instructionsChangeFor(agentUserId, deps) }
   const units = inboxBatchUnits(rows)
   deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
   if (env.GUGU_SESSION_TEST_HOOKS === '1') {
@@ -799,11 +805,14 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
 
   let verdict: AgentInboxInjectionVerdict
   let completion: Promise<void> | undefined
+  // The owner's changed instructions go ahead of this delivery; kept for the next unit if it is not admitted.
+  const instructions = batch.instructions
+  const told = instructions ? agentInstructionsBlock(instructions, instructionsTold(agentUserId)) : null
   try {
     const result = await deps.inject({
       agentUserId,
       sourceMessageId: unit.members[0]!.row.id,
-      text: unit.text,
+      text: told ? `${told}\n\n${unit.text}` : unit.text,
       sources: inboxDeliverySources(unit.members),
     })
     if (typeof result === 'string') {
@@ -824,6 +833,11 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
   }
   admission.injected += unit.members.length
   if (completion) admission.completions.push(completion)
+  if (instructions) {
+    batch.instructions = null
+    recordInstructionsTold(agentUserId, instructions.hash)
+    if (told) log.info({ agentUserId, messageId: unit.members[0]!.row.id }, 'owner instructions told with this delivery')
+  }
   for (const { row, groupRules } of unit.members) {
     if (!groupRules) continue
     recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
@@ -999,6 +1013,17 @@ async function groupRulesChangeFor(
   const change = groupRulesToTell(agentUserId, row.chatId, current)
   if (change) rulesTold.set(row.chatId, current)
   return change
+}
+
+/**
+ * The owner's instructions, when the agent's session does not have them as they are now (`agentInstructions.ts`
+ * toldHash): a file on this machine, no request. Nothing is read for an agent whose session context was not read on
+ * this host: its start tells it.
+ */
+async function instructionsChangeFor(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInstructions | null> {
+  if (!sessionRulesKnown(agentUserId)) return null
+  const read = deps.readInstructions ?? ((id: string) => readAgentInstructions(id, deps.env))
+  return instructionsToTell(agentUserId, await read(agentUserId))
 }
 
 /** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */

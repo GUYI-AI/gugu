@@ -66,6 +66,7 @@ import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE,
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
 import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -995,17 +996,19 @@ export async function appApprovalChatOf(context, destination, injected = {}) {
 /**
  * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
  * the harness's SessionStart hook; read by the host when the session opens for a harness without one): who it is,
- * who its owner is, its expert, and the rules of every group and topic it is in.
+ * who its owner is, its expert, its owner's instructions, and the rules of every group and topic it is in.
  * Read now, never remembered: a name or a room's rules may have changed since the last start.
  */
 export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
-  const [rows, chats, expert] = await Promise.all([
+  const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
     myChats(deps),
     carriedExpertBlock(deps, agentId),
+    // A file on this machine (agentInstructions.ts): read beside the rest, never a request.
+    readAgentInstructions(agentId),
   ])
   const self = rows[0]
   if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
@@ -1017,6 +1020,9 @@ export async function sessionContextOf(context, injected = {}) {
   const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
   // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
   recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
+  // Its instructions too: a later delivery tells them again only when they change. The settings page shows them in effect.
+  const instructionsBlock = agentInstructionsBlock(instructions, instructionsTold(agentId))
+  recordInstructionsTold(agentId, instructions.hash)
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
       + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
@@ -1031,6 +1037,7 @@ export async function sessionContextOf(context, injected = {}) {
   return [
     '<agent_profile>', ...lines, '</agent_profile>',
     ...(expert ? [expert] : []),
+    ...(instructionsBlock ? [instructionsBlock] : []),
     ...blocks,
     ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
   ].join('\n')
