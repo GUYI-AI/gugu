@@ -1,6 +1,7 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { TranscriptSessionNotice } from '../acp/models/turns/session-notice';
 import { ownMessageId } from '../acp/native-prompt';
+import { recordCallId } from './runtime-turn';
 
 /**
  * @@@journal-v2 - gugu's journal holds only what gugu alone knows, and refers to the agent's transcript for the rest
@@ -29,7 +30,7 @@ type JournalRefType = 'thinking' | 'text';
 
 /**
  * A reference, as kept on the item shell it stands for (`_meta.guguRef`): `r` the identity key (`tool:<call id>`,
- * `done:<call id>`, `message:<agent's id>`, `compaction:<id>`); `t` for a message, which of its words; `from`/`to`
+ * `message:<agent's id>`, `compaction:<id>`); `t` for a message, which of its words; `from`/`to`
  * where a message sent into the turn cut it (characters of its words of that type, joined in the transcript's order);
  * `len` (on the last piece of a message) how many characters of its words of that type were drawn, so words the
  * transcript holds fewer of count as missing (D4); `final` nothing more
@@ -125,6 +126,11 @@ function withCompactionsWhole(element: JournalElement): JournalElement {
   return { ...element, s: { ...element.s, children } as unknown as TranscriptItem };
 }
 
+/** Old fills used the name of a derived completion too. Preserve a complete fill before decoding its old shell. */
+function fillKeyOf(item: TranscriptItem): JournalRef | null {
+  return item.kind === 'background-command-done-tool-call' ? { r: `done:${item.toolCallId}` } : keyOf(item);
+}
+
 /**
  * @@@fill-kept - The agent's items a turn line holds whole, by name (`refName`, as `encodeJournalTurn` takes `whole`): a
  * fill of what the record turned out not to hold (`journal-fill.ts`), or a turn kept whole. A later line of the turn
@@ -135,7 +141,7 @@ export function wholeNames(turn: JournalTurnBody): Set<string> {
   const names = new Set<string>();
   const visit = (item: TranscriptItem): void => {
     if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
-    const key = keyOf(item);
+    const key = fillKeyOf(item);
     if (key) names.add(refName(key));
   };
   const element = (one: JournalElement): void => {
@@ -204,7 +210,7 @@ export function journalV5Converter(undone: UndoneFills): (lines: AsyncIterable<s
     const now = new Map<string, TranscriptItem[]>();
     const visit = (item: TranscriptItem): void => {
       if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
-      const ref = keyOf(item);
+      const ref = fillKeyOf(item);
       const name = ref ? refName(ref) : null;
       if (name === null || !names.has(name)) return;
       const list = now.get(name);
@@ -314,6 +320,9 @@ function decodeElement(element: unknown): TranscriptItem | null {
   if (one.o && typeof one.o === 'object') return one.o as TranscriptItem;
   if (typeof one.r !== 'string' || !one.s || typeof one.s !== 'object') return null;
   const shell = one.s as TranscriptItem & { children?: unknown[] };
+  // Older journals referred to the reducer's completion as though the agent had numbered it.
+  // Its shell already contains the complete notice, including outcome, summary and launch id.
+  if (shell.kind === 'background-command-done-tool-call' && one.r === `done:${shell.toolCallId}`) return shell;
   const { s: _shell, ...ref } = one;
   const children = Array.isArray(shell.children) ? shell.children.map(decodeElement) : undefined;
   if (children?.some((child) => child === null)) return null;
@@ -342,12 +351,12 @@ export function turnLine(key: string, at: number, turn: JournalTurnBody, src: nu
 
 /**
  * The identity key an agent gave an item, which its transcript is looked up by (`RecordIndex`): its tool call, a
- * background command's end, a compaction, its own message or thinking. None: the item is gugu's own (the person's
+ * compaction, its own message or thinking. None: the item is gugu's own (the person's
  * messages as gugu sent them, notices, separators, items with no number of the agent's), kept whole.
  */
 function keyOf(item: TranscriptItem): { r: string; t?: JournalRefType } | null {
-  const call = (item as { toolCallId?: unknown }).toolCallId;
-  if (typeof call === 'string' && call) return { r: item.kind === 'background-command-done-tool-call' ? `done:${call}` : `tool:${call}` };
+  const call = recordCallId(item);
+  if (call) return { r: `tool:${call}` };
   if (item.kind === 'compaction' && item.compactionId) return { r: `compaction:${item.compactionId}` };
   if (item.kind === 'message' && item.role === 'user') return null;
   // A piece a sent message cut off is named after the message, `~` and the message sent (`inserts.ts`): the agent's id
@@ -428,8 +437,8 @@ class RecordIndex {
   private learn(items: readonly TranscriptItem[]): void {
     for (const item of items) {
       if (item.kind === 'tool-group') { this.learn(item.children as TranscriptItem[]); continue; }
-      const call = (item as { toolCallId?: unknown }).toolCallId;
-      if (typeof call === 'string') this.calls.set(item.kind === 'background-command-done-tool-call' ? `done:${call}` : `tool:${call}`, item);
+      const call = recordCallId(item);
+      if (call) this.calls.set(`tool:${call}`, item);
       if (item.kind === 'compaction' && item.compactionId) this.calls.set(`compaction:${item.compactionId}`, item);
       const own = ownMessageId(item);
       if (own) {
