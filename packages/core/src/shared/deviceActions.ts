@@ -307,6 +307,6 @@ export function crossDeviceAction(action: string): boolean {
 
 /** Built by the receiving host, never from caller-supplied device claims. */
 export function deviceScopeError(deviceId: string) {
-  if (!PHONE_AGENT_HOSTING && deviceId.startsWith('phone-')) return { code: 'device_scope_mismatch' as const, message: '手机不再运行智能体，手机上的设备能力目前不能调用。' }
+  if (!PHONE_AGENT_HOSTING && deviceId.startsWith('phone-')) return { code: 'device_scope_mismatch' as const, message: `手机（device:${deviceId}）不再运行智能体，它的设备能力目前不能调用。` }
   return { code: 'device_scope_mismatch' as const, message: `设备能力只能由这台设备上的任务 Agent 使用。请在这台设备上创建任务 Agent：session_spawn device="device:${deviceId}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。` }
 }

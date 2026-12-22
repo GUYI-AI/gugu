@@ -33,7 +33,7 @@ it('offers no phone as a place to run agents, whatever an older version still ad
   expect(isAgentHostDevice(phone)).toBe(false)
   expect(isAgentHostDevice(device('mac', ['codex'], { is_online: true }))).toBe(true)
   expect(nativePhoneAgentHostAvailable('android')).toBe(false)
-  expect(deviceScopeError('phone-install-owner').message).toContain('手机不再运行智能体')
+  expect(deviceScopeError('phone-install-owner').message).toMatch(/device:phone-install-owner.*不再运行智能体/)
   expect(deviceScopeError('mac').message).toContain('session_spawn')
 })
 
