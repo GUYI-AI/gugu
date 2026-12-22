@@ -404,16 +404,24 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           'toolCallId' in item && ctx.pendingToolCallIds().has(item.toolCallId));
       }
 
+      function isClosingText(block: ConversationSegment, output: ReturnType<typeof conversationOutput>) {
+        return answered && block === blocks.at(-1) && !block.resumedIdleMs && !output.stopReason
+          && (!turn.outcome || (turn.outcome.kind === 'done' && turn.outcome.reason !== 'refusal'))
+          && !!output.reply && block.items.every(item => item.kind === 'thinking' || isLocalText(item));
+      }
+
+      function recordDelivery(block: ConversationSegment, output: ReturnType<typeof conversationOutput>) {
+        // An earlier tool error keeps the process visible without invalidating a confirmed reply.
+        answered = !!output.reply && answeredDelivery(output.reply, inputActivity, ctx.viewerId) && !needsAttention(block);
+      }
+
       function emitSegment(block: ConversationSegment) {
         const output = conversationOutput(block.items, block.live);
-        if (answered && block === blocks.at(-1) && !block.resumedIdleMs && !output.stopReason
-          && (!turn.outcome || (turn.outcome.kind === 'done' && turn.outcome.reason !== 'refusal'))
-          && output.reply && block.items.every(item => item.kind === 'thinking' || isLocalText(item))) {
+        if (isClosingText(block, output)) {
           inlineCompletion = true;
           return;
         }
-        // An earlier tool error keeps the process visible without invalidating a confirmed reply.
-        answered = !!output.reply && answeredDelivery(output.reply, inputActivity, ctx.viewerId) && !needsAttention(block);
+        recordDelivery(block, output);
         let ops = planRows(outsideProcess(output.rest));
         const { replyActivity, standIn } = projectActivity(block, output, ops);
         if (standIn) ops = planRows(outsideProcess(output.rest.filter(item => item.id !== standIn.id)));

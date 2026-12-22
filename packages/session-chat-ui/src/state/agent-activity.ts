@@ -71,6 +71,11 @@ function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
     'name', groupName, [id, (ctx.rowPresentation ?? ctx).chatName, (ctx.rowPresentation ?? ctx).translate]);
 }
 
+function addressesViewer(addresses: SendAddresses, viewerId?: string): boolean {
+  const viewer = viewerId?.replace(/^user:/, '');
+  return Boolean(viewer && addresses.recipients?.includes(`user:${viewer}`));
+}
+
 /**
  * Any human/unknown addressee keeps the output visible, except the viewer reached in a group: that answer lives in
  * the group, so here it is A2G activity like any other group send. `sentMessageId` lets its group name open that
@@ -80,8 +85,7 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
   sentMessageId?: string, sharedInput = false): AgentActivityEvent | null {
   if (!addresses) return null;
   const group = sentGroup(addresses, ctx);
-  const viewer = ctx.viewerId?.replace(/^user:/, '');
-  const toViewer = Boolean(group && viewer && addresses.recipients?.includes(`user:${viewer}`));
+  const toViewer = addressesViewer(addresses, ctx.viewerId);
   if (group && addresses.confirmed && (sharedInput || toViewer)) {
     const target = sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
     return { id, direction: 'sent', actors: [], group: withUnitFields(group, { target }),
