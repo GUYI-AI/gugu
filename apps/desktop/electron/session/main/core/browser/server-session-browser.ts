@@ -1253,8 +1253,10 @@ export function createServerSessionBrowser(options: {
     if (previous) await waitForBrowserWork(closeOwnedTarget(previous), signal);
     signal?.throwIfAborted();
     const address = url ?? 'about:blank';
+    // Each task's page is the one tab of its own window (gugu-dev#2961): a tab behind another tab of its window is hidden,
+    // and Chrome's screencast sends a hidden page no frames, so the task that opened its page first froze on one picture.
     const { targetId } = popup ? { targetId: popup }
-      : await connection.send('Target.createTarget', { url: desktop?.preparePage ? 'about:blank' : address }) as { targetId: string };
+      : await connection.send('Target.createTarget', { url: desktop?.preparePage ? 'about:blank' : address, newWindow: true }) as { targetId: string };
     if (standalone && owner?.child !== running.process) throw new Error('The standalone browser has exited');
     const target = new PageTarget(connection, targetId, standalone);
     target.url = desktop?.preparePage && !popup ? 'about:blank' : address;

@@ -491,6 +491,17 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     chrome.exit();
   });
 
+  it('opens each task page in a window of its own, so another task\'s page never hides it', async () => {
+    const f = fixture(() => false);
+    await f.open('left', 'https://left.fixture.test/');
+    await f.open('right', 'https://right.fixture.test/');
+    const creates = f.chromes[0].commands.filter(call => call.method === 'Target.createTarget');
+    expect(creates.map(call => call.params)).toEqual([
+      { url: 'https://left.fixture.test/', newWindow: true }, { url: 'https://right.fixture.test/', newWindow: true },
+    ]);
+    f.chromes[0].exit();
+  });
+
   it('reattaches an independently detached watch session to the original live target on reopen', async () => {
     let attachments = 0;
     const chrome = fakeChrome(() => false, call => call.method === 'Target.attachToTarget'
