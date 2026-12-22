@@ -7,7 +7,7 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
-import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { SESSION_CONTEXT_BY_HOOK, withSessionContext } from '@gugu/session-core/agents/plugins/helpers'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
@@ -444,13 +444,16 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
-        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
-        : undefined
+      // Who the agent is, its owner, its expert and its rooms' rules (`sessionContextOf`): a harness without a
+      // SessionStart hook gets them read here, once, in its system prompt or after its identity block.
+      const guguGrant = SESSION_CONTEXT_BY_HOOK.has(info.providerId)
+        ? undefined
+        : bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
       const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
         ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
         : undefined
-      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
+      const opened = guguGrant ? withSessionContext(info.providerId, bundle, sessionContext) : bundle
+      const capabilities = loadSessionAcpCapabilities(info.providerId, opened, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),
