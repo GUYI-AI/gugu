@@ -43,3 +43,15 @@ it('accepts and visibly retains a native message without any mounted remote work
   expect(harness.container.querySelector('[data-native-input-id]')).toBeNull()
   expect(readComposer(field())).toBe('')
 })
+
+it('shows a phone agent as history with one line in place of the composer, without an offline machine to wait for', async () => {
+  stubVisibleIntersection()
+  core = installOutboxCore({ accountId: 'offline-owner' })
+  const session = { conversationId: 'phone-session', projectId: 'project', title: 'Phone task', harness: 'pi', runtime: 'acp', agentStatus: 'idle', status: { status: 'idle', detail: null } } as unknown as SessionpageSessionSummary
+  const phone = device('phone-host', ['pi'], { is_online: true })
+  await renderWithAppProviders(harness, <SessionTimelinePage device={{ ...phone, capabilities: { ...phone.capabilities, host_kind: 'phone', host_runtime_capability: 1 } }} session={session} onBack={() => {}} />)
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="session-closed-note"]')?.textContent).toBe('手机已不再运行智能体，这段对话只能查看。'))
+  expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+  expect(harness.container.querySelector('[data-testid="device-offline-help"]')).toBeNull()
+  expect(harness.container.querySelector('[data-testid="agent-watch-connection-status"]')).toBeNull()
+})

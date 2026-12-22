@@ -23,6 +23,8 @@ const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn
 // retried, that keeps the place unread for seconds).
 const settingsRead = vi.hoisted(() => ({ read: async (): Promise<Record<string, unknown>> => ({}) }))
 // Picking a folder remembers it in the same row: the row as the server saves it, on what was read.
+// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
+vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read(),
   updateUserSettingsKey: async (_client: unknown, _user: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
     const config: Record<string, unknown> = await settingsRead.read().catch(() => ({}))
