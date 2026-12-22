@@ -120,8 +120,15 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     }
   });
 
+  it('a whisper with my agent in it, not to me: the label names its sender and recipient, not "only you"', async () => {
+    const agent = { id: 'agent-9', displayName: '小助手', avatar: null, email: null, type: 'agent', role: 'member' } as MemberProfileCardModel;
+    const root = await renderBubble({ content: '帮我看下预算', is_whisper: true, to_user_ids: ['agent-9'] }, { memberProfiles: { 'sender-1': lin, 'agent-9': agent } });
+    expect(byText(root, '林知夏 给 小助手 的悄悄话')).not.toBeNull();
+    expect(byText(root, i18n.t('message.whisperOnlyYou', { ns: 'messaging' }))).toBeNull();
+  });
+
   it('the whisper label and the AI-sent badge are 12/18', async () => {
-    const root = await renderBubble({ content: '只给你看', is_whisper: true, sent_by_agent: true });
+    const root = await renderBubble({ content: '只给你看', is_whisper: true, to_user_ids: ['user-1'], sent_by_agent: true });
     expect(tier(byText(root, i18n.t('message.whisperOnlyYou', { ns: 'messaging' })))).toEqual(CAPTION);
     expect(tier(root.querySelector('[data-ai-sent="true"]'))).toEqual(CAPTION);
   });

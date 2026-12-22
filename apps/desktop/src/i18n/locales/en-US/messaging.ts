@@ -971,6 +971,7 @@ export default {
     "viaApp": "Sent for you by the “{{app}}” App",
     "viaAppFor": "Sent for {{name}} by the “{{app}}” App",
     "voice": "Voice message {{duration}}",
+    "whisperBetween": "Whisper from {{from}} to {{to}}",
     "whisperBoth": "Whisper visible only to you both",
     "whisperOnlyYou": "Whisper visible only to you",
     "whisperTo": "Whisper to {{name}}, visible only to you both.",

@@ -248,6 +248,10 @@ export const MessageBubble = memo(function MessageBubble({
   const avatarIsAgent = memberProfile?.peerControls?.showAgent ?? (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
+  // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides.
+  const whisperBetween = msg.is_whisper && !msg.is_mine && !!user && !msg.to_user_ids?.includes(user.id)
+    ? { from: avatarName, to: memberProfiles?.[msg.to_user_ids?.[0] ?? '']?.displayName ?? '' }
+    : null
   // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
   const profile = memberProfile && memberProfile.peerControls?.openProfile !== false && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
@@ -310,7 +314,7 @@ export const MessageBubble = memo(function MessageBubble({
         }}
       >
         {/* @@@whisper (#820) — 悄悄话标签（设计稿 .whisper .lbl:标注字号 + 次级字 --muted-fg(要读的字,❌ faint); display:flex; align-items:center; gap:4px）
-            is_mine=true → 「悄悄话给 {name} · 仅你与对方可见」；received → 「悄悄话 · 仅你可见」 */}
+            is_mine=true → 「悄悄话给 {name} · 仅你与对方可见」；received → 「悄悄话 · 仅你可见」；我名下 agent 的悄悄话 → 「{from} 给 {to} 的悄悄话」 */}
         {msg.is_whisper && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', padding: '0 2px' }}>
             <EyeOff size={12} aria-hidden="true" />
@@ -318,7 +322,9 @@ export const MessageBubble = memo(function MessageBubble({
               ? whisperRecipientName
                 ? t('message.whisperTo', { name: whisperRecipientName })
                 : t('message.whisperBoth')
-              : t('message.whisperOnlyYou')}
+              : whisperBetween
+                ? t('message.whisperBetween', whisperBetween)
+                : t('message.whisperOnlyYou')}
           </div>
         )}
 
