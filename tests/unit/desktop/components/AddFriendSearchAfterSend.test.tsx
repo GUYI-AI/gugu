@@ -40,9 +40,10 @@ it('uses the same Add contact label in an English direct chat', async () => {
       contacts: { contacts: [], sentRequests: [], sendRequest },
     })
     const button = harness.container.querySelector('button')!
-    expect(button.textContent).toBe('Add contact')
+    // The hidden copy only holds the label's width; the visible one is the last.
+    expect(button.querySelector('span > span:last-child')!.textContent).toBe('Add contact')
     await clickElement(button)
-    await clickElement(harness.container.querySelector('[data-testid="friend-request-send"]')!)
+    await clickElement(document.querySelector<HTMLElement>('[data-testid="friend-request-send"]')!)
     expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob', '')
   } finally { await act(async () => { await i18n.changeLanguage(previous) }) }
 })

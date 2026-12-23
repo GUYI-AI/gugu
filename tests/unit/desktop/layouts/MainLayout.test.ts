@@ -196,7 +196,7 @@ vi.mock('../../../../apps/desktop/src/components/ChatAreaPanel', async () => {
         React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-bump', onClick: () => setBumps((n) => n + 1) }, 'bump'),
         React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-back', onClick: onBack }, 'back'),
         // What a member's card hands over for its 「发消息」.
-        React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-profile-chat', onClick: () => onOpenUserChat?.({ id: 'recipient', type: 'human', displayName: 'Recipient', avatar: null, email: null, bio: null, guguNumber: 100200 }) }, 'profile chat'),
+        React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-profile-chat', onClick: () => onOpenUserChat?.({ id: 'recipient', type: 'human', displayName: 'Recipient', avatar: null, email: null, bio: null }) }, 'profile chat'),
         'chat-area-panel')
     },
   }
@@ -230,8 +230,8 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame'
 vi.mock('../../../../apps/desktop/src/components/ContactsPanel', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
-    ContactsPanel: ({ onOpenAgentCreateDraft, onSwitchToChat, scanSeed }: { onOpenAgentCreateDraft?: () => void; onSwitchToChat?: (target: { id: string; type: 'human'; display_name: string }, draft: string) => Promise<void>; scanSeed?: { route: object } | null }) => (
-      React.createElement('div', { 'data-testid': 'mock-contacts-panel', 'data-scan': JSON.stringify(scanSeed?.route ?? null) },
+    ContactsPanel: ({ onOpenAgentCreateDraft, onSwitchToChat }: { onOpenAgentCreateDraft?: () => void; onSwitchToChat?: (target: { id: string; type: 'human'; display_name: string }, draft: string) => Promise<void> }) => (
+      React.createElement('div', { 'data-testid': 'mock-contacts-panel' },
         React.createElement('button', { 'data-testid': 'mock-contact-draft', onClick: () => void onSwitchToChat?.({ id: 'recipient', type: 'human', display_name: 'Recipient' }, 'initial private draft') }, 'write to contact'),
         onOpenAgentCreateDraft
           ? React.createElement('button', { type: 'button', 'data-testid': 'mock-contacts-create-agent', onClick: onOpenAgentCreateDraft }, 'create agent')
@@ -282,7 +282,7 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
   return {
     ...actual,
     ContactsProvider: ({ children }: { children: unknown }) => children,
-    useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
+    useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [], sentRequests: [] }),
   }
 })
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
@@ -1735,7 +1735,7 @@ describe('MainLayout: initial private-chat drafts', () => {
 
 
 describe('MainLayout: 「发消息」 to someone who is not a friend', () => {
-  it('gives the reason instead of blaming the network, and 添加好友 opens the search on that person', async () => {
+  it('gives the reason instead of blaming the network, and 添加好友 opens the request sheet for that person', async () => {
     platformMock.kind = 'web'
     platformMock.capabilities.sessionHost = false
     chatServiceMock.getOrCreateDM.mockRejectedValue(Object.assign(new Error('dm_friendship_required'), { code: 'dm_friendship_required' }))
@@ -1745,7 +1745,7 @@ describe('MainLayout: 「发消息」 to someone who is not a friend', () => {
     const [notice] = vi.mocked(notify).mock.lastCall!
     expect(notice).toMatchObject({ tier: 'error', title: i18n.t('session:humanDm.friendshipRequired'), action: { label: i18n.t('messaging:humanDm.addFriend') } })
     await act(async () => { notice.action!.onClick() })
-    await waitForCondition(() => document.querySelector('[data-testid="mock-contacts-panel"]')?.getAttribute('data-scan') === JSON.stringify({ nav: 'add_friend', query: '100200' }), 'add-friend search not opened on the person')
+    await waitForCondition(() => document.querySelector('[data-testid="friend-request-sheet"]')?.textContent?.includes('Recipient') === true, 'request sheet not opened for the person')
   })
 })
 

@@ -259,9 +259,8 @@
 
 .gg-room-profile-sheet .gg-pop-pn { font-size: .9375rem; line-height: 1.25rem; }
 .gg-room-profile-sheet .gg-pop-pacts { gap: 0; }
-/* The action rows. The friend-request note opens among them and keeps its own layout and buttons. */
-.gg-room-profile-sheet .gg-pop-pacts > div:not([data-testid='friend-request-note']) { display: flex; flex-direction: column; gap: 0; }
-.gg-room-profile-sheet .gg-pop-pacts button:not([data-testid='friend-request-note'] button) {
+.gg-room-profile-sheet .gg-pop-pacts > div { display: flex; flex-direction: column; gap: 0; }
+.gg-room-profile-sheet .gg-pop-pacts button {
   display: flex;
   min-height: 48px;
   flex-direction: row;
@@ -368,7 +367,7 @@
   line-height: 1rem;
 }
 .gg-room-profile-sheet .gg-pop-lml { font-weight: 600; }
-.gg-room-profile-sheet .gg-pop-pacts button:not([data-testid='friend-request-note'] button) { padding-block: 8px; }
+.gg-room-profile-sheet .gg-pop-pacts button { padding-block: 8px; }
 
 /* F32 only: the target picker retains the shared controls with the phone-forwarding chrome. */
 .gg-phone-forward-picker .gg-phone-pick-header {

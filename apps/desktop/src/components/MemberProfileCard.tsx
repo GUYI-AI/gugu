@@ -17,7 +17,7 @@ import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
 import { AgentCardActions } from './AgentCardActions'
-import { ContactActionRow } from './AddFriendAction'
+import { AddFriendAction } from './AddFriendAction'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
@@ -114,8 +114,6 @@ export type MemberProfileChatTarget = {
   email: string | null
   bio: string | null
   type: GroupMemberType
-  /** 咕咕号:不是好友、开不了私聊时,凭它带到「添加好友」。 */
-  guguNumber?: number | null
   /** 这个 agent 是某台机器上的一条会话:「发消息」打开的是它的会话页,❌ 另开一个空私聊。 */
   session?: AgentSession
 }
@@ -226,7 +224,6 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       email: member.email,
       bio: member.bio ?? null,
       type: member.type,
-      guguNumber: member.guguNumber,
       session,
     })
   }
@@ -373,7 +370,7 @@ function profileActions(
   return (
     <div className={profileActionsClass}>
       {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : (
-        <ContactActionRow key={member.id} peerId={!bot && !member.removedAt ? member.id : null} currentUserId={userId ?? null}>
+        <div className="grid auto-cols-fr grid-flow-col gap-2 empty:hidden">
           {canOpenChat ? (
             <Button
               size="lg"
@@ -386,7 +383,8 @@ function profileActions(
               <span className="truncate">{t('common.sendMessage')}</span>
             </Button>
           ) : null}
-        </ContactActionRow>
+          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
+        </div>
       )}
 
       <div className={profileSecondaryRowClass}>

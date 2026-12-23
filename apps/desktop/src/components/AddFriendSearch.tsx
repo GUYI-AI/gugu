@@ -15,7 +15,7 @@ import { friendIds } from '../lib/contactsReplicas'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
-import { FriendRequestNote } from './FriendRequestNote'
+import { Field } from './ui/Field'
 import { Illustration } from './ui/Illustration'
 import { ListRowContent } from './ui/ListRow'
 import { PaneEmptyState } from './ui/PaneEmptyState'
@@ -131,7 +131,33 @@ function ResultRow({
         {right}
       </div>
       {open ? (
-        <FriendRequestNote className="ml-14 mr-3 mt-1" note={note} sending={sending} error={error} onNote={onNote} onCancel={onCancel} onSend={onSend} />
+        <div data-testid="friend-request-note" className="ml-14 mr-3 mt-1 flex flex-col gap-2">
+          <Field.Textarea
+            rows={2}
+            value={note}
+            autoFocus
+            maxLength={200}
+            disabled={sending}
+            aria-label={t('friendSearch.requestTitle')}
+            placeholder={t('friendSearch.notePlaceholder')}
+            onChange={(event) => onNote(event.target.value)}
+            onKeyDown={(event) => {
+              if (isImeComposing(event)) return
+              if (event.key === 'Escape') { event.preventDefault(); onCancel() }
+              else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSend() }
+            }}
+          />
+          {error ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('friendSearch.sendFailed', { detail: error })}</div> : null}
+          <div className="flex items-center justify-between gap-3">
+            <span className={captionClass}>{t('friendSearch.noteHint')}</span>
+            <span className="flex gap-2">
+              <Button variant="ghost" size="sm" disabled={sending} onClick={onCancel}>{t('common.cancel')}</Button>
+              <Button variant="primary" size="sm" disabled={sending} data-testid="friend-request-send" onClick={onSend}>
+                {sending ? t('friendSearch.sending') : error ? t('common.retry') : t('friendSearch.send')}
+              </Button>
+            </span>
+          </div>
+        </div>
       ) : null}
       {status === 'sent' ? (
         <div className={cn(captionClass, 'flex flex-wrap items-center gap-x-3 pb-1 pl-14')}>
