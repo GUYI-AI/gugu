@@ -553,8 +553,7 @@ const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
  * transcript file; the file without this item; or the item with fewer words than were drawn.
  */
 function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPlace, short?: { had: number; drawn: number }): TranscriptSessionNotice {
-  // The file's name, not its place on the machine: this line is read by people, some on another machine.
-  const path = place.path?.split(/[\\/]/).pop() ?? '';
+  const path = place.path ?? '';
   const detail = !place.read
     ? `transcript file not found: ${path}`
     : short
@@ -568,7 +567,7 @@ function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPl
     detail,
     // No file: there is no key to look for in it.
     ...(place.read ? { effectiveValue: ref.r } : {}),
-    ...(place.path !== null ? { requestedValue: path } : {}),
+    ...(place.path !== null ? { requestedValue: place.path } : {}),
     ...(short ? { title: `${short.had}/${short.drawn}` } : {}),
   } as TranscriptSessionNotice;
 }
