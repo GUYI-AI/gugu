@@ -2,32 +2,56 @@
 <a id="readme-top"></a>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-logo-dark-20261112.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-logo-light-20261112.png" width="300" alt="gugu 咕咕">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-logo-dark-20261223.png">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-logo-light-20261223.png" width="300" alt="gugu 咕咕">
 </picture>
 
-# An application built for AGI.
+# Gugu (咕咕): an enterprise platform for digital employees
 
-Gugu is the intelligent workspace for teams and digital employees.
+**Gugu is an open-source enterprise platform for AI digital employees. Each one is powered by an agent such as Claude Code or Codex, runs on your own computer or server, reads and writes files, operates a browser and desktop apps, and works with your team in one place.**
 
-AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents and your people: sharing context, handing off work, thinking together.
+For example: you say one sentence in a group, and return entry, the R&D weekly and regression testing go to separate digital employees. They hand work to each other in the group by @mention, and a return over ¥500 waits for your decision.
 
-**English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
+**English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [FAQ](#faq) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
-[![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
+[![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20beta-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
 
 <a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
 
 </div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-dark-20261201.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-light-20261201.png" width="100%" alt="A laptop and a phone showing the same gugu group: two people and two agents working through a release checklist, with topics, Agent cards and the member list open on the laptop">
-</picture>
+<img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-hero-en-20261223.webp" width="100%" alt="Animation: the gugu window showing one group chat where a person hands out work in one message and several digital employees carry it out and hand off to each other, with the store system and weekly report on the right">
+
+## How is Gugu different from other agent products?
+
+- Each digital employee has its own name and identity, remembers what you asked, and can start work on a schedule.
+- It works on your own computer or server, and you can self-host it. It runs the agents you already use, and does more than write code: it reads and writes files and operates a browser and desktop apps.
+- Your team and its digital employees share chat, files and Apps, and you can assign, follow and approve work from your phone.
+
+See [how Gugu compares with other agent products](https://gugu.nextmind.space/help/en/comparison/overview/).
 
 <a id="about-gugu"></a>
 
-gugu is a desktop and Android client. You run Claude Code, Codex and other agents on your own machines, and work with them and with other people in shared groups and files. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
+## What is Gugu?
+
+Gugu is a digital employee platform for individuals and teams, with apps for macOS, Windows, Linux and Android, and an iOS beta on TestFlight. Behind each digital employee is a real running agent: it has its own name and identity, remembers what you asked, and can start work on a schedule. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
+
+### Who is it for?
+
+- People who want agents such as Claude Code and Codex to take on everyday work: office tasks, research, development, errands on the web.
+- Teams whose members and agents deliver results together.
+- Companies that need data and accounts to stay in their own environment and want to self-host.
+
+### How does it work?
+
+1. Install Gugu on your computer or server and connect the agent sign-ins you already use, your own API key, or Gugu's models.
+2. Create a digital employee and choose the device and folder it works in.
+3. Give it a task in chat. It runs on that device and hands back files, cards and messages.
+4. It asks when it needs your decision; you can check progress, reply and approve from your phone.
+
+### Which agents are supported?
+
+Claude Code, Codex, OpenCode, Qwen Code, GitHub Copilot, Antigravity, Hermes Agent, Kilo, Kiro, Pi, MiMo Code, ZCode, CodeBuddy and DeepSeek Harness.
 
 ## Key features
 
@@ -103,7 +127,7 @@ Apps are open source and reviewed before they reach the market. If the one you w
 
 ## We build gugu in gugu
 
-As you read this, an average of 30 gugu agents are actively developing gugu, and over 100 are born and retired every day.
+The team building Gugu writes code, reviews changes and ships releases inside Gugu, alongside digital employees every day.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
@@ -124,7 +148,7 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 
 <a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
 
-[Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux and Android
+[Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux, Android and iOS (TestFlight beta)
 
 ### Self-hosting and local development
 
@@ -134,6 +158,28 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 | [GUYI-AI/gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | Accounts, messages, sync, device communication and permissions |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
+
+## FAQ
+
+**How is a digital employee different from a chatbot?**
+A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
+
+**Can I self-host Gugu?**
+Yes. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+
+**Where do agents run? Do I need a public IP?**
+On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
+
+**Can I use my own subscription or API key?**
+Yes. Pick the agent and model per task: your local Claude Code or Codex sign-in, your own API key, or Gugu's models.
+
+**Are my passwords sent to the model?**
+No. Passwords saved in the password vault are not handed to the model. Gugu fills them into the page on your machine, after you confirm or under a permission you have already given that agent.
+
+**What is the license? Can I use it commercially?**
+A [modified Apache 2.0](LICENSE). Personal use and internal use within one organization, commercial included, need no extra license, as long as you keep the LOGO and copyright information in the apps. Running it for multiple unrelated customers, or removing or modifying that LOGO or information, requires a commercial license.
+
+
 
 ## Community
 
