@@ -15,6 +15,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { GUGU_LISTED_TOOLS, registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
+vi.mock('@gugu/core/shared/mapWithConcurrency', async importOriginal => {
+  const actual = await importOriginal<typeof import('@gugu/core/shared/mapWithConcurrency')>()
+  return { ...actual, mapWithConcurrency: vi.fn(actual.mapWithConcurrency) }
+})
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   return { ...fs, readFile: vi.fn(fs.readFile) }
@@ -27,6 +31,7 @@ vi.hoisted(() => {
   process.env.GUGU_AGENT_ID = 'agent-1'
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
 import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, appApprovalChatOf, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
@@ -3553,16 +3558,24 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   test('message_send files → the new files go up side by side, at most four at once, each once; still one send', async () => {
     const h = harness(['agent-1'])
     const endpoint = await h.deps.attachmentsEndpoint()
+    // The send's own per-file tasks, counted as they start and end. The pool starts all it allows at once, so a fifth
+    // shows here however slowly its file reaches the upload.
+    const { mapWithConcurrency: pool } = await vi.importActual<typeof import('@gugu/core/shared/mapWithConcurrency')>('@gugu/core/shared/mapWithConcurrency')
+    let tasks = 0, maxTasks = 0
+    vi.mocked(mapWithConcurrency).mockImplementationOnce((items, task, concurrency) => pool(items, async (item, index) => {
+      maxTasks = Math.max(maxTasks, ++tasks)
+      try { return await task(item, index) } finally { tasks -= 1 }
+    }, concurrency))
     let inFlight = 0, maxInFlight = 0
-    // Every upload waits here until four are under way, however long each file took to get there, and a moment more, in
-    // which a fifth would show. With fewer than four side by side, each is let go after a second and the count says so.
+    // And the uploads themselves really overlap: each waits here until four are under way. With fewer side by side, each
+    // is let go after a second and the count says so.
     let fourUp!: () => void
     const four = new Promise<void>((resolve) => { fourUp = resolve })
     const counting = (async (url: string, init?: RequestInit) => {
       if (url !== 'https://oss.test/') return endpoint.fetch(url, init)
       inFlight += 1
       maxInFlight = Math.max(maxInFlight, inFlight)
-      if (inFlight === 4) setTimeout(fourUp, 100)
+      if (inFlight === 4) fourUp()
       await Promise.race([four, new Promise((resolve) => setTimeout(resolve, 1_000))])
       inFlight -= 1
       return endpoint.fetch(url, init)
@@ -3577,6 +3590,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.uploads).toHaveLength(6)
     expect(h.placeBodies.map((body) => body.file_name)).toEqual(expect.arrayContaining(names))
     expect(h.placeBodies).toHaveLength(6)
+    expect(maxTasks).toBe(4)
     expect(maxInFlight).toBe(4)
     await client.close()
   })
