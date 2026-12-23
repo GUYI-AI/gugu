@@ -1,8 +1,6 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
-import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
-import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
@@ -117,7 +115,7 @@ import {
   setCoreLoggerFactory
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
-import { registerTeamPaymentHost } from './team-payment-host'
+import { edition as windowEdition } from '@gugu/edition/window'
 import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
@@ -763,11 +761,7 @@ registerAppServicesIpcHandlers({
   installUpdate: () => updateHost.installUpdate(),
   updaterLogger: () => updaterLogger,
 })
-const teamPaymentCheckout = registerTeamPaymentHost({
-  auth: readAuth,
-  getWindow: () => state.mainWindow,
-  title: () => hostCopy().teamPaymentTitle,
-})
+const editionHost = windowEdition.register({ auth: readAuth, getWindow: () => state.mainWindow })
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
@@ -905,7 +899,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
-    teamPaymentCheckout.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
+    editionHost.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),

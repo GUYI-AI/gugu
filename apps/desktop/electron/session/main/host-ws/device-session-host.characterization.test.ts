@@ -9,6 +9,9 @@ import { OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
 import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, REMOTE_MACHINE_FACTS, setDeviceSessionHostShellHandlers } from './device-session-host';
 import { FrameSessionHost } from './frame-host';
 
+const synced = vi.hoisted(() => vi.fn());
+vi.mock('../core/apps/app-background', () => ({ syncAppBackgrounds: synced }));
+
 const client = 'fixture-client';
 const echoChannel = 'sessionTimeline.sessionOlder';
 
@@ -42,6 +45,18 @@ function frame(seq: number) {
 }
 
 describe('session host windows over device RPC', () => {
+  it('names the App background pages again when this computer\'s window opens, and never for another computer', async () => {
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => new FrameSessionHost() });
+    const open = { client, protocol: REMOTE_PROTOCOL_VERSION };
+    try {
+      await handlers[SESSION_HOST_RPC.open]!(open, requestContext());
+      await handlers[SESSION_HOST_RPC.open]!(open, { ...requestContext(), window: true });
+      await vi.waitFor(() => expect(synced).toHaveBeenCalledTimes(1));
+    } finally {
+      dispose();
+    }
+  });
+
   it('keeps a replacement window open when the old asker detaches, then closes it with its own asker', async () => {
     const host = new FrameSessionHost();
     const reads: unknown[] = [];

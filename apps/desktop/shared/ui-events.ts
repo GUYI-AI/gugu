@@ -24,6 +24,8 @@ export const UI_EVENTS = {
   sessionpageShareAgent: '__sessionpage_share_agent',
   // 设置「关于」与会话页报障入口共用同一个全局反馈弹窗(product spec)。
   sessionpageOpenFeedback: '__sessionpage_open_feedback',
+  /** The organization pages of a managed account: `detail.section` names one (`usage`, …). */
+  openOrganization: 'gugu:open-organization',
   // 会话页要打开设置(⌘, / 应用菜单 / 命令面板 / 浏览器工具栏):设置是壳的弹窗(product spec),
   // detail = { section?: ActiveSection },缺省落在「账户」。
   openSettings: '__open_settings',

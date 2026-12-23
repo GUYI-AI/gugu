@@ -1,5 +1,5 @@
 // @@@edition — `@gugu/edition` is the one seam between the product shell and an edition. It points at a directory
-// that exports `renderer.ts`, `main.ts` and `shared.ts`; GUGU_EDITION_DIR picks which. An edition may reach the
+// that exports `renderer.ts`, `main.ts`, `window.ts` and `shared.ts`; GUGU_EDITION_DIR picks which. An edition may reach the
 // product only through `@gugu/edition-api*`: anything else stops the build (assertEditionImports).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -9,11 +9,11 @@ import ts from 'typescript'
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 export const PERSONAL_EDITION_DIR = resolve(ROOT, 'apps/desktop/edition')
-export const DEFAULT_EDITION_DIR = resolve(ROOT, 'apps/desktop/edition-team')
+export const DEFAULT_EDITION_DIR = PERSONAL_EDITION_DIR
 
 export function editionDir(env = process.env) {
   const dir = env.GUGU_EDITION_DIR ? resolve(ROOT, env.GUGU_EDITION_DIR) : DEFAULT_EDITION_DIR
-  for (const entry of ['renderer.ts', 'main.ts', 'shared.ts']) {
+  for (const entry of ['renderer.ts', 'main.ts', 'shared.ts', 'window.ts']) {
     if (!existsSync(join(dir, entry))) throw new Error(`Edition directory ${dir} has no ${entry}`)
   }
   return dir

@@ -104,7 +104,7 @@ describe('a chat that did not load says why, where it happened and not in the be
 
 describe('a refused model ticket is said in Gugu\'s words for its reason', () => {
   it.each(corpus.cases.filter(c => c.subject === 'access').map(c => [c.id, c] as const))('%s', (_, c) => {
-    expect(guguReasonText(c.expect!.reason, key => key)).toBe(c.expect!.reason === 'team-credits-exhausted' ? 'transcript.teamCreditsExhausted' : 'transcript.teamMonthlyCapReached')
+    expect(guguReasonText(c.expect!.reason, key => key)).toBe(c.expect!.reason === 'team-credits-exhausted' ? 'transcript.sharedCreditsExhausted' : 'transcript.allowanceReached')
   })
 })
 

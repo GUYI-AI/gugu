@@ -10,7 +10,7 @@ export type PageSignIn = { accountId: string; email: string | null; accessToken:
 
 export function readPageSpace(value: unknown): PageSpace {
   const raw = value as { kind?: unknown; name?: unknown } | null
-  if (!raw || (raw.kind !== 'personal' && raw.kind !== 'team') || (raw.name !== null && typeof raw.name !== 'string')) throw new Error('A space is a kind (personal or team) and a name')
+  if (!raw || (raw.kind !== 'personal' && raw.kind !== 'organization') || (raw.name !== null && typeof raw.name !== 'string')) throw new Error('A space is a kind (personal or organization) and a name')
   return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200) }
 }
 
@@ -38,7 +38,10 @@ export function createPageSignIns(userData: string) {
   }
   const space = (accountId: string): PageSpace | null => {
     const text = ifPresent(() => fs.readFileSync(spaceFileOf(accountId), 'utf8'))
-    return text === undefined ? null : readPageSpace(JSON.parse(text))
+    if (text === undefined) return null
+    // Any kept kind but personal is an organization's, including what earlier versions wrote here.
+    const kept = JSON.parse(text) as { kind?: unknown } | null
+    return readPageSpace(kept && typeof kept.kind === 'string' && kept.kind !== 'personal' ? { ...kept, kind: 'organization' } : kept)
   }
   const email = (accountId: string): string | null => {
     const text = ifPresent(() => fs.readFileSync(rowFileOf(accountId), 'utf8'))
@@ -81,7 +84,7 @@ export function createPageSignIns(userData: string) {
       }
       return { accountId, email: told(accountId, 'email', email), accessToken: tokens.accessToken as string, refreshToken: tokens.refreshToken as string }
     },
-    /** The page says what the account it shows is (personal, or which team): kept beside its sign-in. */
+    /** The page says what the account it shows is (personal, or which organization): kept beside its sign-in. */
     describe(accountId: string, described: PageSpace): void {
       if (!ifPresent(() => fs.statSync(rowFileOf(accountId)))) return
       writeFile(spaceFileOf(accountId), JSON.stringify(readPageSpace(described)))

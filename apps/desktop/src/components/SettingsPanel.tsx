@@ -12,8 +12,7 @@ import { FileStorageSection } from './settings/FileStorageSection'
 import { GeneralSection } from './settings/GeneralSection'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
-import { useTeamAccount, useTeamSession } from '@/features/team/context'
-import { TeamMobilePage } from '@/features/team/TeamMobilePage'
+import { edition } from '@gugu/edition/renderer'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
 import { usePanelScroll } from '@/hooks/usePanelScroll'
@@ -91,17 +90,17 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const teamAccount = useTeamAccount(), teamName = useTeamSession().context?.team_name
+  const managed = edition.account.useManaged(), organizationName = edition.settings.useOrganizationName()
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
-  const sections = useSettingsSectionsForAccount(platformSections, teamAccount, mobile)
+  const sections = useSettingsSectionsForAccount(platformSections, managed, mobile)
 
   // @@@1507 初始 section 可由调用方指定(如侧栏「额度」直接开到 quota);缺省 account。
   const [internalSection, setInternalSection] = useState<ActiveSection>(initialSection)
   const requestedSection = section ?? internalSection
   const marketConnections = mobile && (requestedSection === 'connectors' || requestedSection === 'channels')
-  const destination = teamAccount && requestedSection === 'subscriptions' ? (mobile ? 'team' : 'account') : marketConnections ? 'apps' : requestedSection
-  const unsupportedSection = (destination === 'team' && (!teamAccount || !mobile))
+  const destination = managed && requestedSection === 'subscriptions' ? (mobile ? 'organization' : 'account') : marketConnections ? 'apps' : requestedSection
+  const unsupportedSection = (destination === 'organization' && (!managed || !mobile))
     || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
     || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
   const activeSection = unsupportedSection ? 'account' : destination
@@ -127,7 +126,7 @@ export function SettingsPanel({
   function renderSection() {
     switch (activeSection) {
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
-      case 'team': return mobile ? <TeamMobilePage /> : null
+      case 'organization': return mobile ? <edition.settings.OrganizationPage /> : null
       case 'general':  return <GeneralSection />
       case 'data-import': return <Suspense fallback={null}><DataImportSection /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />
@@ -158,8 +157,8 @@ export function SettingsPanel({
     if (mobile) setMobilePane('detail')
   }
 
-  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);团队页写团队自己的名字。
-  const sectionTitle = activeSection === 'team' && teamName ? teamName
+  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);组织页写组织自己的名字。
+  const sectionTitle = activeSection === 'organization' ? organizationName || t(edition.settings.organizationLabelKey)
     : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (
@@ -203,7 +202,7 @@ export function SettingsPanel({
               ) : undefined}
             />}
             {/* @@@6436 内页排版(桌面与手机的内边距差别也在内)全在 settings/settings.css。 */}
-            <div ref={attachBody} data-team-settings={activeSection === 'team' ? '' : undefined} className="gg-settings-body window-no-drag-region">
+            <div ref={attachBody} data-organization-settings={activeSection === 'organization' ? '' : undefined} className="gg-settings-body window-no-drag-region">
               <SettingsDetailNavigation.Provider value={setDetailPage}>{renderSection()}</SettingsDetailNavigation.Provider>
             </div>
           </Pane>

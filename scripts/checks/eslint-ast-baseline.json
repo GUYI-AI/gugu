@@ -526,16 +526,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/team-issue-intents.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/team-payment-checkout.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
     "count": 2
   },
@@ -842,31 +832,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/sharePosterCanvas.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/AccountIdentityMigration.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamAuthPane.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamInviteDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamMembers.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamTopupDialog.tsx",
     "count": 1
   },
   {

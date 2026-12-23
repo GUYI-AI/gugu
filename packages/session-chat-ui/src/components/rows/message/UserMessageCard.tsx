@@ -16,7 +16,7 @@ import '@gugu/session-shared/file-row.css';
 import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, type JSX } from 'solid-js';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 import {
-  actionGap, attachStripHeight,
+  actionGap, userMessageActionsHeight, attachStripHeight,
   effectiveMessageVars, messageAttachmentGap,
   type MessageVars,
   userAvailableWidth,
@@ -385,7 +385,10 @@ function UserMessageTail(view: UserMessageViewProps) {
             data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
         </div>
       </Show>
-      <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
+      <Show when={props.conversation && conversationTailLane(props.data, canCollapse()) === 'held'}>
+        <div aria-hidden="true" style={{ height: `${userMessageActionsHeight(props.vars, actionGap(layout()))}px` }} />
+      </Show>
+      <Show when={!props.conversation || !['none', 'held'].includes(conversationTailLane(props.data, canCollapse()))}>
         <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
           gap={actionGap(layout())}
           collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}

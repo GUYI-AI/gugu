@@ -15,7 +15,7 @@ import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
 import { citeIntoConversation } from '@renderer/lib/editor/cite-into-conversation';
 import { selectionCite, viewerPick } from '@/components/preview/quote-preview-file';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
-import { workspaceBackend, workspaceRpc } from '../workspace-backend/workspace-backend';
+import { workspaceBackend } from '../workspace-backend/workspace-backend';
 import { watchWorkspacePath } from '../workspace-backend/watch-directory';
 import { readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
 import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
@@ -98,7 +98,7 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
         kind: 'hosted',
         key: `${workspaceId}:${path}@${revision}`,
         read: (progress) => readWorkspaceFileBytes(projectId, workspaceId, path, inWorkspace, takeBegunRead?.(), progress),
-        registerHtml: (documentHtml) => registerHtmlPreview(documentHtml, (content) => workspaceRpc(projectId).files.createPreview(projectId, workspaceId, absolutePath, content)),
+        registerHtml: (documentHtml) => registerHtmlPreview(documentHtml, (content) => workspaceBackend(projectId).createPreview(projectId, workspaceId, absolutePath, content)),
         quote: (selection) => conversation ? citeIntoConversation(conversation, selectionCite(conversation, reference, selection && viewerPick(selection))) : Promise.resolve(),
         selectable: { conversation, file: reference, cite: (cite) => conversation ? citeIntoConversation(conversation, cite) : undefined, sends: true },
         ...(sessionId ? { annotation: { sessionId, path } } : {}),

@@ -95,7 +95,6 @@ export default {
     "title": "新建群聊"
   },
   "memberPicker": {
-    "colleaguesFailed": "团队同事没有读到",
     "sources": "成员来源",
     "selectionUnavailable": "所选成员不可用或无法邀请加入此群。",
     "allProjects": "全部",
@@ -278,7 +277,6 @@ export default {
     "contactCountSummary_one": "共 {{count}} 位联系人",
     "contactCountSummary_other": "共 {{count}} 位联系人",
     "contactDetail": "联系人详情",
-    "teamSectionTitle": "团队",
     "contactSectionTitle": "个人",
     "createAgent": "新建智能体",
     "createGroup": "新建群聊",
