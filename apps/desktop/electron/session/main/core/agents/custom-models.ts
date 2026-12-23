@@ -17,7 +17,7 @@ import { migrateCustomModels } from './custom-model-migration';
 import { describeDiscoveryIssues, discoverLocalConnections, discoveredSecret, discoveryIdentity, keyLast4, type DiscoveredConnection } from './local-connection-discovery';
 import { nativeConfigRoot } from './native-config-root';
 import { connectionProbeEnv } from './connection-endpoint-env';
-import { listEndpointModels, probeEndpointProtocols, verifyEndpointModel } from './connection-endpoint-probe';
+import { askEndpointsForModel, listEndpointModels, probeEndpointProtocols } from './connection-endpoint-probe';
 import { getCustomModelEffortResolver } from './platform-model-catalog-hook';
 
 const namespace = 'models:custom';
@@ -363,9 +363,13 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
     await rememberModelCatalog(input.connectionId, key, result.models, meta =>
       meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
   }
-  return input.modelId && result.kind === 'unlisted' && result.reason === 'no-list'
-    ? verifyEndpointModel(target, input.modelId)
-    : result;
+  // A list says nothing about the named model: Volcengine Ark's coding plan lists models the plan then refuses.
+  if (!input.modelId || !endpoints || (result.kind === 'unlisted' && result.reason !== 'no-list')) return result;
+  const answer = await askEndpointsForModel(endpoints, { modelId: input.modelId, apiKey: key, env: target.env });
+  if (answer === 'connected') return result.kind === 'listed' ? result : { kind: 'connected' };
+  return answer === 'model-not-found' || answer === 'refused'
+    ? { kind: 'model-refused', reason: answer, models: result.kind === 'listed' ? result.models : [] }
+    : { kind: 'unlisted', reason: answer };
 }
 
 /** Probes an address for the protocols it answers, with a typed key or the one a saved connection holds; runs on the machine whose key it is. */

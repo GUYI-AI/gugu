@@ -9,7 +9,7 @@ import {
   customModelThinks, modelProtocolSchema, normalizeModelBaseUrl, proposedDefaultEffort,
   type CustomModelConnection, type CustomModelEffortLevel, type CustomModelEntry, type CustomModelMeta, type CustomModelRoute, type ModelProtocol,
 } from '@gugu/session-core/models/custom-model';
-import { providerPresets, type ProviderPreset } from '@gugu/session-core/models/provider-presets';
+import { officialEndpointsAt, providerPresets, type ProviderPreset } from '@gugu/session-core/models/provider-presets';
 import { vendorName } from '@/i18n/vendorName';
 import { Button } from '@renderer/lib/ui/button';
 import { Checkbox } from '@renderer/lib/ui/checkbox';
@@ -27,7 +27,7 @@ import { errorText } from '@renderer/features/settings/subscriptions/subscriptio
 import { ModelNameField, listedModels, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
-import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
+import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
 import { AccountMark } from './AccountMark';
@@ -123,14 +123,15 @@ const fastCarried = (known: CustomModelMeta['endpoints']) => known.some(({ proto
 /** A model as it is saved: without the models.dev levels read alongside it. */
 const stored = ({ effortCatalog: _catalog, ...rest }: CustomModelEntry) => rest;
 
-// A failed probe keeps the responding path, if any, and records why it is unverified.
+// A failed probe keeps what the provider's docs give for the address, else the responding path, if any, and records why it is unverified.
 function checkedOnSave(found: CustomModelProtocolProbe | null, address: string, modelId: string | undefined): {
   endpoints: CustomModelMeta['endpoints']; unverifiedReason?: NonNullable<CustomModelMeta['unverifiedReason']>;
 } {
   const endpoints = found?.endpoints ?? [];
   if (endpoints.length) return { endpoints };
+  const official = officialEndpointsAt(address);
   return {
-    endpoints: [found?.unserved?.[0] ?? found?.refused?.[0] ?? { protocol: 'openai-chat-completions', baseUrl: uncheckedOpenAiAddress(address) }],
+    endpoints: official.length ? official : [found?.unserved?.[0] ?? found?.refused?.[0] ?? { protocol: 'openai-chat-completions', baseUrl: uncheckedOpenAiAddress(address) }],
     unverifiedReason: { reason: found ? uncheckedReason(found) : 'unchecked', modelId },
   };
 }
@@ -233,11 +234,15 @@ function modelConnectionReading(
 
 function probeTestStatus(
   probe: CustomModelProtocolProbe, reading: ModelList,
-  { model, preset, translate, probeTimeout }: { model: string; preset: ProviderPreset | undefined; translate: SessionTranslate; probeTimeout: string },
+  { model, preset, translate, probeTimeout }: { model: string | undefined; preset: ProviderPreset | undefined; translate: SessionTranslate; probeTimeout: string },
 ): ConnectionTest {
   if (probe.endpoints.length) return { kind: 'ok' };
-  if (model && probe.unserved?.length) return { kind: 'failed', message: translate('customModels.modelNotServed', { model }) };
+  if (model && probe.unserved?.length) return { kind: 'failed', message: translate(modelRefusedMessages['model-not-found'], { model }) };
   if (probe.failures.some(failure => failure.step !== 'models' && failure.reason === 'timeout')) return { kind: 'failed', message: probeTimeout };
+  if (model && (reading.kind === 'listed' || (reading.kind === 'unlisted' && reading.reason === 'no-list'))) {
+    if (probe.failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'failed', message: translate(connectionProbeMessageKey('unauthorized')) };
+    if (probe.failures.some(({ reason }) => reason === 'refused')) return { kind: 'failed', message: translate(modelRefusedMessages.refused, { model }) };
+  }
   return probe.models.length ? { kind: 'ok' }
     : { kind: 'failed', message: translate(connectionProbeMessageKey(reading.kind === 'unlisted' ? reading.reason : 'unreachable', Boolean(preset))) };
 }
@@ -459,15 +464,17 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         if (!probe.success) throw new Error(errorText(probe.error));
         const reading = probeModelList(probe.data);
         recordTestReading(reading, probe.data);
-        setTest(probeTestStatus(probe.data, reading, { model, preset, translate, probeTimeout }));
+        setTest(probeTestStatus(probe.data, reading, { model: checkedModel, preset, translate, probeTimeout }));
         return;
       }
       const result = await client.testCustomModel({ ...keySource, endpoints: normalized, ...named });
       if (!result.success) throw new Error(errorText(result.error));
-      recordTestReading(result.data.kind === 'connected' ? { kind: 'unlisted', reason: 'no-list' } : result.data);
-      setTest(result.data.kind !== 'unlisted' ? { kind: 'ok' } : {
+      const listed = 'models' in result.data ? result.data.models : [];
+      recordTestReading(result.data.kind === 'unlisted' ? result.data
+        : listed.length ? { kind: 'listed', models: listed } : { kind: 'unlisted', reason: 'no-list' });
+      setTest(result.data.kind === 'listed' || result.data.kind === 'connected' ? { kind: 'ok' } : {
         kind: 'failed',
-        message: translate(!typedKey && result.data.reason === 'unauthorized' ? 'customModels.heldKeyRefused'
+        message: result.data.kind === 'model-refused' ? translate(modelRefusedMessages[result.data.reason], { model: checkedModel ?? '' }) : translate(!typedKey && result.data.reason === 'unauthorized' ? 'customModels.heldKeyRefused'
           : connectionProbeMessageKey(result.data.reason, Boolean(preset))),
       });
     } catch (error) {

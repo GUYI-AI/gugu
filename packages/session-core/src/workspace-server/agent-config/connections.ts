@@ -50,12 +50,14 @@ export type ConnectionFailureReason = z.infer<typeof connectionFailureReasonSche
 export const connectionUnlistedReasonSchema = z.enum(['no-list', 'unauthorized', ...connectionFailureReasonSchema.options]);
 
 /**
- * 读到了 ⇒ `listed`; 点名模型试通 ⇒ `connected`; 读不到 ⇒ `unlisted` + 一个原因,表单退回手填:
+ * 读到了 ⇒ `listed`; 没有清单但点名模型试通 ⇒ `connected`; 点名模型被拒 ⇒ `model-refused`,带上读到的清单(可空);
+ * 读不到 ⇒ `unlisted` + 一个原因,表单退回手填:
  * `no-list` 这个地址不报模型清单;`unauthorized` 地址拒了这把 key;`unreachable` 连不上这个地址。
  */
 export const connectionModelListSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('listed'), models: z.array(z.string()) }),
   z.object({ kind: z.literal('connected') }),
+  z.object({ kind: z.literal('model-refused'), reason: z.enum(['model-not-found', 'refused']), models: z.array(z.string()) }),
   z.object({ kind: z.literal('unlisted'), reason: connectionUnlistedReasonSchema }),
 ]);
 

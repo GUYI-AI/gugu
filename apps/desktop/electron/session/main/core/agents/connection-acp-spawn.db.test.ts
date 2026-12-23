@@ -312,6 +312,20 @@ it.each([
   expect((await claudeSessionSettings()).env.ENABLE_TOOL_SEARCH).toBe(flag);
 });
 
+it.each([
+  { modelId: 'ark-code-latest', force: '1', model: 'inherit' },
+  { modelId: 'claude-sonnet-5', force: undefined, model: undefined },
+])('runs every subagent on $modelId only when the address is not known to serve Claude', async ({ modelId, force, model }) => {
+  const connection = await saveCustomModel({ name: 'Provider', apiKey: 'claude-secret', preset: null, models: [{ id: modelId }],
+    endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.example' }] });
+  state.fixture!.sqlite.exec("INSERT OR IGNORE INTO projects (id,name,path) VALUES ('project','Project','/repo')");
+  state.fixture!.sqlite.prepare('INSERT INTO sessions (id,project_id,provider,runtime,config) VALUES (?,?,?,?,?)').run('session-1', 'project', 'claude', 'acp', JSON.stringify({ version: '1', type: 'acp', model: customModelOptionId({ connectionId: connection.id, modelId }) }));
+  for (const env of [(await acpSpawn('claude')).env, (await claudeSessionSettings()).env]) {
+    expect(env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe(force);
+    expect(env.CLAUDE_CODE_SUBAGENT_MODEL).toBe(model);
+  }
+});
+
 // unreviewable: GLM on an Anthropic-format connection, whose verdict the CLI cannot parse.
 it.each(['missing', 'unlisted', 'unreviewable'] as const)('turns Auto mode off when the picked reviewer is gone or cannot review (%s), never reviewing with the main model', async change => {
   const connection = await claudeOnCompatibleConnection();
