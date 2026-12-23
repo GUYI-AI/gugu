@@ -44,7 +44,7 @@ const ACCOUNT = 'account-a'
 
 /** `shown`: the window shows this account process's account; `account`: which account process of this computer the link is. */
 function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>,
-  shown = () => true, account: () => string | null = () => ACCOUNT) {
+  shown = () => true, account: () => string | null = () => ACCOUNT, accountLinkLost?: (account: string) => void) {
   const forwarded: unknown[] = []
   const links = registerSshLinkIpc({
     ipcMain: { handle: () => undefined } as never,
@@ -54,6 +54,7 @@ function windowOf(socketPath: string, answerWindowCall?: (method: string, params
     localAccountSocket: (deviceId) => (deviceId === DEVICE && shown() ? socketPath : null),
     localAccountOf: (deviceId) => (deviceId === DEVICE ? account() : null),
     ...(answerWindowCall ? { answerWindowCall } : {}),
+    ...(accountLinkLost ? { accountLinkLost } : {}),
   })
   cleanups.push(() => links.closeAll())
   return { links, forwarded }
@@ -116,6 +117,26 @@ describe('the account process asks the window of this computer', () => {
     await expect(callWindow('listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } })).resolves.toBe('project-1')
     expect(asked).toEqual([['act', command, ACCOUNT], ['listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } }, ACCOUNT]])
     expect(forwarded).toEqual([])
+  }, TIMEOUT)
+
+  it('refuses an answer too large for the link instead of ending the link', async () => {
+    const { socketPath } = await accountProcess()
+    const lost: string[] = []
+    const { links } = windowOf(socketPath, async (_method, params) => params === 'large' ? 'x'.repeat(8 * 1024 * 1024) : 'small', undefined, undefined, (account) => lost.push(account))
+    await links.open(DEVICE)
+    await expect(callWindow('act', 'large')).rejects.toMatchObject({ code: 'answer_too_large' })
+    await expect(callWindow('act', 'next')).resolves.toBe('small')
+    expect(lost).toEqual([])
+  }, TIMEOUT)
+
+  it('says which account\'s link is gone, so what it was lent is taken back', async () => {
+    const { socketPath, dropLinks } = await accountProcess()
+    const lost = Promise.withResolvers<string>()
+    const { links } = windowOf(socketPath, async () => true, undefined, undefined, lost.resolve)
+    await links.open(DEVICE)
+    await callWindow('computerPage', {})
+    dropLinks()
+    await expect(lost.promise).resolves.toBe(ACCOUNT)
   }, TIMEOUT)
 
   it('carries the window\'s failure back with its code', async () => {
