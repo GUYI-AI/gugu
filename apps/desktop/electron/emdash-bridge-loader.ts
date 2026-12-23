@@ -19,7 +19,6 @@ import { callWindow, onWindowAttached } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
   APP_ACCOUNT_WORKSPACE_METHOD,
-  APP_PICK_DISPATCH_TARGET_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
@@ -90,7 +89,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // Electron in Node mode still advertises its version, but only the window owns nativeImage.
     emdashBridge.setAppIconHost(deviceKind() === 'server' ? 'server'
       : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
-    if (deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1') {
+    const desktopAccount = deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1'
+    if (desktopAccount) {
+      emdashBridge.setNotificationWindow(input => callWindow('appNotification', input))
       emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
       emdashBridge.setPageLink(request => callWindow('appBridge', request))
       onWindowAttached(() => {
@@ -110,12 +111,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         if (!crossMachineRequester()) return Promise.reject(new Error('device RPC requester is not ready'))
         return crossMachineRequester()!.call(deviceId, type, payload, options)
       },
-      invokeRendererExtensions: (method, params, embedderId) => {
-        if (method === APP_PICK_DISPATCH_TARGET_METHOD && process.env.GUGU_SERVER_MODE === '1' && deviceKind() !== 'server') {
-          return callWindow('appPick', { params, embedderId })
-        }
-        return invokeRendererApps(method, params, embedderId)
-      },
+      invokeRendererExtensions: desktopAccount
+        ? (method, params, embedderId) => callWindow('appRenderer', { method, params, embedderId })
+        : invokeRendererApps,
       requestExtensionInstallConsent: (request, options) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) {
           return Promise.reject(new Error('Renderer not ready'))
@@ -148,7 +146,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         await invokeRendererApps(APP_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow()!.webContents.id)
       },
       notifyInstalledExtensionsChanged: async () => {
-        if (process.env.GUGU_SERVER_MODE === '1' && deviceKind() !== 'server') {
+        if (desktopAccount) {
           await callWindow('appListChanged', null)
           return
         }

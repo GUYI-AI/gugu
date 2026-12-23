@@ -2348,9 +2348,10 @@ const machineDispatchHandlers = {
 // implementations run with the account that owns the programs, agent records and background.
 const { sendToBackground, ...documentHandlers } = pageDispatchHandlers;
 const { taskMessage, showTaskPages, ...projectionHandlers } = surfaceDispatchHandlers;
-const windowHandlers = { ...documentHandlers, ...fileDispatchHandlers, ...projectionHandlers };
+const { showSession, openLink, ...filePageHandlers } = fileDispatchHandlers;
+const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...projectionHandlers };
 const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
-  ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages,
+  ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages, showSession, openLink,
   ...bindingDispatchHandlers({ thePage, watchSchedules }),
 };
 

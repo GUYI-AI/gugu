@@ -5,6 +5,7 @@ import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatc
 import {
   APP_HOST_ACTION_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
+  APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALLED_NOT_SHOWN_NOTE,
   type AppInstallConsentRequest,
   type AppInstallConsentResult,
@@ -210,9 +211,12 @@ export function answerWindowCall(method: string, params: unknown): Promise<unkno
   return Promise.resolve().then((): Promise<unknown> => {
     const window = requireHostWindow();
     if (method === 'appListChanged') return window.notifyInstalledExtensionsChanged();
-    if (method === 'appPick') {
-      const { embedderId, params: ask } = params as { embedderId: number; params: DispatchAsk };
-      return pickDispatchTarget(embedderId, ask);
+    if (method === 'appRenderer') {
+      const request = params as { embedderId: number; method: string; params: unknown };
+      if (![APP_PICK_DISPATCH_TARGET_METHOD, APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD].includes(request.method)) {
+        throw new Error('Unknown App renderer command');
+      }
+      return window.invokeRendererExtensions(request.method, request.params, request.embedderId);
     }
     if (method === 'act') return window.act(params as AppHostActionCommand);
     if (method === 'listedSession') {

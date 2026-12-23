@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
 import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
-import { callWindow } from '../../../../apps/desktop/electron/server/window-calls'
+import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
 import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
 import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/deviceRpcResponder'
@@ -59,6 +59,25 @@ function windowOf(socketPath: string, answerWindowCall?: (method: string, params
 }
 
 describe('the account process asks the window of this computer', () => {
+  it('sends pending partition cleanup only when the local window attaches', async () => {
+    const { socketPath } = await accountProcess()
+    const calls: unknown[] = []
+    const { links, forwarded } = windowOf(socketPath, async (method, params, account) => {
+      calls.push([method, params, account])
+      return true
+    })
+    const params = { kind: 'clear', appId: 'demo' }
+    const done = Promise.withResolvers<unknown>()
+    const off = onWindowAttached(() => { void callWindow('appPage', params).then(done.resolve, done.reject) })
+    try {
+      expect(calls).toEqual([])
+      expect(await links.open(DEVICE)).toEqual({ ok: true })
+      await expect(done.promise).resolves.toBe(true)
+      expect(calls).toEqual([['appPage', params, ACCOUNT]])
+      expect(forwarded).toEqual([])
+    } finally { off() }
+  }, TIMEOUT)
+
   it('reaches the window over its link and gets its answer; the call never reaches the page as a message', async () => {
     const { socketPath } = await accountProcess()
     const asked: unknown[] = []

@@ -9,7 +9,7 @@
  */
 import { WINDOW_CALL } from '../foundation/server/attach-protocol';
 
-type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appPick';
+type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appNotification';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };
@@ -19,9 +19,11 @@ let nextId = 0;
 let attached: (() => void) | undefined;
 
 /** Run after the hello handler has installed its publisher, including on a later reconnect. */
-export function onWindowAttached(listener: () => void): void {
+export function onWindowAttached(listener: () => void): () => void {
   attached = listener;
-  if (current) queueMicrotask(listener);
+  const link = current;
+  if (link) queueMicrotask(() => { if (current === link && attached === listener) listener(); });
+  return () => { if (attached === listener) attached = undefined; };
 }
 
 function windowError(code: string, message: string): Error {
