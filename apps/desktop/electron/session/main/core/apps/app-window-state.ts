@@ -17,6 +17,22 @@ export interface ReportedAppView {
   panes: readonly ReportedPane[];
 }
 
+export function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
+  if (a.activeSessionId !== b.activeSessionId || a.activeProjectId !== b.activeProjectId) return false;
+  if (a.panes.length !== b.panes.length) return false;
+  return a.panes.every((pane, i) => {
+    const other = b.panes[i];
+    if (!other) return false;
+    if (pane.paneId !== other.paneId || pane.focused !== other.focused) return false;
+    const l = pane.activeTab;
+    const r = other.activeTab;
+    if (!l || !r) return l === r;
+    return (
+      l.tabId === r.tabId && l.kind === r.kind && l.agentId === r.agentId && l.filePath === r.filePath
+    );
+  });
+}
+
 // A fresh set on every account transition, even A → B → A. Pending reads and their
 // cleanup keep the old maps, so neither can touch a later visit to the same chat.
 class AppWindowState {

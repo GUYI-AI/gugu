@@ -66,7 +66,7 @@ import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, 
 import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
-import { windowApps, type ReportedAppView } from './app-window-state';
+import { sameAppView, windowApps, type ReportedAppView } from './app-window-state';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
 import type { BridgeCaller } from './app-bridge-types';
@@ -1129,38 +1129,7 @@ export function pushContextToAllSurfaces(): void {
   for (const [appId, id] of runningAppBackgrounds()) hearOn(id)({ type: 'context', context: contextOutside(appId) });
 }
 
-/**
- * The renderer's half of the app state, before any surface's consent is applied.
- *
- * Held raw on purpose: the renderer reports what is actually on screen, and this
- * module — the one place that already knows each surface's capabilities — decides
- * what each surface gets to see. Redacting in the renderer instead would mean the
- * reporter had to know every surface's grants, and there would be two places that
- * could get it wrong.
- */
-function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
-  if (a.activeSessionId !== b.activeSessionId || a.activeProjectId !== b.activeProjectId) return false;
-  if (a.panes.length !== b.panes.length) return false;
-  return a.panes.every((pane, i) => {
-    const other = b.panes[i];
-    if (!other) return false;
-    if (pane.paneId !== other.paneId || pane.focused !== other.focused) return false;
-    const l = pane.activeTab;
-    const r = other.activeTab;
-    if (!l || !r) return l === r;
-    return (
-      l.tabId === r.tabId && l.kind === r.kind && l.agentId === r.agentId && l.filePath === r.filePath
-    );
-  });
-}
-
-/**
- * The renderer reports what the workspace panel is showing.
- *
- * Identical reports are dropped rather than re-pushed: MobX reactions fire on
- * every observable touch, and a surface that had to diff an unchanged payload on
- * every keystroke would be paying for the privilege of learning nothing.
- */
+// The window reports the raw view. Filter per App when answering, and skip unchanged reports from the renderer.
 export function setInstalledAppView(next: ReportedAppView): void {
   if (next.activeSessionId && next.activeProjectId) {
     rememberSessionOnScreen(next.activeSessionId);
