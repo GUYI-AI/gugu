@@ -1,7 +1,6 @@
 import type { SharedEdition } from '@gugu/edition-api/contract/shared'
 import { teamAccountTokenHint } from './wire/team-account-claims'
 import { isTeamInvitationLink } from './wire/team-invitation-link'
-import { withTeamPublish } from './wire/team-realtime'
 
 /** The team edition. Still the default while its code moves in here; it leaves this repository afterwards. */
 export const edition: SharedEdition = {
@@ -27,5 +26,6 @@ export const edition: SharedEdition = {
     return hint === 'team' ? 'managed' : hint
   },
   isAccountLink: isTeamInvitationLink,
-  wrapDataClient: withTeamPublish,
 }
+
+export { withTeamPublish as wrapDataClient } from './wire/team-realtime'
