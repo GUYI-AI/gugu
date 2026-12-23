@@ -67,7 +67,7 @@ describe('the account process asks the window of this computer', () => {
     const home = { accountId: 'owner', deviceId: DEVICE, down: false }
     await expect(callAccountApp(links, home, { accountId: 'owner', kind: 'roster' })).resolves.toBe('roster')
     await expect(callAccountApp(links, home, { accountId: 'other', kind: 'roster' })).rejects.toThrow('No local')
-    await expect(callAccountApp(links, home, { accountId: 'owner', kind: 'folder', deviceId: 'other', path: '/tmp' })).rejects.toThrow('another computer')
+    await expect(callAccountApp(links, home, { accountId: 'owner', kind: 'folder', deviceId: 'other', path: os.tmpdir() })).rejects.toThrow('another computer')
     expect(forwarded).toEqual([])
   }, TIMEOUT)
 
