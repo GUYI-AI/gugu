@@ -1,6 +1,6 @@
 // The signed-in account's IPC: the custom model key, account identity migration, the human auth session the renderer
 // pushes, and this device's runtime nudges and self snapshot.
-import { ipcMain, type BrowserWindow } from 'electron'
+import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import type { DeviceRuntimeHost, writeHumanAuthSession } from '@gugu/core'
 import { CUSTOM_MODEL_KEY_CHANNEL } from '@gugu/session-core/models/custom-model'
 import { isNativeAccountSender } from './account-closure/ipc'
@@ -8,7 +8,9 @@ import { ClosureFailure } from './account-closure/receipts'
 import type { IdentityMigrationPause } from './account-identity-migration-pause'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 import { createLogger } from './lib/logger'
+import { collectSessionFeedback } from './lib/feedback-bundle'
 import { loadCustomModels } from './sessionpage/host-api/platform-models'
+import { SESSION_FEEDBACK_CHANNEL, type FeedbackContext } from '../shared/feedback-attachments'
 import { readPageSpace, type PageSignIns } from './account-process/page-sign-ins'
 
 /** What the handlers use from main.ts. Sign-in and window state change after registration: those are read at call time. */
@@ -26,13 +28,25 @@ interface AccountSessionIpcDeps {
   pageSignIns: PageSignIns | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
   getLocalDeviceSelfSnapshot: () => Promise<unknown>
+  /** An account's own process (no window of its own): it answers its window over the local link. */
+  serverMode: boolean
+  handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
 }
 
 export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): void {
-  // A model key in plain text goes only to this computer's own window: device and browser connections never reach ipcMain.
-  ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
-    if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
+  // @@@own-window-channels - Answered by the process that holds the account's sessions, and only to this computer's own
+  // window (machine-shell-channels.ts OWN_WINDOW_CHANNELS): here the page's main frame; in an account's process the
+  // window's local link, as every other caller is refused before it gets here (device-session-host.ts). Browser
+  // connections never reach either.
+  const { handleShellChannel } = deps
+  const fromOwnWindow = (event: IpcMainInvokeEvent) => deps.serverMode || isNativeAccountSender(event, deps.state.mainWindow)
+  handleShellChannel(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
+    if (!fromOwnWindow(event) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
     return (await loadCustomModels()).readCustomModelKey(connectionId)
+  })
+  handleShellChannel(SESSION_FEEDBACK_CHANNEL, (event, context: FeedbackContext) => {
+    if (!fromOwnWindow(event)) throw new Error('A session is reported only from this computer’s own window')
+    return collectSessionFeedback(context ?? {})
   })
   ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof ownerId !== 'string') {

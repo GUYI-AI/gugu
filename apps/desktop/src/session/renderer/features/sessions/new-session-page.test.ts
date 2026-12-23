@@ -63,7 +63,8 @@ const mocks = vi.hoisted(() => ({
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
   reloadSettings: vi.fn(),
   // The chosen agent's models are read (`InitialSessionState.modelKnown`).
-  modelKnown: true
+  modelKnown: true,
+  providerError: null as string | null
 }));
 
 vi.mock('@/lib/connection', () => import('../../../../../../../tests/support/quietConnection'));
@@ -159,6 +160,7 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     return {
       provider,
       modelKnown: mocks.modelKnown,
+      providerError: mocks.providerError,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
       issueContextEditorOpen: false,
       remoteInstall: useRemoteInstallBeforeCreate(options?.remoteInstall?.machine ?? null, provider),
@@ -752,6 +754,27 @@ describe('NewSessionPage', () => {
       draft.setPrompt('周日下雨怎么办');
       expect(draft.handoff?.sendWhenReady, 'the person took it over').toBe(false);
     } finally { composerDrafts.discard(key); }
+  });
+
+  it('a first-screen card whose words cannot be sent stops waiting and leaves them in the box', async () => {
+    const key = 'stuck-card-test';
+    const draft = composerDrafts.forKey(key);
+    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key }))));
+    try {
+      draft.setPrompt('chart this file');
+      draft.setHandoff({ hiddenContext: '', sendWhenReady: true, words: 'chart this file' });
+      mocks.modelKnown = false;
+      mocks.providerError = 'not available';
+      await show();
+      expect(draft.handoff?.sendWhenReady, 'still being read').toBe(true);
+      mocks.modelKnown = true;
+      await show();
+      expect(draft.handoff?.sendWhenReady).toBe(false);
+      expect(draft.prompt).toBe('chart this file');
+      mocks.providerError = null;
+      await show();
+      expect(mocks.handleCreateSession, 'not sent later by itself').not.toHaveBeenCalled();
+    } finally { composerDrafts.discard(key); mocks.modelKnown = true; mocks.providerError = null; }
   });
 
   // #2589 review 3: the sample's box can still be mounted for a render after its draft moved to the project; it must not take

@@ -12,14 +12,14 @@ import { shellPort } from '@renderer/lib/shell-port';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { FirstScreenCard } from './first-screen-model';
 
-type Context = { draftKey: string; deviceId: string; translate: ReturnType<typeof useSessionMessages>['translate'] };
+type Context = { draftKey: string; deviceId: string } & Pick<ReturnType<typeof useSessionMessages>, 'locale' | 'translate'>;
 
 /**
  * A project goes on in a group named after its folder, with the one session imported and asked where it got to. An
  * example is this page's own send: its folder picked, its words in the box, sent as soon as the box can.
  * false: the box holds the person's own words or files, so the press ended without writing or sending.
  */
-export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, deviceId, translate }: Context): Promise<boolean> {
+export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, deviceId, locale, translate }: Context): Promise<boolean> {
   const draft = composerDrafts.forKey(draftKey);
   if (draft.hasOwnInput) return false;
   if ('example' in card) {
@@ -29,10 +29,11 @@ export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, dev
     draft.setFailedCreationInput(null);
     draft.setDeliveryError(null);
     draft.setHandoff(claim);
-    const { folder: path, file } = await rpc.app.prepareExample(card.example.id);
+    const { folder: path, file } = await rpc.app.prepareExample(card.example.id, locale);
     const { folder } = await openFolderProject(null, path);
     if (draft.handoff !== claim || draft.hasOwnInput || draft.creating) return false;
-    const words = translate(card.example.prompt, file ? { file } : undefined);
+    // In the language the files were made in: the app's may have changed while the folder was made ready.
+    const words = translate(card.example.prompt, { ...(file ? { file } : {}), lng: locale });
     draft.setFolderSelection({ deviceId, folder: { ...folder, deviceId, path } });
     draft.setPrompt(words);
     draft.setHandoff({ hiddenContext: '', sendWhenReady: true, words });

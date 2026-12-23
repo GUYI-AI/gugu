@@ -6,6 +6,12 @@ import { workspaceTarget, type WorkspacePlace } from '@shared/extensions/app-run
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel } from '@shared/events/appEvents';
 import * as sessionServices from '../session-extension-services';
+import { windowWorkspaceRequest } from './app-workspace-account';
+
+async function registerFolder(root: CanonicalPath) {
+  const { resolveFolderWorkspace } = await import('@main/core/session-timeline/folder-workspace');
+  return resolveFolderWorkspace(root);
+}
 
 /**
  * The folder on this computer a call names, canonical (`@@@canonical-path`) and there: a session's working copy, found the
@@ -21,11 +27,12 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
   };
   const target = workspaceTarget(place);
   if ('folder' in target) {
+    const window = windowWorkspaceRequest();
     const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
     const root = await there(canonicalPath(target.folder.path));
-    const { resolveFolderWorkspace } = await import('@main/core/session-timeline/folder-workspace');
-    const { projectId, workspaceId } = await resolveFolderWorkspace(root).catch((error: unknown) => {
+    const registration = window ? window.folder(target.folder.deviceId, root) : registerFolder(root);
+    const { projectId, workspaceId } = await registration.catch((error: unknown) => {
       throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
     });
     return { workspaceRoot: root, projectId, workspaceId };

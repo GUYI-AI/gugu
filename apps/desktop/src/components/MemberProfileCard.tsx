@@ -383,7 +383,7 @@ function profileActions(
               <span className="truncate">{t('common.sendMessage')}</span>
             </Button>
           ) : null}
-          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peerId={member.id} currentUserId={userId ?? null} /> : null}
+          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
         </div>
       )}
 

@@ -4,6 +4,7 @@ import { displayModelAddress, uncheckedOpenAiAddress } from './custom-model-addr
 import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
 import { CatalogModelFields, CustomModelCatalog, ModelTokenLimits } from './CustomModelCatalog';
 import { capMaxContext, formatTokenLimit, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
+import { electronApi } from '@/session/renderer/lib/electron-api';
 import {
   CONVERSION_PREFERENCE, CUSTOM_MODEL_EFFORT_LEVELS, CUSTOM_MODEL_PROBE_DEADLINE_MS, CUSTOM_MODEL_KEY_CHANNEL, FAST_PROTOCOLS, customModelApiUrl, customModelAcceptsImages, customModelCatalogLevels, customModelRouteSchema,
   customModelThinks, modelProtocolSchema, normalizeModelBaseUrl, proposedDefaultEffort,
@@ -305,7 +306,7 @@ function useModelKey(machine: string | null, connection: CustomModelConnection |
   const toggleKey = async () => {
     if (!keyShown && !apiKey && connection && modelKeyAvailable(connection) && keyReadable) {
       try {
-        const key = await window.electronAPI!.invoke(CUSTOM_MODEL_KEY_CHANNEL, connection.id) as string;
+        const key = await electronApi().invoke(CUSTOM_MODEL_KEY_CHANNEL, connection.id) as string;
         setHeldKey(key); setApiKey(key);
       } catch (error) { setFailure(errorText(error)); return; }
     }

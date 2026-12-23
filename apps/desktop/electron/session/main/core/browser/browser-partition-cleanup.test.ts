@@ -115,7 +115,6 @@ describe('explicit browsing-data cleanup', () => {
     const imports: Record<string, Record<string, unknown>> = {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
       '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
-      '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
       './browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'] } },
       './browser-data-clear': { clearBrowserData: clear },
       './browser-partition-cleanup': { clearPartitionBrowsingData: legacy, listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
@@ -125,7 +124,7 @@ describe('explicit browsing-data cleanup', () => {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     });
     const requireBuiltin = createRequire(import.meta.url);
-    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
+    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string, profileIds: string[]) => Promise<void> } } };
     // Vite supplies import.meta.env in the app; the CommonJS VM receives the same environment explicitly.
     runInNewContext(compiled.outputText.replaceAll('import.meta.env', 'testImportMetaEnv'), {
       testImportMetaEnv: { DEV: false },
@@ -134,7 +133,7 @@ describe('explicit browsing-data cleanup', () => {
       module, exports: module.exports,
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(await module.exports.browserDesktopController.clearBrowsingData('all')).toEqual({ success: true });
+    await module.exports.browserDesktopController.clearBrowsingData('all', ['work']);
     const targets = clear.mock.calls.map(([partition]) => partition);
     // A profile's own old partition is cleared by clearBrowserData with it, not a second time here.
     expect(legacy.mock.calls).toEqual(persisted.filter(partition => !targets.includes(partition)).map(partition => [partition, 'all']));

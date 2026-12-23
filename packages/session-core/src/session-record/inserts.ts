@@ -13,8 +13,9 @@ import { DELIVERY_META, undelivered, type TimelineInsert } from './contract';
  * stands (nothing was drawn between them); anywhere else the insert keeps its place and the echo is left out.
  */
 
-/** An insert and where it went: in `turn` after its item `after` (null: before any), when that item's text was `chars` long. */
-export type PlacedInsert = { insert: TimelineInsert; turn: string; after: string | null; chars: number | null };
+/** An insert and where it went: in `turn` after its item `after` (null: before any), when that item's text was `chars` long.
+ * `opening`: it stood on its own until `turn` opened, and that turn still runs (`placeWaiting`). */
+export type PlacedInsert = { insert: TimelineInsert; turn: string; after: string | null; chars: number | null; opening?: true };
 
 type Message = Extract<TranscriptItem, { kind: 'message' }>;
 
@@ -31,6 +32,28 @@ export function placeInsert(insert: TimelineInsert, turn: TranscriptTurn, placed
   const last = leaves(turn.items).findLast((item) => !placed.some((one) => isEcho(one, item)));
   const grows = last && (last.kind === 'thinking' || (last.kind === 'message' && last.role === 'assistant'));
   return { insert, turn: turn.id, after: last?.id ?? null, chars: grows ? last.text.length : null };
+}
+
+/**
+ * @@@opened-over-waiting - `inserts` with a place in `turn`, which runs now, for each that stood on its own when an earlier
+ * message opened it (several sent while the session started): right after that message, so what is sent or drawn later goes
+ * below. A prompt's turn starts at its send (`startedAt`), so one sent later was not what opened it. The host keeps that
+ * place (`InsertPlaces.opened`); a timeline that has the turn first works out the same one. The same list when none has one.
+ */
+export function placeWaiting(turn: TranscriptTurn, inserts: readonly HeldInsert[]): readonly HeldInsert[] {
+  const waiting = inserts.filter(({ insert, place }) => !place && !undelivered(insert) && insert.sentAt !== undefined
+    && insert.sentAt > (turn.startedAt ?? Infinity) && !echoOf(insert, turn.items));
+  if (waiting.length === 0) return inserts;
+  const placed = inserts.flatMap((one) => (one.place ? [one.insert] : []));
+  const said = turn.items.findLast((item) => item.kind === 'message' && item.role === 'user' && !placed.some((one) => isEcho(one, item)));
+  return inserts.map((one) => waiting.includes(one)
+    ? { insert: one.insert, place: { insert: one.insert, turn: turn.id, after: said?.id ?? null, chars: null, opening: true } } : one);
+}
+
+/** `turn` shows the message it runs for. Not yet: no message at all, or an Agent card's command, whose own turn goes before the card's. */
+function showsOpener(turn: TranscriptTurn): boolean {
+  const first = turn.items.find((item) => item.kind === 'message' && item.role === 'user') as Message | undefined;
+  return first !== undefined && !clientMessageIdOf(first)?.endsWith(':command');
 }
 
 /** The message `insert` is, as its harness wrote it into a turn. */
@@ -200,17 +223,19 @@ function taken({ sending: _gone, ...insert }: TimelineInsert): TimelineInsert {
 
 /**
  * Where each insert of one session stands, decided once: when its host first holds it (`hold`), against the turn that
- * runs then. Kept by the host itself, not by a timeline, which exists only while somebody reads the session.
+ * runs then; with none, when the next turn opens over it (`opened`) or takes it. Kept by the host itself, not by a timeline, which exists only while somebody reads the session.
  */
 export class InsertPlaces {
   private known = new Map<string, HeldInsert & { held: boolean }>();
   /** Those of `known` the host holds now: only they, and the ones it is told of, can change (@@@identity-index). */
   private holding = new Set<string>();
+  /** Those of `known` that stand on their own on their way to the agent: only they can be opened over (`opened`). */
+  private alone = new Set<string>();
   private listed: readonly HeldInsert[] | null = null;
 
   /** Told every insert the host holds now, and the turn that runs: a new one gets its place. True when anything changed. */
   hold(inserts: readonly TimelineInsert[], running: TranscriptTurn | null, waiting: readonly string[] = []): boolean {
-    let changed = false;
+    let changed = running !== null && this.opened(running);
     const told = new Map<string, TimelineInsert>();
     for (const insert of inserts) if (!told.has(insert.id)) told.set(insert.id, insert);
     for (const id of new Set([...this.holding, ...told.keys(), ...waiting])) {
@@ -242,6 +267,17 @@ export class InsertPlaces {
     return changed;
   }
 
+  /** `turn` runs: those that waited on their own when it opened get their place in it (`placeWaiting`). True when any did. */
+  opened(turn: TranscriptTurn): boolean {
+    if (this.alone.size === 0 || !showsOpener(turn)) return false;
+    if (![...this.alone].some((id) => (this.known.get(id)!.insert.sentAt ?? -Infinity) > (turn.startedAt ?? Infinity))) return false;
+    const list = this.list();
+    const next = placeWaiting(turn, list);
+    if (next === list) return false;
+    next.forEach((one, at) => { if (one !== list[at]) this.keep(one.insert.id, { ...one, held: this.known.get(one.insert.id)!.held }); });
+    return true;
+  }
+
   /**
    * `turn` ended. An insert that stood on its own and the host let go of is over once `turn` shows it: that turn took it.
    * One `turn` does not show waits for the turn that does: the turn that ended may be an earlier one, ended again (a late
@@ -250,7 +286,13 @@ export class InsertPlaces {
    * with a copy of it.
    */
   ended(turn: TranscriptTurn): void {
-    for (const [id, entry] of this.known) if (!entry.held && entry.place === null && echoOf(entry.insert, turn.items)) this.forget(id);
+    for (const [id, entry] of this.known) {
+      if (!entry.held && entry.place === null && echoOf(entry.insert, turn.items)) this.forget(id);
+      else if (entry.place?.opening && entry.place.turn === turn.id) {
+        const { opening: _ran, ...place } = entry.place;
+        this.keep(id, { ...entry, place });
+      }
+    }
   }
 
   /**
@@ -273,12 +315,15 @@ export class InsertPlaces {
     this.known.set(id, entry);
     if (entry.held) this.holding.add(id);
     else this.holding.delete(id);
+    if (entry.place === null && !undelivered(entry.insert)) this.alone.add(id);
+    else this.alone.delete(id);
     this.listed = null;
   }
 
   private forget(id: string): void {
     this.known.delete(id);
     this.holding.delete(id);
+    this.alone.delete(id);
     this.listed = null;
   }
 }

@@ -5,7 +5,11 @@ import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { messageForUser } from '../../lib/userFacingError'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
+import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
+
+/** The text box of these small sheets. */
+export const sheetInputClass = 'box-border w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-transparent px-3 text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)] outline-none [font-family:inherit] placeholder:text-[var(--muted-fg)] focus:border-[var(--border-strong)]'
 
 // The private contact alias editor of the contact row menu, on every shell.
 export function AliasSheet({ name, alias, avatarUrl, seed, onSave, onClose }: {
@@ -15,15 +19,20 @@ export function AliasSheet({ name, alias, avatarUrl, seed, onSave, onClose }: {
   const { t } = useTranslation('contacts')
   return <NameEditSheet title={t('contextMenu.setAlias')} label={t('profile.alias')} placeholder={t('profile.notSet')}
     value={alias?.trim() ?? ''} onSave={onSave} onClose={onClose} allowEmpty maxLength={80} ids={aliasIds}
-    heading={(
-      <div className="flex items-center gap-3">
-        <Avatar name={name} avatarUrl={avatarUrl} seed={seed} size="md" />
-        <div className="min-w-0">
-          <div className="truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{name}</div>
-          <div className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{t('contextMenu.setAlias')}</div>
-        </div>
+    heading={<PersonSheetHeading name={name} avatarUrl={avatarUrl} seed={seed} line={t('contextMenu.setAlias')} />} />
+}
+
+/** Whom a small sheet is about, and what it does to them. */
+export function PersonSheetHeading({ name, avatarUrl, seed, isAgent, line }: { name: string; avatarUrl?: string | null; seed: string; isAgent?: boolean; line: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <Avatar name={name} avatarUrl={avatarUrl} seed={seed} isAgent={isAgent} size="md" />
+      <div className="min-w-0">
+        <div className="truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{name}</div>
+        <div className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{line}</div>
       </div>
-    )} />
+    </div>
+  )
 }
 
 const aliasIds = {
@@ -72,7 +81,7 @@ export function NameEditSheet({ title, label, placeholder, value, heading, maxLe
         {heading ?? <h2 className="m-0 text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{title}</h2>}
         <input
           data-testid={ids?.input}
-          className="box-border h-[var(--control-h-xl)] w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-transparent px-3 py-0 text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)] outline-none [font-family:inherit] placeholder:text-[var(--muted-fg)] focus:border-[var(--border-strong)] max-[719px]:h-[var(--control-h-touch)]"
+          className={cn(sheetInputClass, 'h-[var(--control-h-xl)] py-0 max-[719px]:h-[var(--control-h-touch)]')}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) void save() }}
