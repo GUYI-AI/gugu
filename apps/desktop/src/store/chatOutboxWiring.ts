@@ -40,7 +40,7 @@ import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
-import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
+import { settleSentFileSource } from '../lib/messages/sentFileSource'
 import { addEntry } from '../lib/notification-center'
 import { failureWords } from '@/lib/failureWords'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
@@ -284,10 +284,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // No status: the outbox sends it again (after its backoff), the upload made in prepare.
     throw new Error(error.reason)
   }
-  /** A file's send settled: a click on its card made while it was sending opens the folder item, or nothing (sendingFileItem.ts). */
+  /** A file's send settled: a click on its card made while it was sending opens the sent file, or nothing (sentFileSource.ts). */
   const settleSentFile = (record: OutboxRecord, committed: MessageItem | null) => {
     const kind = record.operation?.kind
-    if (kind && kind !== 'message' && kind !== 'topic') settleSendingFileItem(record.clientMessageId, committed)
+    if (kind && kind !== 'message' && kind !== 'topic') settleSentFileSource(record.clientMessageId, committed)
   }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
