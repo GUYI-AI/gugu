@@ -118,8 +118,8 @@ describe('a Gugu server task browser (#1607 4b)', () => {
     }
   })
 
-  // gugu-dev#2961: two tasks' pages shown side by side both keep painting; neither hides the other.
-  it.skipIf(!process.env.GUGU_TEST_CHROME)('each task page keeps streaming its picture while another task opens one', async () => {
+  // gugu-dev#2961: every task's page keeps painting while other tasks open theirs; none hides another.
+  it.skipIf(!process.env.GUGU_TEST_CHROME)('each task page keeps streaming its picture while other tasks open theirs', async () => {
     const profile = await mkdtemp(path.join(tmpdir(), 'task-browser-'))
     const server = createServer((_, response) => {
       response.setHeader('content-type', 'text/html')
@@ -131,8 +131,8 @@ describe('a Gugu server task browser (#1607 4b)', () => {
     const screens: { stopScreen(): Promise<void> }[] = []
     try {
       const signal = new AbortController().signal
-      const counts = { left: 0, right: 0 }
-      for (const task of ['left', 'right'] as const) {
+      const counts = { first: 0, second: 0, third: 0, fourth: 0 }
+      for (const task of ['first', 'second', 'third', 'fourth'] as const) {
         await browser.pageFor(task, `${site}/${task}`, signal)
         const screen = (await browser.existingPage(task))!
         await screen.startScreen(() => { counts[task] += 1 })
@@ -140,8 +140,8 @@ describe('a Gugu server task browser (#1607 4b)', () => {
       }
       const before = { ...counts }
       await new Promise(resolve => setTimeout(resolve, 2_000))
-      expect(counts.left - before.left).toBeGreaterThan(5)
-      expect(counts.right - before.right).toBeGreaterThan(5)
+      expect(Object.fromEntries(Object.entries(counts).map(([task, count]) => [task, count - before[task as keyof typeof before] > 5])))
+        .toEqual({ first: true, second: true, third: true, fourth: true })
     } finally {
       for (const screen of screens) await screen.stopScreen()
       await browser.dispose()
