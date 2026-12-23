@@ -95,7 +95,12 @@ export async function openFold(request: FoldRequest, options: {
   const startedAt = Date.now();
   // A checkpoint that was there and not gone on from: this open reads both sources from the start, and says when it is done.
   let notResumed = false;
-  const checkpoint = await readCheckpoint(request.checkpoint, (message) => { notResumed = true; options.warn?.(message); });
+  let checkpoint = await readCheckpoint(request.checkpoint, (message) => { notResumed = true; options.warn?.(message); });
+  if (checkpoint && await TurnFold.storedOutOfOrder(checkpoint, createTurnStore(request.turns))) {
+    notResumed = true;
+    options.warn?.('checkpoint not resumed, its stored turns have history under a message that waited for its agent: reading from the start');
+    checkpoint = null;
+  }
   const reading = await recordSegments(request, checkpoint, options, (error) => { failure ??= told(error); options.onError?.(error); });
   request = reading.request;
 
@@ -243,7 +248,7 @@ function told(error: unknown): string {
 
 /** Where a checkpoint has read both sources to, and what it stored: two that say the same hold the same. */
 function said(checkpoint: FoldCheckpoint): string {
-  return JSON.stringify([checkpoint.resume, checkpoint.journalResume, checkpoint.stored.generation, checkpoint.stored.count]);
+  return JSON.stringify([checkpoint.resume, checkpoint.journalResume, checkpoint.stored.generation, checkpoint.stored.count, checkpoint.orderedByRan]);
 }
 
 /**

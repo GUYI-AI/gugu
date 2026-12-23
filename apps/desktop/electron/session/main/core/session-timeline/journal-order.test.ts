@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ vi.mock('./locate', () => ({ sessionRecordHarnessForProvider: (provider?: string
 
 const { journalCommittedTurn, journalLocator, ensureJournal } = await import('../sessions/session-journal');
 const { openFold } = await import('./fold');
+const { FOLD_CHECKPOINT_VERSION, TurnFold } = await import('@gugu/session-core/session-record');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-order-')); });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -80,4 +81,59 @@ it('a turn whose journal line comes after a turn that ran inside it (an owner no
   } finally {
     opened.fold.dispose();
   }
+});
+
+it('a store an earlier fold wrote with copied history under the message that waited is folded again, any other is read on', async () => {
+  const root = join(mocks.userData, 'codex-sessions');
+  const day = join(root, '2026', '12', '17');
+  await mkdir(day, { recursive: true });
+  const rollout = join(day, `rollout-2026-12-17T14-36-00-${THREAD}.jsonl`);
+  // Two turns of history a fork copied at :31 and :32, while the message sent at :30 waited for its agent until :40.
+  const at40 = (n: number, s: number) => lines(n).replaceAll(iso(n * 10), iso(s)).replaceAll(iso(n * 10 + 6), iso(s)).replaceAll(iso(n * 10 + 7), iso(s));
+  await writeFile(rollout, JSON.stringify({ timestamp: iso(31), type: 'session_meta', payload: { id: THREAD, timestamp: iso(31), cwd: '/w', originator: 'codex', cli_version: '0.141.0', source: 'cli' } }) + '\n'
+    + at40(1, 31) + at40(2, 32) + at40(3, 40));
+  await ensureJournal('S');
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: THREAD, transcriptPath: rollout, source: 'live',
+    turn: { ...turn(3), startedAt: at(30), openedAt: at(40), endedAt: at(48) } });
+  const checkpoint = join(mocks.userData, 'archive', 'S.json');
+  const turns = join(mocks.userData, 'archive', 'S.turns');
+  const request = { locator: { harness: 'codex', providerSessionId: THREAD, roots: [root] }, journal: journalLocator('S'), journalPrimary: true, sessionId: 'S', checkpoint, turns };
+  const open = async () => {
+    const opened = await openFold(request as never, { live: true });
+    try {
+      const stored = [];
+      for (let index = 0; index * 64 < opened.fold.storedCount; index += 1) stored.push(...(await opened.fold.segment(index)).turns);
+      const said = [...stored, ...opened.fold.tail()].map((one) => one.items.flatMap((item) => item.kind === 'message' ? [item.text] : [])[0]);
+      await opened.write();
+      return { said, generation: opened.fold.generation };
+    } finally {
+      opened.fold.dispose();
+    }
+  };
+  const first = await open();
+  expect(first.said).toEqual(['q1', 'q2', 'q3']);
+  const saved = async () => JSON.parse(await readFile(checkpoint, 'utf8')) as { orderedByRan?: true; stored: { count: number; generation: string } };
+  const unmarked = async () => { const one = await saved(); delete one.orderedByRan; await writeFile(checkpoint, JSON.stringify(one)); };
+  expect((await saved()).stored.count).toBe(3);
+
+  await unmarked();
+  expect(await open()).toEqual(first);
+  expect((await saved()).orderedByRan).toBe(true);
+
+  // As the earlier fold left it: the message that waited, then the history.
+  const segment = join(turns, first.generation, '0.jsonl');
+  const [one, two, three] = (await readFile(segment, 'utf8')).trimEnd().split('\n');
+  await writeFile(segment, [three!.replace('"seq":2', '"seq":0'), one!.replace('"seq":0', '"seq":1'), two!.replace('"seq":1', '"seq":2')].join('\n') + '\n');
+  await unmarked();
+  const again = await open();
+  expect(again.said).toEqual(['q1', 'q2', 'q3']);
+  expect(again.generation).not.toBe(first.generation);
+});
+
+it('copied history still in the reducer under a stored message that waited counts too', async () => {
+  const checkpoint = (copied: number) => ({ version: FOLD_CHECKPOINT_VERSION, journalResume: {}, stored: { generation: 'g', count: 1 },
+    parser: { transcript: { committed: [{ ...turn(1), startedAt: at(copied) }] } } }) as never;
+  const store = { read: async () => ({ turns: [{ ...turn(3), seq: 0, startedAt: at(30), openedAt: at(40) }], images: [] }), append: async () => {} };
+  expect(await TurnFold.storedOutOfOrder(checkpoint(31), store)).toBe(true);
+  expect(await TurnFold.storedOutOfOrder(checkpoint(20), store)).toBe(false);
 });

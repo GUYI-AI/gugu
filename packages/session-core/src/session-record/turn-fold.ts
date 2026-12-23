@@ -106,6 +106,8 @@ export type FoldCheckpoint = {
   readonly segment?: FoldSegment;
   /** The records the journal named up to `journalResume` (`TurnFoldDeps.records`): a later turn's goes on from here. */
   readonly records?: readonly JournalRecord[];
+  /** Its turns were stored in order of when each ran; without it they are looked over once (`storedOutOfOrder`). */
+  readonly orderedByRan?: true;
 };
 
 /**
@@ -789,7 +791,37 @@ export class TurnFold {
       ...(this.recordAbsent ? { recordAbsent: true as const } : {}),
       ...(this.ownSegment ? { segment: this.ownSegment } : {}),
       ...(this.deps.records ? { records: this.deps.records() } : {}),
+      orderedByRan: true,
     };
+  }
+
+  /**
+   * @@@stored-out-of-order - An earlier fold placed record turns among journaled ones by when each was sent, so history a
+   * fork copied while a message waited for its agent was stored under that message. Such a store is folded again; the
+   * others are read on from, which a `FOLD_CHECKPOINT_VERSION` bump would not do.
+   */
+  static async storedOutOfOrder(checkpoint: FoldCheckpoint, turnStore: TimelineTurnStore): Promise<boolean> {
+    const { generation, count } = checkpoint.stored;
+    if (checkpoint.version !== FOLD_CHECKPOINT_VERSION || checkpoint.orderedByRan || !checkpoint.journalResume || count === 0) return false;
+    let above: TranscriptTurn | undefined;
+    const under = (turn: TranscriptTurn) => {
+      const { openedAt: opened, startedAt: sent } = turn;
+      // A record turn (no `openedAt`) that began after the message above was sent and before its agent opened it.
+      if (opened === undefined && sent !== undefined && above && sent > above.startedAt! && sent <= above.openedAt!) return true;
+      above = opened !== undefined && sent !== undefined ? turn : undefined;
+      return false;
+    };
+    try {
+      for (let segment = 0; segment * TIMELINE_SEGMENT_TURNS < count; segment += 1) {
+        if (withinCount(await turnStore.read(generation, segment), count).turns.some(under)) return true;
+      }
+    } catch (error) {
+      // A store that is gone is `restore`'s to say.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return false;
+    }
+    // The history may still be in the reducer, under the stored message.
+    return checkpoint.parser.transcript.committed.some(under);
   }
 
   /** Stops reading; settles once what was already being written to the store is written (`whenWritten`). */
