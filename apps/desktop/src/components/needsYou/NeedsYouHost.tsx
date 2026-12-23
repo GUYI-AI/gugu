@@ -22,7 +22,9 @@ import { Popover } from '../ui/Popover'
 import { menuSurfaceClassName } from '../ui/Menu'
 import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
 import { NotificationGroupRow, NotificationRow } from './NotificationRow'
-import { bellItems, readOnOpen } from './bellGroups'
+import { bellItems, readOnOpen, type BellItem } from './bellGroups'
+import { Approval, RequestCell, UpdateCell } from './BellActions'
+import { isRequest, listedSession, programOf, waitingOn, waitsForApproval, type BellDone } from './bellAnswers'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
 import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
@@ -106,6 +108,40 @@ const siteOf = (origin: string) => origin.replace(/^https:\/\//, '')
 /** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
 const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
 
+/**
+ * One line with what it can be answered with (@@@bell-actions). `onToggle` opens it in place, `onOpen` goes to what it
+ * is about.
+ */
+function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }: {
+  item: Extract<BellItem, { kind: 'entry' }>
+  hosts: readonly NeedsYouHostList[]
+  mobile: boolean
+  open: boolean
+  done: BellDone | undefined
+  onDone: (key: string, done: BellDone) => void
+  onToggle: () => void
+  onOpen: () => void
+}) {
+  const { entry, folded, member } = item
+  const row = listedSession(entry, hosts)
+  const remember = useCallback((next: BellDone) => onDone(entry.key, next), [entry.key, onDone])
+  const line = { entry, folded, member: !!member, mobile, waiting: waitingOn(entry, row) }
+  // Once asked while this list is open, the line keeps its opened part whatever the session does next.
+  if (row && (done !== undefined || waitsForApproval(entry, row))) {
+    return <Approval row={row} mobile={mobile} open={open} done={done} onDone={remember} onOpenSession={onOpen}>
+      {({ openable, answered, trailing, fold }) => <>
+        <NotificationRow {...line} answered={answered} trailing={trailing} expanded={openable ? open : undefined} onOpen={openable ? onToggle : onOpen} />
+        {fold}
+      </>}
+    </Approval>
+  }
+  const program = programOf(entry)
+  const cell = isRequest(entry) ? <RequestCell entry={entry} />
+    : program ? <UpdateCell program={program} started={done === 'updating'} onStart={() => remember('updating')} />
+      : undefined
+  return <NotificationRow {...line} trailing={cell} onOpen={onOpen} />
+}
+
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
 export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
   const { t } = useTranslation()
@@ -131,7 +167,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const [marking, setMarking] = useState(0)
   const [readError, setReadError] = useState<string | null>(null)
-  useEffect(() => { setReadError(null) }, [open])
+  const [done, setDone] = useState<ReadonlyMap<string, BellDone>>(() => new Map())
+  const remember = useCallback((key: string, next: BellDone) => setDone(previous => previous.get(key) === next ? previous : new Map(previous).set(key, next)), [])
+  // What was answered here is said while the list stays open; next time the line is as the centre holds it.
+  useEffect(() => { setReadError(null); setDone(new Map()) }, [open])
   const readOnHosts = useCallback(async (items: NeedsYouSession[]) => {
     setMarking(count => count + 1)
     const results = await Promise.allSettled(items.map(markNeedsYouSessionSeen))
@@ -189,7 +228,8 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
     void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
   }
-  const toggleGroup = (key: string, entries: readonly NotificationEntry[]) => {
+  // A line or a group opens in place; opening it reads it.
+  const toggleOpen = (key: string, entries: readonly NotificationEntry[]) => {
     const opening = !expanded.has(key)
     setExpanded(previous => { const next = new Set(previous); if (opening) next.add(key); else next.delete(key); return next })
     if (opening) readGroup(entries)
@@ -218,9 +258,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       </div>
       <GrowingList scroller={scroller} count={items.length} getKey={index => { const item = items[index]!; return item.kind === 'group' ? item.key : item.entry.key }} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
         const item = items[index]!
-        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
-        const { entry, folded, member } = item
-        return <NotificationRow entry={entry} folded={folded} member={!!member} mobile={mobile} onOpen={() => { if (folded.length) readGroup(readOnOpen(item)); openEntry(entry) }} />
+        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleOpen(item.key, item.entries)} />
+        const { entry, folded } = item
+        return <EntryLine item={item} hosts={hosts} mobile={mobile} open={expanded.has(entry.key)} done={done.get(entry.key)} onDone={remember}
+          onToggle={() => toggleOpen(entry.key, readOnOpen(item))} onOpen={() => { if (folded.length) readGroup(readOnOpen(item)); openEntry(entry) }} />
       }} />
     </div>}
   </>

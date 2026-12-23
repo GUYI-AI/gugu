@@ -8,7 +8,7 @@ import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFrie
 import { decideGroupInvitation } from '../../../../apps/desktop/src/lib/groupInvitations'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
-vi.mock('../../../../apps/desktop/src/lib/groupInvitations', () => ({ decideGroupInvitation: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...await original<object>(), decideGroupInvitation: vi.fn() }))
 const invitation = {
   id: 'invite-1', chat_id: 'group-1', group_name: '论文评审', inviter_user_id: 'agent-a', inviter_type: 'agent' as const, inviter_name: '研究助手', inviter_owner_name: '小王',
   invitee_user_id: 'agent-b', invitee_name: '审稿助手', invitee_type: 'agent' as const, decision_user_id: 'owner-b',
