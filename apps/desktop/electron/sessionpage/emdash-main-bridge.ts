@@ -250,10 +250,11 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'appLink') return answerAppLink(params, account)
   if (method === 'appBridge') return answerPageLink(params, account)
   if (method === 'appPage') return answerAppWindow(params, account)
-  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest)
+  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
   if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
+export { giveBackAccountPages } from '@main/core/browser/computer-tabs'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。

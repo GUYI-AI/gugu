@@ -20,6 +20,25 @@ function open(answers: Record<string, (params: Record<string, never>, session?: 
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
 describe('working a page', () => {
+  it('sends a picture too large as a PNG as a JPEG of the same pixels', async () => {
+    const probe = Buffer.from('89504e470d0a1a0a0000000d494844520000006400000064', 'hex').toString('base64')
+    let png = 'A'.repeat(5 * 1024 * 1024)
+    const view = open({
+      'Page.getLayoutMetrics': () => ({ cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 }, cssContentSize: { x: 0, y: 0, width: 800, height: 600 } }),
+      'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main' } } }),
+      'Page.createIsolatedWorld': () => ({ executionContextId: 1 }),
+      'Runtime.evaluate': () => ({ result: { value: [800, 600] } }),
+      'Page.captureScreenshot': (params) => {
+        const { format, clip } = params as unknown as { format: string; clip: { width: number } }
+        return { data: format === 'jpeg' ? '/9j/smaller' : clip.width === 100 ? probe : png }
+      },
+    })
+    expect(await view.act({ kind: 'picture' }, signal)).toBe(png)
+    png += 'A'
+    expect(await view.act({ kind: 'picture' }, signal)).toBe('/9j/smaller')
+    expect(sent('Page.captureScreenshot').at(-1)![1]).toMatchObject({ format: 'jpeg', clip: { width: 800, height: 600 } })
+  })
+
   it('says why a field did not take a value, and types nothing anywhere else', async () => {
     const view = open({
       'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'combobox', 'Tea', 1)] }),

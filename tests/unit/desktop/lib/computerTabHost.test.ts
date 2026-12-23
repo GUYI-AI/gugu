@@ -25,7 +25,7 @@ import { acquireBrowserPage } from '@main/core/browser/browser-page-runtime'
 import { liveWindowActivity } from '@main/core/apps/live-window-activity'
 import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
-import { answerComputerPageRequest, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerComputerPageRequest, giveBackAccountPages, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const request = () => new AbortController().signal
@@ -115,7 +115,7 @@ describe('computer tabs on this computer', () => {
     // The two processes in one: every request crosses as the link would carry it.
     setComputerPageWindow(async request => {
       sent.push(request.op)
-      const answer = await answerComputerPageRequest(JSON.parse(JSON.stringify(request)) as ComputerPageRequest)
+      const answer = await answerComputerPageRequest(JSON.parse(JSON.stringify(request)) as ComputerPageRequest, 'account-a')
       return answer === undefined ? undefined : JSON.parse(JSON.stringify(answer))
     })
     try {
@@ -156,6 +156,13 @@ describe('computer tabs on this computer', () => {
       for (const close of [...web.listeners]) close()
       await vi.waitFor(() => expect(again.signal.aborted).toBe(true))
       expect(f.giveBack).toHaveBeenCalledTimes(2)
+
+      // The link to the account's process is gone: the window takes back what that account held, and no other's.
+      await api.borrow(link, request())
+      giveBackAccountPages('account-b')
+      expect(f.giveBack).toHaveBeenCalledTimes(2)
+      giveBackAccountPages('account-a')
+      await vi.waitFor(() => expect(f.giveBack).toHaveBeenCalledTimes(3))
     } finally { setComputerPageWindow(null); vi.unstubAllEnvs() }
   })
 

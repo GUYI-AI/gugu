@@ -50,6 +50,9 @@ export function encodeJsonFrame(type: FrameType, value: unknown): Buffer {
   return encodeFrame(type, JSON.stringify(value));
 }
 
+/** The other end ends the link at a frame over its limit, and everything on the link with it: a sender asks first. */
+export const frameFits = (frame: Buffer): boolean => frame.length - HEADER_BYTES <= MAX_FRAME_BYTES;
+
 /** One piece of a stream, no base64: the bytes go on the line as they are. */
 export function encodeDataFrame(stream: string, offset: number, bytes: Uint8Array): Buffer {
   const id = Buffer.from(stream, 'utf8');
