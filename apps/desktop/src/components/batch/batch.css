@@ -1,0 +1,661 @@
+/* Scoped to the native dialog. All surfaces inherit the active account theme. */
+dialog.gb {
+  color: var(--fg);
+  background: var(--bg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  overflow: hidden;
+  box-shadow: 0 14px 68px #0002;
+  color-scheme: inherit;
+}
+.gb::backdrop {
+  background: rgba(0, 0, 0, 0.28);
+}
+.gb.gb-app {
+  width: min(1390px, 97vw);
+  height: min(930px, 95dvh);
+  max-width: none;
+  max-height: none;
+}
+.gb * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.gb h2,
+.gb p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gb h2,
+.gb strong,
+.gb b {
+  font-weight: 600;
+}
+.gb h2 {
+  font-size: 16px;
+}
+.gb small,
+.gb summary,
+.gb em {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-fg);
+  overflow-wrap: anywhere;
+}
+.gb small {
+  display: block;
+}
+.gb .gb-grow {
+  flex: 1;
+  min-width: 0;
+}
+.gb button,
+.gb input,
+.gb textarea,
+.gb select {
+  color: inherit;
+  font: inherit;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.gb button,
+.gb-nav nav,
+.gb h2,
+.gb-flex,
+.gb-row,
+.gb-check label,
+.gb-stat,
+.gb-header,
+.gb-foot,
+.gb-switch,
+.gb-radio,
+.gb-search,
+.gb-confirm,
+.gb-note,
+.gb-modal header,
+.gb-modal footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gb button {
+  padding: 6px 9px;
+  border-radius: 8px;
+  justify-content: center;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  border: 1px solid transparent;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.gb button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.gb button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+.gb button:focus-visible,
+.gb select:focus-visible,
+.gb input:focus-visible,
+.gb textarea:focus-visible {
+  outline: 2px solid var(--muted-fg);
+  outline-offset: 1px;
+}
+.gb svg {
+  flex-shrink: 0;
+}
+.gb button.gb-primary {
+  background: var(--primary);
+  color: var(--primary-fg);
+  padding: 8px 14px;
+  font-weight: 500;
+}
+.gb button.gb-primary.danger {
+  background: #b91c1c;
+  color: white;
+}
+.gb button.gb-primary:hover:not(:disabled) {
+  background: var(--primary);
+  opacity: 0.85;
+}
+.gb button.gb-primary.danger:hover:not(:disabled) {
+  background: #a11b1b;
+}
+.gb button.gb-secondary {
+  border-color: var(--border);
+  padding: 7px 12px;
+}
+.gb input:not([type='checkbox'], [type='radio']),
+.gb textarea,
+.gb select {
+  display: block;
+  border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+  background: var(--bg);
+  padding: 8px 10px;
+  border-radius: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.gb textarea {
+  resize: vertical;
+  min-height: 115px;
+  line-height: 1.8;
+  border-radius: 18px;
+  padding: 14px;
+}
+.gb input[type='checkbox'],
+.gb input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.gb button.gb-chip,
+.gb em {
+  font-weight: 400;
+  border: 0;
+  font-style: normal;
+  background: var(--muted);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.gb .gb-layout {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: clamp(278px, 24vw, 348px) minmax(0, 1.3fr) minmax(292px, 1fr);
+  grid-template-rows: 46px minmax(0, 1fr);
+  grid-template-areas: 'nav nav nav' 'pick edit effect';
+}
+.gb-nav {
+  grid-area: nav;
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 18px;
+  gap: 8px;
+  background: var(--muted);
+}
+.gb-nav h2 {
+  width: calc(clamp(278px, 24vw, 348px) - 26px);
+}
+.gb-nav nav {
+  height: 100%;
+  padding-top: 6px;
+  gap: 1px;
+}
+.gb-nav nav button {
+  font-size: 14px;
+  min-width: clamp(96px, 10vw, 144px);
+  justify-content: start;
+  border-radius: 10px 10px 0 0;
+  height: 100%;
+  padding-inline: 14px;
+  color: var(--muted-fg);
+}
+.gb .gb-nav nav button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+}
+.gb-nav .gb-records {
+  margin-left: auto;
+  color: var(--muted-fg);
+}
+.gb-pick,
+.gb-form,
+.gb-impact,
+.gb-modal[open],
+.gb-modal > .gb-scroll,
+.gb-end {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.gb-pick {
+  grid-area: pick;
+  background: var(--page);
+  padding: 0 12px;
+  gap: 10px;
+  border-right: 1px solid var(--border);
+}
+.gb-form {
+  grid-area: edit;
+  padding: 0 23px 24px;
+  gap: 17px;
+}
+.gb-impact {
+  grid-area: effect;
+  border-left: 1px solid var(--border);
+  padding: 0 21px;
+  gap: 14px;
+}
+.gb-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.gb-header {
+  min-height: 54px;
+  justify-content: space-between;
+  padding-top: 8px;
+  flex-shrink: 0;
+}
+.gb-header button,
+.gb-foot button,
+.gb-check button,
+.gb-check,
+.gb-foot {
+  font-size: 12px;
+  color: var(--muted-fg);
+  gap: 5px;
+}
+.gb-check button,
+.gb-foot button {
+  padding: 4px;
+}
+.gb-pick .gb-header {
+  min-height: 44px;
+  padding-left: 6px;
+}
+.gb-search {
+  position: relative;
+}
+.gb-search svg {
+  position: absolute;
+  left: 11px;
+  color: var(--muted-fg);
+}
+.gb .gb-search input[type='search'] {
+  padding: 7px 10px 7px 34px;
+  font-size: 13px;
+  border-radius: 22px;
+  border-color: var(--border);
+}
+.gb-pick select {
+  font-size: 13px;
+}
+.gb-check {
+  padding-left: 8px;
+}
+.gb-check label {
+  cursor: pointer;
+}
+.gb-list,
+.gb-outcome {
+  flex: 1;
+}
+.gb-row {
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding: 11px 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.gb-list .gb-row {
+  border: 0;
+  padding: 10px 8px;
+  margin-bottom: 3px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.gb-list .gb-row strong,
+.gb-list .gb-row .gb-grow small,
+.gb-outcome .gb-row small {
+  overflow: hidden;
+  white-space: nowrap;
+  display: block;
+  text-overflow: ellipsis;
+}
+.gb-list .gb-row > small {
+  max-width: 32%;
+}
+.gb-outcome .gb-row small {
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.gb-list .gb-row:hover {
+  background: var(--hover);
+}
+.gb-list .gb-row.selected {
+  background: var(--selected);
+}
+.gb-list .gb-row.locked {
+  color: var(--muted-fg);
+  cursor: default;
+}
+.gb-face {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  height: 32px;
+  width: 32px;
+  font-size: 11px;
+  border: 1px solid currentColor;
+  color: color-mix(in srgb, var(--tone, #1b82b5) 72%, var(--fg));
+}
+.gb-face.tone-1 {
+  --tone: #239273;
+}
+.gb-face.tone-2 {
+  --tone: #975dbd;
+}
+.gb-face.tone-3 {
+  --tone: #ca7734;
+}
+.gb-face.tone-4 {
+  --tone: #5976ca;
+}
+.gb-foot {
+  min-height: 50px;
+  border-top: 1px solid var(--border);
+  padding: 5px;
+}
+.gb-switch {
+  background: var(--muted);
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+}
+.gb-pick .gb-switch {
+  background: var(--selected);
+}
+.gb-switch button {
+  flex: 1;
+  padding: 5px 8px;
+  color: var(--muted-fg);
+}
+.gb .gb-switch button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 1px 3px #0001;
+}
+.gb-radio {
+  gap: 20px;
+}
+.gb-radio label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 400;
+}
+.gb-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.gb-form label:not(.gb-flex) {
+  font-weight: 500;
+}
+.gb-form label textarea,
+.gb-form label select,
+.gb-form label input:not([type='checkbox'], [type='radio']),
+.gb-box select,
+.gb-modal label select {
+  margin-top: 8px;
+  font-weight: 400;
+}
+.gb-form textarea {
+  margin-bottom: -9px;
+}
+.gb-form > *,
+.gb-modal > .gb-scroll > * {
+  flex-shrink: 0;
+}
+.gb-note {
+  border-radius: 9px;
+  padding: 11px 13px;
+  background: var(--muted);
+  color: var(--muted-fg);
+  font-size: 13px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.gb-note > svg {
+  margin-top: 2px;
+}
+.gb .gb-note button {
+  padding: 0;
+  white-space: normal;
+  flex-shrink: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.gb .amber,
+.gb em.warn {
+  background: color-mix(in srgb, #e99b21 10%, var(--bg));
+  color: color-mix(in srgb, #d98920 65%, var(--fg));
+}
+.gb .red {
+  background: color-mix(in srgb, #ed4646 8%, var(--bg));
+  color: color-mix(in srgb, #e12d38 76%, var(--fg));
+}
+.gb-stat {
+  padding: 2px 0 15px;
+  border-bottom: 1px solid var(--border);
+}
+.gb-stat span {
+  color: var(--muted-fg);
+  font-size: 13px;
+  flex: 1;
+}
+.gb-stat span + span {
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+.gb-stat b {
+  color: var(--fg);
+  font-size: 24px;
+  display: block;
+}
+.gb-stat small {
+  display: inline;
+  font-weight: 400;
+}
+.gb-list > p,
+.gb-outcome > p,
+.gb-form > p {
+  font-size: 13px;
+  color: var(--muted-fg);
+  padding: 16px 0;
+}
+.gb-end {
+  padding: 14px 0 17px;
+  gap: 7px;
+  align-items: stretch;
+  text-align: center;
+  flex-shrink: 0;
+}
+.gb-end button.gb-primary {
+  font-size: 14px;
+}
+.gb-end small {
+  font-size: 11px;
+}
+.gb-box,
+.gb button.gb-box,
+.gb-diff {
+  display: block;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  padding: 14px;
+  text-align: left;
+  white-space: normal;
+}
+.gb-box p,
+.gb-diff p {
+  margin-top: 5px;
+  font-size: 13px;
+}
+.gb-box .gb-row:last-child {
+  border: none;
+  padding-bottom: 0;
+}
+.gb-diff {
+  margin-top: 10px;
+  overflow: hidden;
+  padding: 0;
+}
+.gb-diff > div {
+  padding: 13px 14px;
+}
+.gb-diff > div + div,
+.gb em.good {
+  color: color-mix(in srgb, #15986c 66%, var(--fg));
+  background: color-mix(in srgb, #21b77a 8%, var(--bg));
+}
+.gb-diff > div + div {
+  border-top: 1px solid var(--border);
+}
+.gb-form section .gb-note {
+  margin-top: 9px;
+  color: var(--fg);
+  line-height: 1.7;
+}
+.gb-modal {
+  width: min(750px, 94vw);
+  max-height: 91dvh;
+  background: var(--card);
+}
+.gb-modal > .gb-scroll {
+  padding: 0 22px 20px;
+  gap: 12px;
+}
+.gb-modal header {
+  justify-content: space-between;
+  padding: 16px 20px;
+}
+.gb-modal footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding: 15px 20px;
+}
+.gb-modal header,
+.gb-modal footer {
+  flex-shrink: 0;
+}
+.gb-confirm {
+  margin-right: auto;
+}
+.gb .gb-confirm input[inputmode='numeric'] {
+  width: 68px;
+  text-align: center;
+  padding: 7px;
+}
+.gb summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.gb-busy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: color-mix(in srgb, var(--bg) 93%, transparent);
+}
+@media (max-width: 1100px) {
+  .gb-form,
+  .gb-impact {
+    padding-inline: 14px;
+    gap: 12px;
+  }
+  .gb-pick {
+    padding-inline: 8px;
+  }
+  .gb-nav nav button {
+    padding-inline: 9px;
+  }
+  .gb-list .gb-row {
+    gap: 7px;
+  }
+}
+@media (max-width: 935px) {
+  .gb .gb-layout {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .gb-nav {
+    flex-shrink: 0;
+    min-height: 49px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .gb-nav h2 {
+    width: auto;
+    font-size: 14px;
+  }
+  .gb-nav nav button {
+    min-width: 0;
+  }
+  .gb-nav nav {
+    height: 46px;
+  }
+  .gb-pick,
+  .gb-form,
+  .gb-impact {
+    flex-shrink: 0;
+    padding-inline: 16px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .gb-list,
+  .gb-outcome {
+    flex: auto;
+    max-height: 265px;
+  }
+  .gb-form {
+    overflow: visible;
+  }
+  .gb-modal > .gb-scroll,
+  .gb-modal footer,
+  .gb-modal header {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 620px) {
+  .gb-nav h2,
+  .gb-records span,
+  .gb-nav button svg:not(.gb-records svg, .gb-nav > button svg) {
+    display: none;
+  }
+  .gb-nav {
+    padding-inline: 5px;
+    gap: 2px;
+  }
+  .gb-nav nav button {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .gb-modal footer {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .gb-confirm {
+    width: 100%;
+  }
+  .gb-modal .gb-flex {
+    flex-wrap: wrap;
+  }
+}

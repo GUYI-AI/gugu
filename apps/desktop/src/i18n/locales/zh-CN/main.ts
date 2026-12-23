@@ -844,6 +844,7 @@ export default {
   },
   "shell": {
     "contactsMenu": "联系人",
+    "batchManage": "批量管理",
     "usageMenu": "用量",
     "titlebar": {
       "menubar": "应用菜单",
