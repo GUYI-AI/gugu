@@ -1,8 +1,9 @@
 // The connector directory's generated entries, and what adding one puts in the MCP library.
 import { describe, expect, it } from 'vitest'
 import {
-  directoryFields, directoryNeeds, directoryServer, loadConnectorDirectory, searchDirectory, type DirectoryEntry,
+  directoryFields, directoryNeeds, directoryServer, searchDirectory, type DirectoryEntry,
 } from '@/components/connections/connector-directory'
+import generated from '@/components/connections/connector-directory.generated.json'
 import { libraryMcpServerSchema } from '@shared/mcp-library'
 
 const entry = (more: Partial<DirectoryEntry>): DirectoryEntry => ({
@@ -11,8 +12,8 @@ const entry = (more: Partial<DirectoryEntry>): DirectoryEntry => ({
 const filled = (item: DirectoryEntry) => Object.fromEntries(directoryFields(item).map((field) => [field.key, 'v']))
 
 describe('the shipped directory', () => {
-  it('turns every entry into a server the library accepts, each under its own name', async () => {
-    const entries = await loadConnectorDirectory()
+  it('turns every entry into a server the library accepts, each under its own name', () => {
+    const entries = generated as DirectoryEntry[]
     expect(entries.length).toBeGreaterThan(1000)
     expect(new Set(entries.map((item) => item.server)).size).toBe(entries.length)
     for (const item of entries) {

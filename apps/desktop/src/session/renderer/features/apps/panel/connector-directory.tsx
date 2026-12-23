@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import {
-  directoryFields, directoryServer, loadConnectorDirectory, type DirectoryEntry, type DirectoryField,
+  directoryFields, directoryServer, type DirectoryEntry, type DirectoryField,
 } from '@/components/connections/connector-directory';
 import { ExternalLink } from '@/lib/icons';
 import { messageForUser } from '@/lib/userFacingError';
@@ -16,23 +16,6 @@ import type { LibraryMcpFailure } from '@shared/mcp-library';
 import { MarketAppIcon } from './market-app-icon';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
-
-/** The directory once its chunk is here; `failed` when it cannot be had. */
-export function useConnectorDirectory() {
-  const [state, setState] = useState<{ entries?: readonly DirectoryEntry[]; failed?: boolean }>({});
-  useEffect(() => {
-    let live = true;
-    loadConnectorDirectory().then(
-      (entries) => { if (live) setState({ entries }); },
-      (error: unknown) => {
-        log.error('Connector directory could not be loaded:', { error: String(error) });
-        if (live) setState({ failed: true });
-      },
-    );
-    return () => { live = false; };
-  }, []);
-  return state;
-}
 
 export const DirectoryIcon = ({ entry }: { entry: DirectoryEntry }) => <MarketAppIcon name={entry.name} iconUrl={entry.icon} />;
 

@@ -3,12 +3,13 @@ import { observer } from 'mobx-react-lite';
 import {
   appCategory, APP_CATEGORIES, categoryLabel, connectedAppsCatalog, type AppCategoryId, type CatalogApp,
 } from '@/components/connections/connected-app-catalog';
-import { directoryNeeds, searchDirectory, type DirectoryEntry } from '@/components/connections/connector-directory';
+import { connectorDirectory, directoryNeeds, searchDirectory, type DirectoryEntry } from '@/components/connections/connector-directory';
+import { useReplica } from '@/lib/replica';
 import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useMoreOnScroll } from '../skill-market/skill-market';
 import { ShelfSkeleton } from './app-skeletons';
-import { DirectoryDetail, DirectoryIcon, useConnectorDirectory } from './connector-directory';
+import { DirectoryDetail, DirectoryIcon } from './connector-directory';
 import { MarketRow, MarketCategoryBar, MarketList } from './desktop-market-list';
 
 /** Directory rows drawn at a time: there are far more than a screen holds. */
@@ -27,10 +28,11 @@ function Catalog<T extends CatalogApp>({
   const { translate, locale } = useSessionMessages();
   const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
   const builtin = connectedAppsCatalog(apps, { tab: 'all', query, category: null }, locale);
-  const directory = useConnectorDirectory();
+  const directory = useReplica(connectorDirectory, []);
+  const entries = directory.state === 'value' ? directory.value : undefined;
   const library = useMcpLibrary();
   const [entry, setEntry] = useState<DirectoryEntry | null>(null);
-  const found = searchDirectory(directory.entries ?? [], query, apps);
+  const found = searchDirectory(entries ?? [], query, apps);
   const categoryOf = (item: DirectoryEntry) => Object.hasOwn(APP_CATEGORIES, item.category) ? item.category : 'other';
   // The built-ins' categories in their order, then what only the directory has; "Other" stays last.
   const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...found.map(categoryOf)])]
@@ -38,7 +40,7 @@ function Catalog<T extends CatalogApp>({
   const count = (id: AppCategoryId) => builtin.results.filter((app) => appCategory(app) === id).length
     + found.filter((item) => categoryOf(item) === id).length;
   // No numbers until the directory is here: a small one first would jump.
-  const counted = !!directory.entries || !!directory.failed;
+  const counted = directory.state !== 'unknown';
   const choices = [
     { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + found.length : undefined },
     ...ids.map((id) => ({ value: id, label: categoryLabel(id, locale), count: counted ? count(id) : undefined })),
@@ -97,7 +99,7 @@ function Catalog<T extends CatalogApp>({
           <ShelfSkeleton more={visible.length + listed.length > 0} label={translate('apps.directory.loading')} />
         </div>
       )}
-      {directory.failed && <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>}
+      {directory.state === 'error' && <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>}
       {entry && <DirectoryDetail entry={entry} onClose={() => setEntry(null)} />}
     </>
   );
