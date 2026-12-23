@@ -7,7 +7,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { reportedSshUpdate } from '../lib/sshLinkOnline'
 import { openDeviceRecovery } from '@/lib/deviceActionsIntent'
 import type { SshLinkFailure } from '../../shared/ssh-link'
-import { useSshPromptTarget, useSshStatusShown, sshLinkNoticeReason, type SshLinkNotice } from '../lib/sshLinkNotice'
+import { markSshAsking, useSshPromptTarget, useSshStatusShown, sshLinkNoticeReason, type SshLinkNotice } from '../lib/sshLinkNotice'
 import {
   answerSshSignInPrompt,
   isSshMachine,
@@ -84,6 +84,8 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
   const reason = prompt ? 'signInRequired' : sshLinkNoticeReason(reportedSshUpdate(machine, problem)) ?? (tunnelWaiting ? 'waitingIdle' : null)
   const inPlace = useSshStatusShown(machine.device_id, reason)
   const promptTarget = useSshPromptTarget(machine.device_id)
+  const asking = !!prompt
+  useEffect(() => asking ? markSshAsking(machine.device_id) : undefined, [asking, machine.device_id])
   const pendingRestart = reason === 'waitingIdle' || reason === 'confirmationRequired'
   if (confirmRestart && !pendingRestart) setConfirmRestart(null)
   if (dismissed !== null && dismissed !== reason) setDismissed(null)
