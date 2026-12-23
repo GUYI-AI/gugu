@@ -29,31 +29,33 @@ function Catalog<T extends CatalogApp>({
   const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
   const builtin = connectedAppsCatalog(apps, { tab: 'all', query, category: null }, locale);
   const directory = useReplica(connectorDirectory, []);
-  const entries = directory.state === 'value' ? directory.value : undefined;
   const library = useMcpLibrary();
   const [entry, setEntry] = useState<DirectoryEntry | null>(null);
-  const found = searchDirectory(entries ?? [], query, apps);
+  // null until the directory is read (or could not be): the built-ins are drawn without it.
+  const found = directory.state === 'value' ? searchDirectory(directory.value, query, apps) : null;
   const categoryOf = (item: DirectoryEntry) => Object.hasOwn(APP_CATEGORIES, item.category) ? item.category : 'other';
   // The built-ins' categories in their order, then what only the directory has; "Other" stays last.
-  const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...found.map(categoryOf)])]
+  const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...(found?.map(categoryOf) ?? [])])]
     .sort((a, b) => Number(a === 'other') - Number(b === 'other'));
   const count = (id: AppCategoryId) => builtin.results.filter((app) => appCategory(app) === id).length
-    + found.filter((item) => categoryOf(item) === id).length;
+    + (found?.filter((item) => categoryOf(item) === id).length ?? 0);
   // No numbers until the directory is here: a small one first would jump.
   const counted = directory.state !== 'unknown';
   const choices = [
-    { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + found.length : undefined },
+    { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + (found?.length ?? 0) : undefined },
     ...ids.map((id) => ({ value: id, label: categoryLabel(id, locale), count: counted ? count(id) : undefined })),
   ];
   const active = choices.some(({ value }) => value === category) ? category : 'all';
   const visible = builtin.results
     .filter((app) => active === 'all' || appCategory(app) === active)
     .sort((a, b) => Number(b.state === 'connected') - Number(a.state === 'connected'));
-  const listed = found.filter((item) => active === 'all' || categoryOf(item) === active);
+  const listed = found?.filter((item) => active === 'all' || categoryOf(item) === active);
   const scope = `${active}\n${query}`;
   const [page, setPage] = useState({ scope, size: PAGE });
   const size = page.scope === scope ? page.size : PAGE;
-  const more = listed.length > size;
+  const shown = listed?.slice(0, size);
+  const more = !!listed && listed.length > size;
+  const rows = visible.length + (shown?.length ?? 0);
   const sentinel = useMoreOnScroll(() => setPage({ scope, size: size + PAGE }), more);
   const added = new Set(library.servers?.map((server) => server.name));
   const needs = (item: DirectoryEntry) => {
@@ -75,10 +77,10 @@ function Catalog<T extends CatalogApp>({
   return (
     <>
       <MarketCategoryBar choices={choices} selected={active} onChange={setCategory} testIdPrefix="connector-market-chip" />
-      {visible.length + listed.length > 0 ? (
+      {rows > 0 ? (
         <MarketList title={translate(builtin.searching ? 'apps.searchResults' : 'apps.tabConnectors')} heading={builtin.searching} testId="connector-market-grid">
           {visible.map((app) => card(app))}
-          {listed.slice(0, size).map((item) => (
+          {shown?.map((item) => (
             <MarketRow
               key={item.id}
               testId={`connector-directory-card-${item.server}`}
@@ -96,7 +98,7 @@ function Catalog<T extends CatalogApp>({
       ) : null}
       {(!counted || more) && (
         <div ref={sentinel} data-testid="connector-market-more">
-          <ShelfSkeleton more={visible.length + listed.length > 0} label={translate('apps.directory.loading')} />
+          <ShelfSkeleton more={rows > 0} label={translate('apps.directory.loading')} />
         </div>
       )}
       {directory.state === 'error' && <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>}
