@@ -74,3 +74,12 @@ it('leaves a team hand-off to go when the person adds a file', () => {
   draft.setPending(note);
   expect(draft.handoff?.sendWhenReady).toBe(true);
 });
+
+it('words the example in the language its files were made in, whatever the app turns to meanwhile', async () => {
+  const { translateSessionMessage } = await import('@renderer/localization/locale-store');
+  const { i18n } = await import('@/i18n/runtime');
+  await i18n.changeLanguage('zh-CN');
+  prepare.mockImplementation(async () => { await i18n.changeLanguage('en-US'); return { folder: '/Gugu/sample-sales', file: '示例销售表.csv' }; });
+  await openFirstScreenCard(card, { draftKey: 'switched', deviceId: 'd', locale: 'zh-CN', translate: translateSessionMessage });
+  expect(composerDrafts.forKey('switched').prompt).toMatch(/^看 示例销售表\.csv：/);
+});

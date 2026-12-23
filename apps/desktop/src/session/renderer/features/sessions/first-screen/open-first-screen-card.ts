@@ -32,7 +32,8 @@ export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, dev
     const { folder: path, file } = await rpc.app.prepareExample(card.example.id, locale);
     const { folder } = await openFolderProject(null, path);
     if (draft.handoff !== claim || draft.hasOwnInput || draft.creating) return false;
-    const words = translate(card.example.prompt, file ? { file } : undefined);
+    // In the language the files were made in: the app's may have changed while the folder was made ready.
+    const words = translate(card.example.prompt, { ...(file ? { file } : {}), lng: locale });
     draft.setFolderSelection({ deviceId, folder: { ...folder, deviceId, path } });
     draft.setPrompt(words);
     draft.setHandoff({ hiddenContext: '', sendWhenReady: true, words });
