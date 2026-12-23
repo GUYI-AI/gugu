@@ -14,14 +14,19 @@ beforeEach(() => { onboardedAt.mockReset(); rpc.mockReset() })
 it('records a new account as through on its first entry, with no page in between', async () => {
   onboardedAt.mockResolvedValue(null)
   rpc.mockResolvedValue({ data: '2026-12-23T00:00:00Z', error: null })
-  expect(await enterFirstRun('u')).toBe(true)
+  expect(await enterFirstRun('u')).toEqual({ firstTime: true, newAccount: true })
   expect(rpc).toHaveBeenCalledWith('finish_first_run')
 })
 
 it('writes nothing for an account already through', async () => {
-  onboardedAt.mockResolvedValue('2026-12-01T00:00:00Z')
-  expect(await enterFirstRun('u')).toBe(false)
+  onboardedAt.mockResolvedValue(new Date(Date.now() - 86_400_000).toISOString())
+  expect(await enterFirstRun('u')).toEqual({ firstTime: false, newAccount: false })
   expect(rpc).not.toHaveBeenCalled()
+})
+
+it('still counts an account recorded moments ago as new, as after the first sign-in relaunch', async () => {
+  onboardedAt.mockResolvedValue(new Date(Date.now() - 5_000).toISOString())
+  expect(await enterFirstRun('u')).toEqual({ firstTime: false, newAccount: true })
 })
 
 it.each([

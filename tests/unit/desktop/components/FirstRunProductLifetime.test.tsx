@@ -12,7 +12,7 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
   rememberFirstRunDone: vi.fn(),
-  enterFirstRun: vi.fn(async (_userId: string) => true),
+  enterFirstRun: vi.fn(async (_userId: string) => ({ firstTime: true, newAccount: true })),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
 vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
@@ -134,7 +134,7 @@ describe('desktop product lifetime across entry and the tour', () => {
     localStorage.clear()
     writeThemePreference('light')
     expect(readStoredThemePackSlots()).toBeNull()
-    io.enterFirstRun.mockResolvedValueOnce(false)
+    io.enterFirstRun.mockResolvedValueOnce({ firstTime: false, newAccount: false })
     await enter('returning')
     expect(readThemePreference()).toBe('light')
     await enter('new')

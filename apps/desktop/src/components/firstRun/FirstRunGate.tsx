@@ -62,11 +62,11 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     if (firstRunDoneHere(user.id)) { done(); return }
     setState({ kind: 'loading' })
     enterFirstRun(user.id)
-      .then((firstTime) => {
+      .then(({ firstTime, newAccount }) => {
         // 新用户的明暗跟随系统(owner 11-26),不问:这台电脑从没选过主题(连「咕咕默认」也没点过)就写一次
         // 「跟随系统」。出厂值仍是浅色(@@@1424);这台电脑上选过的 ❌ 被改。
         if (firstTime && readStoredThemePackSlots() === null) writeThemePreference('system')
-        if (firstTime) holdFirstInstallImportNotices(user.id)
+        if (newAccount) holdFirstInstallImportNotices(user.id)
         done()
       })
       .catch((e: unknown) => {

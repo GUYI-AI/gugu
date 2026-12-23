@@ -13,17 +13,22 @@ const doneKey = (userId: string) => `gugu.firstRun.done:${userId}`
 export function firstRunDoneHere(userId: string): boolean { try { return localStorage.getItem(doneKey(userId)) !== null } catch { return false } }
 export function rememberFirstRunDone(userId: string): void { try { localStorage.setItem(doneKey(userId), '1') } catch { /* 见上 */ } }
 
+// 账号第一次登录时应用会重启进它自己的数据目录(@@@session-data-dir),重启前那个进程可能已经记完「走完」,而它写的
+// localStorage 落不了盘。所以「是不是新账号」按服务端记下的时间认,❌ 只认「这一次才记的」。
+const NEW_ACCOUNT_WINDOW_MS = 10 * 60_000
+
 /**
- * 账号上还没记过「走完」就记上(换设备不再当新账号),返回是不是这一次才记的。读不到、记不上就 throw ——
+ * 账号上还没记过「走完」就记上(换设备不再当新账号)。返回 firstTime = 这一次才记的,newAccount = 刚记上不久。读不到、记不上就 throw ——
  * 门口如实说,❌ 当走完放行。由服务端按本人记(identity.finish_first_run,gugu-supabase #7348);
  * 返回 null = 没记上(不是本人 / 读不到这一行)。
  */
-export async function enterFirstRun(userId: string): Promise<boolean> {
-  if (await readOwnOnboardedAt(userId)) return false
+export async function enterFirstRun(userId: string): Promise<{ firstTime: boolean; newAccount: boolean }> {
+  const onboardedAt = await readOwnOnboardedAt(userId)
+  if (onboardedAt) return { firstTime: false, newAccount: Date.now() - Date.parse(onboardedAt) < NEW_ACCOUNT_WINDOW_MS }
   const { data, error } = await identityDb.rpc('finish_first_run')
   if (error) throw new Error(error.message)
   if (typeof data !== 'string' || !data) throw new Error('finish_first_run returned no timestamp')
-  return true
+  return { firstTime: true, newAccount: true }
 }
 
 /** 读-改-写同一行:配置里别的键(建 agent 的默认值)原样留着。 */

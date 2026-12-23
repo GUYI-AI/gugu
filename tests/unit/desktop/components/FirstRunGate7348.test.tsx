@@ -47,7 +47,7 @@ describe('first run gate (#7348)', () => {
     document.body.append(boot)
     const frame = startStartupMotion()!.frame
     let fail!: (error: Error) => void
-    let finish!: (value: boolean) => void
+    let finish!: (value: { firstTime: boolean; newAccount: boolean }) => void
     io.enterFirstRun.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
     io.enterFirstRun.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     const harness = createReactHarness()
@@ -62,7 +62,7 @@ describe('first run gate (#7348)', () => {
       await clickElement(byTestId(harness.container, 'first-run-retry')!)
       expect(byTestId(harness.container, 'loading-indicator')).not.toBeNull()
       expect(document.querySelector('[data-gugu-boot]')).toBeNull()
-      await act(async () => { finish(false) })
+      await act(async () => { finish({ firstTime: false, newAccount: false }) })
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'retry completes without another startup')
     } finally {
       harness.cleanup()
@@ -81,7 +81,7 @@ describe('first run gate (#7348)', () => {
   })
 
   it.each([['a new account', true], ['a finished one', false]])('%s goes straight to the product, with no page in between', async (_name, firstTime) => {
-    io.enterFirstRun.mockResolvedValueOnce(firstTime)
+    io.enterFirstRun.mockResolvedValueOnce({ firstTime, newAccount: firstTime })
     const harness = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product rendered')
