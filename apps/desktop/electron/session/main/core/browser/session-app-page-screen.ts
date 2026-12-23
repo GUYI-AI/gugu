@@ -4,19 +4,24 @@ import { AppProjections } from '../app-pages/projection-resources';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
 
 /**
- * Local tabs and remote viewers see the same Chrome target. Each viewer acknowledges the
- * picture it saw before input is admitted. The last one leaving stops the shared capture.
+ * #1607 node 5 — a task's page, seen and taken over from another of the person's computers.
+ *
+ * The page is gugu's own (on a Gugu server, a page of the account's headless Chromium): on the person's own computer it
+ * shows in the built-in browser tab and they click into it directly; from another computer the same tab shows its live
+ * picture and their input goes to the page directly too. No App is involved. Pictures are requested from the existing page
+ * capture API, paced by the shared projection rules: one picture in flight until the viewer showed it, input
+ * only against the picture they saw, held keys and buttons released when a viewer leaves.
  */
 const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
-type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void>;
+type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>;
   /** A viewer is about to connect: it has no picture yet, so the next `refresh` paints one at once. */
   connecting(): void };
-const open = new WeakMap<SessionAppPageScreenTarget, Promise<Open>>();
+const open = new WeakMap<object, Promise<Open>>();
 
-type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText' | 'Input.imeSetComposition'; params: Record<string, unknown> };
+type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText'; params: Record<string, unknown> };
 const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 } as const;
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
 /** Keys that type nothing, by their DOM `key`: the virtual key code Chromium needs to act on them. */
@@ -46,10 +51,7 @@ export function sessionAppPageInput(input: ProjectionInput, frame: Pick<Projecti
     case 'key':
       return sessionAppPageKeyInput(input, modifiers, held);
     case 'text':
-      // While a composition is shown, insertText commits it: the composed text is replaced, not typed twice.
       return [{ method: 'Input.insertText', params: { text: input.text } }];
-    case 'composition':
-      return [{ method: 'Input.imeSetComposition', params: { text: input.text, selectionStart: input.cursor, selectionEnd: input.cursor } }];
   }
 }
 
@@ -93,8 +95,9 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
     void starting.catch(() => { void handle.close(); });
   };
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
-    // Each command is on Chrome's pipe when input() returns; Chrome applies them in that order.
-    ordered: true,
+    // A server page's commands are on Chrome's pipe when input() returns and Chrome applies them in that order; a tab
+    // on this computer takes each input only after the one before it (Enter must not overtake the text before it).
+    ordered: page.ordered,
     async input(input, { frame, viewer }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
@@ -124,34 +127,28 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
 export async function connectSessionAppPageScreen(sessionId: string, page: () => Promise<SessionAppPageScreenTarget | null>,
   send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
 ): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
-  // Resolve the authorized page on every connection. A session can move to a different
-  // tab, and a local and a remote viewer can name the same target differently.
+  // Resolve the authorized page on every connection: a session can move to a different tab.
   const target = await page();
   if (!target || target.isDestroyed()) throw Object.assign(new Error('This task has no browser page'), { code: 'not-found' });
-  let entry = open.get(target);
+  const surface = target.surface ?? target;
+  let entry = open.get(surface);
   if (!entry) {
     entry = openScreen(sessionId, target);
-    open.set(target, entry);
-    void entry.catch(() => { if (open.get(target) === entry) open.delete(target); });
+    open.set(surface, entry);
+    void entry.catch(() => { if (open.get(surface) === entry) open.delete(surface); });
   }
   const screen = await entry;
-  // Standalone's capture keeps a stable layout until its previous viewer fully closes.
-  if (screen.closing) {
-    await screen.closing;
-    return connectSessionAppPageScreen(sessionId, page, send, state, presentation);
-  }
   let viewer: ReturnType<AppProjections['connect']>;
   try {
     screen.connecting();
     viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId: screen.sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
   } catch (error) {
     // The page went away since: the next watch opens it afresh.
-    if (open.get(target) === entry) open.delete(target);
+    if (open.get(surface) === entry) open.delete(surface);
     throw error;
   }
   screen.viewers += 1;
   let closed = false;
-  let closing: Promise<void> | undefined;
   // The toolbar there: where the page is, its title, whether it is loading, whether it can go back or forward.
   const report = () => state(screen.page.state());
   screen.page.on('state', report);
@@ -160,19 +157,13 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     receive: viewer.receive,
     control: (control) => screen.page.control(control),
     close() {
-      if (closed) return closing;
+      if (closed) return;
       closed = true;
       screen.page.off('state', report);
       viewer.close();
       screen.viewers -= 1;
-      if (screen.viewers === 0 && open.get(target) === entry) {
-        if (screen.page.serializedScreenClose) {
-          closing = screen.closing = screen.close().catch(() => {}).finally(() => {
-            if (open.get(target) === entry) open.delete(target);
-          });
-          return closing;
-        }
-        open.delete(target);
+      if (screen.viewers === 0 && open.get(surface) === entry) {
+        open.delete(surface);
         void screen.close().catch(() => {});
       }
     },

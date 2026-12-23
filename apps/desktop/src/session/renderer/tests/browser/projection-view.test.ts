@@ -6,7 +6,7 @@ import { mountProjection } from '../../../app-runtime/projection-view';
 
 let close: (() => Promise<void>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; vi.restoreAllMocks(); document.body.replaceChildren(); });
-async function setup(interactive = true, localTouchViewing = false, decorations = false, composition = false) {
+async function setup(interactive = true, localTouchViewing = false, decorations = false) {
   let hear: (watchId: string, packet: ProjectionHostPacket) => void = () => {};
   let watchId = '';
   const packets: ProjectionViewerPacket[] = [];
@@ -32,7 +32,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   document.body.append(root);
   const states: string[] = [];
   const painted: Array<{ sequence: number; width: number; height: number } | null> = [];
-  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, decorations, composition, state: state => states.push(state), painted: frame => painted.push(frame) });
+  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, decorations, state: state => states.push(state), painted: frame => painted.push(frame) });
   close = view.close;
   const canvas = document.createElement('canvas');
   canvas.width = 640; canvas.height = 480;
@@ -172,37 +172,6 @@ describe('shared projection surface in Chromium', () => {
     const inputs = s.packets.filter(p => p.type === 'input').map(p => p.input);
     expect(inputs).toEqual([{ kind: 'text', text: '中文', source: 'ime' }, { kind: 'text', text: '粘贴\n第二行', source: 'paste' }]);
     expect(s.input.value).toBe('');
-  });
-
-  it('shows a browser tab the IME composition as it changes, and an App only the committed text', async () => {
-    for (const composition of [true, false]) {
-      const s = await setup(true, false, false, composition);
-      await s.paint();
-      s.input.dispatchEvent(new CompositionEvent('compositionstart'));
-      s.input.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'ni' }));
-      s.input.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'nih' }));
-      s.input.value = '你好';
-      s.input.dispatchEvent(new CompositionEvent('compositionend', { data: '你好' }));
-      // Cancelled: nothing committed.
-      s.input.dispatchEvent(new CompositionEvent('compositionstart'));
-      s.input.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'ma' }));
-      s.input.dispatchEvent(new CompositionEvent('compositionend', { data: '' }));
-      const inputs = () => s.packets.filter(p => p.type === 'input').map(p => p.input);
-      if (composition) {
-        // Compositions queued behind one in flight merge into the latest; their order with the commit holds.
-        await vi.waitFor(() => expect(inputs().at(-1)).toEqual({ kind: 'composition', text: '', cursor: 0 }));
-        const sent = inputs();
-        const commit = sent.findIndex(input => input.kind === 'text');
-        expect(sent.filter(input => input.kind === 'text')).toEqual([{ kind: 'text', text: '你好', source: 'ime' }]);
-        expect(sent[commit - 1]).toEqual({ kind: 'composition', text: 'nih', cursor: 3 });
-        expect(sent.slice(0, commit).every(input => input.kind === 'composition')).toBe(true);
-      } else {
-        await vi.waitFor(() => expect(inputs()).toEqual([{ kind: 'text', text: '你好', source: 'ime' }]));
-        await new Promise(resolve => setTimeout(resolve, 50));
-        expect(inputs()).toEqual([{ kind: 'text', text: '你好', source: 'ime' }]);
-      }
-      await close?.(); close = undefined; document.body.replaceChildren();
-    }
   });
 
   it('focus loss replaces the input generation and requires a fresh picture', async () => {

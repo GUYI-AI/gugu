@@ -14,7 +14,9 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { useSessionViewContext, useWorkspaceSurface, useWorkspaceViewModel } from '@renderer/features/sessions/session-view-context';
-import { rpc } from '@renderer/lib/ipc';
+import { events, rpc } from '@renderer/lib/ipc';
+import { commandRegistry } from '@renderer/lib/commands/registry';
+import { useCommandDocument } from '@renderer/lib/commands/use-command-provider';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -22,10 +24,13 @@ import {
   normalizeBrowserUrl,
   normalizeBrowserZoomFactor,
 } from '@shared/browser';
+import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
+import { browserFocusedChannel } from '@shared/events/browserEvents';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import type { PreviewServerStore } from '../sessions/stores/preview-server-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { AgentBrowserAssistant } from './agent-browser-assistant';
+import { AgentBrowserBadge } from './agent-browser-badge';
 import { agentBrowserState, useAgentBrowserStateSync } from './agent-browser-state';
 import { browserControlsRegistry } from './browser-controls-registry';
 import {
@@ -50,6 +55,7 @@ import { BrowserUrlResolverContext } from './browser-url-resolver';
 import { canOpenBrowserUrlExternally, openBrowserUrlExternally } from './browser-toolbar-actions';
 import { createBrowserPageAdapter, type BrowserPageHandle } from './browser-page-handle';
 import { BrowserPageSurface } from './browser-page-surface';
+import type { BrowserTabResource } from './browser-tab-resource';
 import { bindBrowserPageEvents } from './browser-webview-events';
 import type { BrowserWebviewAdapter } from './browser-webview-types';
 
@@ -109,10 +115,21 @@ export const BrowserPane = observer(function BrowserPane({
       browserId={browserId}
       visible={visible}
       focused={focused}
+      onFocused={() => {
+        // 点进了这个网页:页签的焦点跟过来(两个网页并排时 = 点的那一边,后退、刷新、⌘\ 都认它)。
+        const tab = pane.resolvedTabs.find(
+          (t) => t.kind === 'browser' && (t.resource as BrowserTabResource).browserId === browserId
+        );
+        if (tab && pane.resolvedActiveTabId !== tab.tabId) pane.setActiveTab(tab.tabId);
+      }}
       startPageActions={startPageActions}
       workspaceStart={workspaceStart}
       devServerUrls={[...surface.previewServerUrls]}
       serverList={session.previewServers?.serversResource}
+      onNavigateTab={(direction) => {
+        if (direction === 'next') pane.setNextTabActive();
+        else pane.setPreviousTabActive();
+      }}
     />
   );
 });
@@ -158,6 +175,8 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
     })),
   ];
   return <BrowserPaneContent conversation={conversation} browserId={browserId} visible={visible} focused={focused} devServerUrls={[]}
+    onFocused={() => pane.setActiveTab(tabId)}
+    onNavigateTab={(direction) => direction === 'next' ? pane.setNextTabActive() : pane.setPreviousTabActive()}
     startPageActions={startPageActions}
     workspaceStart={workspaceStart ? {
       ctx: pane.ctx,
@@ -188,15 +207,19 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   serverList,
   startPageActions,
   workspaceStart,
+  onNavigateTab,
+  onFocused,
 }: {
   conversation?: AnnotationConversation;
   browserId: string;
   visible: boolean;
   focused?: boolean;
+  onFocused?: () => void;
   devServerUrls: string[];
   serverList?: PreviewServerStore['serversResource'];
   startPageActions?: WorkspacePanelAction[];
   workspaceStart?: BrowserWorkspaceStart;
+  onNavigateTab?: (direction: 'next' | 'previous') => void;
 }) {
   const { translate } = useSessionMessages();
   const session = browserSessionStore.getSession(browserId);
@@ -225,14 +248,11 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   const agentName = useShownAgentName({ name: agentStore?.data.title ?? '', agentType: agentStore?.data.providerId,
     createdAt: agentStore?.data.createdAt }) || translate('browser.assistantNameFallback');
   // 起始页 = 这张网页是空白页。❌ 再加「没在加载」:新页签挂网页时会先载一次 about:blank,那几十毫秒里起始页一撤,
-  // 底下那张网页的画面就露出来(深色外观下 about:blank 是黑的)。真去别的地址时 currentUrl 先变,起始页照常让开。
+  // 底下的原生网页就露出来(深色外观下 about:blank 是黑的)。真去别的地址时 currentUrl 先变,起始页照常让开。
   const showStartPage = session?.currentUrl === 'about:blank';
   const loadError = session && !session.isLoading ? session.loadError : undefined;
-  // 网页区要人看或回答的东西(启动超时、出错、崩溃)画在网页那一层:这时起始页让开,别把它盖住。
-  // 没装 Chrome 不算:起始页是咕咕自己画的,不靠 Chrome;人真去打开网页时 currentUrl 一变,起始页让开,安装提示才露出来。
-  const [surfaceAttention, setSurfaceAttention] = useState(false);
   /** 起始页盖住整块网页区:它是咕咕自己的界面,这时网页区跟主题走;撤开、露出网页时才固定浅色。 */
-  const startPageCovers = showStartPage && !loadError && !surfaceAttention;
+  const startPageCovers = showStartPage && !loadError;
   // 同一地址再次被发现不会再推。只在普通网页起始页可见时补读；再失败仍是同一资源，等下次进入。
   const failedList = visible && startPageCovers && !workspaceStart && serverList?.error !== undefined ? serverList : undefined;
   useEffect(() => {
@@ -302,6 +322,31 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
     if (!visible || !focused || !sessionBrowserId || adapter === null) return;
     void rpc.browser.setActiveBrowser(sessionBrowserId);
   }, [adapter, sessionBrowserId, visible, focused]);
+
+  const onFocusedRef = useRef(onFocused);
+  onFocusedRef.current = onFocused;
+  useEffect(() => {
+    if (!sessionBrowserId) return;
+    return events.on(browserFocusedChannel, ({ browserId: focusedId }) => {
+      if (focusedId === sessionBrowserId) onFocusedRef.current?.();
+    });
+  }, [sessionBrowserId]);
+
+  const commandDocument = useCommandDocument();
+  useEffect(() => {
+    if (!visible || !sessionBrowserId) return;
+    return events.on(browserAppShortcutChannel, ({ source, commandId }) => {
+      if (source.browserId === sessionBrowserId) commandRegistry.dispatch(commandId, undefined, commandDocument);
+    });
+  }, [commandDocument, sessionBrowserId, visible]);
+
+  useEffect(() => {
+    if (!visible || !sessionBrowserId || !onNavigateTab) return;
+    return events.on(tabNavigationShortcutChannel, (event) => {
+      if (event.source.kind !== 'browser' || event.source.browserId !== sessionBrowserId) return;
+      onNavigateTab(event.direction);
+    });
+  }, [sessionBrowserId, onNavigateTab, visible]);
 
   const resolveGeneration = useRef(0);
 
@@ -506,6 +551,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
         {annotations.overlay}
         {pageMount && isRegistered ? (
           // #7274 网页一直挂着(加载失败页、起始页都盖在它上面,❌ 代替它):换了位置、出错重试都接着用同一张,
+          // 会话的 agent 也一直有页面可操作(#7191)。被这些盖住时网页自己让开(见 browser-page-occlusion.ts)。
           <BrowserPageSurface
             key={`${pageMount.browserId}:${pageMount.partition}`}
             browserId={pageMount.browserId}
@@ -514,17 +560,16 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
             visible={visible}
             covered={startPageCovers || !!(loadError && loadErrorPresentation)}
             onHandle={onPageHandle}
-            onAttention={setSurfaceAttention}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
             {translate('browser.preparingSession')}
           </div>
         )}
-        {session && sessionBrowserId && visible && agentHolds ? (
-          <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
+        {session && sessionBrowserId ? (
+          <AgentBrowserBadge browserId={sessionBrowserId} hostElement={page?.element ?? null} shown={visible && agentHolds}>
             <AgentBrowserAssistant owner={session} agentName={agentName} />
-          </div>
+          </AgentBrowserBadge>
         ) : null}
         {loadError && loadErrorPresentation ? (
           <div className="absolute inset-0 bg-background">

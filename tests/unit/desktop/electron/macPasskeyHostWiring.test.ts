@@ -9,8 +9,9 @@ function install(options: { packaged?: boolean; profile?: boolean; platform?: st
   const app = { configureWebAuthn: vi.fn(), isPackaged: options.packaged ?? true, on: vi.fn() }
   const session = { defaultSession: { on: vi.fn() } }
   const contents = { isDestroyed: () => false }
-  const owner = { isDestroyed: () => false, isVisible: vi.fn(() => true), isMinimized: vi.fn(() => false) }
+  const owner = { isDestroyed: () => false, isVisible: () => true, isMinimized: () => false }
   const fromWebContents = vi.fn(() => owner)
+  const emdashVisibleHostOfPage = vi.fn<() => typeof owner | null | undefined>()
   const handle = vi.fn()
   const createSelectAccountHandler = vi.fn((_options: {
     parentFor: (frame: object) => typeof owner | null
@@ -27,6 +28,7 @@ function install(options: { packaged?: boolean; profile?: boolean; platform?: st
     process: { platform: options.platform ?? 'darwin', execPath: '/app/MacOS/Gugu', env: options.env ?? {} },
     createLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
     hostCopy: () => ({ webAuthn: { touchIdReason: reason, chooseAccount: reason } }),
+    loadEmdashBridge: () => ({ emdashVisibleHostOfPage }),
     BrowserWindow: { fromWebContents },
     webContents: { fromFrame: () => contents },
     dialog: { showMessageBox },
@@ -35,10 +37,10 @@ function install(options: { packaged?: boolean; profile?: boolean; platform?: st
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(`${outputText}\nexports.enableMacTouchIdPasskeys()`, {
+  runInNewContext(`${outputText}\nexports.enableMacTouchIdPasskeys(loadEmdashBridge)`, {
     ...globals, exports: {}, require: () => globals,
   })
-  return { ...globals, showMessageBox, handle, owner, setReason(text: string) { reason = text } }
+  return { ...globals, showMessageBox, handle, owner, emdashVisibleHostOfPage, setReason(text: string) { reason = text } }
 }
 
 describe('macOS passkey host wiring', () => {
@@ -69,10 +71,9 @@ describe('macOS passkey host wiring', () => {
     })
     const [picker] = f.createSelectAccountHandler.mock.calls[0]
     const frame = {}
-    f.owner.isVisible.mockReturnValueOnce(false)
+    f.emdashVisibleHostOfPage.mockReturnValueOnce(null)
     expect(picker.parentFor(frame)).toBeNull()
-    f.owner.isMinimized.mockReturnValueOnce(true)
-    expect(picker.parentFor(frame)).toBeNull()
+    expect(f.BrowserWindow.fromWebContents).not.toHaveBeenCalled()
     expect(picker.parentFor(frame)).toBe(f.owner)
     f.setReason('second-language')
     expect(picker.copy()).toBe('second-language')

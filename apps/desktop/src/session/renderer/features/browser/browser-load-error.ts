@@ -62,6 +62,11 @@ export function describeBrowserLoadError(
   const unreachable = translate('browser.loadError.unreachable');
 
   switch (constant) {
+    case 'ERR_PAGE_CRASHED':
+      return {
+        heading: translate('browser.loadError.crashedHeading'),
+        detail: translate('browser.loadError.crashedDetail', { host }),
+      };
     case 'ERR_NAME_NOT_RESOLVED':
     case 'ERR_NAME_RESOLUTION_FAILED':
       return {

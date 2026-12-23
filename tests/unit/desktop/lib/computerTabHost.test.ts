@@ -16,10 +16,12 @@ vi.mock('node:timers/promises', async original => {
 })
 vi.mock('@main/core/browser/computer-pane-read', () => ({ readLocalComputerPanes: f.read }))
 vi.mock('@main/core/browser/agent-browser-state', () => ({ setAgentBrowserState: vi.fn() }))
+vi.mock('@main/core/browser/browser-page-runtime', () => ({ acquireBrowserPage: vi.fn() }))
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: { browserForConversation: f.browser } }))
 vi.mock('@main/core/browser/computer-page-view', () => ({ computerPageView: f.view, NO_LOGS: 'Nothing new.' }))
 
 import { heldTaskPage } from '@main/core/browser/held-task-page'
+import { acquireBrowserPage } from '@main/core/browser/browser-page-runtime'
 import { liveWindowActivity } from '@main/core/apps/live-window-activity'
 import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
@@ -140,6 +142,7 @@ describe('computer tabs on this computer', () => {
     f.read.mockResolvedValue([web('session', 'mine', 'one'), web('session', 'mine', 'two'), web('chat', 'group', 'three')])
     const pages = Object.fromEntries(['one', 'two', 'three'].map((id, at) => [id, { ...page(300 + at), getURL: (): string => 'https://shop.example/' }]))
     f.browser.mockImplementation((id: string) => pages[id])
+    vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), capture: vi.fn() } as never)
     const changed = vi.fn(), off = observeLiveWindowSources('mine', changed)
     const api = bindComputerTabs(context, request()), watched = () => heldTaskPage('mine')?.browserId
     const look = { kind: 'ax', full: false } as const

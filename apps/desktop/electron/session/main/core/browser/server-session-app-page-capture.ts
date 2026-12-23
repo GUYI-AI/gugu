@@ -1,14 +1,7 @@
 import { browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 import type { SessionAppPageScreenFrame } from './server-session-browser';
 
-export type CaptureDocument = { id: string; controller: AbortController };
-type CaptureCommand = (method: string, params: Record<string, unknown> | undefined, document: CaptureDocument) => Promise<unknown>;
-
-export class CaptureReplyTimeout extends Error {
-  constructor(method: string, readonly requestId: number, readonly timeoutMs: number) {
-    super(`${method} did not reply within ${timeoutMs} ms`);
-  }
-}
+type CaptureCommand = (method: string, params: Record<string, unknown> | undefined) => Promise<unknown>;
 
 /** One `Page.screencastFrame` event's parameters, as Chrome sends them. */
 export type ScreencastFrame = {
@@ -52,8 +45,7 @@ export class SessionAppPageCapture {
   private offFeedback = () => {};
   private retry: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly send: CaptureCommand, private readonly currentDocument: () => CaptureDocument,
-    private readonly feedback: BrowserPageFeedback,
+  constructor(private readonly send: CaptureCommand, private readonly feedback: BrowserPageFeedback,
     private readonly available: () => boolean, private readonly failed: (error: unknown) => void) {}
 
   /** `refused` counts the retries behind this try; anything else that starts the screencast begins from none. */
@@ -63,7 +55,6 @@ export class SessionAppPageCapture {
     const live = () => generation === this.generation && this.available();
     await this.stopping;
     if (!live()) return;
-    const document = this.currentDocument();
     let before = this.feedback.snapshot();
     let restarting = false;
     this.offFeedback = this.feedback.subscribe(() => {
@@ -72,7 +63,7 @@ export class SessionAppPageCapture {
       void Promise.resolve().then(() => { if (live()) void this.start(publish); });
     });
     this.receive = frame => {
-      void this.send('Page.screencastFrameAck', { sessionId: frame.sessionId }, document).catch(() => {});
+      void this.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
       if (!live()) return;
       const width = Math.round(frame.metadata.deviceWidth), height = Math.round(frame.metadata.deviceHeight);
       if (!(width > 0 && height > 0)) return;
@@ -84,11 +75,9 @@ export class SessionAppPageCapture {
     };
     try {
       await this.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: SCREENCAST_MAX_SIDE,
-        maxHeight: SCREENCAST_MAX_SIDE, everyNthFrame: 1 }, document);
+        maxHeight: SCREENCAST_MAX_SIDE, everyNthFrame: 1 });
     } catch (error) {
       if (!live()) return;
-      // The expired request was logged and removed from the pipe's pending replies: ask again.
-      if (error instanceof CaptureReplyTimeout) { void this.start(publish); return; }
       // The restart a navigation causes lands here. Given up on, the picture stays on the page before (@@@page-frames).
       if (error instanceof Error && error.message === BETWEEN_PAGES) {
         if (refused === BETWEEN_PAGES_QUICK_RETRIES) this.failed(error);
@@ -96,8 +85,8 @@ export class SessionAppPageCapture {
           refused < BETWEEN_PAGES_QUICK_RETRIES ? BETWEEN_PAGES_RETRY_MS : BETWEEN_PAGES_SLOW_RETRY_MS);
         return;
       }
-      // A navigation aborts the document's commands; its invalidated feedback restarts the screencast on the new one.
-      if (!document.controller.signal.aborted) { this.receive = undefined; this.failed(error); }
+      this.receive = undefined;
+      this.failed(error);
     }
   }
 
@@ -111,6 +100,6 @@ export class SessionAppPageCapture {
     this.offFeedback = () => {};
     if (!this.receive) return;
     this.receive = undefined;
-    if (this.available()) this.stopping = this.send('Page.stopScreencast', {}, this.currentDocument()).catch(() => {});
+    if (this.available()) this.stopping = this.send('Page.stopScreencast', {}).catch(() => {});
   }
 }

@@ -10,6 +10,7 @@ import { bindings } from '../app-pages/bindings'
 import { agentRecord, sessionActions } from '../session-extension-services'
 import { setAgentBrowserState } from './agent-browser-state'
 import { isSupportedBrowserNavigationUrl } from './browser-navigation'
+import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { holdTaskPage } from './held-task-page'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
@@ -39,7 +40,7 @@ function browserPage(row: ComputerPaneTab): WebContents | undefined {
   const page = browserWebContentsRegistry.browserForConversation(row.browserId, row.scope === 'session'
     ? { kind: 'session', sessionId: row.scopeId }
     : { kind: 'chat', chatId: row.scopeId })
-  return page && isWebPage(page.getURL()) ? page as unknown as WebContents : undefined
+  return page && isWebPage(page.getURL()) ? page : undefined
 }
 
 /** A web page, and not this build's own window served by its dev server. */
@@ -139,13 +140,18 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
     if (pageNow() !== page) throw new Error('The page is no longer open in that tab')
   }
   // A browser tab runs on while nobody looks at it; an App's page is drawn for as long as it is lent (`wake`).
+  const runtime = pane?.kind === 'browser' ? acquireBrowserPage(page) : undefined
+  if (pane?.kind === 'browser' && !runtime) throw new Error('That tab is not available')
   // A web tab just opened has no address yet; an App's page always has.
   const own = tab.kind === 'app' ? new URL(page.getURL()).host : undefined
-  const view = computerPageView(page, {
-    ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
-    ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}),
-  })
-  const show = (state: 'idle' | 'lent' | 'driving') => { if (pane?.kind === 'browser' && pane.browserId) setAgentBrowserState(pane.browserId, state) }
+  let view: ReturnType<typeof computerPageView>
+  try {
+    view = computerPageView(page, runtime
+      ? { ready: runtime.ready, capture: params => runtime.capture(params) }
+      : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
+        ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
+  } catch (error) { runtime?.dispose(); throw error }
+  const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')
   const worked = tab.address.kind === 'session' && tab.kind === 'browser' ? holdTaskPage(tab.address.id, signal, pane?.browserId) : undefined
   return {
@@ -158,7 +164,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
       return () => { unbind?.(); if (!page.isDestroyed()) page.removeListener('destroyed', close) }
     },
     async release() {
-      try { await view.release() } finally { show('idle'); await rest(tab as LocalTab) }
+      try { await view.release() } finally { runtime?.dispose(); show('idle'); await rest(tab as LocalTab) }
     },
     async act(action: ComputerPageAction, request: AbortSignal): Promise<unknown> {
       request.throwIfAborted()
@@ -167,13 +173,14 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
         throw new Error('An App tab stays on its App: no goto, back or forward')
       }
       if (tab.kind === 'app' && action.kind === 'evaluate') throw new Error('An App tab is read and worked, not run code in')
+      runtime?.setActive(true)
       show('driving')
       worked?.()
       try {
         const answer = await view.act(action, request), binding = tab.kind === 'app' && action.kind === 'logs' ? bindings.get(page.id) : undefined
         if (!binding?.reports.length) return answer
         return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
-      } finally { show('lent') }
+      } finally { runtime?.setActive(false); show('lent') }
     },
     closeTab,
   }
