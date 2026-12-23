@@ -215,8 +215,10 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   // Its project never mounted (that machine was already away): no session here to draw, only the strip saying so.
   if (unreachable && needsWorkspace) {
     const connection = deviceId ? remoteHostsStore.connectionState(deviceId) : null;
-    return <ColdSessionStrip>{device && (connection === 'offline' || connection === 'sign-in')
-      ? <DeviceOfflineHelp name={device.label} signedOut={connection === 'sign-in'} /> : null}</ColdSessionStrip>;
+    // `sign-in` is SSH asking again; the account on that machine is only gone when it says so itself.
+    const accountGone = connection === 'notSignedIn' || (connection === 'offline' && device?.signInExpiredAt !== undefined);
+    return <ColdSessionStrip>{device && (connection === 'offline' || connection === 'sign-in' || accountGone)
+      ? <DeviceOfflineHelp name={device.label} signIn={accountGone ? 'gugu' : connection === 'sign-in' ? 'ssh' : undefined} /> : null}</ColdSessionStrip>;
   }
 
   if (kind === 'project-mounting' || kind === 'provisioning') {
