@@ -28,6 +28,7 @@ import './core/automations/actions/deliverToAgent' // load order only: used by .
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
+import { deviceKind } from '../../../shared/device-kind'
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
@@ -355,7 +356,8 @@ setTabAppManifestReader((id) => appsService().list().extensions.find(({ manifest
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
-  if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
+  // 账号各在自己进程里时,本机账号进程也按 server 起,但它有窗口(经本机链路):和桌面走同一条。
+  if (HEADLESS_SERVER && deviceKind() === 'server') setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
   else setRemoteSessionViewers(sharedRemotePaneRoute())
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })

@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const f = vi.hoisted(() => ({
   pages: new Map<number, unknown>(), binding: new Map<number, unknown>(),
-  server: { existingPage: vi.fn(), pageFor: vi.fn(), closeSession: vi.fn() }, beside: vi.fn(), read: vi.fn(), member: vi.fn(), browser: vi.fn(), act: vi.fn(), giveBack: vi.fn(async () => {}), view: vi.fn(),
+  server: { existingPage: vi.fn(), pageFor: vi.fn(), closeSession: vi.fn() }, beside: vi.fn(), read: vi.fn(), member: vi.fn(), browser: vi.fn(), openPane: vi.fn(async () => 'web-1'), act: vi.fn(), giveBack: vi.fn(async () => {}), view: vi.fn(),
 }))
 vi.mock('electron', () => ({ webContents: { fromId: (id: number) => f.pages.get(id) } }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({ restRpc: f.member }))
 vi.mock('@main/core/app-pages/bindings', () => ({ bindings: f.binding }))
-vi.mock('@main/core/session-extension-services', () => ({ agentRecord: async () => ({ projectId: 'project' }), sessionActions: async () => ({ showSessionAppPageOnDesktop: async () => {}, desktopSessionTabs: f.beside }) }))
+vi.mock('@main/core/session-extension-services', () => ({ agentRecord: async () => ({ projectId: 'project' }), sessionActions: async () => ({ showSessionAppPageOnDesktop: async () => {}, desktopSessionTabs: f.beside, openSessionBrowserPane: f.openPane }) }))
 vi.mock('@main/core/apps/session-app-page-host', () => ({ accountSessionBrowser: () => f.server }))
 // Waiting for a page that never comes takes 8 s; here a tenth.
 vi.mock('node:timers/promises', async original => {
@@ -25,6 +25,7 @@ import { acquireBrowserPage } from '@main/core/browser/browser-page-runtime'
 import { liveWindowActivity } from '@main/core/apps/live-window-activity'
 import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
+import { answerComputerPageRequest, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const request = () => new AbortController().signal
@@ -104,6 +105,58 @@ describe('computer tabs on this computer', () => {
       expect(f.server.closeSession).toHaveBeenCalledExactlyOnceWith('mine')
       expect(f.beside).toHaveBeenLastCalledWith('mine', expect.anything(), 'picture')
     } finally { vi.unstubAllEnvs() }
+  })
+
+  it('in an account’s own process, opens and works a web tab whose page only the window holds', async () => {
+    vi.stubEnv('GUGU_SERVER_MODE', '1')
+    const dispose = vi.fn(), setActive = vi.fn()
+    vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive, dispose } as never)
+    const sent: ComputerPageRequest['op'][] = []
+    // The two processes in one: every request crosses as the link would carry it.
+    setComputerPageWindow(async request => {
+      sent.push(request.op)
+      const answer = await answerComputerPageRequest(JSON.parse(JSON.stringify(request)) as ComputerPageRequest)
+      return answer === undefined ? undefined : JSON.parse(JSON.stringify(answer))
+    })
+    try {
+      const web = { ...page(301), getURL: () => 'https://shop.example/' }
+      f.browser.mockReturnValue(web)
+      f.read.mockResolvedValue([{ scope: 'session', scopeId: 'mine', kind: 'browser', title: 'Order', tabId: 'tab-1', browserId: 'web-1' }])
+      const api = bindComputerTabs(context, request())
+      const link = await api.open('https://shop.example/', request())
+      expect(f.openPane).toHaveBeenCalledTimes(1)
+      expect(f.server.pageFor).not.toHaveBeenCalled()
+      expect(await api.list(request())).toMatchObject([{ link, canBorrow: true }])
+
+      const lease = await api.borrow(link, request())
+      expect(f.view.mock.calls[0]![0]).toBe(web)
+      f.act.mockResolvedValueOnce('Order — https://shop.example/')
+      const done = new AbortController()
+      expect(await lease.act({ kind: 'ax', full: false }, done.signal)).toBe('Order — https://shop.example/')
+      expect(setActive.mock.calls).toEqual([[true], [false]])
+      // The end of the tool call reaches the window after the answer did: the caption on the page ends with it.
+      const inWindow = f.act.mock.calls[0]![1] as AbortSignal
+      expect(inWindow.aborted).toBe(false)
+      done.abort()
+      await vi.waitFor(() => expect(inWindow.aborted).toBe(true))
+
+      const stopped = new AbortController()
+      f.act.mockImplementationOnce((_: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))))
+      const waiting = lease.act({ kind: 'picture' }, stopped.signal)
+      await vi.waitFor(() => expect(f.act).toHaveBeenCalledTimes(2))
+      stopped.abort()
+      await expect(waiting).rejects.toThrow('stopped')
+
+      await lease.release()
+      expect([f.giveBack.mock.calls.length, dispose.mock.calls.length, web.listeners.size]).toEqual([1, 1, 0])
+      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'ended', 'release']))
+
+      // The person closes the tab while it is lent.
+      const again = await api.borrow(link, request())
+      for (const close of [...web.listeners]) close()
+      await vi.waitFor(() => expect(again.signal.aborted).toBe(true))
+      expect(f.giveBack).toHaveBeenCalledTimes(2)
+    } finally { setComputerPageWindow(null); vi.unstubAllEnvs() }
   })
 
   it('has an App tab that is not shown drawn while it is lent, and says when its page does not come', async () => {
