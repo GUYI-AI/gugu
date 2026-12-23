@@ -9,7 +9,7 @@ vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ 
 vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ archivedAt: null, runtime: 'acp', projectId: 'p' }) }) }) }) } }))
 
 const request: RunEnded['request'] = { kind: 'run', requestId: 'id-request', origin: 'https://api.example.test', agent: 'id-agent', agentName: 'Agent', sessionTitle: 'Task',
-  sessionId: 'id-session', deviceId: 'id-device', expiresAt: 0, name: 'Check the key', description: 'Says whether the key is there.', command: 'echo "$KEY"', cwd: '/work', secrets: [{ env: 'KEY', credential: 'Example' }] }
+  sessionId: 'id-session', deviceId: 'id-device', expiresAt: 0, name: 'Check the key', description: 'Says whether the key is there.', command: 'echo "$KEY"', cwd: '/work', secrets: [{ env: 'KEY', credential: 'Example', credentialId: 'c' }] }
 
 describe('how a password_run is told to the Agent', () => {
   it.each(['allowed', 'rejected', 'expired', 'invalidated'] as const)('carries no id of ours (%s)', async (decision) => {

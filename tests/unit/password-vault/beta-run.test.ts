@@ -36,7 +36,7 @@ describe('password_run', () => {
     // No request id: nothing the Agent can do with one.
     expect(reply).toEqual({ status: 'pending' })
     expect(release).not.toHaveBeenCalled()
-    expect(value.pending()[0]!.secrets).toEqual([{ env: 'KEY', credential: 'Example' }])
+    expect(value.pending()[0]!.secrets).toEqual([{ env: 'KEY', credential: 'Example', credentialId: item.reference.id }])
     value.decide(value.pending()[0]!.requestId, 'allow_once')
     await vi.waitFor(() => expect(delivered).toHaveLength(1))
     expect(release).toHaveBeenCalledWith(item.reference, keyField, expect.objectContaining({ sessionId: 'session-1' }))

@@ -39,7 +39,7 @@ interface PasswordSaveInput { key: string; name: string; secret: boolean }
 export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: string; agent: string; agentName: string; sessionTitle: string; sessionId: string; deviceId: string; expiresAt: number
   /** The Agent's plain words for the person: what this run is for, and what it does. */
   name: string; description: string
-  command: string; cwd: string; secrets: { env: string; credential: string }[] }
+  command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string }[] }
 export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
 /** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
 export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string }
@@ -127,8 +127,20 @@ export function requestPasswordFill(requestId: string): void {
   globalThis.dispatchEvent?.(new Event(PASSWORD_FILL_EVENT))
 }
 export function takePasswordFill(): string | undefined {
-  const scope = globalThis as Record<string, unknown>, value = scope[FILL_KEY]
-  delete scope[FILL_KEY]
+  return takeHanded(FILL_KEY)
+}
+const ITEM_KEY = '__guguPasswordItem'
+/** A card's link to one saved entry: Settings → 密码 opens at it. */
+export function requestPasswordItem(credentialId: string): void {
+  (globalThis as Record<string, unknown>)[ITEM_KEY] = credentialId
+  globalThis.dispatchEvent?.(new Event(PASSWORD_FILL_EVENT))
+}
+export function takePasswordItem(): string | undefined {
+  return takeHanded(ITEM_KEY)
+}
+function takeHanded(key: string): string | undefined {
+  const scope = globalThis as Record<string, unknown>, value = scope[key]
+  delete scope[key]
   return typeof value === 'string' ? value : undefined
 }
 /** The strongest level any of the caller's subjects (its Agent) holds on a credential. */

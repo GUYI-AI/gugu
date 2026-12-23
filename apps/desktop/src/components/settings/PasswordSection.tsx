@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { PASSWORD_FILL_EVENT, takePasswordFill, type PasswordBetaUi, type PasswordField, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
@@ -76,6 +76,8 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     const open = () => {
       const requestId = takePasswordFill()
       if (requestId) { clear(); setView({ kind: 'request', requestId }) }
+      const id = takePasswordItem()
+      if (id) { clear(); setView({ kind: 'detail', id }) }
     }
     open()
     window.addEventListener(PASSWORD_FILL_EVENT, open)

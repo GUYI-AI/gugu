@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunResult, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { requestPasswordFill, requestPasswordItem, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunResult, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
 import { vars } from '@session-chat/styles/theme.css'
@@ -56,8 +56,8 @@ const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
   : extrasOf(request.requestId).length * (INPUT_GAP + INPUT) + (request.kind === 'save' ? INPUT_GAP + ADD : 0)
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
-export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator): number {
-  if (request.kind === 'run') return runLayout(request, width, t).height
+export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator, open = false): number {
+  if (request.kind === 'run') return runLayout(request, width, t, open).height
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
     return PAD * 2 + HEAD + GAP + descriptionHeight(request) + GAP + inputs * (LABEL + LABEL_GAP + INPUT) + (inputs - 1) * INPUT_GAP + extrasHeight(request) + GAP + FOOT
@@ -81,6 +81,9 @@ const action = { height: `${FOOT}px`, padding: '0 12px', border: 'none', 'border
   'white-space': 'nowrap', cursor: 'pointer', display: 'inline-flex', 'align-items': 'center', 'box-sizing': 'border-box' } as const
 const quiet = { ...action, background: 'transparent', color: vars.fgMuted } as const
 const solid = { ...action, background: vars.fg, color: vars.bg } as const
+const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
+const keyLink = { ...textButton, color: vars.fg, 'font-weight': 500, 'text-decoration': 'underline', 'text-underline-offset': '3px' } as const
+const fold = { ...textButton, color: vars.fgMuted, 'white-space': 'nowrap' } as const
 /** The two halves of 「允许这一次 ▾」: one pill, no background of their own. */
 const split = { ...action, height: '100%', 'border-radius': 0, background: 'transparent', color: vars.bg } as const
 const label = { ...clip, display: 'flex', 'align-items': 'center', gap: '4px', height: `${LABEL}px`, 'font-size': '11px', 'line-height': `${LABEL}px`, 'font-family': vars.fontMono, color: vars.fgMuted } as const
@@ -172,36 +175,50 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
   }
 }
 
-/** A run's card keeps one geometry from asking to answered: only the last row changes. A long command scrolls inside it. */
-// A run's card shows all of what is allowed, wrapped, so its height depends on how wide it is drawn: the transcript
-// measures and the card renders with the same fonts and breaks. A command past `CODE_LINES` scrolls in its box.
-const CODE_LINE = 18, CODE_PAD = 8, CODE_LINES = 10, ABOUT_LINE = 20, RUN_WIDTH = 600
+// A run's card is measured by the transcript and rendered with the same fonts and breaks, so its height follows from how
+// wide it is drawn and whether the command is shown. One geometry from asking to answered: only the last row changes.
+// A command past `CODE_LINES` scrolls in its box.
+const CODE_LINE = 18, CODE_LINES = 10, TITLE_LINE = 22, ABOUT_LINE = 20, FACT_LINE = 18, RUN_WIDTH = 600
+const BLOCK = 12, BOX = 10, BOX_GAP = 8
 const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
-const ABOUT_FONT = `13px ${SANS}`, WHERE_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
+const TITLE_FONT = `600 15px ${SANS}`, ABOUT_FONT = `14px ${SANS}`, FACT_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
 function wrapped(value: string, width: number, font: string) {
   const { softWrapOffsets, visualLineCount } = measureSoftWrap(value, width, font)
   return { value: applySoftWraps(value, softWrapOffsets), lines: visualLineCount }
 }
-function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator) {
+function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
   const inner = width - PAD * 2 - 2
+  // 38: the glyph tile and the space after it.
+  const title = wrapped(request.name, inner - 38, TITLE_FONT)
   const about = wrapped(request.description, inner, ABOUT_FONT)
-  const where = wrapped(t('transcript.password.runCwd', { cwd: request.cwd }), inner, WHERE_FONT)
-  // 32: the box's own padding, the scrollbar a long command gets, and slack for measured against drawn widths.
-  const code = wrapped(request.command, inner - 32, CODE_FONT)
-  const codeBox = Math.min(code.lines, CODE_LINES) * CODE_LINE + CODE_PAD * 2
-  const facts = request.secrets.length * (NOTE + NOTE_GAP) + where.lines * NOTE
-  return { about, where, code, codeBox, height: PAD * 2 + HEAD + GAP + about.lines * ABOUT_LINE + GAP + facts + GAP + codeBox + GAP + FOOT }
+  const head = Math.max(28, title.lines * TITLE_LINE)
+  let height = 2 + PAD * 2 + head + BLOCK + about.lines * ABOUT_LINE + BLOCK + ABOUT_LINE + GAP + FOOT
+  if (!open) return { title, about, head, more: null, height }
+  const where = wrapped(t('transcript.password.runCwd', { cwd: request.cwd }), inner - BOX * 2, FACT_FONT)
+  // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
+  const code = wrapped(request.command, inner - BOX * 2 - 8, CODE_FONT)
+  const codeHeight = Math.min(code.lines, CODE_LINES) * CODE_LINE
+  const boxHeight = BOX * 2 + (request.secrets.length + where.lines) * FACT_LINE + BOX_GAP + codeHeight
+  height += BOX_GAP + boxHeight
+  return { title, about, head, more: { where, code, codeHeight, boxHeight }, height }
 }
 
 /**
- * password_run: the command an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery
- * that ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
+ * password_run: what an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery that
+ * ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
+ * `toggle`: the transcript holds whether the command is shown (its row height follows); elsewhere the card does.
  */
-export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string; deviceId?: string }; result?: PasswordRunResult }) {
+export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string; deviceId?: string }; result?: PasswordRunResult; toggle?: { id: string; open: boolean } }) {
   const t = useChatTranslator()
+  const [shownHere, setShownHere] = createSignal(false)
+  const open = () => props.toggle ? props.toggle.open : shownHere()
+  const openEntry = (credentialId: string) => {
+    requestPasswordItem(credentialId)
+    window.dispatchEvent(new CustomEvent('__open_settings', { detail: { section: 'passwords' } }))
+  }
   let section!: HTMLElement
   const [width, setWidth] = createSignal(RUN_WIDTH)
-  const layout = createMemo(() => runLayout(props.request, width(), t))
+  const layout = createMemo(() => runLayout(props.request, width(), t, open()))
   const [elsewhere, setElsewhere] = createSignal(false)
   onMount(() => {
     const seen = () => { if (section.offsetWidth) setWidth(section.offsetWidth) }
@@ -258,24 +275,29 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   }
   return <section ref={section} data-password-request={props.request.requestId} data-password-run style={{ height: `${layout().height}px`, width: '100%',
     padding: `${PAD}px`, 'box-sizing': 'border-box', border: `1px solid ${tint(10)}`, 'border-radius': '20px', background: vars.bg, overflow: 'hidden',
-    display: 'flex', 'flex-direction': 'column', gap: `${GAP}px`, 'font-family': vars.fontSans, color: vars.fg }}>
-    <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', height: `${HEAD}px`, 'flex-shrink': 0 }}>
+    display: 'flex', 'flex-direction': 'column', 'font-family': vars.fontSans, color: vars.fg }}>
+    <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', height: `${layout().head}px`, 'flex-shrink': 0 }}>
       <span style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: '28px', height: '28px', 'border-radius': '8px', background: tint(5), color: vars.fgMuted, 'flex-shrink': 0 }}><IconKey /></span>
-      <div style={{ display: 'flex', 'flex-direction': 'column', 'min-width': 0 }}>
-        <span title={props.request.name} style={{ ...clip, 'font-size': '13.5px', 'line-height': '20px', 'font-weight': 500 }}>{props.request.name}</span>
-        <span style={{ ...clip, 'font-size': '12px', 'line-height': '16px', color: vars.fgMuted }}>{t('transcript.password.runTitle', { agent: agent() })}</span>
+      <span style={{ font: TITLE_FONT, 'line-height': `${TITLE_LINE}px`, 'white-space': 'pre' }}>{layout().title.value}</span>
+    </div>
+    <div style={{ 'margin-top': `${BLOCK}px`, height: `${layout().about.lines * ABOUT_LINE}px`, overflow: 'hidden', 'flex-shrink': 0, font: ABOUT_FONT, 'line-height': `${ABOUT_LINE}px`, 'white-space': 'pre' }}>{layout().about.value}</div>
+    <div style={{ 'margin-top': `${BLOCK}px`, height: `${ABOUT_LINE}px`, display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': '13px', 'line-height': `${ABOUT_LINE}px`, color: vars.fgMuted }}>
+      <span style={{ ...clip }}>{t('transcript.password.runUses')} <For each={props.request.secrets}>{(secret, index) => <>
+        {index() ? '、' : ''}<button type="button" title={t('transcript.password.runOpenEntry')} style={keyLink} onClick={() => openEntry(secret.credentialId)}>{secret.credential}</button>
+      </>}</For></span>
+      <button type="button" style={fold} aria-expanded={open()} data-collapse-id={props.toggle?.id} onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
+        {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
+    </div>
+    <Show when={layout().more}>{more => <div style={{ 'margin-top': `${BOX_GAP}px`, height: `${more().boxHeight}px`, padding: `${BOX}px`, 'box-sizing': 'border-box', 'border-radius': '10px', background: tint(4), 'flex-shrink': 0, overflow: 'hidden' }}>
+      <div style={{ color: tint(60) }}>
+        <For each={props.request.secrets}>{secret => <div style={{ ...clip, height: `${FACT_LINE}px`, font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
+          {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</div>}</For>
+        <div style={{ height: `${more().where.lines * FACT_LINE}px`, overflow: 'hidden', font: FACT_FONT, 'line-height': `${FACT_LINE}px`, 'white-space': 'pre' }}>{more().where.value}</div>
       </div>
-    </div>
-    <div style={{ height: `${layout().about.lines * ABOUT_LINE}px`, overflow: 'hidden', 'flex-shrink': 0, font: ABOUT_FONT, 'line-height': `${ABOUT_LINE}px`, 'white-space': 'pre' }}>{layout().about.value}</div>
-    <div style={{ display: 'flex', 'flex-direction': 'column', gap: `${NOTE_GAP}px`, 'flex-shrink': 0, color: tint(60) }}>
-      {props.request.secrets.map(secret => <span style={{ ...clip, height: `${NOTE}px`, 'font-size': '12px', 'line-height': `${NOTE}px` }}>
-        {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</span>)}
-      <span style={{ height: `${layout().where.lines * NOTE}px`, overflow: 'hidden', font: WHERE_FONT, 'line-height': `${NOTE}px`, 'white-space': 'pre' }}>{layout().where.value}</span>
-    </div>
-    <pre style={{ margin: 0, height: `${layout().codeBox}px`, padding: `${CODE_PAD}px 10px`, 'box-sizing': 'border-box', 'overflow-x': 'hidden', 'overflow-y': 'auto', 'flex-shrink': 0,
-      'border-radius': '8px', background: tint(4), font: CODE_FONT, 'line-height': `${CODE_LINE}px`, 'white-space': 'pre' }}>{layout().code.value}</pre>
-    <div style={{ height: `${FOOT}px`, display: 'flex', 'align-items': 'center', gap: '8px', 'flex-shrink': 0 }}>
-      <Show when={!props.result && waiting()} fallback={<span role="status" title={status()} style={{ ...clip, 'font-size': '12px', 'line-height': '16px', color: vars.fgMuted }}>{status()}</span>}>
+      <pre style={{ margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-x': 'hidden', 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${CODE_LINE}px`, 'white-space': 'pre' }}>{more().code.value}</pre>
+    </div>}</Show>
+    <div style={{ 'margin-top': `${GAP}px`, height: `${FOOT}px`, display: 'flex', 'align-items': 'center', gap: '8px', 'flex-shrink': 0 }}>
+      <Show when={!props.result && waiting()} fallback={<span role="status" title={status()} style={{ ...clip, 'font-size': '13px', 'line-height': '20px', color: vars.fgMuted }}>{status()}</span>}>
         <input type="text" class={passwordInput} style={{ ...input, height: `${FOOT}px`, flex: '1 1 0', 'min-width': 0 }} disabled={busy()} value={note()}
           placeholder={failed() ? t('transcript.password.actionFailed') : t('transcript.password.runNote', { agent: agent() })} aria-label={t('transcript.password.runNote', { agent: agent() })}
           onInput={event => setNote(event.currentTarget.value)} />

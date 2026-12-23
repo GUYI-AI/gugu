@@ -56,7 +56,7 @@ function usesUserMessageMeasurement(item: ChatMessage): boolean {
 export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {
   // How a password_run ended is drawn as that request's card, in either layout.
   const run = passwordRunResult(item);
-  if (run) return passwordCardHeight(run.request, ctx.width, rowTranslator(ctx));
+  if (run) return passwordCardHeight(run.request, ctx.width, rowTranslator(ctx), ctx.expanded(item.id));
   const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
   if (scheduled.length) return scheduled.reduce((height, part) => height + (isScheduledPrompt(part)
     ? scheduledPromptHeight([part], ctx) : measureMessage(part, ctx, baseVars)), 0);
@@ -178,7 +178,7 @@ function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
 
 function MessageContent(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   return <Show when={passwordRunResult(props.data)} fallback={<SaidMessage {...props} />}>
-    {run => <PasswordRunCard request={run().request} result={run()} />}
+    {run => <PasswordRunCard request={run().request} result={run()} toggle={{ id: props.data.id, open: props.ctx.viewState.isCollapsed(props.data.id) }} />}
   </Show>;
 }
 

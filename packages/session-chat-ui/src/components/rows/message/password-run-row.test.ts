@@ -10,7 +10,7 @@ import { messageUnitDef, normalizeMessage } from './message.def';
 import { passwordCardHeight } from './PasswordRequestCard';
 
 const result: PasswordRunResult = { decision: 'rejected', request: { kind: 'run', agentName: 'Agent', name: 'Check the key', description: 'Says whether the key is there.', command: 'echo "$KEY"', cwd: '/work',
-  secrets: [{ env: 'KEY', credential: 'Example' }] } };
+  secrets: [{ env: 'KEY', credential: 'Example', credentialId: 'c' }] } };
 // The message as the transcript holds it: a system task delivery, not a chat message.
 const delivered = normalizeMessage({ kind: 'message', id: 'm', role: 'user', text: buildSystemTaskEnvelope({ messageId: '11111111-1111-4111-8111-111111111111', at: formatDeliveryTimestamp("2026-01-01T00:00:00Z"),
   content: `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}\nThe command did not run.` }) } as ChatMessage);
@@ -19,12 +19,13 @@ const delivered = normalizeMessage({ kind: 'message', id: 'm', role: 'user', tex
 beforeEach(() => vi.stubGlobal('OffscreenCanvas', class { getContext() { return { font: '', measureText: (text: string) => ({ width: text.length * 7 }) }; } }));
 afterEach(() => vi.unstubAllGlobals());
 
-it('wraps a long command into view, and scrolls only past ten lines', () => {
-  const height = (command: string, width = 480) => passwordCardHeight({ ...result.request, command }, width);
+it('grows by the wrapped command only when it is shown, up to ten lines of it', () => {
+  const height = (command: string, open: boolean, width = 480) => passwordCardHeight({ ...result.request, command }, width, undefined, open);
   const long = 'curl https://example.test/a '.repeat(8).trim();
-  expect(height(long)).toBeGreaterThan(height('curl'));
-  expect(height(long, 300)).toBeGreaterThan(height(long));
-  expect(height('x\n'.repeat(40))).toBe(height('x\n'.repeat(9) + 'x'));
+  expect(height(long, false)).toBe(height('curl', false));
+  expect(height(long, true)).toBeGreaterThan(height('curl', true));
+  expect(height(long, true, 300)).toBeGreaterThan(height(long, true));
+  expect(height('x\n'.repeat(40), true)).toBe(height('x\n'.repeat(9) + 'x', true));
 });
 
 it.each([true, false])('draws how a password_run ended as its card (conversation layout: %s)', (agentConversation) => {

@@ -76,7 +76,7 @@ export class BetaPasswordRuns {
       if (!key) return invalid(`Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.`)
       origin ||= item.origin
       sources.push({ env: entry.env, reference: item.reference, key })
-      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname })
+      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id })
     }
     const requestId = randomUUID()
     const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, ...this.host.describe(caller.agentId, caller.sessionId),
