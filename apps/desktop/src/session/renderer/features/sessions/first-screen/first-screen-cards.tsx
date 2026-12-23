@@ -13,7 +13,7 @@ export function FirstScreenCards({ cards, picking, onPick }: {
   picking: string | null;
   onPick: (card: FirstScreenCard) => void;
 }) {
-  const { translate } = useSessionMessages();
+  const { locale, translate } = useSessionMessages();
   return (
     <div className="gg-first-screen" data-testid="first-screen-cards">
       {cards.map((card) => (
@@ -25,7 +25,7 @@ export function FirstScreenCards({ cards, picking, onPick }: {
                 <span className="gg-first-screen-ask">{markdownPlainText(card.project.lastPrompt)}</span>
                 {card.project.lastReply && <span className="gg-first-screen-reply">{markdownPlainText(card.project.lastReply)}</span>}
               </span>
-            ) : <img className="gg-first-screen-page" alt="" src={card.example.picture} />}
+            ) : <img className="gg-first-screen-page" alt="" src={card.example.picture[locale]} />}
           </span>
           <span className="gg-first-screen-line">
             {picking === cardKey(card) ? <CLISpinner /> : 'project' in card ? <AgentIcon id={card.project.session.engine === 'codex' ? 'codex' : 'claude'} size={16} /> : (

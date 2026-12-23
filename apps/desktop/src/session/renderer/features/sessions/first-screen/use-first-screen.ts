@@ -20,7 +20,7 @@ import { resumeProjectsOfThisComputer } from './resume-projects-replica';
  * filled up to three with examples. null: the page keeps its usual face; 'pending': not known yet, ❌ draw either.
  */
 export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: boolean; draftKey: string; askedDeviceId?: string }) {
-  const { translate } = useSessionMessages();
+  const { locale, translate } = useSessionMessages();
   const shell = useShellIdentity();
   const devices = useDirectoryDevices();
   const directory = useLiveDeviceSessions();
@@ -50,7 +50,7 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
   if (!localDeviceId || cards === 'pending') return 'pending' as const;
   const pick = (card: FirstScreenCard) => {
     setPicking(cardKey(card));
-    void openFirstScreenCard(card, { draftKey, deviceId: localDeviceId, translate }).then((went) => {
+    void openFirstScreenCard(card, { draftKey, deviceId: localDeviceId, locale, translate }).then((went) => {
       if (!went) setPicking(null);
     }).catch((error: unknown) => {
       log.error('[first-screen] could not open a card', { card: 'project' in card ? 'project' : card.example.id, error: String(error) });
