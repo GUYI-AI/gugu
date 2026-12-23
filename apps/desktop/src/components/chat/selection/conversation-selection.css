@@ -70,6 +70,15 @@
 .gg-batch-cell-icon { position: relative; display: grid; place-items: center; width: 24px; height: 24px; }
 .gg-batch-cell-icon .gg-batch-count { top: -8px; right: -12px; }
 
+/* On the folded sidebar a row is only as wide as its avatar: the tick sits on the avatar's corner. */
+[data-sidebar-rail] .gg-batch-row-leading { position: relative; }
+[data-sidebar-rail] .gg-batch-row-leading > :first-child { position: absolute; top: -4px; left: -4px; z-index: 1; margin: 0 !important; }
+[data-sidebar-rail] .gg-batch-row-leading > :first-child:not(:has(svg)) { background: var(--bg); }
+
+/* While selecting, a sideways swipe must not turn to another tab with the grid still up. */
+[data-phone-shell] [data-selecting],
+[data-phone-shell] .gg-pane-header.gg-batch-header { touch-action: pan-y; }
+
 /* The list keeps its last rows above the grid. */
 [data-selecting] { padding-bottom: calc(144px + env(safe-area-inset-bottom)) !important; }
 

@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { useChatStore } from '../../../store/chatContext'
@@ -27,15 +27,19 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
   const { devices } = useDevicesStore()
   const [menu, setMenu] = useState<BatchModelMenuData | null>(null)
 
+  // Only the latest opening's read is shown: an earlier, slower one names agents that may no longer be selected.
+  const reads = useRef(0)
   const read = () => {
+    const current = ++reads.current
+    const show = (data: BatchModelMenuData) => { if (current === reads.current) setMenu(data) }
     setMenu(null)
     const targets: BatchModelAgent[] = agents.flatMap(({ id, name }) => {
       const deviceId = profilesById[id]?.device_id
       return deviceId ? [{ id, name, deviceId, local: devices.some((device) => device.device_id === deviceId && device.is_current_device) }] : []
     })
-    void readBatchModelMenu(targets).then(setMenu, (error: unknown) => {
+    void readBatchModelMenu(targets).then(show, (error: unknown) => {
       log.error({ error: String(error) }, 'batch model menu read failed')
-      setMenu({ groups: [], unread: targets })
+      show({ groups: [], unread: targets })
     })
   }
 

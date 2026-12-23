@@ -7,8 +7,8 @@ import { batchActions, partialCount, type SelectedConversation } from '@/compone
 import { useConversationSelection, type ConversationSelection } from '@/components/chat/selection/useConversationSelection'
 
 const row = (id: string, over: Partial<SelectedConversation> = {}): SelectedConversation =>
-  ({ id, unread: false, pinned: false, muted: false, canHide: true, agent: null, canArchive: false, ...over })
-const agent = (id: string, over: Partial<SelectedConversation> = {}) => row(id, { agent: { id: `user-${id}`, name: id }, canArchive: true, ...over })
+  ({ id, unread: false, pinned: false, muted: false, canHide: true, agent: null, onMachine: false, ...over })
+const agent = (id: string, over: Partial<SelectedConversation> = {}) => row(id, { agent: { id: `user-${id}`, name: id }, onMachine: true, ...over })
 
 it('acts on the part of a mixed selection that takes each action, and counts it only when it is a part', () => {
   const rows = [row('person', { unread: true }), agent('writer'), row('group'), row('friend'), agent('analyst')]
@@ -18,6 +18,12 @@ it('acts on the part of a mixed selection that takes each action, and counts it 
   expect(actions.models.map((item) => item.id)).toEqual(['user-writer', 'user-analyst'])
   expect(actions.archive.map((item) => item.chatId)).toEqual(['writer', 'analyst'])
   expect([1, 5, 2, 0].map((applies) => partialCount(applies, 5))).toEqual([1, undefined, 2, undefined])
+})
+
+it('archives an agent of mine that is on no machine, and leaves its model alone', () => {
+  const actions = batchActions([agent('loose', { onMachine: false })])
+  expect(actions.archive.map((item) => item.chatId)).toEqual(['loose'])
+  expect(actions.models).toEqual([])
 })
 
 it('offers the opposite once every selected row is already there', () => {
@@ -59,6 +65,8 @@ it('selects from the row it was entered on, takes every listed row, and drops ro
   await act(async () => selection.selectAll())
   expect(selection.selected).toEqual(['a', 'b', 'c'])
   await show(['a', 'c'])
+  expect(selection.selected).toEqual(['a', 'c'])
+  await show(['a', 'b', 'c'])
   expect(selection.selected).toEqual(['a', 'c'])
   await act(async () => selection.exit())
   expect([selection.active, selection.selected]).toEqual([false, []])

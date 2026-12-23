@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useBackLayer } from '../../ui/sheetStack'
 
 export type ConversationSelection = ReturnType<typeof useConversationSelection>
@@ -19,6 +19,11 @@ export function useConversationSelection(listedIds: readonly string[]) {
     if (!next.delete(chatId)) next.add(chatId)
     return next
   }), [])
+  useEffect(() => setPicked((current) => {
+    if (!current) return current
+    const kept = listedIds.filter((id) => current.has(id))
+    return kept.length === current.size ? current : new Set(kept)
+  }), [listedIds])
   const selected = useMemo(() => picked ? listedIds.filter((id) => picked.has(id)) : [], [picked, listedIds])
   return {
     active: picked !== null,

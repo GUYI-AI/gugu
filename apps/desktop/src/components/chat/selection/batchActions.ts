@@ -9,9 +9,10 @@ export type SelectedConversation = {
   pinned: boolean
   muted: boolean
   canHide: boolean
-  /** An agent of mine with a task I can change the model of. */
+  /** An agent of mine that is not archived. */
   agent: { id: string; name: string } | null
-  canArchive: boolean
+  /** It is on a machine, so its model can be changed. */
+  onMachine: boolean
 }
 
 export type BatchActions = {
@@ -39,8 +40,8 @@ export function batchActions(rows: readonly SelectedConversation[]): BatchAction
     pin: { pinned: pin.on, ids: pin.ids },
     notifications: { muted: mute.on, ids: mute.ids },
     hide: rows.filter((row) => row.canHide).map((row) => row.id),
-    models: rows.flatMap((row) => row.agent ? [row.agent] : []),
-    archive: rows.flatMap((row) => row.agent && row.canArchive ? [{ chatId: row.id, ...row.agent }] : []),
+    models: rows.flatMap((row) => row.agent && row.onMachine ? [row.agent] : []),
+    archive: rows.flatMap((row) => row.agent ? [{ chatId: row.id, ...row.agent }] : []),
   }
 }
 

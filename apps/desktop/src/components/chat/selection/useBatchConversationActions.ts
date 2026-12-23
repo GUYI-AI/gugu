@@ -45,8 +45,8 @@ export function useBatchConversationActions(selectedIds: readonly string[]) {
         pinned: !!chat.is_pinned,
         muted: chat.notification_level === 'none',
         canHide: conversationCanHide(chat.kind),
-        agent: owned && active && profile.device_id ? { id: owned.id, name: chatDisplayName(chat, owned.display_name) } : null,
-        canArchive: active,
+        agent: owned && active ? { id: owned.id, name: chatDisplayName(chat, owned.display_name) } : null,
+        onMachine: !!profile?.device_id,
       })
     }
   }

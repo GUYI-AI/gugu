@@ -227,6 +227,8 @@ export default {
     "modelSwitched": "{{name}}已换成 {{model}}",
     "modelsSwitched": "{{count}} 个智能体已换成 {{model}}",
     "modelSwitchFailed": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
     "modelListFailed": "读不到 {{names}} 的模型列表",
     "batchFailed": "{{count}} 个没有改成",
     "unpinFromSidebar": "取消固定到左侧栏",

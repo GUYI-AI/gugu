@@ -286,8 +286,9 @@ export function ChatListPanel({
   const selection = useConversationSelection(visibleChatIds)
   const batch = useBatchConversationActions(selection.selected)
   const exitSelection = selection.exit
-  // A conversation opened over the phone's list (a notification) ends the selection: its grid ❌ stays over the chat.
-  useEffect(() => { if (hidden) exitSelection() }, [hidden, exitSelection])
+  // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
+  const listAway = hidden || (mobile && !chatsShown)
+  useEffect(() => { if (listAway) exitSelection() }, [listAway, exitSelection])
 
   useEffect(() => {
     if (!mobile || inSidebar) return
@@ -635,7 +636,7 @@ export function ChatListPanel({
 
     </div>
   )
-  const selectionActions = !selection.active || hidden ? null : mobile
+  const selectionActions = !selection.active || listAway ? null : mobile
     ? <PhoneConversationSelectionActions batch={batch} />
     : <ConversationSelectionBar batch={batch} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
   const dialogs = (

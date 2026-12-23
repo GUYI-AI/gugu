@@ -43,32 +43,43 @@ function ActionButton({ action, batch, button }: { action: BarAction; batch: Bat
   return <BatchModelMenu agents={batch.actions.models} disabled={action.disabled} trigger={button} />
 }
 
+const COMPOSERS = '[data-slot="composer"], [data-chat-composer], [data-chat-composer-host], [data-testid="prompt-editor"]'
+const holdsComposer = (node: Node) => node instanceof Element && (node.matches(COMPOSERS) || node.querySelector(COMPOSERS) !== null)
+
 /** Where the desktop bar floats: centred over the pane right of the list, just above the composer there. */
 function useBarPlacement(listRef: RefObject<HTMLElement | null>) {
   const frameRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
+    let composers: HTMLElement[] = []
     const update = () => {
       const frame = frameRef.current
       if (!frame) return
       const left = listRef.current?.getBoundingClientRect().right ?? 0
-      const tops = [...document.querySelectorAll<HTMLElement>('[data-chat-composer], [data-chat-composer-host], [data-testid="prompt-editor"]')]
-        .map((element) => element.getBoundingClientRect())
+      const tops = composers.map((element) => element.getBoundingClientRect())
         .filter((rect) => rect.height > 0 && rect.left >= left - 1)
         .map((rect) => rect.top)
       frame.style.left = `${Math.round(left)}px`
       frame.style.bottom = `${tops.length ? Math.round(window.innerHeight - Math.min(...tops)) + 8 : 24}px`
     }
-    update()
-    // One read per frame: a reply streaming under the bar changes the DOM many times within one.
+    // One read per frame.
     let pending = 0
     const schedule = () => { pending ||= requestAnimationFrame(() => { pending = 0; update() }) }
     const resizes = new ResizeObserver(schedule)
+    const find = () => {
+      composers = [...document.querySelectorAll<HTMLElement>(COMPOSERS)]
+      for (const composer of composers) resizes.observe(composer)
+      schedule()
+    }
     resizes.observe(document.body)
     if (listRef.current) resizes.observe(listRef.current)
     window.addEventListener('resize', schedule)
-    // The pane under the bar changes with the open conversation, which moves its composer without resizing anything watched.
-    const mutations = new MutationObserver(schedule)
+    // The pane under the bar changes with what is open. ❌ A query per change: a streaming reply changes the DOM all the time.
+    const mutations = new MutationObserver((records) => {
+      if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some(holdsComposer))) find()
+    })
     mutations.observe(document.body, { childList: true, subtree: true })
+    find()
+    update()
     return () => { cancelAnimationFrame(pending); resizes.disconnect(); mutations.disconnect(); window.removeEventListener('resize', schedule) }
   }, [listRef])
   return frameRef

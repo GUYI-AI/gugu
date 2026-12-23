@@ -227,6 +227,8 @@ export default {
     "modelSwitched": "{{name}} now uses {{model}}",
     "modelsSwitched": "{{count}} agents now use {{model}}",
     "modelSwitchFailed": "{{count}} agents were not changed",
+    "modelSwitchFailed_one": "{{count}} agent was not changed",
+    "modelSwitchFailed_other": "{{count}} agents were not changed",
     "modelListFailed": "Couldn’t read the models for {{names}}",
     "batchFailed": "{{count}} could not be changed",
     "unpinFromSidebar": "Unpin from sidebar",
