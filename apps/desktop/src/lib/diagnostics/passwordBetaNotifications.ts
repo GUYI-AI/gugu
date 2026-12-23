@@ -45,7 +45,7 @@ export function usePasswordVault(): { snapshot: PasswordSnapshot | undefined; fa
 }
 
 export const passwordNotifications = (snapshot: PasswordSnapshot | undefined): PasswordRequestView[] =>
-  snapshot ? [...snapshot.approvals, ...snapshot.saves] : []
+  snapshot ? [...snapshot.approvals, ...snapshot.saves, ...snapshot.runs ?? []] : []
 
 /** The device prompt can be put aside; the notification list brings it back. */
 const promptListeners = new Set<(deviceId: string) => void>()

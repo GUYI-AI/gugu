@@ -25,7 +25,8 @@ import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
-import { messageBlocks, messageReceipt } from '@session-chat/state/message-presentation';
+import { messageBlocks, messageReceipt, passwordRunResult } from '@session-chat/state/message-presentation';
+import { PasswordRunCard, passwordCardHeight } from './PasswordRequestCard';
 import {
   HOOK_NOTICE_VARS,
   HookNoticeCard,
@@ -53,6 +54,9 @@ function usesUserMessageMeasurement(item: ChatMessage): boolean {
 }
 
 export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {
+  // How a password_run ended is drawn as that request's card, in either layout.
+  const run = passwordRunResult(item);
+  if (run) return passwordCardHeight(run.request);
   const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
   if (scheduled.length) return scheduled.reduce((height, part) => height + (isScheduledPrompt(part)
     ? scheduledPromptHeight([part], ctx) : measureMessage(part, ctx, baseVars)), 0);
@@ -173,6 +177,12 @@ function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
 }
 
 function MessageContent(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
+  return <Show when={passwordRunResult(props.data)} fallback={<SaidMessage {...props} />}>
+    {run => <PasswordRunCard request={run().request} result={run()} />}
+  </Show>;
+}
+
+function SaidMessage(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const deliveryParts = createMemo(() => scheduledPromptParts(props.data));
   const scheduled = () => props.ctx.measureCtx?.().theme.layout.agentConversation ? deliveryParts() : [];
   return (
@@ -252,6 +262,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
 
   estimate(raw, ctx, baseVars): number {
     const item = presentedMessage(raw);
+    if (passwordRunResult(item)) return measureMessage(item, ctx, baseVars);
     const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
     if (scheduled.length) return measureMessage(item, ctx, baseVars);
     // Every row of a landing page is estimated at once; a measured body lays each html block out in the DOM.

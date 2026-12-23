@@ -34,7 +34,22 @@ export interface PasswordSaveRequest { kind: 'save'; requestId: string; origin: 
    * https page that makes one. Shown on the card; never a value. */
   hint?: string; help?: string }
 interface PasswordSaveInput { key: string; name: string; secret: boolean }
-export type PasswordRequestView = PasswordApproval | PasswordSaveRequest
+/** An Agent asking to run one command with saved values in its environment (password_run). Metadata only: the values go
+ * into that process and nowhere else. `secrets`: which credential (its name) each variable comes from. */
+export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: string; agent: string; agentName: string; sessionTitle: string; sessionId: string; deviceId: string; expiresAt: number
+  command: string; cwd: string; secrets: { env: string; credential: string }[] }
+export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
+/** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
+export interface PasswordRunResult { request: PasswordRunRequest; decision: PasswordRunDecision; note?: string }
+export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
+export function passwordRunResultOf(body: string): PasswordRunResult | null {
+  if (!body.startsWith(PASSWORD_RUN_RESULT_PREFIX)) return null
+  try {
+    const value = JSON.parse(body.slice(PASSWORD_RUN_RESULT_PREFIX.length).split('\n', 1)[0]!) as PasswordRunResult
+    return value.request?.kind === 'run' && typeof value.request.command === 'string' && Array.isArray(value.request.secrets) ? value : null
+  } catch { return null }
+}
+export type PasswordRequestView = PasswordApproval | PasswordSaveRequest | PasswordRunRequest
 /** What the Agent proposed. Shown only in the person's own add/edit form, never in a message. */
 export interface PasswordSaveDraft { origin: string; name?: string; account: string; accountSecret?: boolean; password: string; fields: PasswordField[]; credentialId?: string; agentName: string }
 /** Cards posted as owner notifications before requests became Asks: still drawn where they are in older sessions. */
@@ -64,7 +79,7 @@ export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: str
  */
 export interface PasswordFillOutcome { requestId: string; result: string; keep?: 'waiting' | 'kept' | 'dropped' }
 export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; candidates: PasswordGrantCandidate[]; sync?: PasswordSyncView
-  outcomes?: PasswordFillOutcome[] }
+  outcomes?: PasswordFillOutcome[]; runs?: PasswordRunRequest[] }
 /** A value the person added on a card under a name of theirs, to keep with the credential. */
 export interface PasswordExtraValue { name: string; value: string; secret: boolean }
 export type PasswordUiCommand =
@@ -78,7 +93,7 @@ export type PasswordUiCommand =
   /** allow_always: allow, and from now on this Agent uses this credential on this website without asking. */
   /** typed: what the person typed on the card, by position (blank: the saved or given value). remember: the card's 「记住」. */
   /** `secret`: per value, 保密 or not, as the person marked it for 「存到咕咕」; `extra`: items the person added to keep with them. */
-  | { type: 'decide'; requestId: string; decision: 'allow_once' | 'reject'; typed?: string[]; remember?: boolean; secret?: boolean[]; extra?: PasswordExtraValue[] }
+  | { type: 'decide'; requestId: string; decision: 'allow_once' | 'reject'; typed?: string[]; remember?: boolean; secret?: boolean[]; extra?: PasswordExtraValue[]; /** With a refusal of a run: what the person wrote for the Agent. */ note?: string }
   | { type: 'save-draft'; requestId: string }
   | { type: 'reject-save'; requestId: string }
   /** Another device asks to join (the app opens it on the machine the person is at): allow after comparing the

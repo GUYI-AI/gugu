@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunRequest, type PasswordRunResult, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
 import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, passwordQuietAction, passwordSplitPart, passwordTip } from './password-request-card.css'
@@ -13,9 +13,10 @@ import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, p
  */
 const PAD = 16, GAP = 14, HEAD = 36, NOTE = 16, NOTE_GAP = 4, FOOT = 32
 type Fill = NonNullable<PasswordApproval['fills']>[number]
-const fills = (request: PasswordRequestView): Fill[] => request.kind === 'save' ? [] : request.fills ?? []
+const fills = (request: PasswordRequestView): Fill[] => request.kind === 'save' || request.kind === 'run' ? [] : request.fills ?? []
 /** What the person weighs before allowing; the second flag marks a caution. */
 function notes(request: PasswordRequestView, t: ChatTranslator): [string, boolean][] {
+  if (request.kind === 'run') return []
   if (request.kind === 'save') return request.maskedAccount ? [[t('transcript.password.noteAccount', { account: request.maskedAccount }), false]] : []
   return [...(request.elsewhere ? [[request.credential ? t('transcript.password.noteElsewhere', { credential: request.credential })
       : t('transcript.password.noteElsewhereUnnamed'), true] as [string, boolean]] : []),
@@ -47,13 +48,14 @@ const dropCard = (requestId: string) => {
   setExtrasStore(({ [requestId]: _gone, ...rest }) => rest); setKeepOffStore(({ [requestId]: _gone, ...rest }) => rest)
 }
 /** Items can be added where values are being kept: a save request, or a card to fill in with 「存到咕咕」 on. */
-const addingOf = (request: PasswordRequestView) => request.kind === 'save' || storingOf(request) && !!request.remember && !keepOffStore()[request.requestId]
+const addingOf = (request: PasswordRequestView) => request.kind === 'save' || request.kind !== 'run' && storingOf(request) && !!request.remember && !keepOffStore()[request.requestId]
 // The added rows; a save card also has 「+ 添加一项」 under them (a card to fill in has it on the 「存到咕咕」 row).
 const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
   : extrasOf(request.requestId).length * (INPUT_GAP + INPUT) + (request.kind === 'save' ? INPUT_GAP + ADD : 0)
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
 export function passwordCardHeight(request: PasswordRequestView): number {
+  if (request.kind === 'run') return runCardHeight(request)
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
     return PAD * 2 + HEAD + GAP + descriptionHeight(request) + GAP + inputs * (LABEL + LABEL_GAP + INPUT) + (inputs - 1) * INPUT_GAP + extrasHeight(request) + GAP + FOOT
@@ -168,8 +170,96 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
   }
 }
 
+/** A run's card keeps one geometry from asking to answered: only the last row changes. A long command scrolls inside it. */
+const CODE_LINE = 18, CODE_PAD = 8, CODE_LINES = 6
+const codeHeight = (command: string) => Math.min(command.split('\n').length, CODE_LINES) * CODE_LINE + CODE_PAD * 2
+function runCardHeight(request: PasswordRunRequest): number {
+  return PAD * 2 + HEAD + GAP + request.secrets.length * NOTE + (request.secrets.length - 1) * NOTE_GAP + GAP + codeHeight(request.command) + GAP + FOOT
+}
+
+/**
+ * password_run: the command an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery
+ * that ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
+ */
+export function PasswordRunCard(props: { request: PasswordRunRequest; result?: PasswordRunResult }) {
+  const t = useChatTranslator()
+  const [waiting, setWaiting] = createSignal(false)
+  const [running, setRunning] = createSignal(false)
+  const [read, setRead] = createSignal(false)
+  const [busy, setBusy] = createSignal(false)
+  const [note, setNote] = createSignal('')
+  const [failed, setFailed] = createSignal(false)
+  const ui = () => (window as unknown as { passwordVaultBeta?: PasswordBetaUi }).passwordVaultBeta
+  const refresh = async () => {
+    try {
+      const reply = await ui()?.invoke({ type: 'snapshot' })
+      if (!reply?.ok) return
+      setWaiting(!!reply.snapshot.runs?.some(value => value.requestId === props.request.requestId))
+      setRunning(!!reply.snapshot.outcomes?.some(value => value.requestId === props.request.requestId))
+      setRead(true)
+    } catch { setFailed(true) }
+  }
+  onMount(() => {
+    if (props.result) return
+    void refresh()
+    const close = ui()?.subscribe(() => { void refresh() })
+    onCleanup(() => close?.())
+  })
+  const decide = async (decision: 'allow_once' | 'reject') => {
+    if (busy()) return
+    setBusy(true); setFailed(false)
+    try {
+      const reply = await ui()?.invoke({ type: 'decide', requestId: props.request.requestId, decision, ...(decision === 'reject' && note().trim() ? { note: note().trim() } : {}) })
+      if (reply?.ok) await refresh()
+      else setFailed(true)
+    } catch { setFailed(true) }
+    setBusy(false)
+  }
+  const agent = () => props.request.agentName || t('transcript.password.thisAgent')
+  const status = () => {
+    const ended = props.result
+    if (ended) {
+      if (ended.decision === 'allowed') return t('transcript.password.runAllowed')
+      if (ended.decision === 'rejected') return [t('transcript.password.rejected'), ended.note].filter(Boolean).join('  ')
+      return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
+    }
+    if (running()) return t('transcript.password.runAllowed')
+    return read() ? t('transcript.password.ended') : ''
+  }
+  return <section data-password-request={props.request.requestId} data-password-run style={{ height: `${runCardHeight(props.request)}px`, width: '100%',
+    padding: `${PAD}px`, 'box-sizing': 'border-box', border: `1px solid ${tint(10)}`, 'border-radius': '20px', background: vars.bg, overflow: 'hidden',
+    display: 'flex', 'flex-direction': 'column', gap: `${GAP}px`, 'font-family': vars.fontSans, color: vars.fg }}>
+    <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', height: `${HEAD}px`, 'flex-shrink': 0 }}>
+      <span style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: '28px', height: '28px', 'border-radius': '8px', background: tint(5), color: vars.fgMuted, 'flex-shrink': 0 }}><IconKey /></span>
+      <div style={{ display: 'flex', 'flex-direction': 'column', 'min-width': 0 }}>
+        <span style={{ ...clip, 'font-size': '13.5px', 'line-height': '20px', 'font-weight': 500 }}>{t('transcript.password.runTitle', { agent: agent() })}</span>
+      </div>
+    </div>
+    <div style={{ display: 'flex', 'flex-direction': 'column', gap: `${NOTE_GAP}px`, 'flex-shrink': 0 }}>
+      {props.request.secrets.map(secret => <span style={{ ...clip, height: `${NOTE}px`, 'font-size': '12px', 'line-height': `${NOTE}px`, color: tint(60) }}>
+        {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</span>)}
+    </div>
+    <pre title={props.request.cwd} style={{ margin: 0, height: `${codeHeight(props.request.command)}px`, padding: `${CODE_PAD}px 10px`, 'box-sizing': 'border-box', overflow: 'auto', 'flex-shrink': 0,
+      'border-radius': '8px', background: tint(4), 'font-family': vars.fontMono, 'font-size': '12px', 'line-height': `${CODE_LINE}px`, 'white-space': 'pre' }}>{props.request.command}</pre>
+    <div style={{ height: `${FOOT}px`, display: 'flex', 'align-items': 'center', gap: '8px', 'flex-shrink': 0 }}>
+      <Show when={!props.result && waiting()} fallback={<span role="status" title={status()} style={{ ...clip, 'font-size': '12px', 'line-height': '16px', color: vars.fgMuted }}>{status()}</span>}>
+        <input type="text" class={passwordInput} style={{ ...input, height: `${FOOT}px`, flex: '1 1 0', 'min-width': 0 }} disabled={busy()} value={note()}
+          placeholder={failed() ? t('transcript.password.actionFailed') : t('transcript.password.runNote', { agent: agent() })} aria-label={t('transcript.password.runNote', { agent: agent() })}
+          onInput={event => setNote(event.currentTarget.value)} />
+        <button type="button" style={quiet} class={passwordQuietAction} disabled={busy()} onClick={() => void decide('reject')}>{t('transcript.password.reject')}</button>
+        <button type="button" style={solid} disabled={busy()} onClick={() => void decide('allow_once')}>{t('transcript.password.runAllow')}</button>
+      </Show>
+    </div>
+  </section>
+}
+
 /** Metadata is visible on replay; acting requires the same native process's actual pending request. */
 export function PasswordRequestCard(props: { request: PasswordRequestView }) {
+  // One card per request (every caller keys it): its kind never changes while it is drawn.
+  if (props.request.kind === 'run') return <PasswordRunCard request={props.request} />
+  return <PasswordCredentialCard request={props.request} />
+}
+function PasswordCredentialCard(props: { request: Exclude<PasswordRequestView, PasswordRunRequest> }) {
   const save = props.request.kind === 'save'
   const changing = props.request.kind === 'save' && !!props.request.credentialId
   const t = useChatTranslator()

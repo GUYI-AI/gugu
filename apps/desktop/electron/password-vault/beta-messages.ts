@@ -19,8 +19,9 @@ export async function openPasswordRequest(view: PasswordRequestView, reject: () 
     itemId: view.requestId,
     kind: 'permission',
     // What a surface that does not know this source shows; those that do word it from the payload.
-    title: view.kind === 'save' ? `${view.agentName} asks you to save a credential for ${host}` : `${view.agentName} asks to fill your ${host} credential`,
-    ...(view.kind === 'save' && view.hint ? { detail: view.hint } : {}),
+    title: view.kind === 'run' ? `${view.agentName} asks to run a command with your saved secrets`
+      : view.kind === 'save' ? `${view.agentName} asks you to save a credential for ${host}` : `${view.agentName} asks to fill your ${host} credential`,
+    ...(view.kind === 'save' && view.hint ? { detail: view.hint } : view.kind === 'run' ? { detail: view.command } : {}),
     options: [{ optionId: PASSWORD_ASK_REJECT, name: 'Deny', kind: 'reject_once' }],
     origin: { source: PASSWORD_ASK_SOURCE, payload: view },
   }, { signal: controller.signal, refuse: answer => answer.optionId === PASSWORD_ASK_REJECT ? null : 'Answer this on the card in the session on a computer' })

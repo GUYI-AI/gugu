@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { BetaPasswordRuns, type BetaRunHost } from '../../../apps/desktop/electron/password-vault/beta-run'
+import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
+import type { VaultDependencies, VaultKeyProtector } from '../../../apps/desktop/electron/password-vault/contracts'
+import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
+import { runPasswordCommand } from '../../../apps/desktop/electron/sessionpage/password-run-exec'
+import { buildSystemTaskEnvelope } from '../../../packages/core/src/local/agent/deliveryEnvelope'
+import { PASSWORD_RUN_RESULT_PREFIX, type PasswordItem, type PasswordRunResult } from '../../../packages/core/src/shared/passwordBetaProtocol'
+import { passwordRunResult } from '../../../packages/session-chat-ui/src/state/message-presentation'
+
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async () => {} }))
+
+const caller = { agentId: 'agent-1', sessionId: 'session-1' }
+const keyField = '33333333-3333-4333-8333-333333333333'
+const item: PasswordItem = { reference: { id: '22222222-2222-4222-8222-222222222222', version: 1, epoch: 'e' }, origin: 'https://api.example.test', name: 'Example',
+  maskedAccount: '', accountSecret: false, hasPassword: false, fields: [{ id: keyField, name: 'API Key', secret: true }], grants: [], sites: [] }
+const input = { command: 'use "$KEY"', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }
+
+function runs(execute: BetaRunHost['execute'] = async (_command, _cwd, env) => ({ exitCode: 0, signal: null, stdout: `got ${env.KEY}`, stderr: env.KEY! })) {
+  const delivered: Parameters<BetaRunHost['deliver']>[] = []
+  const release = vi.fn(async () => 'canary-value')
+  const value = new BetaPasswordRuns({ deviceId: 'device-1', changed: () => {}, describe: () => ({ agentName: 'Agent', sessionTitle: 'Task' }),
+    release, execute, deliver: async (...args) => { delivered.push(args) } })
+  return { value, release, delivered }
+}
+afterEach(() => vi.useRealTimers())
+
+describe('password_run', () => {
+  it('releases the value only after the person allows, and masks it in what comes back', async () => {
+    const { value, release, delivered } = runs()
+    const reply = await value.request(caller, [item], input)
+    expect(reply.status).toBe('pending')
+    expect(release).not.toHaveBeenCalled()
+    expect(value.pending()[0]!.secrets).toEqual([{ env: 'KEY', credential: 'Example' }])
+    value.decide(value.pending()[0]!.requestId, 'allow_once')
+    await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    expect(release).toHaveBeenCalledWith(item.reference, keyField, expect.objectContaining({ sessionId: 'session-1' }))
+    expect(delivered[0]![0].decision).toBe('allowed')
+    expect(delivered[0]![1]).toMatchObject({ stdout: 'got ••••', stderr: '••••' })
+    expect(JSON.stringify(delivered)).not.toContain('canary-value')
+  })
+  it('runs nothing when refused, and carries the person’s words', async () => {
+    const execute = vi.fn()
+    const { value, release, delivered } = runs(execute)
+    await value.request(caller, [item], input)
+    value.decide(value.pending()[0]!.requestId, 'reject', ' use the read-only key ')
+    expect(delivered[0]![0]).toMatchObject({ decision: 'rejected', note: 'use the read-only key' })
+    expect(release).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+    expect(() => value.decide(delivered[0]![0].request.requestId, 'allow_once')).toThrow()
+  })
+  it('expires a request nobody answers', async () => {
+    vi.useFakeTimers()
+    const { value, delivered } = runs()
+    await value.request(caller, [item], input)
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(delivered[0]![0].decision).toBe('expired')
+    expect(value.pending()).toEqual([])
+  })
+  it('says which argument is wrong instead of asking the person', async () => {
+    const { value } = runs()
+    await expect(value.request(caller, [item], { ...input, secrets: [{ env: 'KEY', credentialId: randomUUID() }] })).resolves.toMatchObject({ status: 'invalid_request' })
+    await expect(value.request(caller, [item], { ...input, secrets: [{ env: 'KEY', credentialId: item.reference.id, field: 'Token' }] })).resolves.toMatchObject({ status: 'invalid_request' })
+    await expect(value.request(caller, [item], { ...input, cwd: 'relative' })).resolves.toMatchObject({ status: 'invalid_request' })
+    expect(value.pending()).toEqual([])
+  })
+  it('runs the command in bash with the value as an environment variable', async () => {
+    await expect(runPasswordCommand('printf %s "$KEY"; exit 3', tmpdir(), { KEY: 'a b$c' }, new AbortController().signal))
+      .resolves.toMatchObject({ exitCode: 3, stdout: 'a b$c' })
+  })
+  it('draws the ending delivery as the card it was asked on, whatever the command contains', async () => {
+    const { value } = runs()
+    await value.request(caller, [item], { ...input, command: 'echo "<a & b>" ]]> \'$KEY\'\ncurl https://x' })
+    const result: PasswordRunResult = { request: value.pending()[0]!, decision: 'rejected', note: 'no\nplease' }
+    const text = buildSystemTaskEnvelope({ messageId: randomUUID(), at: '2026-12-23 10:00', content: `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}\nwords for the agent` })
+    expect(passwordRunResult({ id: 'm', role: 'user', text } as never)).toEqual(result)
+    // Words that only quote the marker are not a card.
+    expect(passwordRunResult({ id: 'm', role: 'user', text: `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}` } as never)).toBeNull()
+  })
+})
+
+describe('vault release for a run', () => {
+  const roots: string[] = [], vaults: LocalPasswordVault[] = []
+  afterEach(async () => {
+    for (const vault of vaults.splice(0)) await vault.dispose().catch(() => undefined)
+    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+  })
+  it('returns exactly the named value of the current version', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gugu-vault-run-')); roots.push(root)
+    const person = {}, wrappingKey = randomBytes(32)
+    const keys: VaultKeyProtector = { verifyPerson: async () => undefined,
+      wrap: async (key, binding) => JSON.stringify(seal(wrappingKey, key, binding)),
+      unwrap: async (wrapped, binding) => unseal(wrappingKey, JSON.parse(wrapped), binding) }
+    const dependencies: VaultDependencies = { root: join(root, 'private', 'password-vault', 'v1'), accountId: randomUUID(), installationBinding: randomUUID(),
+      assertLocalPerson: context => { if (context !== person) throw new Error('forged principal') }, assertPrivateStorageReady: async () => undefined,
+      acquireFeatureGuard: async () => ({ status: 'ready' as const, signal: new AbortController().signal, assertCurrent() {} }), invalidate: async () => undefined, keys }
+    const vault = new LocalPasswordVault(dependencies); vaults.push(vault)
+    const field = { id: randomUUID(), name: 'API Key', value: 'key-value' }
+    const saved = await vault.save(person, randomUUID(), { origin: 'https://api.example.test', account: 'a', password: 'pw-value', fields: [field] })
+    const audit = { agentId: randomUUID(), sessionId: randomUUID(), requestId: randomUUID() }
+    await expect(vault.releaseForRun(saved.reference, field.id, audit)).resolves.toBe('key-value')
+    await expect(vault.releaseForRun(saved.reference, 'password', audit)).resolves.toBe('pw-value')
+    await vault.save(person, randomUUID(), { origin: 'https://api.example.test', account: '', password: 'changed', fields: [{ ...field, value: '' }] }, saved.reference)
+    await expect(vault.releaseForRun(saved.reference, 'password', audit)).rejects.toThrow()
+  })
+})

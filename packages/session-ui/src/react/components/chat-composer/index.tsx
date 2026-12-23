@@ -261,6 +261,8 @@ export interface ChatComposerProps {
   notice?: ComposerNotice | null;
   /** A pending agent request: drawn as an approval card in the composer's place (the input is hidden meanwhile). */
   permissionRequest?: ComposerPermissionRequest | null;
+  /** A host's own request card, drawn in the composer's place like an approval (the input is hidden meanwhile). */
+  takeover?: React.ReactNode;
   /** Pending requests including this one; the phone shows the count. */
   permissionQueueCount?: number;
   /** The chosen option, with the words sent along a refusal. A returned promise keeps the card busy until it settles. */
@@ -830,7 +832,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const renderHeader = mobile ? renderPhoneHeader : undefined;
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
-  const approval = renderComposerApproval(props, state);
+  const approval = props.takeover || renderComposerApproval(props, state);
   return (
     <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} data-phone-draft-send={!state.showPhoneAttach || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {

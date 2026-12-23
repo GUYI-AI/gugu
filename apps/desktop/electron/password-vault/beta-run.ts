@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto'
+import { statSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
+import type { PasswordItem, PasswordRunRequest, PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol'
+import type { CredentialReference } from './contracts'
+import { openPasswordRequest } from './beta-messages'
+
+const PENDING_MS = 5 * 60_000
+
+export interface RunInput { command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
+export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
+type Source = { env: string; reference: CredentialReference; key: string }
+type Run = { view: PasswordRunRequest; sources: Source[]; status: 'pending' | 'running' | 'ended'; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
+
+export interface BetaRunHost {
+  deviceId: string
+  changed(): void
+  describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
+  /** One saved value, for this approved run only. */
+  release(reference: CredentialReference, key: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string>
+  execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal): Promise<RunOutput>
+  /** Tells the Agent how the request ended, with the masked output of a run; ends the request's Ask. */
+  deliver(result: PasswordRunResult, output?: RunOutput | { error: string }): Promise<void>
+}
+
+/** Which of the credential's values `field` names: `password`, `account` or a field's id. */
+function valueKey(item: PasswordItem, field: string | undefined): string | undefined {
+  const secrets = item.fields.filter(entry => entry.secret)
+  if (field === undefined) return item.hasPassword ? 'password' : secrets.length === 1 ? secrets[0]!.id : undefined
+  const named = item.fields.find(entry => entry.name === field)
+  if (named) return named.id
+  if (item.hasPassword && ['password', '密码'].includes(field)) return 'password'
+  return item.maskedAccount && ['account', '账号'].includes(field) ? 'account' : undefined
+}
+
+/** A command's output may repeat what it was given: every released value is replaced before anything leaves this process. */
+export function maskValues(text: string, values: readonly string[]): string {
+  return [...values].sort((a, b) => b.length - a.length).reduce((masked, value) => value ? masked.split(value).join('••••') : masked, text)
+}
+
+const invalid = (error: string) => ({ status: 'invalid_request' as const, retry: false, error })
+
+/** password_run: the person allows each run; the values are released into that one process and masked in what comes back. */
+export class BetaPasswordRuns {
+  private readonly runs = new Map<string, Run>()
+  constructor(private readonly host: BetaRunHost) {}
+  has(requestId: string): boolean { return this.runs.has(requestId) }
+  pending(): PasswordRunRequest[] { return [...this.runs.values()].filter(run => run.status === 'pending').map(run => run.view) }
+  /** What the card of an allowed run shows while the command runs. */
+  outcomes(): { requestId: string; result: string }[] {
+    return [...this.runs.values()].filter(run => run.status === 'running').map(run => ({ requestId: run.view.requestId, result: 'running' }))
+  }
+
+  async request(caller: { agentId: string; sessionId: string }, items: readonly PasswordItem[], input: RunInput) {
+    // One open request per session: a looping Agent cannot stack requests in front of the person.
+    const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
+    if (open) return { status: 'busy' as const, retry: false, requestId: open.view.requestId, error: 'This session already has a run waiting; its result arrives as a delivery.' }
+    if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
+    if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return invalid('Each env name may appear once.')
+    const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
+    let origin = ''
+    for (const entry of input.secrets) {
+      const item = items.find(candidate => candidate.reference.id === entry.credentialId)
+      if (!item) return invalid(`No saved credential ${entry.credentialId}; find it with password_credentials.`)
+      const key = valueKey(item, entry.field)
+      if (!key) return invalid(`Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.`)
+      origin ||= item.origin
+      sources.push({ env: entry.env, reference: item.reference, key })
+      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname })
+    }
+    const requestId = randomUUID()
+    const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, ...this.host.describe(caller.agentId, caller.sessionId),
+      sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, command: input.command, cwd: input.cwd, secrets }
+    const run: Run = { view, sources, status: 'pending', abort: new AbortController() }
+    run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
+    run.timer.unref?.()
+    this.runs.set(requestId, run)
+    try { await openPasswordRequest(view, () => this.decide(requestId, 'reject')) }
+    catch (error) { clearTimeout(run.timer); this.runs.delete(requestId); throw error }
+    this.host.changed()
+    return { status: 'pending' as const, requestId }
+  }
+
+  /** The person's answer on the card. `note`: what they wrote with a refusal, for the Agent. */
+  decide(requestId: string, decision: 'allow_once' | 'reject', note?: string): void {
+    const run = this.runs.get(requestId)
+    if (!run || run.status !== 'pending') throw new Error('password_run_unavailable')
+    clearTimeout(run.timer)
+    if (decision === 'reject') return this.end(run, 'rejected', note?.trim().slice(0, 2000))
+    run.status = 'running'
+    this.host.changed()
+    void this.execute(run)
+  }
+
+  invalidate(): void {
+    for (const run of this.runs.values()) {
+      if (run.status === 'pending') this.end(run, 'invalidated')
+      else if (run.status === 'running') run.abort.abort()
+    }
+  }
+
+  private async execute(run: Run): Promise<void> {
+    const { view } = run, values: string[] = [], env: Record<string, string> = {}
+    let output: RunOutput | { error: string }
+    try {
+      for (const source of run.sources) {
+        const value = await this.host.release(source.reference, source.key, { agentId: view.agent, sessionId: view.sessionId, requestId: view.requestId })
+        values.push(value)
+        env[source.env] = value
+      }
+      const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal)
+      output = { ...raw, stdout: maskValues(raw.stdout, values), stderr: maskValues(raw.stderr, values) }
+    } catch (error) {
+      output = { error: maskValues(error instanceof Error ? error.message : String(error), values) }
+    }
+    this.end(run, 'allowed', undefined, output)
+  }
+
+  private end(run: Run, decision: PasswordRunResult['decision'], note?: string, output?: RunOutput | { error: string }): void {
+    if (run.status === 'ended') return
+    clearTimeout(run.timer)
+    run.status = 'ended'
+    void this.host.deliver({ request: run.view, decision, ...(note ? { note } : {}) }, output).catch(() => {})
+    this.host.changed()
+  }
+}

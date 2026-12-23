@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { AskSource, Settlement } from '@gugu/session-core/session-record/contract';
-import { passwordAskOf, PASSWORD_ASK_SOURCE, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol';
+import { passwordAskOf, PASSWORD_ASK_SOURCE, type PasswordRequestView, type PasswordRunRequest } from '@gugu/core/shared/passwordBetaProtocol';
 import { mountPasswordRequestCard } from '@gugu/session-chat-ui/password-card';
+import { usePasswordVault } from '@/lib/diagnostics/passwordBetaNotifications';
 import { initSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
 import { sessionWaitsOnApproval } from './app-install-approval';
 import { useSessionHostAsk } from './use-session-host-ask';
@@ -9,12 +10,25 @@ import { useSessionHostAsk } from './use-session-host-ask';
 const PASSWORD: readonly AskSource[] = [PASSWORD_ASK_SOURCE];
 
 /**
+ * The session's password_run request still waiting for the person's answer: it takes the composer's place. Once answered
+ * the composer comes back and `SessionPasswordRequest` keeps the card above it until the transcript has it.
+ */
+export function useRunAwaitingAnswer(sessionId: string | null, settlements?: Readonly<Record<string, Settlement>> | null): PasswordRunRequest | null {
+  const request = passwordAskOf(useSessionHostAsk(sessionId, PASSWORD, false, settlements)?.origin);
+  const { snapshot } = usePasswordVault();
+  // An allowed run stays asked while its command runs: the vault says it was answered.
+  return request?.kind === 'run' && !snapshot?.outcomes?.some((value) => value.requestId === request.requestId) ? request : null;
+}
+
+/**
  * An Agent's password request (password_save's form, password_fill's approval) waiting in its session: the session's
  * `password` Ask, drawn above the composer as its card, where the person is looking — like an App install's band and an
  * agent's question. The card answers the vault (here, or the desktop that keeps it); the outcome ends the Ask.
  */
-export function SessionPasswordRequest({ sessionId, session, settlements }: {
+export function SessionPasswordRequest({ sessionId, session, settlements, composerHolds }: {
   sessionId: string | null;
+  /** The composer is drawing this request in its own place. */
+  composerHolds?: string | null;
   /** Its status as the host wrote it: without `settlements`, the timeline is read only while it waits on an approval. */
   session?: { status: string | null; detail: string | null } | null;
   /** What the page's own feed already holds of this session's asks; absent = follow the timeline here. */
@@ -22,7 +36,7 @@ export function SessionPasswordRequest({ sessionId, session, settlements }: {
 }) {
   const ask = useSessionHostAsk(settlements || sessionWaitsOnApproval(session) ? sessionId : null, PASSWORD, false, settlements);
   const request = passwordAskOf(ask?.origin);
-  if (!sessionId || !request) return null;
+  if (!sessionId || !request || request.requestId === composerHolds) return null;
   return <div className="px-2 pt-1" data-composer-top-band="password"><PasswordRequestDock key={request.requestId} request={request} /></div>;
 }
 

@@ -64,7 +64,7 @@ import { useSessionSchedules } from '@renderer/features/automations/use-session-
 import { toComposerPermission } from './composer-permission';
 import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
-import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
+import { PasswordRequestDock, SessionPasswordRequest, useRunAwaitingAnswer } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
 import { runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
@@ -289,6 +289,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements,
     note => store.setDraftText(appendToDraft(store.draftText, note)));
   const resolveHostAsk = hostBand?.resolve;
+  const run = useRunAwaitingAnswer(store.runtimeSessionId, store.hostSettlements);
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
@@ -1159,7 +1160,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
-      <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
+      <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={run?.requestId} />
       {promptEditor.preview}
       <ChatComposer
         beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
@@ -1183,6 +1184,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
         onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
+        takeover={run ? <PasswordRequestDock key={run.requestId} request={run} /> : undefined}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
         agentName={agents?.find((agent) => agent.id === providerId)?.name ?? undefined}

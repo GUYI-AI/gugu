@@ -21,6 +21,7 @@ import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-sa
 import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
+import { BetaPasswordRuns, type BetaRunHost, type RunInput } from './beta-run'
 import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
@@ -32,6 +33,8 @@ const PASSWORD_CHANGED_CHANNEL = 'gugu:password-beta-changed'
 interface NativeHost { window(): BrowserWindow | null; account(): Promise<string | null>; device(): string | null | Promise<string | null>;
   deliver(sessionId: string, requestId: string, status: string): Promise<void>;
   deliverSave(sessionId: string, requestId: string, status: SaveResult, credentialId?: string): Promise<void>;
+  runCommand: BetaRunHost['execute']
+  deliverRun: BetaRunHost['deliver']
   readPolicy(ownerId: string, signal: AbortSignal): Promise<PermissionPolicy>
   /** System owner verification (Touch ID or login password) through the native helper. */
   verifyOwner(reason: string): Promise<void>
@@ -57,7 +60,7 @@ const accounts = new PasswordAccountLifetime<Account>({
   },
   create: owner => { if (!native) throw unavailable(); return createAccount(owner, native) },
   invalidate(value) {
-    value.controller.abort(); value.login.invalidate(); value.saves.invalidate(); value.remote.invalidate()
+    value.controller.abort(); value.login.invalidate(); value.saves.invalidate(); value.remote.invalidate(); value.runs.invalidate()
     value.sync.sealAdmission()
   },
   async dispose(value) {
@@ -109,6 +112,8 @@ async function createAccount(ownerId: string, host: NativeHost) {
     } })
   const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: host.deliverSave })
   const remote = new BetaRemoteLogins({ deviceId, changed })
+  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, deliver: host.deliverRun,
+    release: (reference, name, audit) => vault.releaseForRun(reference, name, audit) })
   const keys = systemVaultKeyProtector(process.platform === 'darwin' ? reason => host.verifyOwner(reason) : null)
   // The vault publishes through this port before each local commit; the engine exists once the vault does.
   const port: { sync?: VaultSync } = {}
@@ -117,7 +122,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     sync: { publish: change => port.sync ? port.sync.publish(change) : Promise.resolve() },
     assertLocalPerson: assertPerson, assertOwnedLocalAgent: assertPerson,
     assertPrivateStorageReady: protection, keys,
-    invalidate: async () => { login.invalidate(); remote.invalidate() },
+    invalidate: async () => { login.invalidate(); remote.invalidate(); runs.invalidate() },
   }, login.sink, async (operation, signal) => {
     if (await host.account() !== ownerId) throw unavailable()
     const result = await access.acquireFeatureGuard(operation, signal)
@@ -128,7 +133,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const sync = port.sync = new VaultSync({ root: syncDirectory(privatePasswordVaultDirectory(), ownerId), ownerId, deviceId, keys, changed,
     rpc: async (name, args) => { assertCurrent(); const currentOwner = await host.account(); assertCurrent(); if (currentOwner !== ownerId) throw unavailable(); return host.rpc(name, args) },
     vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
-  return { ownerId, vault, login, saves, remote, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
+  return { ownerId, vault, login, saves, remote, runs, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
     presence: () => host.presence(), notify: (title, body) => host.notify(title, body), changes: changed => host.changes(ownerId, changed),
     atMachine: listener => host.atMachine(listener),
   }, controller.signal) }
@@ -140,7 +145,7 @@ export function closePasswordVaultForAccountClosure(ownerId: string): Promise<vo
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
   let candidates: PasswordSnapshot['candidates'] = []
   try { candidates = passwordGrantCandidates(value.ownerId) } catch { candidates = [] }
-  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes()], saves: value.saves.pending(), candidates, sync: value.sync.view() }
+  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), candidates, sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {
@@ -194,7 +199,8 @@ async function savePasswordPerson(value: Account, command: Extract<PasswordUiCom
 
 function decidePasswordLogin(value: Account, command: Extract<PasswordUiCommand, { type: 'decide' }>) {
   if (!['allow_once', 'reject'].includes(command.decision)) throw unavailable()
-  if (value.remote.has(command.requestId)) {
+  if (value.runs.has(command.requestId)) value.runs.decide(command.requestId, command.decision, command.note)
+  else if (value.remote.has(command.requestId)) {
     if (command.remember || command.typed?.some(Boolean) || command.extra?.length) throw unavailable()
     value.remote.decide(command.requestId, command.decision)
   } else {
@@ -273,6 +279,8 @@ export const passwordBetaAgent = Object.freeze({
   }),
   status: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
     ({ status: value.login.status(requestId, identity.sessionId) })),
+  run: (context: GuguMcpContext, input: RunInput) => asCaller(context, async ({ value, identity }) =>
+    value.runs.request({ agentId: identity.subjectId, sessionId: identity.sessionId }, await value.vault.list(person), input)),
   save: (context: GuguMcpContext, input: SaveProposal & { origin: string; credentialId?: string }) => asCaller(context, ({ value, identity, subjects }) =>
     agentSave(value, { agentId: identity.subjectId, sessionId: identity.sessionId }, subjects, input, context)),
   saveStatus: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
