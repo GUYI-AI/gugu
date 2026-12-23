@@ -31,6 +31,7 @@ async function register(signedIn: () => string | null) {
     humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, pageSignIns,
     accountProcesses: { leave: async () => {}, pageSignIn: async (id: string) => ({ accessToken: `fresh-access-${id}`, refreshToken: `fresh-refresh-${id}` }) },
     desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
+    serverMode: false, handleShellChannel: () => {},
   })
   const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(own, ...args)
   return { pageSignIns, call }

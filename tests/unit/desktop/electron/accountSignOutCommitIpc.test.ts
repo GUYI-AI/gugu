@@ -21,6 +21,7 @@ async function register(leave: Leave | null, clear: (reason: unknown) => Promise
     identityMigrationPause: {} as never, accountId: () => signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave, pageSignIn: async () => ({ accessToken: 'a', refreshToken: 'r' }) }, pageSignIns: null,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
+    serverMode: false, handleShellChannel: () => {},
   })
   return { handle: handlers.get('account-sign-out:commit')!, forgetAccount }
 }
