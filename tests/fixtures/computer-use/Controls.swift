@@ -48,7 +48,7 @@ final class DragArea: NSView {
 }
 
 final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
-  var window: NSWindow!, menu: NSPanel!, list: NSPanel?, field: NSTextField!
+  var window: NSWindow!, other: NSWindow!, menu: NSPanel!, list: NSPanel?, field: NSTextField!
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 480, height: 420), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -62,6 +62,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     _ = button("Open file", #selector(openFile), 330, 300)
     _ = button("Save file", #selector(saveFile), 330, 268)
     _ = button("Delete note", #selector(ask), 330, 100)
+    _ = button("Other document", #selector(otherDocument), 330, 336)
     let choice = NSPopUpButton(frame: NSRect(x: 16, y: 40, width: 160, height: 28), pullsDown: false)
     choice.addItems(withTitles: ["Small", "Medium", "Large"]); choice.target = self; choice.action = #selector(picked); view.addSubview(choice)
     let context = NSMenu()
@@ -114,6 +115,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
       let keep = alert.buttons[1], middle = keep.convert(NSPoint(x: keep.bounds.midX, y: keep.bounds.midY), to: nil)
       record("keep-at:\(Int(middle.x)),\(Int(alert.window.frame.height - middle.y)),\(Int(alert.window.frame.width))")
     }
+  }
+  /// A second window of the app, in front of the first, with a Save panel of its own.
+  @objc func otherDocument() {
+    other = NSWindow(contentRect: NSRect(x: 330, y: 200, width: 480, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+    other.title = "Other document"; other.isReleasedWhenClosed = false
+    other.order(.above, relativeTo: window.windowNumber)
+    let panel = NSSavePanel()
+    panel.beginSheetModal(for: other) { record("other:\($0 == .OK ? "saved" : "cancel")"); self.other.orderOut(nil) }
   }
   func controlTextDidChange(_ notification: Notification) {
     record("field:\(field.stringValue)")

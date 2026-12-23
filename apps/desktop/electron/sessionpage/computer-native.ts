@@ -68,6 +68,7 @@ function mayBeOver(windows: Window[], windowId: number) {
     && one.is_on_screen && one.on_current_space !== false && one.bounds && one.bounds.height >= 40 && near(one.bounds, own.bounds!))
     .sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0))
 }
+const placeOf = ({ x, y, width, height }: Bounds) => [x, y, width, height].map(Math.round).join()
 /** A window's first part says when it is a sheet, or the system's file panel: another process draws that one, and points do not reach it. */
 function shapeOf(result: CallToolResult) {
   const root = textOf(result).match(/^- \[0\] .*$/m)?.[0]
@@ -105,10 +106,25 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     if (known) shapes.set(window_id, known)
     return known
   }
+  /** Whose a sheet is, asked once for where it stands: a window's own parts hold its sheets, at their places on the screen. */
+  const sheets = new Map<number, { at: string; ours: boolean }>()
+  async function ours(sheet: Window, signal: AbortSignal) {
+    const at = placeOf(sheet.bounds!)
+    const known = sheets.get(sheet.window_id)
+    if (known?.at === at) return known.ours
+    const read = await said(use('get_window_state', { pid: target.pid, window_id: target.window_id, include_screenshot: false, tree_format: 'elements', query: 'AXSheet' }, signal))
+    // That read replaced the numbers the agent held for the window.
+    if (snapshot?.window === target.window_id) snapshot = undefined
+    const parts = (read.structuredContent as { elements?: { role?: string; frame?: { x: number; y: number; w: number; h: number } }[] } | undefined)?.elements ?? []
+    const found = parts.some(({ role, frame }) => role === 'AXSheet' && frame && placeOf({ ...frame, width: frame.w, height: frame.h }) === at)
+    sheets.set(sheet.window_id, { at, ours: found })
+    return found
+  }
   async function popup(signal: AbortSignal) {
     for (const one of mayBeOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)) {
-      // Another normal window of the app, in front, is only over this one when it is its sheet.
-      if (one.layer || (await shape(one.window_id, signal))?.sheet) return one
+      // Another normal window of the app, in front, is only over this one when it is this window's own sheet: the app's
+      // other windows have sheets too, and what is typed here must not reach theirs.
+      if (one.layer || (await shape(one.window_id, signal))?.sheet && await ours(one, signal)) return one
     }
     return undefined
   }

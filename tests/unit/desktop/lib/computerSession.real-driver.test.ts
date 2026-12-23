@@ -189,6 +189,22 @@ describe.skipIf(!driver || process.platform !== 'darwin')('working real software
     await effect('alert:Keep')
   })
 
+  it('keeps what is typed on its own window while another window of the app has a panel open', async () => {
+    await ok(`await app.click(${num('app', '"Other document"')})`)
+    await ok("var other = await cua.getApp({ windowId: (await cua.getState()).apps.find(one => one.title === 'Other document').windowId })")
+    await vi.waitFor(async () => expect(await ok('await other.getAXState({ disableDiffing: true })')).toContain('system file panel'), { timeout: 8000 })
+    expect(await ok('await app.getAXState({ disableDiffing: true })')).not.toContain('panel is open')
+    await ok(`await app.click(${num('app', 'AXTextField')})`)
+    await ok("await app.typeText(null, 'mine')")
+    await effect(/^field:.*mine/)
+    await ok("await app.pressKey(null, 'Return')")
+    expect(logged().filter(line => line.startsWith('other:'))).toEqual([])
+    // The completion list the typing opened is a window of the app too: close it before working the other window.
+    await ok("await app.pressKey(null, 'Escape')")
+    await ok(`await other.click(${num('other', 'AXButton "Cancel"')})`)
+    await effect('other:cancel')
+  })
+
   describe.skipIf(!chrome)('a page in the person’s Chrome', () => {
     let at: (name: 'rows' | 'area') => Promise<[number, number]>
     const titled = (title: RegExp) => vi.waitFor(async () => expect(await ok("console.log((await cua.getState()).apps.map(one => one.title).join('\\n'))")).toMatch(title), { timeout: 8000 })
