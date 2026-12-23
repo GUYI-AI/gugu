@@ -4,6 +4,7 @@ import { followAppPresence } from './app-presence'
 import { hostCopy, hostLocaleInstalled } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { runWindowMenuCommand } from './window-menu-commands'
+import { DEVICE_PREFERENCES_READ_CHANNEL, DEVICE_PREFERENCES_WRITE_CHANNEL, WINDOW_SETTINGS_CHANNEL } from '../shared/device-preferences'
 import { FIRST_FRAME_CHANNEL, type FirstFrameAnswer, type FirstFrameRequest } from '../shared/first-frame'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { isWindowMenuCommand } from '../shared/window-menu-commands'
@@ -119,16 +120,11 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   ipcMain.on(HOST_SYSTEM_LANGUAGES_CHANNEL, (event) => {
     event.returnValue = app.getPreferredSystemLanguages()
   })
-  // @@@first-frame — the renderer's view state and this device's preferences before its first frame (shared/first-frame.ts),
-  // with the one-time move of the old preference keys. The window loads after the session page module
-  // (loadMainWindowContents), so it is there; a part that fails is logged and answered with null (and nothing settled).
+  // @@@first-frame — this device's preferences before the renderer's first frame (shared/first-frame.ts), with the one-time
+  // move of the old preference keys. The window loads after the session page module (loadMainWindowContents), so it is
+  // there; a failure is logged and answered with null (and nothing settled).
   ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
-    const answer: FirstFrameAnswer = { viewState: null, devicePreferences: null, settled: [] }
-    try {
-      answer.viewState = state.emdashBridgeModule?.viewStateSnapshot() ?? null
-    } catch (error) {
-      createLogger('view-state').error({ error: String(error) }, 'view state snapshot failed; the renderer starts without it')
-    }
+    const answer: FirstFrameAnswer = { devicePreferences: null, settled: [] }
     try {
       const preferences = state.emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
       if (preferences) Object.assign(answer, preferences)
@@ -137,5 +133,12 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
     }
     event.returnValue = answer
   })
+  const bridge = (): EmdashBridgeModule => {
+    if (!state.emdashBridgeModule) throw new Error('The session page module did not load')
+    return state.emdashBridgeModule
+  }
+  ipcMain.handle(DEVICE_PREFERENCES_READ_CHANNEL, () => bridge().devicePreferencesNow())
+  ipcMain.handle(DEVICE_PREFERENCES_WRITE_CHANNEL, (_event, next: unknown) => bridge().writeDevicePreferences(next))
+  ipcMain.handle(WINDOW_SETTINGS_CHANNEL, (_event, settings: Parameters<EmdashBridgeModule['applyWindowSettings']>[0]) => bridge().applyWindowSettings(settings))
   return { appPresence }
 }

@@ -23,6 +23,8 @@ const CONVERSATION_FAILURES = {
   assistant_retired: 'assistant.retired',
   queued_message_not_a_command: 'transcript.queuedNotACommand',
   permission_command_withheld: 'transcript.permissionCommandWithheld',
+  agent_conversation_missing: 'agentConversation.missing',
+  phone_agent_conversation_missing: 'agentConversation.missingOnPhone',
 } as const
 type ServerDenial = keyof typeof CONVERSATION_FAILURES
 const isServerDenial = (value: unknown): value is ServerDenial => typeof value === 'string' && Object.hasOwn(CONVERSATION_FAILURES, value)

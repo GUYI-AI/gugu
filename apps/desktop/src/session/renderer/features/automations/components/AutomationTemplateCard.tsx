@@ -20,7 +20,7 @@ export function AutomationTemplateCard({
       type="button"
       onClick={() => onSelect(template)}
       className={cn(
-        'group flex shrink-0 flex-col justify-between rounded-lg border border-border bg-background-1 p-3 text-left transition-colors outline-none hover:state-hover-layer active:state-press-layer',
+        'group flex w-full shrink-0 flex-col justify-between rounded-lg border border-border bg-background-1 p-3 text-left transition-colors outline-none hover:state-hover-layer active:state-press-layer',
         className
       )}
     >

@@ -698,6 +698,9 @@ export default {
       "oneLine": {
         "runThis": "Run on the device (no root needed):",
         "next": "Then open the link it prints and click “Allow”. The code expires in 15 minutes.",
+        "nextPaste": "Then paste the link it prints here. It is valid for 15 minutes.",
+        "approveLink": "Paste the link",
+        "approveLinkInvalid": "Not a sign-in link for this backend",
         "wgetToggle": "No curl? Use wget",
         "curlToggle": "Use curl",
         "limitCheckFailed": "Couldn’t check the machine limit just now; checking again.",
@@ -974,7 +977,6 @@ export default {
       "sshNote": "Gugu server stays installed. To delete it, use “Uninstall Gugu server”.",
       "title": "Remove \"{{name}}\"?"
     },
-    "renameFailed": "Could not rename it. Try again later.",
     "replaced": {
       "hint": "May have been replaced by “{{name}}”",
       "why": "It has the same host name and kind as “{{name}}”, which is online, while this one is offline and appeared before it. That is what a reinstall or a new data directory leaves behind: the old row does not go away on its own. Two machines can also share a name; remove it only if it is the same one.",
@@ -985,7 +987,6 @@ export default {
     "retry": "Retry",
     "runsAsRoot": "Runs as administrator",
     "runsAsRootHint": "Runs as root; agents can change any file on the machine.",
-    "save": "Save",
     "search": "Search by name, system, or address",
     "serverVersion": "Gugu server {{version}}",
     "title": "Devices",

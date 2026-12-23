@@ -1,15 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import { rendererLogger } from '../log'
-import {
-  appSettingsModel,
-  LOCAL_SETTINGS_HOST_KEY,
-  updateAppSettingsRequest,
-  type SettingsMeta,
-} from '@renderer/features/settings/app-settings-client'
+import { desktopIpc } from '@/platform/desktopIpc'
 import { applyLocalePreference, getLocaleSnapshot } from '@/i18n/runtime'
 import type { LocalePreference } from '../../../shared/locale'
 import {
   DEVICE_PREFERENCES_FACTORY,
+  DEVICE_PREFERENCES_READ_CHANNEL,
+  DEVICE_PREFERENCES_WRITE_CHANNEL,
   documentStorage,
   readStoredPreferences,
   storedPreferenceStrings,
@@ -21,8 +18,9 @@ import { FIRST_FRAME_GLOBAL, type FirstFrameGlobal } from '../../../shared/first
 /**
  * @@@device-preferences — this device's preferences for the renderer (shared/device-preferences.ts), the shell's store
  * chosen once here, ❌ "read one, else the other":
- * - desktop (preload handed over the first frame): main's app setting, read through the appSettings replica, whose first
- *   value is main's first-frame answer;
+ * - desktop (preload handed over the first frame): the window's file, whose first value is main's first-frame answer.
+ *   Only this page writes it, over the window's own channels: ❌ through the app settings, which are the account's and may be
+ *   answered by the account's own process;
  * - web / phone: localStorage.
  * Not imported by the language runtime (an import cycle back through ipc): it reads its first value dependency-free.
  */
@@ -33,31 +31,45 @@ type Store = {
 }
 
 const log = rendererLogger('device-preferences')
-const KEY = 'devicePreferences' as const
 
-function appSettingsStore(firstFrame: FirstFrameGlobal): Store {
-  const args = [KEY, LOCAL_SETTINGS_HOST_KEY] as [typeof KEY, string]
-  if (firstFrame.devicePreferences) {
-    appSettingsModel.set(args, { value: firstFrame.devicePreferences, defaults: DEVICE_PREFERENCES_FACTORY, overrides: {} })
-  } else {
+async function askWindow(channel: string, ...args: unknown[]): Promise<DevicePreferences> {
+  const ipc = desktopIpc()
+  if (!ipc) throw new Error('The desktop window answers no requests')
+  return await ipc.invoke(channel, ...args) as DevicePreferences
+}
+
+function mainStore(firstFrame: FirstFrameGlobal): Store {
+  const listeners = new Set<() => void>()
+  let current = firstFrame.devicePreferences ?? DEVICE_PREFERENCES_FACTORY
+  // Each write; an answer to an earlier one never undoes a later one.
+  let writes = 0
+  const show = (next: DevicePreferences) => { current = next; for (const listener of listeners) listener() }
+  const readBack = () => {
+    const at = writes
+    askWindow(DEVICE_PREFERENCES_READ_CHANNEL).then(
+      (stored) => { if (at === writes) show(stored) },
+      (error: unknown) => log.error({ error: String(error) }, 'device preferences could not be read'))
+  }
+  if (!firstFrame.devicePreferences) {
     // Main said why; the boot script drew the factory values, and they show until this read lands.
     log.error({}, 'main handed over no device preferences; reading them now')
-    void appSettingsModel.prefetch(...args)
+    readBack()
   }
   return {
-    read: () => {
-      const reading = appSettingsModel.peek(...args)
-      return reading.state === 'value' ? (reading.value as SettingsMeta<typeof KEY>).value : DEVICE_PREFERENCES_FACTORY
-    },
+    read: () => current,
     write: (next) => {
-      appSettingsModel.set(args, (old) => ({ defaults: DEVICE_PREFERENCES_FACTORY, overrides: {}, ...old, value: next }))
+      const at = ++writes
+      show(next)
       // Shown at once; a refused write is said and the stored value read back.
-      updateAppSettingsRequest(KEY, next).catch((error: unknown) => {
+      askWindow(DEVICE_PREFERENCES_WRITE_CHANNEL, next).catch((error: unknown) => {
         log.error({ error: String(error) }, 'device preferences not stored; reading back what is')
-        void appSettingsModel.refresh(...args)
+        if (at === writes) readBack()
       })
     },
-    subscribe: (listener) => appSettingsModel.subscribe(args, listener),
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
   }
 }
 
@@ -97,7 +109,7 @@ function localStorageStore(storage: Storage | null): Store {
 
 const firstFrame = typeof window === 'undefined' ? undefined : (window as unknown as Record<string, FirstFrameGlobal | undefined>)[FIRST_FRAME_GLOBAL]
 const store: Store = firstFrame
-  ? appSettingsStore(firstFrame)
+  ? mainStore(firstFrame)
   : localStorageStore(typeof window === 'undefined' ? null : documentStorage(window))
 
 export const readDevicePreferences = (): DevicePreferences => store.read()

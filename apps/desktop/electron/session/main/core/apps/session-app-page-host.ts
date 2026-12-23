@@ -4,8 +4,10 @@ import { appPageProtocol, desktopSessionPages, log, nativeSessionPageForScreen, 
   serverBrowserFactory, sessionEvents, sessionActions } from '../session-extension-services';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
 import path from 'node:path';
-import { app, type WebContents } from 'electron';
-import type { SessionAppPageNative } from './app-session-app-pages';
+import { app, BrowserWindow, type WebContents } from 'electron';
+import { appPagePresentation } from '../app-pages/bindings';
+import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
+import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 import { setAgentBrowserState } from '../browser/agent-browser-state';
 import { heldTaskPage } from '../browser/held-task-page';
@@ -33,17 +35,44 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   if (!context || context.projectId !== projectId) throw new Error('The task has no page on this computer');
   const browserId = await openSessionBrowserPane({ projectId, sessionId }, tab === undefined ? url ?? 'about:blank' : undefined, signal, tab);
   signal.throwIfAborted();
-  const page = pages.find(sessionId, browserId);
-  if (!page) throw new Error('The task page was closed before it could be leased');
-  const { protocol, cleanup } = pages.leasePageProtocol(page as unknown as WebContents, {
-    ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params),
-  });
-  setAgentBrowserState(browserId, 'lent');
-  return { projectId, title: page.getTitle(), url: page.getURL(), protocol, cleanup,
-    presentation: () => null, onPresentation: () => () => {},
-    setActive: active => setAgentBrowserState(browserId, active ? 'driving' : 'lent'),
-    release: () => setAgentBrowserState(browserId, 'idle'),
-    closePage: () => closeSessionBrowserPane({ projectId, sessionId }, browserId) };
+  const selected = pages.find(sessionId, browserId);
+  if (!selected || selected.webContents.isDestroyed()) throw new Error('The task page was closed before it could be leased');
+  const page = pages.acquireBrowserPage(selected.webContents);
+  if (!page) throw new Error('The task page has no native page runtime');
+  try {
+    const { protocol, cleanup } = pages.leasePageProtocol(selected.webContents, {
+      ready: page.ready, capture: params => page.capture(params),
+    });
+    // Protocol observes this ready promise too; observe it before the first send.
+    void page.ready.catch(() => {});
+    setAgentBrowserState(browserId, 'lent');
+    return { projectId, title: selected.webContents.getTitle(), url: selected.webContents.getURL(), protocol,
+      cleanup,
+      presentation: () => pages.browserPagePresentation(browserId),
+      onPresentation: listener => pages.onBrowserPagePresentation(browserId, listener),
+      mount(caller, firstRect) {
+        const presentation = appPagePresentation(caller);
+        const host = BrowserWindow.fromWebContents(presentation.embedder);
+        if (!host || host.isDestroyed()) throw new Error('The task App has no native host window');
+        const mount = pages.leaseBrowserPagePresentation(browserId, host);
+        const layout = (rect: SessionAppPageRect) => {
+          const current = appPagePresentation(caller);
+          if (current.embedder !== presentation.embedder) throw new Error('The App host window changed');
+          mount.layout(sessionAppPageViewport(current.metrics, rect, current.scale));
+        };
+        try { layout(firstRect); } catch (error) { mount.close(); throw error; }
+        return { layout, close: () => mount.close() };
+      },
+      setActive: (active: boolean) => {
+        page.setActive(active);
+        setAgentBrowserState(browserId, active ? 'driving' : 'lent');
+      },
+      release: () => {
+        page.dispose();
+        setAgentBrowserState(browserId, 'idle');
+      },
+      closePage: () => closeSessionBrowserPane({ projectId, sessionId }, browserId) };
+  } catch (error) { page.dispose(); setAgentBrowserState(browserId, 'idle'); throw error; }
 }, error => log.warn('Task page cleanup failed', { error: String(error) }),
 async (caller, refs, signal) => readSessionFilePayloads(caller, refs, signal, await sessionFilePayloadSource()));
 

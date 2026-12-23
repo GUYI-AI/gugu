@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import type { DeviceActionSummary } from '@gugu/core/shared/deviceActions'
 import {
   DEVICE_ACTIONS_CHANNELS,
@@ -61,8 +62,8 @@ import { DeviceFileUploadControl } from './FileStorageSection'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
-import { DeviceRenameField } from '../devices/DeviceRenameField'
-import { useDeviceRename } from '../../hooks/useDeviceRename'
+import { InlineNameInput } from '../ui/InlineNameInput'
+import { useDevicesStore } from '../../store/devicesContext'
 
 async function saveDevicePermission(channel: string, args: unknown): Promise<void> {
   const ipc = desktopIpc()
@@ -129,18 +130,19 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
   const selected = configurations?.find(version => version.device_id === selectedVersionId) ?? device
   const selectedIsThisDevice = selected.device_id === device.device_id ? isThisDevice : selected.is_current_device === true
   const versions = <DeviceMachineConfigurations devices={configurations} actions={configurationActions} selectedDeviceId={selected.device_id} onSelect={version => selectVersion(version.device_id)} />
-  const deviceRename = useDeviceRename()
+  const { rename } = useDevicesStore()
+  const [renaming, setRenaming] = useState(false)
+  const [renameFailed, setRenameFailed] = useState('')
   if (selectedIsThisDevice && ipc) return <ThisDeviceActions onBack={onBack} panelNavigation={panelNavigation}>{versions}</ThisDeviceActions>
-  const renaming = deviceRename.editingId === device.device_id
-  const renameFailed = deviceRename.failedFor(device.device_id)
   return (
     <SettingsPage data-testid="settings-device-actions">
       {!embedded && <PageHeader panelNavigation={panelNavigation}
         title={renaming
-          ? <DeviceRenameField label={device.label} onSave={(next) => void deviceRename.save(device, next)} onCancel={deviceRename.cancel} />
+          ? <InlineNameInput name={device.label} label={t('devices.menu.rename')} testId="device-rename-input" onCommit={next => rename(device.device_id, next)}
+              onFailed={setRenameFailed} onClose={() => { setRenameFailed(''); setRenaming(false) }} />
           : t('devices.deviceActions.otherTitle', { name: device.label })}
-        trailing={renaming ? undefined : (
-          <IconButton size="sm" aria-label={t('devices.menu.rename')} title={t('devices.menu.rename')} data-testid="settings-device-actions-rename" onClick={() => deviceRename.start(device)}>
+        trailing={(
+          <IconButton size="sm" className={renaming ? 'invisible' : undefined} aria-label={t('devices.menu.rename')} title={t('devices.menu.rename')} data-testid="settings-device-actions-rename" onClick={() => setRenaming(true)}>
             <Pencil />
           </IconButton>
         )}
@@ -469,7 +471,7 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
     for (const action of actions ?? []) grouped.set(action.group, [...(grouped.get(action.group) ?? []), action])
     return grouped
   }, [actions])
-  if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={t('devices.phoneActions.localAgentOnly')} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
+  if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={PHONE_AGENT_HOSTING ? t('devices.phoneActions.localAgentOnly') : undefined} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
   if (device.capabilities.host_kind === 'server') return <SettingsNote data-testid="settings-device-actions-server">{t('devices.deviceActions.serverNone')}</SettingsNote>
   const readError = report?.read_error
   if (readError) return <SettingsNote role="alert" tone="danger" data-testid="settings-device-actions-read-failed">{t('devices.deviceActions.otherReadFailed', { message: readError })}</SettingsNote>

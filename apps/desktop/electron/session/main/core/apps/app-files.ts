@@ -60,13 +60,15 @@ import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } fro
 import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
-import type { ExtensionManifest } from '@shared/extensions/manifest';
+import { windowApps } from './app-window-state';
 import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import type { HandedFile } from '@main/core/apps/working-copy-files';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
+import { windowWorkspaceRequest } from './app-workspace-account';
+import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
 /**
@@ -74,21 +76,21 @@ import { isValidOpenInAppId } from '@shared/openInApps';
  * Never kept past that pass (摩擦单 F87): an App installed a moment ago names its files in the very next list — kept for
  * a second, the list the install's resync asked for could still name the old claimant, and nothing asked again.
  */
-let enabled: { manifest: ExtensionManifest; rootDir: string }[] | null = null;
 function enabledApps() {
-  if (!enabled) {
+  const owner = windowApps;
+  if (!owner.enabled) {
     const service = appsService();
-    enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
+    owner.enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
     queueMicrotask(() => {
-      enabled = null;
+      owner.enabled = null;
     });
   }
-  return enabled;
+  return owner.enabled;
 }
-const icons = new Map<string, string | null>();
 
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
 async function claimant(typedName: string) {
+  const { icons } = windowApps;
   const apps = enabledApps();
   const defaults = appsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
@@ -101,7 +103,9 @@ async function claimant(typedName: string) {
   if (!icons.has(key)) {
     const rendered = app && fileIcon ? await renderAppIcon(app.rootDir, fileIcon) : null;
     if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
-    icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
+    // A detached window can decode this same file once its account is shown again.
+    if (!rendered || 'dataUrl' in rendered) icons.set(key, rendered?.dataUrl ?? null);
+    else if (!rendered.transient) icons.set(key, null);
   }
   return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, sessionHostLocale()).name, icon: icons.get(key) ?? null } };
 }
@@ -121,6 +125,7 @@ export { AppFileError };
  * call for it, or a page it works (owner 10-14).
  */
 export interface DesktopFilePage {
+  embedderId?: number | null;
   takeOpening?: () => PreparedChatFile | undefined;
   pageId: number;
   extensionId: string;
@@ -553,8 +558,10 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
  */
 export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown; text?: unknown }): Promise<string | null | void> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
+  const window = windowWorkspaceRequest();
   const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...(args.text === undefined ? {} : { text: args.text }) });
   if (there.there) return there.value as string | null;
+  if (window) return window.draft(ref.workspace, ref.id, args.text);
   return draftHere(ref, args.text);
 }
 
@@ -749,8 +756,9 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
 }
 
 /** The programs a working copy's file can be opened in on this computer. */
-export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  return (await desktopOpenIn()).openInMenu();
+export async function appOpenInApps(page: DesktopFilePage): Promise<Array<{ id: string; label: string }>> {
+  const { invokeInEmbedder } = await import('./app-bridge-relay');
+  return invokeInEmbedder(page.embedderId ?? null, APP_OPEN_IN_MENU_METHOD, {}) as Promise<Array<{ id: string; label: string }>>;
 }
 
 /** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
@@ -764,9 +772,12 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });
   // The program is open: failing to remember it is not failing to open (the App would offer to open it again).
-  await desktop.rememberOpenIn(args.app).catch((error: unknown) => {
+  try {
+    const { invokeInEmbedder } = await import('./app-bridge-relay');
+    await invokeInEmbedder(page.embedderId ?? null, APP_REMEMBER_OPEN_IN_METHOD, args.app);
+  } catch (error) {
     log.warn('[app-files] could not remember the program last opened', { app: args.app, error: error instanceof Error ? error.message : String(error) });
-  });
+  }
 }
 
 /** A file's next content (G1): a chat's stored file gets new content in place; a working copy's file is written over. */

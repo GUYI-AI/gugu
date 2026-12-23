@@ -195,26 +195,8 @@ interface CrossMachineSessionHostDeps {
   ensureSessionpageSessionReady: (sessionId: string, trigger: string) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
 }
 
-export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
-  const { emdash, readAuth, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
-  emdash.setAgentSessionHost(async (name, caller, action) => {
-    const auth = await readAuth()
-    if (!auth?.accessToken || !auth.userId) throw new CrossMachineError('host_not_signed_in', 'that machine is not signed in to 咕咕')
-    const signal = new AbortController().signal
-    return crossMachine().answer(name, caller, action, {
-      peers: (sessionId) => localSessionPeers(emdash, auth, sessionId),
-      // Install cards or transferred folders through the same consent dispatcher as local Apps.
-      // #7290 L4 10-02: check the package at the destination. D-31 The agent's source session asks the person, while the destination installs only the approved bytes.
-      run: (caller, action) => action.action === 'app_manage'
-        ? emdash.runEmdashExtensionAction({ ...action, action: 'manage', consent: action.consent ?? { kind: 'return' } })
-        : action.action === 'app_install'
-          ? emdash.runEmdashExtensionAction(appInstallFrom(caller.deviceId, action))
-          : emdash.runRemoteSessionAction(caller, action as never, signal),
-      app: (caller, action) => emdash.answerAppMessage(caller, action),
-      appSpawn: (caller, action) => emdash.spawnAgentForApp({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
-      appCall: (caller, action) => emdash.answerAppCall(caller, action),
-    })
-  })
+// App pages need to identify this computer's mounted folders even when another process hosts the sessions.
+export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<CrossMachineSessionHostDeps, 'emdash' | 'readAuth' | 'crossMachine'>): void {
   // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
@@ -236,6 +218,29 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
     runScript: async (on, script) => runScript(await scriptTarget(on, (deviceId) => crossMachine().isThisDevice(deviceId)), script),
   })
+}
+
+export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
+  const { emdash, readAuth, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
+  emdash.setAgentSessionHost(async (name, caller, action) => {
+    const auth = await readAuth()
+    if (!auth?.accessToken || !auth.userId) throw new CrossMachineError('host_not_signed_in', 'that machine is not signed in to 咕咕')
+    const signal = new AbortController().signal
+    return crossMachine().answer(name, caller, action, {
+      peers: (sessionId) => localSessionPeers(emdash, auth, sessionId),
+      // Install cards or transferred folders through the same consent dispatcher as local Apps.
+      // #7290 L4 10-02: check the package at the destination. D-31 The agent's source session asks the person, while the destination installs only the approved bytes.
+      run: (caller, action) => action.action === 'app_manage'
+        ? emdash.runEmdashExtensionAction({ ...action, action: 'manage', consent: action.consent ?? { kind: 'return' } })
+        : action.action === 'app_install'
+          ? emdash.runEmdashExtensionAction(appInstallFrom(caller.deviceId, action))
+          : emdash.runRemoteSessionAction(caller, action as never, signal),
+      app: (caller, action) => emdash.answerAppMessage(caller, action),
+      appSpawn: (caller, action) => emdash.spawnAgentForApp({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
+      appCall: (caller, action) => emdash.answerAppCall(caller, action),
+    })
+  })
+  installOtherMachines({ emdash, readAuth, crossMachine })
   // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({
     agentSession: async (agentId, deviceId) => {

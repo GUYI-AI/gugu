@@ -117,6 +117,38 @@ describe('a Gugu server task browser (#1607 4b)', () => {
       await rm(profile, { recursive: true, force: true })
     }
   })
+
+  // gugu-dev#2961: two tasks' pages shown side by side both keep painting; neither hides the other.
+  it.skipIf(!process.env.GUGU_TEST_CHROME)('each task page keeps streaming its picture while another task opens one', async () => {
+    const profile = await mkdtemp(path.join(tmpdir(), 'task-browser-'))
+    const server = createServer((_, response) => {
+      response.setHeader('content-type', 'text/html')
+      response.end('<p id=n>0</p><script>let n = 0; setInterval(() => { document.getElementById("n").textContent = ++n }, 50)</script>')
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const browser = createServerSessionBrowser({ binary: () => process.env.GUGU_TEST_CHROME!, profile, log: { info: vi.fn(), warn: vi.fn() } })
+    const screens: { stopScreen(): Promise<void> }[] = []
+    try {
+      const signal = new AbortController().signal
+      const counts = { left: 0, right: 0 }
+      for (const task of ['left', 'right'] as const) {
+        await browser.pageFor(task, `${site}/${task}`, signal)
+        const screen = (await browser.existingPage(task))!
+        await screen.startScreen(() => { counts[task] += 1 })
+        screens.push(screen)
+      }
+      const before = { ...counts }
+      await new Promise(resolve => setTimeout(resolve, 2_000))
+      expect(counts.left - before.left).toBeGreaterThan(5)
+      expect(counts.right - before.right).toBeGreaterThan(5)
+    } finally {
+      for (const screen of screens) await screen.stopScreen()
+      await browser.dispose()
+      server.close()
+      await rm(profile, { recursive: true, force: true })
+    }
+  })
 })
 
 // Local opt-in coverage for #2914. No account, App install, model call or GUI.

@@ -115,7 +115,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // @@@5758 更新说明走主进程取:渲染层 origin 跨源,下载站不发 CORS 头,fetch 会被拦。
   fetchChangelog: (): Promise<unknown> => ipcRenderer.invoke('updates:changelog'),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),
-  collectFeedback: (context: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context),
+  collectFeedback: (context: unknown, session: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context, session),
   getAgentCreationTools: (): Promise<unknown> => ipcRenderer.invoke('agent-creation-tools:list'),
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
   recognizeStickerText: (bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('stickers:recognize-text', bytes),
@@ -234,7 +234,7 @@ contextBridge.exposeInMainWorld('guguHostLocale', {
   readSystemLanguages: readHostSystemLanguages,
 })
 
-// @@@first-frame — view state and device preferences are in the first frame: one synchronous read, taken once. It carries
+// @@@first-frame — device preferences are in the first frame: one synchronous read, taken once. It carries
 // what the old preference keys still hold (the one-time move, @@@device-preferences); the keys main settled are deleted.
 function takeFirstFrame(): FirstFrameGlobal {
   // A document without storage of its own (an error page's opaque origin) has no old keys to move.

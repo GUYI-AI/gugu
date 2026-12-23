@@ -17,7 +17,7 @@ import type {
   SessionMaterializationContext,
   SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
-import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, agentHomeSegments } from '@gugu/session-core/agents/plugins';
 import {
   sessionMcpAuthorization,
   sessionMcpProtocolServers,
@@ -500,7 +500,7 @@ export function trustedWorkspacePaths(cwd: string): string[] {
  * 拿不到 `GUGU_HOME` 就抛:那意味着调用方没给数据根,写到别处 = 在用户机器上留残留。
  */
 function managedRootPath(bundle: SessionCapabilityBundle, ...segments: readonly string[]): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) throw new Error('Antigravity session adapter requires bundle.env.GUGU_HOME');
   return join(
     guguHome,
@@ -511,7 +511,7 @@ function managedRootPath(bundle: SessionCapabilityBundle, ...segments: readonly 
 
 /** 影子 home(= 托管 `.gemini` 的父目录)下的一个文件 —— 给 shell 还原 HOME 的那两份用。 */
 function shadowHomePath(bundle: SessionCapabilityBundle, basename: string): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) throw new Error('Antigravity session adapter requires bundle.env.GUGU_HOME');
   // 与 `resolveAgentHome` 同一个切法:布局里除掉 userPath 那几段就是影子 home。
   const segments = agentHomeSegments('antigravity', antigravitySessionBundleDescriptor.configRoot.userPath);

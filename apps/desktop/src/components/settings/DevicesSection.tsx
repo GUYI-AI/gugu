@@ -59,8 +59,7 @@ import { withoutCloudComputer } from '../../lib/cloudComputerDevice'
 import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
-import { DeviceRenameField } from '../devices/DeviceRenameField'
-import { useDeviceRename } from '../../hooks/useDeviceRename'
+import { InlineNameInput } from '../ui/InlineNameInput'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
@@ -100,7 +99,7 @@ export function DevicesSection({
   const replaced = useMemo(() => supersededBy(devices), [devices])
   const { addressOf, openRemove, openUninstall, openVersions, configurationActions, dialogs } = useDeviceRemoval(machines)
 
-  const deviceRename = useDeviceRename()
+  const [renamingId, setRenamingId] = useState<string | null>(null)
   const canAddServer = desktopIpc() !== null
   // 从会话页新建框的「添加一台机器」进来时,直接把「选一种装法」的菜单打开(远程隧道没开放时只有一种,直接展开它)。
   const [addMenuFromIntent] = useState(() => consumeAddServerIntent() && canAddServer)
@@ -205,11 +204,11 @@ export function DevicesSection({
       device={device}
       configurationCount={deviceMachineFor(machines, device.device_id)!.configurations.length}
       model={deviceRowModel(device, address, cloudDeviceId)}
-      editing={deviceRename.editingId === device.device_id}
-      renameFailed={deviceRename.failedFor(device.device_id)}
-      onStartRename={() => deviceRename.start(device)}
-      onCommitRename={(next) => void deviceRename.save(device, next)}
-      onCancelRename={deviceRename.cancel}
+      editing={renamingId === device.device_id}
+      onStartRename={() => setRenamingId(device.device_id)}
+      onRename={(next) => rename(device.device_id, next)}
+      // A save can answer after another device's rename has begun: it ends only its own.
+      onEndRename={() => setRenamingId(current => current === device.device_id ? null : current)}
       onCopyAddress={(address) => void copyAddress(address)}
       onRemove={() => openRemove(device)}
       onRemoveVersions={() => openVersions(device)}
@@ -415,7 +414,7 @@ function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
 
 function DeviceRow({
   device, model, configurationCount, expanded, onExpand,
-  editing, renameFailed, onStartRename, onCommitRename, onCancelRename,
+  editing, onStartRename, onRename, onEndRename,
   onCopyAddress, onRemove, onRemoveVersions, replacedBy, onUninstall, onOpenActions,
   signIn, sshLink, upgradePercent, onRetryVersionMatch, onRestartVersionNow, onRelogin,
 }: {
@@ -425,10 +424,9 @@ function DeviceRow({
   model: DeviceRowModel
   configurationCount: number
   editing: boolean
-  renameFailed: string
   onStartRename: () => void
-  onCommitRename: (next: string) => void
-  onCancelRename: () => void
+  onRename: (next: string) => Promise<void>
+  onEndRename: () => void
   onCopyAddress: (address: string) => void
   onRemove: () => void
   /** ≥2 个版本时的「移除」:打开版本列表,逐个移除(当前这台除外)。 */
@@ -455,6 +453,7 @@ function DeviceRow({
   const { toast } = useToast()
   const { translate } = useSessionMessages()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [renameFailed, setRenameFailed] = useState('')
   // 「改名」同「添加一台机器」:选中后菜单入口随即卸掉、改名框自己接焦点,菜单关上时❌ 再归还焦点(理由见 AddServerButton)。
   const renamingRef = useRef(false)
   const lastSeen = formatRelativeTime(device.last_seen_at, { mode: 'elapsed', dateAfterDays: 30 })
@@ -581,7 +580,7 @@ function DeviceRow({
           <MenuItem
             data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
             icon={<Pencil size={16} />}
-            onClick={() => { renamingRef.current = true; onStartRename() }}
+            onClick={() => { renamingRef.current = true; setRenameFailed(''); onStartRename() }}
           >
             {t('devices.menu.rename')}
           </MenuItem>
@@ -712,14 +711,22 @@ function DeviceRow({
   const renderSummary = () => {
     const summaryMeta = method ? [model.system, method] : [model.kind === 'this' ? t('devices.current') : kind, model.system]
     const RowIcon = model.kind === 'phone' ? Smartphone : model.kind === 'server' ? Server : Monitor
-    return <Button ref={summaryRef} variant="ghost" className="gg-device-summary" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
-        onClick={() => onExpand(!expanded)} data-testid="settings-device-summary">
-        <RowIcon size={18} aria-hidden />
-        <span className="gg-device-identity"><strong>{device.label}</strong>
-          <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(' · ')}</small></span>
-        {renderSummaryStatus()}
-        <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
-      </Button>
+    const failed = editing && renameFailed
+    const content = <>
+      <RowIcon size={18} aria-hidden />
+      <span className="gg-device-identity"><strong>{editing
+        ? <InlineNameInput name={device.label} label={t('devices.menu.rename')} testId="device-rename-input"
+            onCommit={onRename} onFailed={setRenameFailed} onClose={() => { setRenameFailed(''); onEndRename() }} />
+        : device.label}</strong>
+        {failed ? <small role="alert" title={failed}>{failed}</small>
+          : <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(' · ')}</small>}</span>
+      {renderSummaryStatus()}
+      <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
+    </>
+    // The same row while its name is edited, only not a button: a field cannot live inside one.
+    return editing ? <div className="gg-device-summary" data-slot="device-rename" data-open={expanded || undefined}>{content}</div>
+      : <Button ref={summaryRef} variant="ghost" className="gg-device-summary" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
+          onClick={() => onExpand(!expanded)} data-testid="settings-device-summary">{content}</Button>
   }
 
   const renderDetails = () => (
@@ -759,9 +766,8 @@ function DeviceRow({
           closeDetails()
         }
       }}>
-      {editing ? <DeviceRenameField label={device.label} onSave={onCommitRename} onCancel={onCancelRename} /> : renderSummary()}
-      {expanded && !editing && renderDetails()}
-      {renameFailed && <p role="alert" className="text-[var(--danger-fg)]">{renameFailed}</p>}
+      {renderSummary()}
+      {expanded && renderDetails()}
     </div>
   )
 }

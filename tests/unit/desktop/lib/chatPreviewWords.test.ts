@@ -17,6 +17,14 @@ describe('chat list preview words', () => {
     expect(chatPreviewText(chat)).toBe('[2 attachments]')
   })
 
+  it('shows the words before an open code block, a line of a reply that is only code, and that a picture is one', () => {
+    setLocalePreference('zh-CN')
+    const shown = (text: string) => chatPreviewText({ last_message_preview: text, last_message_notice: null })
+    expect(shown('查询语句如下。\n\n```sql\nSELECT *')).toBe('查询语句如下。')
+    expect(shown('```sql\nSELECT *\nFROM orders')).toBe('SELECT *')
+    expect(shown('![](https://example.test/a.png)')).toBe('[图片]')
+  })
+
   it('keeps the cached words until sync provides the attachment count', () => {
     const oldRow = { last_message_preview: '[2 个附件]', last_message_notice: null }
     setLocalePreference('en-US')

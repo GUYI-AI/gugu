@@ -17,7 +17,7 @@ import { useLongPress } from '../../hooks/useLongPress'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { MessageMetaRow } from './MessageMetaRow'
-import { useMentionRender } from './useMentionRender'
+import { messageWords, useMentionRender } from './useMentionRender'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem, MessageSendState } from '@gugu/core/shared/types/chat'
@@ -29,12 +29,11 @@ import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
-import { sendWords } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { messageExpression } from './messageStickerPresentation'
 import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
-import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
+import { selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
@@ -170,8 +169,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [showMenu, showMoreMenu, showEmojiPicker])
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
-  const words = msg.content_type === 'attachment' ? sendWords(album ?? [msg]) : undefined
-  const hasWords = msg.content_type === 'text' || !!words
+  const { addressed, hasWords, quotedReply } = messageWords(msg, album)
   const fileHandlers = useMessageFileHandlers()
   const messageActions = (close: () => void, target: MessageMenuTarget) => {
     const { about: fileAbout, copyAttachment, ...fileActions } = mediaAttachment && target.kind === 'file'
@@ -234,9 +232,7 @@ export const MessageBubble = memo(function MessageBubble({
     ? (memberProfiles?.[msg.to_user_ids[0]]?.displayName ?? null)
     : null
 
-  // @@@2017 owner 终版 — 路由真源 → 高亮名单(backedNames)+ 兜底徽标名单(fallbackLabels),单重显示(见 hook)。
-  // A file's words are its caption, addressed as the row that carries it: its @ are drawn as a text's (@@@caption-mentions).
-  const mentionRender = useMentionRender(msg.content_type === 'attachment' ? { ...(words?.row ?? msg), content: words?.caption ?? '' } : msg, isGroup, memberProfiles)
+  const mentionRender = useMentionRender(addressed, isGroup, memberProfiles, addressed.is_mine ? undefined : user?.id)
   useEffect(() => { reportUnreadableMessage(msg) }, [msg])
 
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
@@ -248,6 +244,11 @@ export const MessageBubble = memo(function MessageBubble({
   const avatarIsAgent = memberProfile?.peerControls?.showAgent ?? (memberProfile?.type === 'agent' || (!msg.is_mine && isAgent))
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
+  // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides (only its sender
+  // while the recipient's profile is not known).
+  const whisperBetween = msg.is_whisper && !msg.is_mine && !!user && !msg.to_user_ids?.includes(user.id)
+    ? { from: avatarName, to: memberProfiles?.[msg.to_user_ids?.[0] ?? '']?.displayName ?? '' }
+    : null
   // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
   const profile = memberProfile && memberProfile.peerControls?.openProfile !== false && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
@@ -257,7 +258,7 @@ export const MessageBubble = memo(function MessageBubble({
   const phoneFailed = compactMobile && msg.is_mine && !msg.retracted_at && sendState === 'failed'
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
-  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !parseQuotedContent(msg.content ?? '')?.replyText)
+  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !quotedReply)
   const timestamp = messageTimestamp(msg, streaming)
   // A reply that is itself retracted or unreadable shows no quote: its placeholder stands alone (owner to decide).
   const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null
@@ -310,7 +311,7 @@ export const MessageBubble = memo(function MessageBubble({
         }}
       >
         {/* @@@whisper (#820) — 悄悄话标签（设计稿 .whisper .lbl:标注字号 + 次级字 --muted-fg(要读的字,❌ faint); display:flex; align-items:center; gap:4px）
-            is_mine=true → 「悄悄话给 {name} · 仅你与对方可见」；received → 「悄悄话 · 仅你可见」 */}
+            is_mine=true → 「悄悄话给 {name} · 仅你与对方可见」；received → 「悄悄话 · 仅你可见」；我名下 agent 的悄悄话 → 「{from} 给 {to} 的悄悄话」 */}
         {msg.is_whisper && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', padding: '0 2px' }}>
             <EyeOff size={12} aria-hidden="true" />
@@ -318,7 +319,9 @@ export const MessageBubble = memo(function MessageBubble({
               ? whisperRecipientName
                 ? t('message.whisperTo', { name: whisperRecipientName })
                 : t('message.whisperBoth')
-              : t('message.whisperOnlyYou')}
+              : whisperBetween
+                ? whisperBetween.to ? t('message.whisperBetween', whisperBetween) : t('message.whisperFrom', whisperBetween)
+                : t('message.whisperOnlyYou')}
           </div>
         )}
 

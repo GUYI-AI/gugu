@@ -98,6 +98,17 @@ describe('an input handed from its sender\'s copy to a host that draws it in the
     }
   })
 
+  // Stopped and deleted from elsewhere while this page's link was down: it hears only that the row is gone.
+  it('lets the copy go once its host, at rest, no longer holds it; not before its host held it, nor while a run may have it', () => {
+    const at = (copy: PendingPrompt | null, host: HostPendingRow[], atRest: boolean) => projectSessionPendingInput(copy, [], host, [], true, atRest)
+    const acked = at(sent, [], true)
+    expect(acked?.id, 'acknowledged, its row not seen yet').toBe('m1')
+    const named = at(acked, [{ ...hostRow, seq: 4 }], true)
+    expect(named?.id).toBe('m1')
+    expect(at(named, [], false)?.id, 'taken: its turn is on its way').toBe('m1')
+    expect(at(named, [], true)).toBeNull()
+  })
+
   it('leaves a host that does not draw it in its timeline to its host row, as before', () => {
     expect(projectSessionPendingInput(sent, [], [hostRow], [], false)).toBeNull()
   })

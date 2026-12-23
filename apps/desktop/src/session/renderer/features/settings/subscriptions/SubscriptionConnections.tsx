@@ -533,7 +533,7 @@ export function SubscriptionConnections({
   const modelReadError = connectionsError || nativeError
   const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
         onSignIn={id => signIn(id)} onRemove={remove} removable={removable} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
-        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
+        onRetry={refresh} error={modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
             queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
             prepare={async () => {

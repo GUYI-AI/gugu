@@ -122,6 +122,9 @@ export const APP_INSTALLED_CHANGED_METHOD = 'extensions.installedChanged';
 
 /** Main asks the window for members' faces (`lib/memberFaces.ts`): `{ people: { id, avatar }[] }` → the faces by id. */
 export const APP_MEMBER_FACES_METHOD = 'extensions.memberFaces';
+/** A file page asks its embedder for the active account's menu and tells it which program opened successfully. */
+export const APP_OPEN_IN_MENU_METHOD = 'extensions.openInMenu';
+export const APP_REMEMBER_OPEN_IN_METHOD = 'extensions.rememberOpenIn';
 
 /** #7158 Main asks the window which project its task list has a session under: `{ sessionId }` → the project id, or null. */
 export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';

@@ -41,6 +41,7 @@ import {
 } from '../../../../apps/desktop/electron/server/tunnel-machines'
 import { sshLinkArgs } from '../../../../apps/desktop/electron/server/ssh-link'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
+import { ensureGuguKey } from '../../../../apps/desktop/electron/server/ssh-key-install'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
 import { buildForwardSshArgs } from '../../../../apps/desktop/electron/server/ssh-install/logic'
 import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/shared/tunnel-machines'
@@ -602,6 +603,28 @@ describe('桌面那一头:状态机', () => {
     machines.closeAll()
     // A missing file is still "missing component"; only the system refusing to run it is "blocked".
     expect([frpcSpawnProblem('EPERM'), frpcSpawnProblem('EACCES'), frpcSpawnProblem('ENOENT'), frpcSpawnProblem(null)]).toEqual(['frpcBlocked', 'frpcBlocked', 'local', 'local'])
+  })
+
+  it('no ssh on this computer (gugu-dev#2922): sshMissing, whether ssh-keygen or ssh is the first one needed; any other key failure stays local', async () => {
+    const problem = async (overrides: Parameters<typeof deps>[0]) => {
+      const machines = createTunnelMachines(deps(overrides).deps)
+      machines.want([{ deviceId: 'd1', label: 'L' }])
+      await vi.waitFor(() => expect(machines.state().problems.d1).toBeDefined())
+      const { d1 } = machines.state().problems
+      machines.closeAll()
+      return d1
+    }
+    const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tunnel-key-'))
+    vi.stubEnv('PATH', keyDir)
+    try {
+      expect(await problem({ ensureKey: () => ensureGuguKey({ dir: keyDir, comment: 'test' }) })).toBe('sshMissing')
+      expect(await problem({ runSsh: undefined })).toBe('sshMissing')
+      expect(await problem({ ensureKey: async () => { throw new Error('incomplete key') } })).toBe('local')
+      expect(await problem({ runSsh: async () => ({ code: 255, stderr: 'Permission denied' }) })).toBe('sshFailed')
+    } finally {
+      vi.unstubAllEnvs()
+      fs.rmSync(keyDir, { recursive: true, force: true })
+    }
   })
 
   it('SSH 进不去:记 sshFailed;那台机器登的不是这个人:不连', async () => {

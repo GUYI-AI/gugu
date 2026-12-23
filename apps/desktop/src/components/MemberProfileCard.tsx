@@ -17,6 +17,7 @@ import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
 import { AgentCardActions } from './AgentCardActions'
+import { AddFriendAction } from './AddFriendAction'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
@@ -238,13 +239,13 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
 
-      {!groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
+      {!groupPhone && profileActions(props, permissions, share, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
       {profileDataFields(props, permissions, t)}
       {!groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {profileManage(props, permissions, user?.id, t)}
-      {groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
+      {groupPhone && profileActions(props, permissions, share, handleOpenChat, t, user?.id)}
     </div>
     {showShare && shareQrValue ? (
       <SelfOrContactShare
@@ -364,21 +365,27 @@ function profileActions(
   { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
+  userId: string | undefined,
 ) {
   return (
     <div className={profileActionsClass}>
-      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : canOpenChat ? (
-        <Button
-          size="lg"
-          variant="primary"
-          data-testid="member-profile-send-message-button"
-          className={profilePrimaryActionClass}
-          onClick={handleOpenChat}
-        >
-          <MessageCircle size={16} />
-          <span className="truncate">{t('common.sendMessage')}</span>
-        </Button>
-      ) : null}
+      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : (
+        <div className="grid auto-cols-fr grid-flow-col gap-2 empty:hidden">
+          {canOpenChat ? (
+            <Button
+              size="lg"
+              variant="primary"
+              data-testid="member-profile-send-message-button"
+              className={profilePrimaryActionClass}
+              onClick={handleOpenChat}
+            >
+              <MessageCircle size={16} />
+              <span className="truncate">{t('common.sendMessage')}</span>
+            </Button>
+          ) : null}
+          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
+        </div>
+      )}
 
       <div className={profileSecondaryRowClass}>
         {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}

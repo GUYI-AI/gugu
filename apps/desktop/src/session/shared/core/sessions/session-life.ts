@@ -91,6 +91,11 @@ export function lifeIsStarting(view: Pick<LifeView, 'kind' | 'hold'> & { pending
   return view.kind === 'starting' || (view.kind === 'dormant' && view.hold === null && view.pending.count > 0);
 }
 
+/** The host runs, starts and stops nothing for the session: no turn of it is on its way. */
+export function lifeAtRest(view: Pick<LifeView, 'kind'>): boolean {
+  return view.kind === 'dormant' || view.kind === 'failed' || view.kind === 'archived';
+}
+
 /**
  * The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`,
  * which is said as connecting to the model service. The words only move forward through a start: the engine is checked

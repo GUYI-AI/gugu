@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useState } from 'react'
+import { act, useState } from 'react'
 import { SettingsDetailNavigation, type SettingsDetailState } from '../../../apps/desktop/src/components/settings/SettingsDetailNavigation'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { DeviceActionsPage, ThisDeviceActions } from '../../../apps/desktop/src/components/settings/DeviceActionsPage'
@@ -11,6 +11,8 @@ import { DevicesContext, type DevicesContextValue } from '../../../apps/desktop/
 import { clickElement, createReactHarness, typeInto } from '../../support/testHarness'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), reload: vi.fn(), state: { supported: true, platform: 'darwin', denyAll: false, groups: [], recent: [] } as DeviceActionsState }))
+// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
+vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { kind: 'electron', capabilities: { agentRuntime: false }, systemPermissions: ['notifications'], checkSystemPermission: async () => 'granted', subscribeAppForeground: () => () => {} } }))
 vi.mock('../../../apps/desktop/src/mobile/phone-device/PhonePermissionsList', () => ({ PhonePermissionsList: () => null }))
 vi.mock('../../../apps/desktop/src/hooks/useThisDeviceActions', () => ({ useThisDeviceState: () => ({ state: mocks.state, reload: mocks.reload }) }))
@@ -47,7 +49,7 @@ it('renames another machine (desktop or server alike) from its page header throu
   const input = h.container.querySelector<HTMLInputElement>('[data-testid="device-rename-input"]')!
   expect(input.value).toBe('Linux 3')
   await typeInto(input, ' juma2 ')
-  await clickElement([...h.container.querySelectorAll<HTMLElement>('button')].find(b => b.textContent === '保存')!)
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
   expect(rename).toHaveBeenCalledWith('remote', 'juma2')
   expect(h.container.querySelector('[data-testid="device-rename-input"]')).toBeNull()
 })

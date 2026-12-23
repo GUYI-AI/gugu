@@ -243,6 +243,7 @@ import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-link-ipc' // load order only: used by ./ssh-machines-host
+import { callAccountApp } from './server/account-app-calls'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
@@ -495,6 +496,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
   window: () => state.mainWindow,
   copy: () => hostCopy().accountProcess,
   homeChanged: (home) => {
+    state.emdashBridgeModule?.setWindowAppAccount(home?.accountId ?? null)
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
@@ -770,6 +772,7 @@ const {
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
+  accountProcessDevice: accountProcessHost?.deviceId,
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,
@@ -943,6 +946,8 @@ registerAccountSessionIpcHandlers({
   pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
+  serverMode: SERVER_MODE,
+  handleShellChannel,
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })
@@ -1208,6 +1213,11 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   if (state.emdashBridge) return state.emdashBridge
   return adoptEmdashBridge({
     emdashBridgeModule: () => state.emdashBridgeModule,
+    callAccountApp: request => {
+      const home = accountProcessHost?.home()
+      if (!home?.deviceId || !accountProcessHost?.localSocket(home.deviceId)) throw new Error('No local App account')
+      return callAccountApp(state.sshLinks, home, request)
+    },
     setEmdashBridge: (bridge) => {
       state.emdashBridge = bridge
       // Beats before the agents were looked up kept the row's list; write the found one now, not at the next beat.

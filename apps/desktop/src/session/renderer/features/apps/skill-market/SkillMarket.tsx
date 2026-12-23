@@ -5,7 +5,9 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, CircleAlert, Download, ExternalLink } from '@/lib/icons'
 import { Markdown } from '@/components/markdown/Markdown'
-import { useReplica, type Reading } from '@/lib/replica'
+import { retryOf, useReplica, type Reading } from '@/lib/replica'
+import { notify } from '@/lib/notices'
+import { messageForUser } from '@/lib/userFacingError'
 import { Button } from '@renderer/lib/ui/button'
 import { useConfirm } from '@renderer/lib/modal/modal-surface'
 import { openWebLink } from '@renderer/lib/open-web-link'
@@ -59,19 +61,22 @@ export const SkillMarket = observer(function SkillMarket({ query, category, onCa
   const mine = library.state === 'value' ? library.value : undefined
   const reading = catalog.reading
   const page = reading.state === 'value' ? reading.value : null
-  const moreRef = useMoreOnScroll(catalog.more, !!page && !catalog.query && page.items.length < page.total)
+  const moreRef = useMoreOnScroll(catalog.more, catalog.rest === 'more')
   const choices = skillCategoryChoices(translate)
   const title = catalog.query ? translate('apps.searchResults') : choices.find((choice) => choice.value === category)?.label ?? ''
-  const failure = catalogFailure(reading, translate)
+  const failed = (what: Reading<unknown>, first = false) => {
+    const failure = catalogFailure(what, translate)
+    return failure && <div className="mk-status" role="alert" style={first ? { marginTop: 0 } : undefined}>
+      <CircleAlert className="size-4 shrink-0" /><span className="min-w-0">{failure}</span>
+      <Button type="button" variant="ghost" size="sm" onClick={retryOf(what)}>{translate('apps.retry')}</Button>
+    </div>
+  }
   return (
     <div className="pb-14 mk-browse" data-testid="skill-market-panel" data-browsing={selected ? '' : undefined}>
       <div className="mk-browse-list">
         <MarketCategoryBar choices={choices} selected={category} onChange={onCategory} testIdPrefix="skill-market-chip" />
         {reading.state === 'unknown' && <ShelfSkeleton label={translate('apps.loading')} />}
-        {failure && <div className="mk-status" role="alert" style={{ marginTop: 0 }}>
-          <CircleAlert className="size-4 shrink-0" /><span className="min-w-0">{failure}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void (reading.state === 'error' && reading.retry?.())}>{translate('apps.retry')}</Button>
-        </div>}
+        {failed(reading, true)}
         {page && (page.items.length ? (
           <MarketList title={title} heading={!!catalog.query} testId="skill-market-list">
             {page.items.map((skill) => <MarketRow key={skill.id} testId={`skill-card-${skill.id}`} name={skill.name} detail={skill.id}
@@ -80,9 +85,9 @@ export const SkillMarket = observer(function SkillMarket({ query, category, onCa
               selected={skill.id === selected} onOpen={() => onOpen(skill.id)} />)}
           </MarketList>
         ) : <div className="mk-empty">{translate('skillMarket.noMatch', { query: catalog.query })}</div>)}
-        {page && !catalog.query && page.items.length < page.total && <div className="mk-foot" ref={moreRef} data-testid="skill-market-more">
+        {catalog.rest && (typeof catalog.rest === 'object' ? failed(catalog.rest) : <div className="mk-foot" ref={moreRef} data-testid="skill-market-more">
           <ShelfSkeleton more label={translate('apps.loading')} />
-        </div>}
+        </div>)}
       </div>
       {selected && <div className="mk-browse-page" data-testid="skill-product">
         <SkillPage key={selected} id={selected} hostKey={LOCAL_LIBRARY_HOST.key} onBack={onBack} onOpen={onOpen} aside={(detail) => <OtherDevices detail={detail} />} />
@@ -286,7 +291,9 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
     confirmLabel: translate('apps.uninstallAction'), variant: 'destructive', onSuccess: () => {
       const key = operationKey(hostKey, id)
       setOperation(key, { phase: 'removing' })
-      void removeLibrarySkill(hostKey, row).finally(() => setOperation(key))
+      void removeLibrarySkill(hostKey, row)
+        .catch((error: unknown) => notify({ tier: 'error', title: translate('apps.uninstallFailed'), description: messageForUser(error) }))
+        .finally(() => setOperation(key))
     },
   })
   const gone = stop === 'missing'

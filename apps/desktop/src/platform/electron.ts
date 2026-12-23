@@ -5,6 +5,7 @@ import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
 import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
+import { readSessionFeedback } from '../lib/diagnostics/sessionFeedback'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
 import { unavailableCapability } from './errors'
@@ -175,7 +176,7 @@ export const electronPlatform: AppPlatform = {
   async collectFeedback(context) {
     const api = electronApi()
     if (!api?.collectFeedback) throw unavailable('Feedback attachments')
-    return (await api.collectFeedback(context)) as FeedbackAttachments
+    return (await api.collectFeedback(context, await readSessionFeedback(context))) as FeedbackAttachments
   },
   async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()

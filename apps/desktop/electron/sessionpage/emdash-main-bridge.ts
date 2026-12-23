@@ -19,6 +19,16 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './pa
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
+export { setNotificationWindow } from '@main/core/apps/app-notification-window'
+import { answerAppLink } from '@main/core/apps/app-link-events'
+export { setAppLinkWindow } from '@main/core/apps/app-link-events'
+import { answerPageLink } from '@main/core/apps/app-page-link'
+export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
+import { answerAppWindow } from '@main/core/apps/app-window'
+export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
+import { answerAppIconCall } from '@main/core/apps/app-icon'
+export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
@@ -226,11 +236,18 @@ export {
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
-export { bootWindowHost } from '@main/window-host-boot'
+export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
+export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
+export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 与会话的动作,以及密码库(只答它显示的账号)。
+// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
+  if (method === 'appNotification') return answerNotificationWindow(params, account)
+  if (method === 'appLink') return answerAppLink(params, account)
+  if (method === 'appBridge') return answerPageLink(params, account)
+  if (method === 'appPage') return answerAppWindow(params, account)
+  if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
@@ -238,6 +255,7 @@ export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
+export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/browser-page-views'
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:
 //  · server 模式:账号进程开本机套接字,设备连接(`gugu-server link`)与 open-url 经它到账号进程;
 //  · 桌面:宿主注入「这台机器怎么直连」(SSH 一步装好时记下的映射),会话页据此开直连终端。
@@ -249,9 +267,10 @@ export function emitSessionHostEvent<T>(event: EventDefinition<T>, data: T): voi
 }
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
-export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
+export { flushViewState } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.
 export { onKeyboardSettingsChanged } from '@main/core/settings/keyboard-settings'
-export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged } from '@main/core/settings/device-preferences'
+export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged, writeDevicePreferences } from '@main/core/settings/device-preferences'
+export { applyWindowSettings } from '@main/core/settings/window-settings'
 
 export { announceAgentVoiceCall } from '../session/main/core/acp/runtime-process/host'

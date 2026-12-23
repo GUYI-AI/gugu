@@ -8,7 +8,10 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 const bridge = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('@renderer/lib/electron-api', () => ({ electronApi: () => ({ requestWirePort: bridge.request }) }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
-vi.mock('@renderer/lib/machine-clients', () => ({ machineWireTransport: () => { throw new Error('Local session uses a MessagePort'); } }));
+vi.mock('@renderer/lib/machine-clients', () => ({
+  machineRuntime: () => { throw new Error('Local session uses a MessagePort'); },
+  machineWireTransport: () => { throw new Error('Local session uses a MessagePort'); },
+}));
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {

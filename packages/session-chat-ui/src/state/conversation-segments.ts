@@ -6,6 +6,7 @@ import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/ques
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { turnProcessId } from './turn-fold';
+import { turnOutputs } from './turn-outputs';
 
 type ConversationSegment = {
   kind: 'segment';
@@ -135,6 +136,59 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
 }
 
 /**
+ * A step still unfinished when the person spoke. It stays under their words once it finishes and after a reload, which
+ * its recorded completion time shows; a finished record without one stays where it was. A step that makes a picture or
+ * a file keeps its place, where its tile is.
+ */
+function outlives(item: ChatItem, at: number, turnId: string, active: boolean): boolean {
+  if (!('toolCallId' in item) || turnOutputs([item], [], null, turnId, turnId, true)) return false;
+  const completedAt = 'completedAt' in item ? item.completedAt : undefined;
+  return completedAt !== undefined ? completedAt > at : active && 'status' in item && item.status === 'running';
+}
+
+/** Moves each step that outlived what the person said from the line above it to the line under the last such message. */
+function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active: boolean): void {
+  const steers = blocks.flatMap(block => {
+    if (block.kind !== 'input' || block.item.kind !== 'message' || block.item.role !== 'user') return [];
+    const at = conversationEventAt(block.item);
+    return at === undefined ? [] : [{ block, id: block.item.id, at, moved: [] as ChatItem[] }];
+  });
+  if (!steers.length) return;
+  // Only the lines emptied here go: a turn that failed or was stopped keeps an empty line to say so.
+  const emptied = new Set<ConversationBlock>();
+  for (const [index, block] of blocks.entries()) {
+    if (block.kind !== 'segment') continue;
+    const below = steers.filter(steer => blocks.indexOf(steer.block) > index);
+    const had = block.items.length;
+    block.items = block.items.filter(item => {
+      const steer = below.findLast(candidate => outlives(item, candidate.at, turn.id, active));
+      steer?.moved.push(item);
+      return !steer;
+    });
+    if (had && !block.items.length) emptied.add(block);
+  }
+  for (const { block, id, at, moved } of steers) {
+    if (!moved.length) continue;
+    const index = blocks.indexOf(block) + 1;
+    const finishedAt = Math.max(at, ...moved.map(item => ('completedAt' in item ? item.completedAt : undefined) ?? at));
+    const next = blocks[index];
+    if (next?.kind === 'segment') {
+      next.items = [...moved, ...next.items];
+      if (next.endedAt !== undefined) next.endedAt = Math.max(next.endedAt, finishedAt);
+    } else {
+      const last = index === blocks.length;
+      blocks.splice(index, 0, { kind: 'segment', id: `${turnProcessId(turn.id)}@${id}`, items: moved, live: active && last,
+        idleMs: 0, resumedIdleMs: 0, startedAt: at, endedAt: !active && last ? turn.endedAt ?? finishedAt : finishedAt });
+    }
+  }
+  // A line that held only such steps has nothing left to show.
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index]!;
+    if (emptied.has(block) && block.kind === 'segment' && !block.items.length && !block.live) blocks.splice(index, 1);
+  }
+}
+
+/**
  * The replay prototype's render/closeSeg, before choosing any reply. Never split only
  * the process after choosing a turn-wide reply: that moves pre-steer words below the input.
  * Successful send projections are inserted next to their calls by withSentReplies.
@@ -258,5 +312,6 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     (blocks.at(-1) as ConversationSegment).live = true;
   }
   if (active && !blocks.length) open().live = true;
+  followSteers(blocks, turn, active);
   return blocks;
 }

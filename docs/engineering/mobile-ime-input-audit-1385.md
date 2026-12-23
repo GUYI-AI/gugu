@@ -19,9 +19,9 @@
 | 伙伴／通讯录搜索 | ContactSearch → HeaderSearch → SearchField | 公共机制；原选结果／无结果逻辑保持 |
 | 文件夹搜索 | HeaderSearch / ChatPickSheet / RemoteFolderPicker | 公共机制；搜索与目录选择保持 |
 | 新建群、添加成员 | MemberPicker → SearchField | 公共机制；Enter 仍选成员，创建按钮仍提交 |
-| 群／话题改名、个人备注 | InlineNameInput / AliasSheet / ContactProfileCard / MemberProfileCard | 公共机制；InlineNameInput 特殊接合：手机 Enter 只交给既有 onBlur 保存一次，防失败后再次提交；桌面原提交方式保持 |
+| 群／话题／设备改名、个人备注 | InlineNameInput / AliasSheet / ContactProfileCard / MemberProfileCard | 公共机制；InlineNameInput 特殊接合：手机 Enter 只交给既有 onBlur 保存一次，防失败后再次提交；桌面原提交方式保持 |
 | 任务改名 | SessionsPage → Field.Input | 公共机制；仍走原 rename |
-| 自有 Agent 改名、设备改名 | OwnedAgentNameEditor / DeviceRenameField | 公共机制；原保存／取消保持 |
+| 自有 Agent 改名 | OwnedAgentNameEditor | 公共机制；原保存／取消保持 |
 | 助理名称 | AssistantNameInline / PhoneCustomize / AssistantSetupIdentity | 公共机制；AssistantNameInline 的点击编辑模式同样让手机 Enter 只走失焦保存，显式保存模式保持 |
 | 账号设置：名字、简介、其他职业 | AccountSection 的三个 input | 公共机制；保存和校验不变 |
 | 设备设置：设备筛选、删除确认 | DevicesSection / DeviceRemoveDialog | 公共机制；既有确认规则不变 |
@@ -52,7 +52,6 @@
 | `apps/desktop/src/pages/LoginPage.tsx:45` | `input` / `{type}` | 单行：公共机制 |
 | `apps/desktop/src/pages/LoginPage.tsx:300` | `DarkInputField` / `"email"` | 单行：公共机制 |
 | `apps/desktop/src/pages/LoginPage.tsx:357` | `DarkInputField` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/components/devices/DeviceRenameField.tsx:14` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/RemoteFolderPicker.tsx:344` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/components/RemoteFolderPicker.tsx:461` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/RemoteFolderPicker.tsx:513` | `input` / `"text"` | 单行：公共机制 |
@@ -164,7 +163,6 @@
 | `apps/desktop/src/components/contacts/TagDetail.tsx:175` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/contacts/ContactSearch.tsx:170` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/contacts/AliasSheet.tsx:51` | `input` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/session/renderer/features/settings/components/BrowserSettingsCard.tsx:221` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/settings/components/BrowserSettingsCard.tsx:320` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/settings/components/keyboard-shortcuts-cheat-sheet.tsx:475` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/settings/components/SessionSettingsRows.tsx:153` | `Input` / `"text"` | 单行：公共机制 |

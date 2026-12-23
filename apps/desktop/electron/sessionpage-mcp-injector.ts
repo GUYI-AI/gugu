@@ -33,6 +33,7 @@ import { isRetiredAssistant } from './sessionpage/retired-assistant'
 import {
   buildAgentIdentityBootstrap,
   buildSessionOnlyBridge,
+  guguHomeEnv,
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
@@ -247,7 +248,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // 而不是和"有人忘了接"长成同一个样子(#5157 的病根就是后者)。
         // 哪天侧边聊天也能开关 MCP,这一行会是一条编译错误,而不是一个静默的空。
         mcpDisabled: undefined,
-        env: { GUGU_HOME: resolveGuguHome(process.env) },
+        env: guguHomeEnv(process.env),
         // 侧边聊天只挂咕咕自己那台桥(已连接的集成也不挂),扩展同此。
         appSkills: [],
         apps: [],

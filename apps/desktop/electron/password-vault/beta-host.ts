@@ -15,7 +15,7 @@ import { createVaultStorage } from './host'
 import { systemVaultKeyProtector } from './system-keys'
 import { VaultError, type CredentialGrant } from './contracts'
 import { httpsOrigin } from './schema'
-import { passwordGrantCandidates, passwordGrantSubjects, passwordRequestPresentation } from '../sessionpage/host-api/password-vault'
+import { passwordGrantSubjects, passwordRequestPresentation } from '../sessionpage/host-api/password-vault'
 import { BetaPasswordLogin } from './beta-login'
 import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-save'
 import { SyncError, VaultSync, syncDirectory } from './sync'
@@ -138,9 +138,7 @@ export function closePasswordVaultForAccountClosure(ownerId: string): Promise<vo
   return accounts.close(ownerId)
 }
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
-  let candidates: PasswordSnapshot['candidates'] = []
-  try { candidates = passwordGrantCandidates(value.ownerId) } catch { candidates = [] }
-  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes()], saves: value.saves.pending(), candidates, sync: value.sync.view() }
+  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes()], saves: value.saves.pending(), sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {

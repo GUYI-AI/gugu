@@ -24,7 +24,7 @@ export default {
   phonePermissions: {
     systemPurpose: {
       notifications: '接收智能体进展和聊天新消息',
-      batteryOptimization: '减少系统对智能体后台运行的限制',
+      batteryOptimization: '熄屏后也能收到新消息',
       camera: '扫码添加好友或加入群聊',
       microphone: '发送语音消息',
       fileAccess: '打开你选择的文件夹',

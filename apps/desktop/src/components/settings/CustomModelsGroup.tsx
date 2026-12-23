@@ -1,4 +1,4 @@
-import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
+import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { platform } from '@/platform';
 import { AppIcon } from '@renderer/lib/components/app-icon';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
@@ -108,10 +108,12 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
     setBusy(connection.id); setFeedback(null);
     try {
       const client = await getAgentConfigRuntimeClient(machine);
-      const result = await client.testCustomModel({ connectionId: connection.id, modelId: connection.models[0]?.id });
+      const modelId = connection.models[0]?.id;
+      const result = await client.testCustomModel({ connectionId: connection.id, modelId });
       if (!result.success) throw new Error(errorText(result.error));
       const text = result.data.kind === 'listed' ? translate('customModels.connected', { count: result.data.models.length })
         : result.data.kind === 'connected' ? translate('customModels.connectedNoList')
+        : result.data.kind === 'model-refused' ? translate(modelRefusedMessages[result.data.reason], { model: modelId ?? '' })
         : translate(connectionProbeMessageKey(result.data.reason, providerPresets.some(preset => preset.id === connection.preset)));
       setFeedback({ group: 'custom', text });
     } catch (error) { setFeedback({ group: 'custom', text: errorText(error) }); }

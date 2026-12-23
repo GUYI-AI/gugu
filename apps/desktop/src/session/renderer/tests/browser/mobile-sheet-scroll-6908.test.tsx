@@ -35,7 +35,7 @@ vi.mock('@/store/chatContext', async (original) => ({
   useChatStore: () => ({ chats: [CHAT], identitiesById: {}, profilesById: {}, getImRepository: () => new Promise(() => {}), activeChatId: null, drafts: {}, draftAttachments: {}, setDraft: () => {}, keepDraft: () => {}, setDraftAttachments: () => {} }),
 }));
 vi.mock('@/store/auth', async (original) => ({ ...(await original<object>()), useAuth: () => ({ user: { id: 'owner', bio: null, email: null } }) }));
-vi.mock('@/store/contactsContext', async (original) => ({ ...(await original<object>()), useContactsStore: () => ({ contacts: [], updateContactAlias: async () => {} }) }));
+vi.mock('@/store/contactsContext', async (original) => ({ ...(await original<object>()), useContactsStore: () => ({ contacts: [], sentRequests: [], updateContactAlias: async () => {} }) }));
 vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatus: () => ({ presence: { presentation: null } }) }));
 
 const previousLocale = getLocaleSnapshot().preference;

@@ -1,3 +1,4 @@
+import { windowApps } from './app-window-state';
 import { randomUUID } from 'node:crypto';
 import type { AppCallAction } from '@gugu/session-core/session-record/contract';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -14,7 +15,6 @@ import { verbFacts } from '@shared/extensions/bridge-protocol';
 /** A session not on this computer, and the machine it is on. Sessions never move machines, so a found one is kept. */
 // Owner 10-16:「页面跟着人，程序跟着数据」. The page can be local while the App's program and data calls follow the session machine.
 export type SessionMachine = { deviceId: string; deviceLabel: string | null; projectId: string | null; chatId: string | null; agentId: string | null };
-const machines = new Map<string, SessionMachine>();
 
 /**
  * The machine a session is on, when it is not this one: null for a session of this computer. Asked of the person's
@@ -22,16 +22,22 @@ const machines = new Map<string, SessionMachine>();
  * `not-found`, naming the machines that could not be asked.
  */
 export async function sessionMachine(sessionId: string): Promise<SessionMachine | null> {
+  const owner = windowApps;
   const { agentSessionContext } = await import('@main/core/apps/app-agent-context');
-  if (await agentSessionContext(sessionId)) return null;
-  const known = machines.get(sessionId);
+  owner.check();
+  const local = await agentSessionContext(sessionId);
+  owner.check();
+  if (local) return null;
+  const known = owner.machines.get(sessionId);
   if (known) return known;
   const otherMachines = await sessionServices.remoteMachines();
+  owner.check();
   const { found, unreached } = await otherMachines().sessionHome(sessionId);
+  owner.check();
   if (found?.listsAgents) {
     const { deviceId, label, session } = found;
     const machine = { deviceId, deviceLabel: label, projectId: session.projectId || null, chatId: session.bornInChatId ?? null, agentId: session.agent ? `user:${session.agent.userId}` : null };
-    machines.set(sessionId, machine);
+    owner.machines.set(sessionId, machine);
     return machine;
   }
   if (found) unreached.push({ deviceId: found.deviceId, label: found.label, detail: `"${found.label}" (device:${found.deviceId}) runs a gugu too old to list its agents; it updates itself when idle` });
@@ -43,7 +49,7 @@ export async function sessionMachine(sessionId: string): Promise<SessionMachine 
 
 /** The machines found so far, for whoever asks which pages a machine's push is for. */
 export function knownSessionMachine(sessionId: string): SessionMachine | undefined {
-  return machines.get(sessionId);
+  return windowApps.machines.get(sessionId);
 }
 
 /** The cross-machine codes, as a page reads them: the machine is offline, too old, not reachable or did not answer. */

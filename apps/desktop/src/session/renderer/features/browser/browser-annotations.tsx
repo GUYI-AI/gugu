@@ -2,6 +2,8 @@ import { Eye, EyeOff, MousePointer, Trash2, X } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { annotationConversationKey, type AnnotationConversation, type BrowserAnnotationInspection, type BrowserAnnotationQuery, type BrowserAnnotationTarget } from '@shared/browser-annotation';
+import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
+import { events, rpc } from '@renderer/lib/ipc';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { rendererLogger } from '@/lib/log';
@@ -69,7 +71,18 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     const win = root.current?.ownerDocument.defaultView;
     if (!win) return;
     let held = false;
-    const stopBrowsing = () => { held = false; setBrowsing(false); };
+    let browseRequest = 0;
+    // HTML previews are iframes in this WebContents, so only native browser
+    // views need to retain the host's keyboard focus during a page click.
+    const setBrowseFocus = (browsing: boolean) => subscribeSpaceRelease ? Promise.resolve({ success: true }) :
+      rpc.browser.setAnnotationBrowsing({ browserId, browsing });
+    const stopBrowsing = () => {
+      held = false; browseRequest++;
+      setBrowsing(false);
+      void setBrowseFocus(false).catch(error => {
+        log.error({ error, browserId }, 'Could not release annotation browsing focus');
+      });
+    };
     const down = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isImeComposing(event)) return;
       if (isDom(event.target, 'Element') && event.target.closest('textarea,input,[contenteditable="true"]')) return;
@@ -77,7 +90,18 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
         event.preventDefault();
         if (held) return;
         held = true;
-        setBrowsing(true); setHover(null); setPage(null);
+        const own = ++browseRequest;
+        // Arm native click handling before exposing the page. A quick release or
+        // unmount must not let a late RPC response re-enter temporary browsing.
+        void setBrowseFocus(true).then(({ success }) => {
+          if (!held || own !== browseRequest) return;
+          if (!success) { stopBrowsing(); setError(true); return; }
+          setBrowsing(true); setHover(null); setPage(null);
+        }, error => {
+          if (!held || own !== browseRequest) return;
+          stopBrowsing(); setError(true);
+          log.error({ error, browserId }, 'Could not retain annotation browsing focus');
+        });
       }
       if (event.key === 'Escape') { if (editorOpen) { setSelection(null); setEditingId(null); } else onExit(); }
     };
@@ -90,8 +114,15 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
       stopBrowsing();
       win.requestAnimationFrame(() => root.current?.focus({ preventScroll: true }));
     });
+    const stop = events.on(browserAnnotationSpaceChannel, event => {
+      if (event.browserId !== browserId || event.pressed) return;
+      stopBrowsing();
+      void rpc.browser.focusHost(win.name).then(() => {
+        win.requestAnimationFrame(() => root.current?.focus({ preventScroll: true }));
+      });
+    });
     win.addEventListener('keydown', down); win.addEventListener('keyup', up); win.addEventListener('blur', blur);
-    return () => { request.current++; stopBrowsing(); stopPreview?.(); win.removeEventListener('keydown', down); win.removeEventListener('keyup', up); win.removeEventListener('blur', blur); };
+    return () => { request.current++; stopBrowsing(); stop(); stopPreview?.(); win.removeEventListener('keydown', down); win.removeEventListener('keyup', up); win.removeEventListener('blur', blur); };
   }, [browserId, editorOpen, onExit, subscribeSpaceRelease]);
 
   // Focusing the annotation surface resolves the visible page before any pointer move.

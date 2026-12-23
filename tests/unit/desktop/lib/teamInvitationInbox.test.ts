@@ -23,3 +23,10 @@ it('leaves the inbox as it is for what is no invitation link, and marks a malfor
   expect(inbox.receive('gugu-dev://team/invite?region=cn#invitation_token=short')).toBe(true)
   expect(inbox.getSnapshot()).toMatchObject({ pending: false, invalid: true })
 })
+
+it('takes the site\'s invitation page, the link 「复制邀请」 copies, as the App link it carries', () => {
+  const inbox = createTeamInvitationInbox(() => () => {})
+  expect(inbox.receive(`https://gugu.nextmind.space/team/invite?region=hk#invitation_token=${'c'.repeat(64)}`)).toBe(true)
+  expect(inbox.readLink()).toEqual({ token: 'c'.repeat(64), region: 'hk' })
+  expect(inbox.receive('https://user@gugu.nextmind.space/team/invite?region=cn#invitation_token=x')).toBe(false)
+})

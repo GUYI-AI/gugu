@@ -69,6 +69,7 @@ export default {
   "connection": {
     "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
     "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
+    "signInSsh": "「{{device}}」需要重新验证 SSH 身份。在顶部「需要登录」里登录后，原智能体可继续。",
     "online": "在线",
     "connecting": "连接中",
     "unreachable": "暂时连不上",
@@ -116,6 +117,7 @@ export default {
   },
   "errors": {
     "offline": "网络连接失败，请检查网络后重试",
+    "renameFailed": "重命名失败，请稍后重试。",
     "transferNotConfigured": "服务器尚未配置文件传输，请联系管理员完成配置。",
     "transferFull": {
       "download": {

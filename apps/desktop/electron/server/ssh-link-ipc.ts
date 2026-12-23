@@ -1,6 +1,7 @@
 // Open device links with BatchMode. Explicit sign-in may ask once for credentials or host trust;
 // Windows persists trust and the installed key, and other platforms can reuse the control connection.
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
+import { ACCOUNT_APP_CALL, ACCOUNT_APP_REPLY } from './account-app-calls'
 import { spawn } from '@gugu/core/local/childProcess'
 import type { BrowserWindow } from 'electron'
 import {
@@ -119,7 +120,7 @@ export function registerSshLinkIpc(options: {
       // Every account process of this computer is answered, the ones in the background too: never handed to the page.
       const caller = asked?.type === WINDOW_CALL ? options.localAccountOf?.(deviceId) : null
       if (asked && caller) return answerWindow(deviceId, caller, asked)
-      send(SSH_LINK_CHANNELS.message, { deviceId, message })
+      if (asked?.type !== ACCOUNT_APP_REPLY) send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
     },
     onData: (deviceId, piece) => {
@@ -255,6 +256,8 @@ export function registerSshLinkIpc(options: {
   })
   options.ipcMain.handle(SSH_LINK_CHANNELS.send, (_event, request: { deviceId?: unknown; message?: unknown }) => {
     if (!request || typeof request.deviceId !== 'string') return false
+    const type = (request.message as { payload?: { type?: unknown } } | null)?.payload?.type
+    if (type === ACCOUNT_APP_CALL || type === WINDOW_REPLY) return false
     return links.send(request.deviceId, request.message)
   })
   options.ipcMain.handle(SSH_LINK_CHANNELS.close, (_event, deviceId: unknown) => {

@@ -376,6 +376,12 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     }, this.now()), writingVersion);
   }
 
+  /** A session born working can fail before the harness has a chance to end its first turn. */
+  settleFailedStart(sessionId: string, reason: string): Promise<void> {
+    return this.inOrder(sessionId, () => this.apply(sessionId, ({ running }) =>
+      running ? [{ kind: 'Error', sessionId, reason }] : [], this.now()));
+  }
+
   /** 宿主停下了在飞的一切(停止键、ACP 取消 / 关闭):被打断,不是做完也不是失败。 */
   interrupt(params: StatusWriteParams): Promise<void> {
     return this.inOrder(params.sessionId, () =>

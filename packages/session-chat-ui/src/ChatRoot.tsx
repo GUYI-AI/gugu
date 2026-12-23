@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { toolRunId } from '@session-chat/state/flatten';
 import type { CommittedGroups } from './state/committed-groups';
 import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
@@ -2083,40 +2084,82 @@ export function ChatRoot(props: ChatRootProps) {
       setAnchor({ kind: 'anchor', itemId: row, edge: 'top', offset: Math.min(scrollTop - rowTop, header - rowTop) });
     };
 
+    /**
+     * While a reply runs, its next remark splits the step group before it, and the later steps get a group of their own.
+     * A step the reader opened stays in view: every group that could come to hold one is open, and no other. Taken before
+     * the toggle, run after it: a group being opened has its steps only then, one being closed only before.
+     */
+    const carryOpenStep = (toggle: HTMLElement) => {
+      const child = toggle.closest<HTMLElement>('[data-process-child]') ?? toggle.closest<HTMLElement>('[data-row-kind="tool-run"]');
+      const process = child?.closest<HTMLElement>('[data-process-id]');
+      if (process?.dataset.live !== 'true') return undefined;
+      let head: Element | null = child;
+      while (head instanceof HTMLElement && head.dataset.rowKind !== 'tool-run') head = head.previousElementSibling;
+      const group = head?.querySelector<HTMLElement>('[data-slot="tool-run"]');
+      const turnId = group?.dataset.turnId;
+      const current = group?.querySelector<HTMLElement>('[data-collapse-id]')?.dataset.collapseId;
+      if (!turnId || !current) return undefined;
+      const rows = () => {
+        const header = process.querySelector(`[data-collapse-id="${CSS.escape(current)}"]`)?.closest('[data-process-step]');
+        const found: HTMLElement[] = [];
+        for (let row = header?.nextElementSibling; row instanceof HTMLElement && row.dataset.processChild !== undefined; row = row.nextElementSibling) found.push(row);
+        return found;
+      };
+      const before = rows();
+      return () => {
+        const open = (row: Element) => {
+          const key = row.querySelector<HTMLElement>('[data-collapse-id]')?.dataset.collapseId;
+          return !!key && viewState().isCollapsed(key);
+        };
+        const shown = viewState().isCollapsed(current), steps = shown ? rows() : before;
+        const last = shown ? steps.findLastIndex(open) : -1;
+        steps.forEach(({ dataset }, index) => {
+          const next = toolRunId(turnId, dataset.itemId!);
+          if (next !== current) viewState().setCollapsed(next, index <= last);
+        });
+      };
+    };
+
+    const disclose = (collapseTarget: HTMLElement, id: string) => {
+      if (anchor().kind === 'tail' && props.stickToBottom !== false) {
+        toggleFollowing(collapseTarget, id);
+        return;
+      }
+      // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
+      const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
+      const idx = unitIndexOf(anchorId);
+      const activity = activityLaneRanges().find(lane => lane.index === idx);
+      if (activity && viewState().isCollapsed(id)) {
+        const next = units().at(activity.end);
+        if (scrollEl) {
+          const height = foldedHeight(activity);
+          const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
+          // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
+          const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
+          const [itemId, offset] = following !== null && -following >= userTopGap && -following < viewHeight() - padBottom()
+            ? [next!.itemId, following]
+            : [units().at(activity.index)?.itemId ?? id, headerOffset];
+          abortSmoothScroll();
+          setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
+          if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
+        }
+        else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
+        viewState().toggleCollapsed(id);
+        return;
+      }
+      pinDisclosureRow(anchorId, idx);
+      viewState().toggleCollapsed(id);
+    };
+
     const onClick = (e: Event) => {
       const target = e.target as HTMLElement;
       if (handleUserCardClick(target)) return;
       const collapseTarget = target.closest<HTMLElement>('[data-collapse-id]');
       if (collapseTarget?.dataset.collapseId) {
         const id = collapseTarget.dataset.collapseId;
-        if (anchor().kind === 'tail' && props.stickToBottom !== false) {
-          toggleFollowing(collapseTarget, id);
-          return;
-        }
-        // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
-        const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
-        const idx = unitIndexOf(anchorId);
-        const activity = activityLaneRanges().find(lane => lane.index === idx);
-        if (activity && viewState().isCollapsed(id)) {
-          const next = units().at(activity.end);
-          if (scrollEl) {
-            const height = foldedHeight(activity);
-            const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
-            // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
-            const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
-            const [itemId, offset] = following !== null && -following >= userTopGap && -following < viewHeight() - padBottom()
-              ? [next!.itemId, following]
-              : [units().at(activity.index)?.itemId ?? id, headerOffset];
-            abortSmoothScroll();
-            setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
-            if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
-          }
-          else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
-          viewState().toggleCollapsed(id);
-          return;
-        }
-        pinDisclosureRow(anchorId, idx);
-        viewState().toggleCollapsed(id);
+        const carry = carryOpenStep(collapseTarget);
+        disclose(collapseTarget, id);
+        carry?.();
         return;
       }
 

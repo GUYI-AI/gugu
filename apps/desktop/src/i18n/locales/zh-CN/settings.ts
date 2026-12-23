@@ -698,6 +698,9 @@ export default {
       "oneLine": {
         "runThis": "在该设备上运行（无需 root）：",
         "next": "然后打开输出的链接，点击「允许」。短码 15 分钟内有效。",
+        "nextPaste": "然后把输出的链接粘贴到这里。15 分钟内有效。",
+        "approveLink": "粘贴链接",
+        "approveLinkInvalid": "不是这个后端的登录链接",
         "wgetToggle": "没有 curl？用 wget",
         "curlToggle": "改用 curl",
         "limitCheckFailed": "暂时查不到机器上限，稍后再查。",
@@ -974,7 +977,6 @@ export default {
       "sshNote": "咕咕 server 仍会保留。要一并删除，请选「卸载咕咕 server」。",
       "title": "移除「{{name}}」？"
     },
-    "renameFailed": "重命名失败，请稍后重试。",
     "replaced": {
       "hint": "可能已被「{{name}}」顶替",
       "why": "它与在线的「{{name}}」主机名和种类均相同，但已离线，且出现时间早于「{{name}}」。这通常由重装咕咕或更换数据目录导致，旧记录不会自动消失。两台机器也可能同名，请确认是同一台后再移除。",
@@ -985,7 +987,6 @@ export default {
     "retry": "重试",
     "runsAsRoot": "以管理员身份运行",
     "runsAsRootHint": "以 root 运行，智能体能改动整台机器的文件。",
-    "save": "保存",
     "search": "搜索名称、系统或地址",
     "serverVersion": "咕咕 server {{version}}",
     "title": "设备",

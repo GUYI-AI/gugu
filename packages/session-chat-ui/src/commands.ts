@@ -98,6 +98,8 @@ export type ChatCommands = {
   conversationAgentUserId?: () => string | null;
   /** Recorded-conversation hosts can supply an event clock without freezing the UI scheduler. */
   conversationClock?: () => number;
+  /** The session page this transcript is drawn on, when what is clicked here opens beside it; null: a page with no room beside it (a phone's). */
+  conversationPage?: () => { kind: 'session'; projectId: string; sessionId: string } | null;
   /** Display name of the agent owning this transcript, supplied by its host. */
   conversationAgentName?: () => string | null;
   /** Authorized IM system notices stay visible in their process header, even when folded. */

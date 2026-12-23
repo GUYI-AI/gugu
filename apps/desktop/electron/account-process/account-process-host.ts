@@ -12,6 +12,14 @@ import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage
 import { carryMachineHome } from './account-home-carry'
 
 /**
+ * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
+ * one for every time after. The offline first start is one such failure: it gets its sign-in grant once the network is back.
+ */
+const START_AGAIN_MS = [1_000, 5_000, 30_000]
+/** A process that served this long and then ended starts the row afresh. */
+const STEADY_MS = 60_000
+
+/**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the
  * window. A new account starts (or reuses) its process, the one before keeps running; when the window signs out, that
  * account signs out (`leave`); quitting stops them all. The window's device id is the one the account's process reported.
@@ -29,6 +37,7 @@ export function createAccountProcessHost(
   homeChanged: (home: AccountProcessHome | null) => void = () => undefined,
   /** How long a process that serves gets to report its device row before nothing waits for it any more. */
   deviceWaitMs = ACCOUNT_READY_TIMEOUT_MS,
+  startAgainMs: readonly number[] = START_AGAIN_MS,
 ) {
   let current: string | null = null
   /** The account whose process serves now (its `ready` came), with its socket; null while none of the current one does. */
@@ -41,6 +50,19 @@ export function createAccountProcessHost(
     if (deviceDeadline) clearTimeout(deviceDeadline)
     deviceDeadline = null
   }
+  /**
+   * @@@account-process-again - Accounts whose process is to run, from their first start to their sign-out: how many times
+   * in a row it ended or failed, whether the person was told (once per row), and the start to come. One that ended by
+   * itself is started again whichever account is shown (its agents answer in the background too); one that failed to
+   * start is tried again only while shown, as its grant comes from the window's sign-in. Until then it is still coming up:
+   * what the page asked at its own start waits and is answered (told that it will not be home, the page asks no more and
+   * stays empty once it is).
+   */
+  const running = new Map<string, { failures: number; told: boolean; servedAt: number; again: ReturnType<typeof setTimeout> | null }>()
+  const forget = (account: string) => {
+    clearTimeout(running.get(account)?.again ?? undefined)
+    running.delete(account)
+  }
   let published: AccountProcessHome | null = null
   const publish = () => {
     const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
@@ -49,6 +71,43 @@ export function createAccountProcessHost(
     if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId && next?.down === published?.down) return
     published = next
     homeChanged(next)
+  }
+  const startAgain = (account: string) => {
+    const run = running.get(account)
+    if (!run) return
+    run.again = setTimeout(() => {
+      run.again = null
+      void start(account)
+    }, startAgainMs[Math.min(run.failures, startAgainMs.length - 1)])
+    run.again.unref()
+    run.failures += 1
+  }
+  /** Starts the account's process and follows it until it serves or will not; settles either way. */
+  const start = (account: string): Promise<void> => {
+    const run = running.get(account) ?? { failures: 0, told: false, servedAt: 0, again: null }
+    running.set(account, run)
+    // Requests waiting for it are told at once when it will not be home: it was stopped, or ended before this saw it serve.
+    const notComing = () => {
+      if (comingUp !== account) return
+      stopComingUp()
+      publish()
+    }
+    return processes.ensure(account, mintFor(account)).then((process) => {
+      run.servedAt = Date.now()
+      run.told = false
+      // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
+      if (current !== account) return
+      if (processes.ready(account) === null) return notComing()
+      serving = { accountId: account, socket: process.socket }
+      // It serves; its device row is reported apart (deviceReported). It gets the start's budget for it, no more.
+      if (processes.device(account) === null) deviceDeadline = setTimeout(notComing, deviceWaitMs)
+      publish()
+    }, (error: unknown) => {
+      if (error instanceof AccountProcessStoppedError || running.get(account) !== run) return notComing()
+      if (!run.told) failed(account, error)
+      run.told = true
+      if (current === account) startAgain(account)
+    })
   }
   return {
     /**
@@ -67,6 +126,7 @@ export function createAccountProcessHost(
       } catch (error) {
         return Promise.reject(error)
       }
+      forget(previous)
       current = null
       serving = null
       stopComingUp()
@@ -79,7 +139,7 @@ export function createAccountProcessHost(
     /**
      * Called on every change of the window's sign-in (renewals included), at once: a new account's process starts (one
      * stopped by a later change before it served is that change, not a failure); a start that fails is shown to the
-     * person (`failed`) and holds up nothing.
+     * person (`failed`), is tried again (@@@account-process-again) and holds up nothing.
      */
     accountChanged(): Promise<void> {
       const next = accountId()
@@ -90,24 +150,24 @@ export function createAccountProcessHost(
       comingUp = next
       publish()
       if (next === null) return Promise.resolve()
-      // Requests waiting for it are told at once when it will not be home: it failed, or it ended before this saw it serve.
-      const notComing = () => {
-        if (comingUp !== next) return
+      // A start of its own, now: not the one to come.
+      forget(next)
+      return start(next)
+    },
+    /**
+     * Its process served and ended by itself (a crash): it is home no more, and is started again (@@@account-process-again).
+     */
+    exited(account: string): void {
+      const run = running.get(account)
+      if (!run) return
+      if (Date.now() - run.servedAt >= STEADY_MS) run.failures = 0
+      if (current === account) {
+        serving = null
         stopComingUp()
+        comingUp = account
         publish()
       }
-      return processes.ensure(next, mintFor(next)).then((running) => {
-        // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
-        if (current !== next) return
-        if (processes.ready(next) === null) return notComing()
-        serving = { accountId: next, socket: running.socket }
-        // It serves; its device row is reported apart (deviceReported). It gets the start's budget for it, no more.
-        if (processes.device(next) === null) deviceDeadline = setTimeout(notComing, deviceWaitMs)
-        publish()
-      }, (error: unknown) => {
-        notComing()
-        if (!(error instanceof AccountProcessStoppedError)) failed(next, error)
-      })
+      startAgain(account)
     },
     /**
      * This computer's device under the signed-in account, as its account process reported it — null until it has, when
@@ -134,6 +194,7 @@ export function createAccountProcessHost(
     /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */
     localAccount: (deviceId: string): string | null => processes.accountOfDevice(deviceId),
     stopAll: () => {
+      for (const account of [...running.keys()]) forget(account)
       stopComingUp()
       return processes.stopAll()
     },
@@ -213,13 +274,13 @@ export function createDesktopAccountProcessHost(options: {
     execPath: process.execPath,
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
-    makeDirectory: (accountId) => {
+    makeDirectory: async (accountId) => {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
       makeAccountDirectory(app.getPath('userData'), accountId)
       carrySealedKey(app.getPath('userData'), accountId)
-      const carried = carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
+      const carried = await carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
       if (carried) log.info({ accountId, ...carried }, 'carried the machine home into the account home')
     },
     deviceReported: () => {
@@ -227,6 +288,10 @@ export function createDesktopAccountProcessHost(options: {
       options.deviceReported()
     },
     unreadReported: options.unreadReported,
+    exited: (account) => {
+      log.info({ accountId: account }, 'account process ended by itself; starting it again')
+      host.exited(account)
+    },
   }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }), options.homeChanged)
   return host
 }
