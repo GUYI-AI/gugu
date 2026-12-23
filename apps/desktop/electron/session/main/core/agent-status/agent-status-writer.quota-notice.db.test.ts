@@ -61,7 +61,7 @@ describe('acknowledged persistent quota errors', () => {
     const pending = { count: 1, items: [{ seq: 1, messageId: 'first', preview: 'hi', text: 'hi', kind: 'ordinary', state: 'queued', failure: null }] } as const;
     const view: LifeView = { sessionId: 'c1', version: 1, kind: 'starting', stage: null, hold: null, failure: null, pending,
       lastExit: null, nativeSession: null };
-    const message = 'gugu-models:team-credits-exhausted';
+    const message = 'gugu-models:shared-credits-exhausted';
     const failed: LifeView = { ...view, version: 2, kind: 'failed', hold: 'start-failed',
       failure: { at: 'platform', message, cause: { name: 'Error', message } } };
     const states: string[] = [];

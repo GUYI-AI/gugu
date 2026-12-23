@@ -11,17 +11,15 @@ function registerForTest() {
   const on = vi.fn<(channel: string, listener: () => void) => void>()
   const request = vi.fn(() => ({ ok: true }))
   const close = vi.fn()
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/team-payment-host.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/edition-team/main/payment-host.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
   const imports: Record<string, unknown> = {
     electron: { ipcMain: { handle }, app: { on } },
-    '@gugu/core/cloud/config': { getSupabaseUrl: () => '', getSupabaseAnonKey: () => '' },
-    '@gugu/core/shared/egress': { egress: { fetch: vi.fn() } },
-    './team-payment-checkout': { createTeamPaymentCheckout: () => ({ request, close }) },
-    './team-payment-window': {},
-    './lib/logger': {},
+    '@gugu/edition-api/main': { getSupabaseUrl: () => '', getSupabaseAnonKey: () => '', egress: { fetch: vi.fn() } },
+    './payment-checkout': { createTeamPaymentCheckout: () => ({ request, close }) },
+    './payment-window': {},
   }
   const exports = {} as { registerTeamPaymentHost: (deps: {
     auth: () => Promise<null>

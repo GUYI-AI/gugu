@@ -79,8 +79,8 @@ it.each([360, 800])('renders one gateway failure with one recharge action at %sp
 
 // modelAccess.test.ts verifies that only the typed reason crosses the team ticket boundary.
 it.each([
-  { reason: 'team-monthly-cap-reached', text: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。' },
-  { reason: 'team-credits-exhausted', text: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。' },
+  { reason: 'allowance-reached', text: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。' },
+  { reason: 'shared-credits-exhausted', text: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。' },
 ] as const)('keeps the typed team refusal $reason in the real conversation without a personal wallet link', async ({ reason, text }) => {
   await page.viewport(1440, 960)
   await i18n.changeLanguage('zh-CN')

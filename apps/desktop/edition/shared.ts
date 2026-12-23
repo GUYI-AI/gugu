@@ -16,4 +16,5 @@ export const edition: SharedEdition = {
     } catch { return 'unknown' }
   },
   isAccountLink: () => false,
+  wrapDataClient: (client) => client,
 }

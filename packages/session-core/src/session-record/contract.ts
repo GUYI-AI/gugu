@@ -1190,8 +1190,8 @@ export type GuguCatalogReason =
   | 'membership-required'
   /** 选的咕咕模型下架了、或网关一条渠道都不卖它(服务端 `model_unavailable`,#7103):换个模型。 */
   | 'model-unavailable'
-  | 'team-monthly-cap-reached'
-  | 'team-credits-exhausted'
+  | 'allowance-reached'
+  | 'shared-credits-exhausted'
   /** #3939 The address of a custom model refused the key the person typed (401/403): change the key in Settings → Models. */
   | 'key-rejected'
   /** The provider says the selected route has no API key. */
@@ -1219,7 +1219,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
+  'allowance-reached', 'shared-credits-exhausted', 'key-rejected', 'key-missing',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */

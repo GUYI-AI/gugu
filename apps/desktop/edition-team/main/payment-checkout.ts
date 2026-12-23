@@ -1,5 +1,5 @@
-import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { TeamCheckoutError, readTeamCheckoutIntent, readTeamTopupOrder, teamCnyCents, type TeamTopupOrder } from '../edition-team/wire/team-topup'
+import { capabilityOffered } from '@gugu/edition-api/main'
+import { TeamCheckoutError, readTeamCheckoutIntent, readTeamTopupOrder, teamCnyCents, type TeamTopupOrder } from '../wire/team-topup'
 
 type Auth = { userId: string; accessToken: string }
 type OpenedPayment = { ready: Promise<void>; close(): void }

@@ -1,9 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { atomicWriteText } from '@gugu/core'
-import { lockLocalFile } from './sessionpage/host-api/lockfile'
-import { TeamFundingError } from './team-model-funding'
+import { atomicWriteText, FundingError, lockLocalFile } from '@gugu/edition-api/main'
 
 export interface TeamIssueSlot {
   actorUserId: string
@@ -37,7 +35,7 @@ function fingerprint(slot: TeamIssueSlot) {
     slot.modelId, slot.protocol, slot.providerSessionId, slot.keepFromAccessSessionId])).digest('hex')
 }
 function validate(intent: TeamIssueIntent, slot: TeamIssueSlot): TeamIssueIntent {
-  if (typeof intent?.auth_session_id !== 'string' || !intent.auth_session_id) throw new TeamFundingError('team_task_auth_session_changed')
+  if (typeof intent?.auth_session_id !== 'string' || !intent.auth_session_id) throw new FundingError('team_task_auth_session_changed')
   const b = intent.body
   if (intent.version !== 1 || intent.fingerprint !== fingerprint(slot) || !uuid.test(intent.idempotency_key) || !b
     || b.action !== 'issue' || b.agent_user_id !== slot.agentUserId || b.engine_id !== slot.engineId || b.model_id !== slot.modelId
@@ -45,7 +43,7 @@ function validate(intent: TeamIssueIntent, slot: TeamIssueSlot): TeamIssueIntent
     || (b.keep_from_session_id ?? null) !== slot.keepFromAccessSessionId || b.member_identity_id !== slot.actorUserId
     || Object.keys(b).some(key => !bodyKeys.has(key))
     || ![b.team_id, b.task_id].every(value => typeof value === 'string' && value.length > 0) || (slot.localTaskId !== null && b.task_id !== slot.localTaskId)
-    || !Number.isSafeInteger(b.expected_membership_revision) || b.expected_membership_revision < 0) throw new TeamFundingError('team_identity_required')
+    || !Number.isSafeInteger(b.expected_membership_revision) || b.expected_membership_revision < 0) throw new FundingError('team_identity_required')
   return intent
 }
 
@@ -70,7 +68,7 @@ export function createTeamIssueIntentStore(home: string) {
       return locked(slot, async assertOwned => {
         const existing = await read(slot)
         if (existing) {
-          if (existing.auth_session_id !== authSessionId) throw new TeamFundingError('team_task_auth_session_changed')
+          if (existing.auth_session_id !== authSessionId) throw new FundingError('team_task_auth_session_changed')
           return existing
         }
         // Explicit projection prevents a caller accidentally persisting authentication or response fields.

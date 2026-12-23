@@ -1593,7 +1593,7 @@
    "trigger": "offline"
   },
   {
-   "id": "team-409-team-credits-exhausted",
+   "id": "team-409-shared-credits-exhausted",
    "subject": "access",
    "provider": "gugu-server",
    "raw": "团队积分已用完，请联系管理员充值。",
@@ -1601,7 +1601,7 @@
    "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
    "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
    "expect": {
-    "reason": "team-credits-exhausted"
+    "reason": "shared-credits-exhausted"
    },
    "trigger": "fixture",
    "replay": {
@@ -1627,7 +1627,7 @@
    "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
    "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
    "expect": {
-    "reason": "team-monthly-cap-reached"
+    "reason": "allowance-reached"
    },
    "trigger": "fixture",
    "replay": {

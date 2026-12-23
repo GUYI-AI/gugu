@@ -13,7 +13,7 @@ vi.mock('electron', async () => {
 } }
 })
 import { BrowserWindow } from 'electron'
-import { openTeamPaymentWindow } from '../../../../apps/desktop/electron/team-payment-window'
+import { openTeamPaymentWindow } from '../../../../apps/desktop/edition-team/main/payment-window'
 beforeEach(() => { state.windows = []; state.loadError = null })
 it('submits URL-encoded POST fields without exposing the app preload, profile or native permissions', async () => {
   const parent = new EventEmitter() as unknown as BrowserWindow, closed = vi.fn()

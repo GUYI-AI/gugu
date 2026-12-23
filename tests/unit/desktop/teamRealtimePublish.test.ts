@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const offered = vi.hoisted(() => ({ teamOrg: true }))
 vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: async (name: string) => name === 'team_org' && offered.teamOrg }))
-import { withTeamPublish } from '../../../apps/desktop/shared/team-realtime'
+import { withTeamPublish } from '../../../apps/desktop/edition-team/wire/team-realtime'
 
 type Wrapped = { channel: (topic: string) => { send: (message: unknown) => Promise<unknown>; on: () => unknown } }
 const wrap = (client: unknown, accessToken: () => Promise<string>, fetcher: unknown) =>
