@@ -1,3 +1,5 @@
+import { KeyedMutex } from '@gugu/session-core/lib';
+import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { appsService, windowAppSelection } from './apps-root';
 import {
@@ -9,15 +11,27 @@ import {
 } from './app-bridge';
 import type { AppPageRequest, AppRevision } from './app-window-link';
 
+// Partitions are shared by accounts. A newly selected account must not bring up a live page while a previous
+// account's clear is in flight. A queued operation rechecks the selection after acquiring the partition.
+const partitions = new KeyedMutex();
+const notShown = (message: string) => Object.assign(new Error(message), { code: WINDOW_ACCOUNT_NOT_SHOWN });
+
 /** From this computer's own account link only. Never accept a bundle directory or a grant list over the link. */
 export async function answerAppWindow(params: unknown, account: string): Promise<unknown> {
   const current = windowAppSelection();
-  if (!current || current.accountId !== account) throw new Error('This window is not showing that account');
+  if (!current || current.accountId !== account) throw notShown('This window is not showing that account');
   if (!params || typeof params !== 'object') throw new Error('Invalid App window request');
   const request = params as AppPageRequest | AppRevision;
-  const result = 'appId' in request ? await applyPageRequest(request) : await applyRevision(request);
-  if (windowAppSelection() !== current) throw new Error('Account changed during App window request');
-  return result ?? null;
+  const answer = async () => {
+    if (windowAppSelection() !== current) throw notShown('Account changed before App window request');
+    const result = 'appId' in request ? await applyPageRequest(request) : await applyRevision(request);
+    if (windowAppSelection() !== current) throw notShown('Account changed during App window request');
+    return result ?? null;
+  };
+  // Closing the page can itself require an unbind. Never hold its lock while waiting for that notification.
+  return 'appId' in request && request.kind !== 'untilClosed'
+    ? partitions.runExclusive(request.appId, answer)
+    : answer();
 }
 
 export async function applyRevision(change: AppRevision): Promise<void> {
@@ -43,21 +57,20 @@ export async function applyRevision(change: AppRevision): Promise<void> {
   }
 }
 
-export function applyPageRequest({ kind, appId }: AppPageRequest): void | boolean | Promise<number | void> {
+export function applyPageRequest({ kind, appId }: AppPageRequest): void | boolean | Promise<number | boolean | void> {
   if (typeof appId !== 'string' || !isValidExtensionId(appId)) throw new Error('Invalid App id');
   switch (kind) {
     case 'isOpen': return hasOpenPage(appId);
     case 'untilClosed': return untilClosed(appId);
     case 'bytes': return appSessionBytes(appId);
-    case 'clear': return clearAppStorage(appId);
+    case 'clear': return clearAppStorage(appId).then(() => true);
     case 'unbind':
     case 'disable':
       unbindAppSurfaces(appId);
       if (isAppSessionConfigured(appId)) releaseAppSession(appId);
       return;
     case 'remove':
-      if (!appsService().isInstalled(appId)) return clearAppSessionData(appId);
-      return;
+      return (appsService().isInstalled(appId) ? clearAppStorage(appId) : clearAppSessionData(appId)).then(() => true);
     case 'activate':
     case 'installed':
     case 'permissions': return configurePage(appId, kind);

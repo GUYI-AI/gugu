@@ -3,11 +3,18 @@ import { answerAppWindow } from './app-window';
 import { notifyAppWatchers, setAppWindowCall } from './app-window-link';
 
 const state = vi.hoisted(() => ({
+  configure: vi.fn(),
   current: { accountId: 'A' } as { accountId: string } | null,
   files: vi.fn(), members: vi.fn(), mounts: vi.fn(), devices: vi.fn(), clear: vi.fn(), bytes: vi.fn(),
 }));
-vi.mock('./apps-root', () => ({ windowAppSelection: () => state.current }));
-vi.mock('./app-session', () => ({ clearAppStorage: state.clear, appSessionBytes: state.bytes }));
+vi.mock('./apps-root', () => ({
+  windowAppSelection: () => state.current,
+  appsService: () => ({
+    get: () => ({ manifest: { apiVersion: 1 }, rootDir: '/own/app' }),
+    isEnabled: () => true, grantedHosts: () => [],
+  }),
+}));
+vi.mock('./app-session', () => ({ clearAppStorage: state.clear, configureAppSession: state.configure, appSessionBytes: state.bytes }));
 vi.mock('./app-bridge', () => ({
   notifyGroupWorkspaceChanged: state.files,
   groupMountsChanged: state.mounts,
@@ -54,4 +61,25 @@ it('requires the visible account and rejects a late answer even after returning 
   result.resolve(4096);
   await expect(pending).rejects.toThrow(/Account changed/);
   expect(state.clear).not.toHaveBeenCalled();
+});
+
+it('cannot start a queued clear on a different selection or show a new page during an earlier clear', async () => {
+  const clear = { kind: 'clear', appId: 'example' };
+  const barrier = Promise.withResolvers<void>();
+  state.clear.mockReturnValueOnce(barrier.promise);
+  const active = answerAppWindow(clear, 'A');
+  const activeRejected = expect(active).rejects.toMatchObject({ code: 'account_not_shown' });
+  await vi.waitFor(() => expect(state.clear).toHaveBeenCalledTimes(1));
+  const queued = answerAppWindow(clear, 'A');
+  const queuedRejected = expect(queued).rejects.toMatchObject({ code: 'account_not_shown' });
+  state.current = { accountId: 'B' };
+  const open = answerAppWindow({ kind: 'activate', appId: 'example' }, 'B');
+  await Promise.resolve();
+  expect(state.configure).not.toHaveBeenCalled();
+  barrier.resolve();
+  await Promise.all([activeRejected, queuedRejected, open]);
+  expect(state.configure).toHaveBeenCalledOnce();
+  expect(state.clear).toHaveBeenCalledTimes(1);
+  await expect(answerAppWindow(clear, 'A')).rejects.toMatchObject({ code: 'account_not_shown' });
+  expect(state.clear).toHaveBeenCalledTimes(1);
 });

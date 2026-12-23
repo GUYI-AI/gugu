@@ -390,6 +390,41 @@ process.stdin.on('end', () => process.exit(0));
     }
   });
 
+  it.each(['window_absent', 'account_not_shown'])('finishes account work with no matching window (%s)', async (code) => {
+    const { setAppWindowCall } = await import('./app-window-link');
+    const { applyPageRequest } = await import('./app-window');
+    const args = { extensionId: APP_ID };
+    const folder = join(userDataDir, APP_DATA_DIR_NAME, APP_ID);
+    await installViaController(['a.example.com']);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'notes'), 'note');
+    setAppWindowCall(async () => { throw Object.assign(new Error('no matching window'), { code }); });
+    try {
+      expect((await appsController.setPermissionGranted({ ...args, permission: 'a.example.com', granted: false })).success).toBe(true);
+      expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
+      expect((await appsController.setEnabled({ ...args, enabled: true })).success).toBe(true);
+      expect(await appsController.appData(args)).toMatchObject({ success: true, data: { bytes: 4, storageUnavailable: true } });
+      expect((await appsController.clearAppData(args)).success).toBe(true);
+      expect(existsSync(folder)).toBe(false);
+      expect((await appsController.activate(args)).success).toBe(false);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'later'), 'later');
+      expect((await appsController.uninstall(args)).success).toBe(true);
+      expect(existsSync(folder)).toBe(false);
+      await installViaController([]);
+      const requests: string[] = [];
+      setAppWindowCall(async (request) => {
+        requests.push(request.kind);
+        if ('appId' in request) return applyPageRequest(request);
+        return null;
+      });
+      expect((await appsController.activate(args)).success).toBe(true);
+      expect(requests.filter(kind => kind !== 'inventory')).toEqual(['clear', 'activate']);
+    } finally {
+      setAppWindowCall(null);
+    }
+  });
+
   it('does not report success when the window cannot open or clear the partition', async () => {
     await installViaController([]);
     const { setAppWindowCall } = await import('./app-window-link');

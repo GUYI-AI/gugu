@@ -21,17 +21,16 @@ export async function applyInstalledApp(installed: { manifest: { id: string } })
   // Its next activation reads the new files and grants.
   try {
     await onAppWindow({ kind: 'installed', appId: id });
-  } catch (error) {
-    log.warn('Could not refresh an installed App in the window', { extensionId: id, error });
+  } finally {
+    // 升版时后台跑的还是上一版的文件 —— 与 reloadExtensionSurfaces 同一个理由,
+    // 只是后台没有「可见的面」提醒任何人它旧了,所以更要在这里换掉。首次安装则是在这里拉起。
+    stopAppBackground(id);
+    syncAppBackgrounds();
+    // #6615 升级立即对所有会话生效:旧版程序退出池子,下一次调用(不论哪条会话)起新版。
+    void retireAppPrograms(id).catch(error => {
+      log.warn('Extension program retirement failed after install', { extensionId: id, error });
+    });
+    // 摩擦单 F87: the files it claims open with it now — open group pages list again, and show so at once.
+    refreshAppLists();
   }
-  // 升版时后台跑的还是上一版的文件 —— 与 reloadExtensionSurfaces 同一个理由,
-  // 只是后台没有「可见的面」提醒任何人它旧了,所以更要在这里换掉。首次安装则是在这里拉起。
-  stopAppBackground(id);
-  syncAppBackgrounds();
-  // #6615 升级立即对所有会话生效:旧版程序退出池子,下一次调用(不论哪条会话)起新版。
-  void retireAppPrograms(id).catch(error => {
-    log.warn('Extension program retirement failed after install', { extensionId: id, error });
-  });
-  // 摩擦单 F87: the files it claims open with it now — open group pages list again, and show so at once.
-  refreshAppLists();
 }

@@ -1,3 +1,9 @@
+import { mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { KeyedMutex } from '@gugu/session-core/lib';
+import { isValidExtensionId } from '@shared/extensions/manifest';
+import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
+import { appsRoot } from './apps-root';
 import { log } from '@main/lib/logger';
 import type { MemberChange } from '@shared/extensions/app-files-core';
 
@@ -19,16 +25,77 @@ export function setAppWindowCall(call: WindowCall | null): void {
   remote = call;
 }
 
-export async function onAppWindow(request: AppPageRequest): Promise<unknown> {
-  if (remote) return remote(request);
-  const { applyPageRequest } = await import('./app-window');
-  return applyPageRequest(request);
+export const APP_WINDOW_ABSENT = Symbol('no matching App window');
+
+function absent(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'window_absent' || code === WINDOW_ACCOUNT_NOT_SHOWN;
+}
+
+async function ifShown<T>(work: () => Promise<T>): Promise<T | typeof APP_WINDOW_ABSENT> {
+  try { return await work(); }
+  catch (error) {
+    if (!absent(error)) throw error;
+    return APP_WINDOW_ABSENT;
+  }
+}
+
+// @@@pending-app-storage - One empty directory per App, beside this account's installed bundles. Uninstalling the
+// bundle or removing its data cannot remove the request. A restart finds it without needing an installed manifest.
+const storage = new KeyedMutex();
+const pendingRoot = () => join(dirname(appsRoot()), 'pending-app-storage');
+
+function marker(appId: string): string {
+  if (!isValidExtensionId(appId)) throw new Error('Invalid App id');
+  return join(pendingRoot(), appId);
+}
+
+async function drain(send: WindowCall, appId: string, kind: 'clear' | 'remove' = 'clear'): Promise<void> {
+  const path = marker(appId);
+  if (!statSync(path, { throwIfNoEntry: false })) return;
+  if (await send({ kind, appId }) !== true) throw new Error('The window did not confirm clearing App storage');
+  rmdirSync(path);
+}
+
+/** Also called when the account gets its window back. Opening an App never relies on this notification winning a race. */
+export async function flushPendingAppStorage(): Promise<void> {
+  const send = remote;
+  if (!send) return;
+  const dir = pendingRoot();
+  if (!statSync(dir, { throwIfNoEntry: false })) return;
+  await Promise.all(readdirSync(dir).map(id => storage.runExclusive(id, () => ifShown(() => drain(send, id)))));
+}
+
+export async function onAppWindow(request: AppPageRequest, beforeClear?: () => Promise<void>): Promise<unknown> {
+  const send = remote;
+  if (!send) {
+    if (beforeClear) await beforeClear();
+    return (await import('./app-window')).applyPageRequest(request);
+  }
+  const { appId, kind } = request;
+  if (kind === 'clear' || kind === 'remove') {
+    return storage.runExclusive(appId, async () => {
+      mkdirSync(marker(appId), { recursive: true, mode: 0o700 });
+      if (beforeClear) await beforeClear();
+      return ifShown(() => drain(send, appId, kind));
+    });
+  }
+  if (kind === 'activate' || kind === 'installed' || kind === 'permissions') {
+    const configure = () => storage.runExclusive(appId, async () => {
+      await drain(send, appId);
+      return send(request);
+    });
+    // Only a real opening may cancel Quit. An absent window cannot open an App.
+    return kind === 'activate' ? configure() : ifShown(configure);
+  }
+  return ifShown(() => send(request));
 }
 
 // Programs in the account process and pages in the window can both be watching the same chat.
 export async function notifyAppWatchers(change: AppRevision): Promise<void> {
   const { applyRevision } = await import('./app-window');
-  await Promise.all([applyRevision(change), remote?.(change)]);
+  const send = remote;
+  await Promise.all([applyRevision(change), send && ifShown(() => send(change))]);
 }
 
 export function refreshAppLists(): void {
@@ -37,14 +104,16 @@ export function refreshAppLists(): void {
 }
 
 export async function appPageOpen(appId: string, closed: (id: string) => void, failed: (error: unknown) => void): Promise<boolean> {
-  if (!remote) return (await import('./app-bridge')).hasOpenPage(appId);
-  const open = await remote({ kind: 'isOpen', appId });
+  const send = remote;
+  if (!send) return (await import('./app-bridge')).hasOpenPage(appId);
+  const open = await ifShown(() => send({ kind: 'isOpen', appId }));
+  if (open === APP_WINDOW_ABSENT) return false;
   if (typeof open !== 'boolean') throw new Error('The window did not report whether this App is open');
   if (!open) return false;
   // The window rechecks when subscribing, so closing between these two calls cannot lose the wakeup.
   if (!waiting.has(appId)) {
     waiting.add(appId);
-    void remote({ kind: 'untilClosed', appId }).then(() => {
+    void ifShown(() => send({ kind: 'untilClosed', appId })).then(() => {
       waiting.delete(appId);
       closed(appId);
     }, (error: unknown) => { waiting.delete(appId); failed(error); });

@@ -100,6 +100,15 @@ describe('autoUpdateAppsOnce', () => {
     await vi.waitFor(() => expect(h.emitted.at(-1)).toEqual({ updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] }));
   });
 
+  it.each(['window_absent', 'account_not_shown'])('updates a background account with no visible page (%s)', async (code) => {
+    const { setAppWindowCall } = await import('./app-window-link');
+    setAppWindowCall(async () => { throw Object.assign(new Error('not visible'), { code }); });
+    try {
+      const pass = await autoUpdateAppsOnce();
+      expect(pass.updated.map(({ id }) => id)).toEqual(['kanban', 'radar']);
+    } finally { setAppWindowCall(null); }
+  });
+
   it('waits once for the last page in the desktop window before updating from the account', async () => {
     const { setAppWindowCall } = await import('./app-window-link');
     let open = true;

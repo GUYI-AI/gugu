@@ -4,7 +4,7 @@ import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-cor
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
-import { notifyAppWatchers, onAppWindow, refreshAppLists } from './app-window-link';
+import { APP_WINDOW_ABSENT, notifyAppWatchers, onAppWindow, refreshAppLists } from './app-window-link';
 import {
   bindAppSurface,
   captureWidgetSurface,
@@ -943,8 +943,9 @@ export const appsController = createRPCController({
     try {
       appsService().get(args.extensionId);
       const [folder, storage] = await Promise.all([folderBytes(appDataRoot(args.extensionId)), onAppWindow({ kind: 'bytes', appId: args.extensionId })]);
-      if (typeof storage !== 'number') throw new Error('Missing App storage size');
-      return { success: true as const, data: { bytes: folder + storage } };
+      if (storage !== APP_WINDOW_ABSENT && typeof storage !== 'number') throw new Error('Missing App storage size');
+      const data = storage === APP_WINDOW_ABSENT ? { bytes: folder, storageUnavailable: true } : { bytes: folder + storage };
+      return { success: true as const, data };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
@@ -961,9 +962,10 @@ export const appsController = createRPCController({
       refuseBuiltIn(args.extensionId);
       quitApp(installed.manifest.id);
       events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      await retireAppPrograms(args.extensionId);
-      await onAppWindow({ kind: 'clear', appId: args.extensionId });
-      await removeAppData(appDataRoot(args.extensionId));
+      await onAppWindow({ kind: 'clear', appId: args.extensionId }, async () => {
+        await retireAppPrograms(args.extensionId);
+        await removeAppData(appDataRoot(args.extensionId));
+      });
       return { success: true as const, data: { bytes: 0 } };
     } catch (error) {
       log.error('Failed to clear an App\'s data:', error);
@@ -993,7 +995,6 @@ export const appsController = createRPCController({
       service.setEnabled(args.extensionId, args.enabled);
       if (!args.enabled) {
         void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after being disabled:', error));
-        await onAppWindow({ kind: 'disable', appId: args.extensionId });
       }
       if (forgetQuit(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       // 后台与**启用状态**同生死,不与 tab 同生死:停用即销毁,启用即拉起。
@@ -1001,6 +1002,7 @@ export const appsController = createRPCController({
       // Switched back on, it is brought up to date at once, as VS Code checks on an enablement change
       // (https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L1157-L1161 ).
       if (args.enabled) void autoUpdateApps();
+      else await onAppWindow({ kind: 'disable', appId: args.extensionId });
       if (service.get(args.extensionId).manifest.permissions?.capabilities?.includes('chat:unread')) {
         events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       }
@@ -1169,22 +1171,23 @@ export const appsController = createRPCController({
       // F87: open group pages list again with the removed App's file claims withdrawn; device capability follows too,
       // before asynchronous storage cleanup can yield to a heartbeat.
       refreshAppLists();
-      await onAppWindow({ kind: 'unbind', appId: args.extensionId });
-      // The bundle is gone; its storage must go with it, or a reinstall would
-      // silently inherit state the user believed they had removed.
-      // Uninstall cancels now, unlike an upgrade's drain. Do not clear data while its old process can still write it.
       const { extensionId: appId } = args;
-      await stopped;
-      const grants = identity ? await import('@main/core/apps/app-given') : null;
-      if (!appsService().isInstalled(appId)) {
-        if (identity) void grants!.forgetAccountGrants(identity);
-        await onAppWindow({ kind: 'remove', appId });
-        await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
-      }
       if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       syncAppBackgrounds();
-      // #6264 卸载也可能来自另一台桌面(设备 RPC):这台的窗口据此撤下 provider,开着的 tab 退回占位。
-      events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
+      events.emit(appsInventoryChangedChannel, { extensionId: appId });
+      await onAppWindow({ kind: 'remove', appId }, async () => {
+        try {
+          await onAppWindow({ kind: 'unbind', appId });
+        } finally {
+          // Programs can still be writing. A concurrent reinstall owns its new account files.
+          await stopped;
+          const grants = identity ? await import('@main/core/apps/app-given') : null;
+          if (!appsService().isInstalled(appId)) {
+            if (identity) void grants!.forgetAccountGrants(identity);
+            await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
+          }
+        }
+      });
       return { success: true };
     } catch (error) {
       log.error('Failed to uninstall extension:', error);
