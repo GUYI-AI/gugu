@@ -330,7 +330,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
               face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={avatarSize} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={avatarSize} />}
               title={<Highlighted text={candidate.name} query={token.partial} />} selected={index === Math.min(candidateAt, candidates.length - 1)}
               onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
-          }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}
+          }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: tokenChip ? token.partial : `${token.key}:${token.partial}` })}</div>}
         </div>
       )}
       {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
@@ -349,7 +349,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
           <span key={item.key} className="relative flex">
             <button type="button" data-quick={item.key} onClick={(event) => item.run(event.currentTarget)}
               className="flex h-8 items-center gap-[6px] rounded-lg bg-foreground/5 px-[10px] text-[length:var(--font-body)] text-foreground hover:bg-foreground/[0.09]">
-              <span className="grid shrink-0 place-items-center">{item.icon}</span>{item.label}
+              <span className="grid shrink-0 place-items-center text-foreground/45">{item.icon}</span>{item.label}
             </button>
             {item.key === 'date' && <input type="date" aria-label={item.label} tabIndex={-1} className="pointer-events-none absolute inset-0 opacity-0"
               onChange={(event) => { setDateNote(null); jumpToDay(event.currentTarget.value).catch((error: unknown) => setDateNote(messageForUser(error))) }} />}
