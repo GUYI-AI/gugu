@@ -19,6 +19,8 @@ import {
   libraryMcpServersSchema,
   type LibraryMcpCheck,
   type LibraryMcpHarnessServer,
+  type LibraryMcpInstall,
+  type LibraryMcpInstallProgress,
   type LibraryMcpProjectServer,
   type LibraryMcpServer,
   type LibraryMcpSignIn,
@@ -27,7 +29,11 @@ import { guguToolsOffFromStored, guguToolsOffSchema, type GuguToolsOff } from '@
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from '../mcp/services/McpService';
 import { checkLibraryMcp } from './check';
+import { dockerState, hasOwnRuntime, installRuntime, runtimeOf } from './runtime';
 import { forgetSignIn, saveSignIn, signInHeader } from './sign-in';
+
+/** The first start of a downloaded connector fetches its package (and for `uvx` a Python) before it answers. */
+const FIRST_START_MS = 5 * 60_000;
 
 const libraryKV = new KV<{ servers: LibraryMcpServer[]; guguToolsOff: GuguToolsOff }>('mcp-library');
 
@@ -79,6 +85,58 @@ export class McpLibraryService {
     const clash = servers.filter((server) => taken.has(server.name)).map((server) => server.name);
     if (clash.length > 0) throw new Error(`MCP already in the library: ${clash.join(', ')}`);
     await this.write([...current, ...servers.map((server) => libraryMcpServerSchema.parse(server))]);
+  }
+
+  /**
+   * Install a connector from the directory: put in place what its command needs, start it once, and only then list it.
+   * Whatever fails leaves the list as it was, so pressing again is the retry.
+   */
+  async install(server: LibraryMcpServer): Promise<LibraryMcpInstall> {
+    const entry = libraryMcpServerSchema.parse(server);
+    // Said before anything is downloaded.
+    const current = await this.list();
+    if (current.some((item) => item.name === entry.name) || libraryMcpConflict(entry, current)) {
+      throw new Error(`MCP already in the library: ${entry.name}`);
+    }
+    try {
+      return await this.installNew(entry);
+    } finally {
+      this.installing.delete(entry.name);
+    }
+  }
+
+  private readonly installing = new Map<string, LibraryMcpInstallProgress>();
+
+  /** `null` when nothing is being installed under that name. */
+  installProgress(name: string): LibraryMcpInstallProgress | null {
+    return this.installing.get(name) ?? null;
+  }
+
+  private async installNew(entry: LibraryMcpServer): Promise<LibraryMcpInstall> {
+    const step = (progress: LibraryMcpInstallProgress) => this.installing.set(entry.name, progress);
+    let ready = entry;
+    step({ step: 'connect' });
+    if (entry.transport === 'stdio') {
+      if (entry.command === 'docker') {
+        const docker = await dockerState();
+        if (docker !== 'running') return { status: 'needs-docker', installed: docker === 'stopped' };
+      }
+      const runtime = runtimeOf(entry.command);
+      if (runtime && !(await hasOwnRuntime(runtime))) {
+        step({ step: 'runtime' });
+        try {
+          ready = { ...entry, command: await installRuntime(runtime, (receivedBytes, totalBytes) => step({ step: 'runtime', receivedBytes, totalBytes })) };
+        } catch (error) {
+          return { status: 'runtime-failed', runtime, error: error instanceof Error ? error.message : String(error) };
+        }
+        step({ step: 'connect' });
+      }
+    }
+    const check = await checkLibraryMcp(ready, undefined, FIRST_START_MS);
+    if (check.status === 'needs-login') return { status: 'rejected' };
+    if (check.status === 'failed') return { status: 'failed', failure: check.failure };
+    await this.add([{ ...ready, check }]);
+    return { status: 'ok' };
   }
 
   /** 改一台;名字不能改(任务按名字记选了哪几台)。配置改了,上次的检测结果就不算数了。 */
