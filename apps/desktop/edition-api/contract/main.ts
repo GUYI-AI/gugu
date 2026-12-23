@@ -1,4 +1,5 @@
 import type { RuntimeAuth } from '@gugu/core'
+import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
 
 /**
  * What the product asks of an edition in the Electron main process. No `electron` import may be reachable from the
@@ -8,6 +9,24 @@ export interface MainEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   readonly funding: EditionFunding
+  readonly tools: EditionTools
+}
+
+/** Read-only catalog tools an edition adds for an Agent session. */
+export interface EditionTools {
+  /** A cheap hint from the session's token: false means this account is never offered them, so nothing else is read. */
+  offeredTo(accessToken: string): boolean
+  /** Whether `name` is one of these tools: it is answered here or nowhere. */
+  owns(name: string): boolean
+  list(session: ToolSession, name?: string): Promise<CatalogTool[]>
+}
+
+export interface ToolSession {
+  supabaseUrl: string
+  anonKey: string
+  /** Verifies the active owned Agent and its bound login on the host, not a caller-supplied identity. */
+  getAuth(signal: AbortSignal): Promise<RuntimeAuth | null>
+  signal: AbortSignal
 }
 
 /** Opaque to the product: what keeps a ticket billed to the same payer. Stored with the ticket and handed back. */

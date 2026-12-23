@@ -139,17 +139,17 @@ describe('desktop social MCP bridge', () => {
     const granted = fixture.socialContext()
     const { signal } = new AbortController()
     loadIdentities.mockReset()
-    await expect(granted.getTeamReadAuth?.(signal)).resolves.toBeNull()
+    await expect(granted.getEditionToolAuth?.(signal)).resolves.toBeNull()
     expect(loadIdentities).not.toHaveBeenCalled()
     const payload = Buffer.from(JSON.stringify({ app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')
     const teamAuth = { ...ownerAuth, accessToken: `test.${payload}.test` }
     fixture.getAuth.mockResolvedValue(teamAuth)
     loadIdentities.mockResolvedValueOnce([{ id: 'test-agent', display_name: 'Agent', gugu_number: null }])
       .mockResolvedValueOnce([{ id: 'test-agent', display_name: 'Agent', gugu_number: null, session_archived_at: '2026-12-10T00:00:00Z' }])
-    await expect(granted.getTeamReadAuth?.(signal)).resolves.toEqual(teamAuth)
-    await expect(granted.getTeamReadAuth?.(signal)).resolves.toBeNull()
+    await expect(granted.getEditionToolAuth?.(signal)).resolves.toEqual(teamAuth)
+    await expect(granted.getEditionToolAuth?.(signal)).resolves.toBeNull()
     fixture.getAuth.mockResolvedValue({ ...teamAuth, userId: 'different fixture owner' })
-    await expect(granted.getTeamReadAuth?.(signal)).rejects.toThrow('owner changed')
+    await expect(granted.getEditionToolAuth?.(signal)).rejects.toThrow('owner changed')
   })
 
   it('preserves cancellation before and during an auth read', async () => {
@@ -286,7 +286,7 @@ describe('team tools through the existing desktop catalog', () => {
       const grant = await host.grant('fixture-team', {
         kind: 'social', expectedOwnerUserId: fakeOwner.userId, subjectId: 'test-agent', agentId: 'test-agent', guguHome: '/unused-fixture',
         getAccessToken: async () => fakeOwner.accessToken, supabaseUrl: origin, anonKey: 'fixture-anon',
-        getTeamReadAuth: async () => fakeOwner,
+        getEditionToolAuth: async () => fakeOwner,
       })
       await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
         requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },

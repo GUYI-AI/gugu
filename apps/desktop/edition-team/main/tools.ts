@@ -1,14 +1,9 @@
 import { z } from 'zod'
-import type { RuntimeAuth } from '@gugu/core'
-import { egress } from '@gugu/core/shared/egress'
-import { anySignal } from '@gugu/core/shared/anySignal'
-import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { TEAM_RPC_SCHEMA } from '../../edition-team/wire/team-rpc'
-import { createTeamApi } from '../../edition-team/domain/api'
-import * as read from '../../edition-team/domain/readers'
-import type { CurrentTeamContext } from '../../edition-team/domain/types'
-import { describeWindow, parseRows } from './list-window.mjs'
-import type { CatalogTool } from './gugu-catalog-tools'
+import { anySignal, capabilityOffered, describeWindow, egress, parseRows, type CatalogTool, type RuntimeAuth } from '@gugu/edition-api/main'
+import { TEAM_RPC_SCHEMA } from '../wire/team-rpc'
+import { createTeamApi } from '../domain/api'
+import * as read from '../domain/readers'
+import type { CurrentTeamContext } from '../domain/types'
 
 const roles = z.enum(['superadmin', 'admin', 'member'])
 const rows = z.union([z.string(), z.number().int().positive()]).optional()
