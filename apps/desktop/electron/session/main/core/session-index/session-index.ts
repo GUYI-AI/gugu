@@ -199,6 +199,15 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
     if (!followers.delete(unfollow)) return;
     stop();
     if (timer) { clearTimeout(timer); flush(); }
+    // A reference the record had not caught up with yet (still `waiting`, its turn held out of the checkpoint,
+    // @@@no-resident-turns) is never asked again once nobody follows this session and it goes on to be archived
+    // (`indexSessionsInBackground` never revisits an archived one). A last read here, while the record is at its
+    // latest, gives it a final chance to fill such a reference in before that window closes. No `force`: the cheap
+    // stamp check (`worker.ts`) skips it when nothing changed, and a stamp it cannot trust (`null`, a native source
+    // whose path it could not resolve) already reads as stale, so the one case this matters for is not skipped.
+    // `backfill: false`: archiving sets `archived_at` before this session's entry (and so this follower) closes, and
+    // a backfill read refuses an archived row (`worker.ts`) — this one read must not.
+    void indexFoldedRecord(sessionId, sources, {}).catch(report);
   };
   followers.add(unfollow);
   return unfollow;
