@@ -93,6 +93,69 @@ function extendParagraph(last: Revision, markdown: string): Revision | undefined
   return { text: markdown, blocks, paragraphEnd: last.paragraphEnd };
 }
 
+const FENCE = /^(?:[ \t]|>|(?:[-*+]|\d+[.)])[ \t])*(?:`{3,}|~{3,})/;
+
+/** The backtick run a line leaves open: where it starts and how long it is. A longer or shorter run inside is code. */
+function openCode(line: string): { at: number; run: string } | null {
+  let open: { at: number; run: string } | null = null;
+  for (const match of line.matchAll(/\\[\s\S]|`+/g)) {
+    if (match[0][0] === '\\' && !open) continue;
+    const run = match[0].replace(/^\\/, '');
+    if (run[0] !== '`') continue;
+    if (!open) open = { at: match.index, run };
+    else if (open.run === run) open = null;
+  }
+  return open;
+}
+
+/**
+ * A link or a code span still being written, drawn as what it is about to be: its address or its backtick would show
+ * as text, wrap onto lines of its own, and give them back when it closes. An open fence is code already.
+ */
+function finishInline(text: string): string {
+  const lines = text.split('\n');
+  if (lines.filter((line) => FENCE.test(line)).length % 2) {
+    // The closing fence arrives one mark at a time.
+    if (/^[ \t]*(?:`{1,2}|~{1,2})$/.test(lines.at(-1)!)) lines.pop();
+    return lines.join('\n');
+  }
+  let line = lines.pop()!;
+  if (!FENCE.test(line)) {
+    const code = openCode(line);
+    if (code) {
+      // Nothing in it yet, or its closing run half written: neither is drawn.
+      const inside = line.slice(code.at + code.run.length).replace(/`+$/, '');
+      line = inside.trim() ? `${line.slice(0, code.at + code.run.length)}${inside}${/`/.test(inside.slice(-1)) ? ' ' : ''}${code.run}` : line.slice(0, code.at);
+    } else {
+      line = line.replace(/!\[[^\]]*(?:\](?:\([^)]*)?)?$/, '').replace(/!$/, '').replace(/\[(?!\^)([^[\]]*)(?:\]|\]\([^)]*)?$/, '$1');
+    }
+  }
+  // One or two `-` or `=` under a line of text would make that line a heading until the list item they start is written.
+  if (lines.at(-1)?.trim() && /^[ \t>]*(?:-{1,2}|={1,2})[ \t]*$/.test(line)) return lines.join('\n');
+  return [...lines, line].join('\n');
+}
+
+/** The growing end of a streamed reply, drawn as what it is about to be. `asWritten`: painted exactly as received. */
+function parseGrowing(growing: string, parse: (text: string) => readonly Block[]): { parsed: readonly Block[]; asWritten: boolean } {
+  // A table is a table from its second line on: until that line is whole, its first would show as raw pipes.
+  const opening = /(?:^|\n)(\|[^\n]*(?:\n[|:\- ]*)?)$/.exec(growing);
+  const table = opening && !/(?:^|\n)\|[^\n]*$/.test(growing.slice(0, opening.index)) && !growing.split('\n').some((line) => FENCE.test(line));
+  const drawn = finishInline(growing);
+  // Lines may be added to the painted paragraph only when it is painted as written.
+  let asWritten = !table && drawn === growing;
+  let parsed = parse(table ? growing.slice(0, -opening[1].length) : drawn);
+  // An unfinished `**` is drawn as the bold it is about to be. Held back, it took its whole block with it: a list
+  // vanished and came back at every item that opens in bold, and the page jumped by its height.
+  if (!table && (hasUnclosedStrongMarker(parsed) || /(?:^|\s)\*{1,2}$/.test(drawn))) {
+    asWritten = false;
+    const bare = finishInline(drawn.replace(/\*+$/, '').trimEnd()).trimEnd();
+    parsed = parse(bare);
+    // `src/**/*.ts` opens nothing: closing it would turn a path into bold until the next word.
+    if (hasUnclosedStrongMarker(parsed) && !/(?:\/\*\*|\*\*\/)[^*]*$/.test(bare)) parsed = parse(`${bare}**`);
+  }
+  return { parsed, asWritten };
+}
+
 /** A parsed streaming tail still waiting for a closing `**` (see HtmlBlock.pendingStrong). */
 function hasUnclosedStrongMarker(blocks: readonly Block[]): boolean {
   return blocks.some((block) => block.kind === 'html' && block.pendingStrong === true);
@@ -571,13 +634,11 @@ export function createParseCaches(
       }
 
       const growing = tail.slice(boundary);
-      const parsed = parseMarkdownToBlocks(id, growing, mentionProvider, prefix.blocks.length, uri);
-      // An unfinished emphasis opener stays hidden until its closing pair arrives.
-      const visible = !hasUnclosedStrongMarker(parsed);
-      const blocks = visible ? [...prefix.blocks, ...parsed] : [...prefix.blocks];
+      const { parsed, asWritten } = parseGrowing(growing, (text) => parseMarkdownToBlocks(id, text, mentionProvider, prefix.blocks.length, uri));
+      const blocks = [...prefix.blocks, ...parsed];
       rec.last = { text: markdown, blocks };
       const last = parsed.at(-1);
-      if (visible && last?.kind === 'html' && last.html.endsWith('</p>')) {
+      if (asWritten && last?.kind === 'html' && last.html.endsWith('</p>')) {
         const content = growing.replace(/\r?\n$/, '');
         const lines = content.split(/\r?\n/);
         if (lines.length >= LINES_PER_GROUP && plainLine.test(lines.at(-1)!)) {
