@@ -24,9 +24,11 @@ export function useFriendRequest(peerId: string | null, currentUserId: string | 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const offered = asks && !reading && friends.state === 'value' && !friends.error && !friends.value.includes(peerId)
   const pending = sentRequests.some(request => request.receiver_id === peerId && request.status === 'pending')
-  /** Rejects when the send failed: the note's sheet says so and keeps the note. */
+  /** Rejects when the send failed: the note's sheet says so and keeps the note. A request that became waiting while the
+   * note was written is one such failure, answered by the server: returning quietly here would close the sheet as if the
+   * note had been sent. */
   const request = async (note: string) => {
-    if (!peerId || inFlight.current === subject || pending) return
+    if (!peerId || inFlight.current === subject) return
     inFlight.current = subject
     setSendingFor(subject)
     try {

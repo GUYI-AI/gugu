@@ -57,6 +57,20 @@ it('keeps the sheet and the note when the send fails', async () => {
   expect(send().disabled).toBe(false)
 })
 
+it('keeps the note when a request started waiting while it was written, and says so', async () => {
+  const sendRequest = vi.fn(async () => { throw new Error('already waiting') })
+  await openSheet(sendRequest)
+  await write('hello')
+  // Sent from another device in the meantime: the card now knows a request is waiting.
+  await renderWithAppProviders(harness, <MemberProfileCard member={person('bob')} />, {
+    contacts: { contacts: [], sentRequests: [{ receiver_id: 'bob', status: 'pending' }] as never, sendRequest },
+  })
+  await clickElement(send())
+  await waitForCondition(() => sheet()?.querySelector('[data-testid="friend-request-failed"]')?.textContent?.includes('already waiting') ?? false, 'failure not said')
+  expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob', 'hello')
+  expect(note().value).toBe('hello')
+})
+
 it('sends nothing when the sheet is cancelled', async () => {
   const sendRequest = vi.fn(async () => {})
   await openSheet(sendRequest)
