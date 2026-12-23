@@ -62,7 +62,7 @@ export type ComputerPageRequest =
   | { op: 'pages'; rows: ComputerPaneTab[] }
   | { op: 'open'; id: string; row: ComputerPaneTab; pageKey: string }
   | { op: 'act'; id: string; call: string; action: ComputerPageAction }
-  | { op: 'abort'; call: string }
+  | { op: 'ended'; id: string; call: string }
   | { op: 'closed' | 'release'; id: string }
 type PageWindow = (request: ComputerPageRequest) => Promise<unknown>
 
@@ -244,16 +244,18 @@ async function borrowInWindow(window: PageWindow, tab: LocalTab) {
     async act(action: ComputerPageAction, request: AbortSignal): Promise<unknown> {
       request.throwIfAborted()
       const call = randomUUID()
-      const stop = () => { void window({ op: 'abort', call }).catch(error => log.warn('A page call could not be stopped', { error: String(error) })) }
-      request.addEventListener('abort', stop, { once: true })
-      try { return await window({ op: 'act', id, call, action }) } finally { request.removeEventListener('abort', stop) }
+      // Its signal ends when the call is stopped, and also after it is answered. The window is told either way:
+      // what it shows on the page ("Working in the page") lasts until then.
+      request.addEventListener('abort', () => {
+        void window({ op: 'ended', id, call }).catch(error => log.warn('The window was not told a page call ended', { error: String(error) }))
+      }, { once: true })
+      return window({ op: 'act', id, call, action })
     },
   }
 }
 
 /** What this window holds for its account's process. */
-const lent = new Map<string, { pageKey: string; lease: ReturnType<typeof borrow>; lifetime: AbortController; gone: PromiseWithResolvers<void>; off(): void }>()
-const calls = new Map<string, AbortController>()
+const lent = new Map<string, { pageKey: string; lease: ReturnType<typeof borrow>; lifetime: AbortController; gone: PromiseWithResolvers<void>; off(): void; calls: Map<string, AbortController> }>()
 
 async function giveBack(id: string): Promise<void> {
   const one = lent.get(id)
@@ -279,18 +281,22 @@ export async function answerComputerPageRequest(request: ComputerPageRequest): P
         pane: row, page: () => resolvePage(row), shut: async () => true,
       }, lifetime.signal)
       const off = lease.onClose(() => { void giveBack(request.id).catch(error => log.warn('A closed page was not given back', { error: String(error) })) })
-      lent.set(request.id, { pageKey, lease, lifetime, gone: Promise.withResolvers<void>(), off })
+      lent.set(request.id, { pageKey, lease, lifetime, gone: Promise.withResolvers<void>(), off, calls: new Map() })
       return null
     }
     case 'act': {
       const one = lent.get(request.id)
       if (!one) throw new Error('That tab is not available')
       const call = new AbortController()
-      calls.set(request.call, call)
-      try { return await one.lease.act(request.action, anySignal([one.lifetime.signal, call.signal])) }
-      finally { calls.delete(request.call) }
+      one.calls.set(request.call, call)
+      return one.lease.act(request.action, anySignal([one.lifetime.signal, call.signal]))
     }
-    case 'abort': calls.get(request.call)?.abort(new Error('The call was stopped')); return null
+    case 'ended': {
+      const calls = lent.get(request.id)?.calls
+      calls?.get(request.call)?.abort(new Error('The call was stopped'))
+      calls?.delete(request.call)
+      return null
+    }
     case 'closed': await lent.get(request.id)?.gone.promise; return null
     case 'release': await giveBack(request.id); return null
   }

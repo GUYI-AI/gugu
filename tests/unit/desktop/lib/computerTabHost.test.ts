@@ -131,8 +131,14 @@ describe('computer tabs on this computer', () => {
       const lease = await api.borrow(link, request())
       expect(f.view.mock.calls[0]![0]).toBe(web)
       f.act.mockResolvedValueOnce('Order — https://shop.example/')
-      expect(await lease.act({ kind: 'ax', full: false }, request())).toBe('Order — https://shop.example/')
+      const done = new AbortController()
+      expect(await lease.act({ kind: 'ax', full: false }, done.signal)).toBe('Order — https://shop.example/')
       expect(setActive.mock.calls).toEqual([[true], [false]])
+      // The end of the tool call reaches the window after the answer did: the caption on the page ends with it.
+      const inWindow = f.act.mock.calls[0]![1] as AbortSignal
+      expect(inWindow.aborted).toBe(false)
+      done.abort()
+      await vi.waitFor(() => expect(inWindow.aborted).toBe(true))
 
       const stopped = new AbortController()
       f.act.mockImplementationOnce((_: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))))
@@ -143,7 +149,7 @@ describe('computer tabs on this computer', () => {
 
       await lease.release()
       expect([f.giveBack.mock.calls.length, dispose.mock.calls.length, web.listeners.size]).toEqual([1, 1, 0])
-      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'abort', 'release']))
+      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'ended', 'release']))
 
       // The person closes the tab while it is lent.
       const again = await api.borrow(link, request())
