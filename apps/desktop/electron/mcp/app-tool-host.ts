@@ -12,7 +12,7 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { appApprovalChatOf, appAttachmentOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
 import { APP_TOOL_DEFS } from './gugu-app-tool'
-import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
+import { APP_CARD_OPEN_NOTE, FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { appDataFolder, claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
@@ -197,14 +197,13 @@ async function withPackedCardSent(
     throw new Error(`${tool}: chat_id needs a session with a Gugu identity; leave it out, then app_pack and send the file with message_send (file_path)`)
   }
   const share = createCardSharer(context, chatId, sourceDir, run)
-  // L7-d: an agent once asked its own owner to install a card for an App already on their computer.
-  const ownerHasIt = 'Your owner does not need the card: app_install already put it on their computer, the one you run on.'
   if (name === 'pack') {
     const { packed, message_id, note } = await share(await run(action) as Packed, async () => await run(action) as Packed)
+    const outcome = note ?? 'Sent the App card to the chat.'
     return {
       ...packed,
       ...(message_id ? { message_id } : {}),
-      next: note ?? `It is in the chat as an App card: the others there install it from the card, or when they open one of its files. ${ownerHasIt}`,
+      next: message_id ? `${outcome} ${APP_CARD_OPEN_NOTE}` : outcome,
     }
   }
   return shareInstalledApp(action, { chatId, sourceDir, market, app }, context, run, share)
@@ -232,7 +231,8 @@ function createCardSharer(context: GuguMcpContext, chatId: unknown, sourceDir: u
       : ''
     try {
       card = await send(packed)
-      if (card.alreadyThere && card.differs === true && again) {
+      // A fork keeps the release version it was based on. Its local receipt is outside the archive.
+      if (card.alreadyThere && card.differs === true && again && !packed.local_fork) {
         raised = (await run({ action: 'bump', source_dir: sourceDir }) as { version: string }).version
         archive = await again()
         card = await send(archive)
@@ -321,11 +321,12 @@ function installedCardAnswer(
   const next = prepared?.answer.data_file && !notSent
     ? `${cardNext ?? ''} Tell the chat, with the data file's link: ${prepared.answer.data_file.file}`.trim()
     : [prepared?.note, cardNext].filter(Boolean).join(' ')
-  return { ...current, ...(prepared?.answer ?? {}), ...(message_id ? { message_id } : {}), file_path: packed.file_path, ...(next ? { next } : {}) }
+  const guidance = packed.local_fork && !notSent ? `${next ?? ''} ${APP_CARD_OPEN_NOTE}`.trim() : next
+  return { ...current, ...(prepared?.answer ?? {}), ...(message_id ? { message_id } : {}), file_path: packed.file_path, ...(guidance ? { next: guidance } : {}) }
 }
 
 /** What main's `pack` answers (and the host sends as a card). */
-type Packed = { file_path: string; file_name: string; sha256: string; version?: string }
+type Packed = { file_path: string; file_name: string; sha256: string; version?: string; local_fork?: string }
 
 type InstallAnswer = {
   installed?: boolean

@@ -929,6 +929,25 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
     expect(inspectDirectory).toHaveBeenCalledTimes(1);
   });
 
+  it('explains that a packed fork does not switch a recipient with the same App version', async () => {
+    const id = 'github-pr';
+    const version = '0.4.1';
+    const name = 'inbox';
+    const root = path.join(workDir, 'app-sources', `${id}@${name}`);
+    const sourceDir = path.join(root, 'app');
+    await runAppAgentAction({ ...minimal, id, version, target_dir: sourceDir });
+    mkdirSync(path.join(root, '.git'), { recursive: true });
+    writeFileSync(path.join(root, '.git', 'gugu-fork.json'), JSON.stringify({
+      id, name, base: version, source: { repo: 'example/apps', path: 'app', commit: 'a'.repeat(40) },
+    }));
+    const manifest = parseExtensionManifest(JSON.parse(readFileSync(path.join(sourceDir, 'manifest.json'), 'utf8')));
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'fixture', rootDir: sourceDir });
+    const packed = await runAppAgentAction({ action: 'pack', source_dir: sourceDir });
+    expect(packed).toMatchObject({
+      id, version, local_fork: name, next: expect.stringMatching(/Open.*installed.*fork/i),
+    });
+  });
+
   it('writes an explicitly named package while retaining the generated card filename', async () => {
     const sourceDir = path.join(workDir, 'todo-panel');
     const output = path.join(workDir, 'exports', 'chosen.guguext');

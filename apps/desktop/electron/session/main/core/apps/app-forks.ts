@@ -50,7 +50,7 @@ function checkedSource(source: MarketCodeSource): void {
 }
 
 /** The receipt lives in .git, outside the bundle. Merely copying an App with the same id is never a fork install. */
-async function forkOfDirectory(sourceDir: string): Promise<(ForkRecord & { root: string }) | null> {
+export async function forkOfDirectory(sourceDir: string): Promise<(ForkRecord & { root: string }) | null> {
   const sources = path.resolve(appSourcesRoot());
   const relative = path.relative(sources, path.resolve(sourceDir));
   if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || relative === '..') return null;
@@ -94,7 +94,7 @@ export async function createAppFork(id: string, requestedName?: string) {
   }
   service.retainUpstream(id, { name: 'upstream', base: version, commit: source.commit, repo: source.repo, path: source.path, dir: null, sha256: row.sha256, bytes: row.bytes });
   const repo = account ? await publishForkBranch({ account, getOctokit, root, sourceDir, source, branch, token }) : null;
-  return { id, name, source_dir: sourceDir, git_dir: root, branch, repo, base: existing?.base ?? version, commit: await git(root, ['rev-parse', 'HEAD']), next: `Edit source_dir, keep the App id and data format, then app_install {source_dir:${JSON.stringify(sourceDir)}} to activate this variant. How: guide_read apps/publish/fork.` };
+  return { id, name, source_dir: sourceDir, git_dir: root, branch, repo, base: existing?.base ?? version, commit: await git(root, ['rev-parse', 'HEAD']), next: `Edit source_dir, keep the App id and data format, then app_install {source_dir:${JSON.stringify(sourceDir)}} on this device to activate this variant. A chat package does not transfer the fork. How: guide_read apps/publish/fork.` };
 }
 
 function forkCheckoutBranch(source: MarketCodeSource, id: string, name: string) {
