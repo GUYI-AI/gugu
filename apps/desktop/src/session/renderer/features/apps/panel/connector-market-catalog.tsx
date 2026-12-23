@@ -31,31 +31,30 @@ function Catalog<T extends CatalogApp>({
   const directory = useReplica(connectorDirectory, []);
   const library = useMcpLibrary();
   const [entry, setEntry] = useState<DirectoryEntry | null>(null);
-  // null until the directory is read (or could not be): the built-ins are drawn without it.
-  const found = directory.state === 'value' ? searchDirectory(directory.value, query, apps) : null;
+  // Empty while unread: `counted` below says so, and nothing that would read as "none" is drawn until it is true.
+  const found = directory.state === 'value' ? searchDirectory(directory.value, query, apps) : [];
   const categoryOf = (item: DirectoryEntry) => Object.hasOwn(APP_CATEGORIES, item.category) ? item.category : 'other';
   // The built-ins' categories in their order, then what only the directory has; "Other" stays last.
-  const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...(found?.map(categoryOf) ?? [])])]
+  const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...found.map(categoryOf)])]
     .sort((a, b) => Number(a === 'other') - Number(b === 'other'));
   const count = (id: AppCategoryId) => builtin.results.filter((app) => appCategory(app) === id).length
-    + (found?.filter((item) => categoryOf(item) === id).length ?? 0);
+    + found.filter((item) => categoryOf(item) === id).length;
   // No numbers until the directory is here: a small one first would jump.
   const counted = directory.state !== 'unknown';
   const choices = [
-    { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + (found?.length ?? 0) : undefined },
+    { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + found.length : undefined },
     ...ids.map((id) => ({ value: id, label: categoryLabel(id, locale), count: counted ? count(id) : undefined })),
   ];
   const active = choices.some(({ value }) => value === category) ? category : 'all';
   const visible = builtin.results
     .filter((app) => active === 'all' || appCategory(app) === active)
     .sort((a, b) => Number(b.state === 'connected') - Number(a.state === 'connected'));
-  const listed = found?.filter((item) => active === 'all' || categoryOf(item) === active);
+  const listed = found.filter((item) => active === 'all' || categoryOf(item) === active);
   const scope = `${active}\n${query}`;
   const [page, setPage] = useState({ scope, size: PAGE });
   const size = page.scope === scope ? page.size : PAGE;
-  const shown = listed?.slice(0, size);
-  const more = !!listed && listed.length > size;
-  const rows = visible.length + (shown?.length ?? 0);
+  const more = listed.length > size;
+  const rows = visible.length + listed.length;
   const sentinel = useMoreOnScroll(() => setPage({ scope, size: size + PAGE }), more);
   const added = new Set(library.servers?.map((server) => server.name));
   const needs = (item: DirectoryEntry) => {
@@ -80,7 +79,7 @@ function Catalog<T extends CatalogApp>({
       {rows > 0 ? (
         <MarketList title={translate(builtin.searching ? 'apps.searchResults' : 'apps.tabConnectors')} heading={builtin.searching} testId="connector-market-grid">
           {visible.map((app) => card(app))}
-          {shown?.map((item) => (
+          {listed.slice(0, size).map((item) => (
             <MarketRow
               key={item.id}
               testId={`connector-directory-card-${item.server}`}
