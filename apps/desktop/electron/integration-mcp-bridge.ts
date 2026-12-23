@@ -97,10 +97,10 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
       })
       server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         const entries = await getContext().entries()
-        const entry = entries.find(({ integrationId }) => request.params.name.startsWith(`${integrationId}__`))
+        const entry = entries.find(({ integrationId, bare }) => bare || request.params.name.startsWith(`${integrationId}__`))
         if (!entry) throw new Error('This app is no longer connected in Gugu; reconnect it.')
         const { upstream, integrationId } = entry
-        const params = { ...request.params, name: request.params.name.slice(integrationId.length + 2) }
+        const params = entry.bare ? request.params : { ...request.params, name: request.params.name.slice(integrationId.length + 2) }
         const signal = anySignal([grantSignal, extra.signal])
         return trackRequest(
           upstream.kind === 'local'
@@ -124,13 +124,15 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
 export interface IntegrationBridgeEntry {
   integrationId: string
   upstream: IntegrationUpstream
+  /** This entry is a server of its own (a signed-in library connector): its tools keep their names. */
+  bare?: true
 }
 
 export async function listConnectedTools(entries: readonly IntegrationBridgeEntry[], signal: AbortSignal,
   request: { sessionId?: string; requestId: string | number }): Promise<Tool[]> {
   const tools: Tool[] = []
   const unavailable: string[] = []
-  for (const { integrationId, upstream } of entries) {
+  for (const { integrationId, upstream, bare } of entries) {
     signal.throwIfAborted()
     try {
     const listed = upstream.kind === 'local' ? await upstream.tools.list(signal) : await withUpstream(upstream, signal, async (client) => {
@@ -146,7 +148,7 @@ export async function listConnectedTools(entries: readonly IntegrationBridgeEntr
       } while (cursor)
       return all
     })
-    tools.push(...listed.map((tool) => ({ ...tool, name: `${integrationId}__${tool.name}` })))
+    tools.push(...(bare ? listed : listed.map((tool) => ({ ...tool, name: `${integrationId}__${tool.name}` }))))
     } catch (error) {
       signal.throwIfAborted()
       unavailable.push(integrationId)

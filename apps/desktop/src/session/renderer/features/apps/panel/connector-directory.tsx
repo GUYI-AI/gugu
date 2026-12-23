@@ -9,6 +9,8 @@ import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { openWebLink } from '@renderer/lib/open-web-link';
+import { useSurfaceModal } from '@renderer/lib/modal/modal-surface';
+import { useLibraryHost } from '@renderer/features/library/library-host';
 import { Button } from '@renderer/lib/ui/button';
 import { Input } from '@renderer/lib/ui/input';
 import { log } from '@renderer/utils/logger';
@@ -45,7 +47,11 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
   const [values, setValues] = useState<Record<string, string>>({});
   const [asked, setAsked] = useState(false);
   const [adding, setAdding] = useState(false);
-  const added = !!library.servers?.some((server) => server.name === entry.server);
+  const host = useLibraryHost();
+  const showSignIn = useSurfaceModal('directorySignInModal');
+  const connected = library.servers?.find((server) => server.name === entry.server);
+  const added = !!connected;
+  const expired = !!connected?.auth && connected.check?.status === 'needs-login';
   const fields = directoryFields(entry);
   const missing = (field: DirectoryField) => field.required && !values[field.key]?.trim();
   const complete = () => {
@@ -58,6 +64,11 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       : failure?.status ? translate('apps.directory.httpStatus', { status: failure.status })
         : failure?.kind === 'timeout' ? translate('apps.directory.timeout') : undefined);
 
+  // A web sign-in asks first and opens the page from its own button; nothing is added until it succeeds.
+  const signIn = () => {
+    if (!complete()) return;
+    showSignIn({ name: entry.name, server: connected ?? directoryServer(entry, values), host });
+  };
   const add = async () => {
     if (!complete()) return;
     setAdding(true);
@@ -106,6 +117,11 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       return true;
     },
   });
+  const action = () => {
+    if (expired) return translate('apps.directory.reconnect');
+    if (added) return translate(entry.login ? 'integrations.deviceConnected' : 'apps.directory.added');
+    return translate(adding ? 'apps.directory.connecting' : 'integrations.connect');
+  };
   const facts = [
     { label: translate('apps.directory.stars'), value: new Intl.NumberFormat(locale, { notation: 'compact' }).format(entry.stars) },
     { label: translate('apps.directory.runsOn'), value: translate(entry.url ? 'apps.directory.theirServer' : 'apps.directory.thisComputer') },
@@ -123,12 +139,15 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       facts={facts}
       onUninstall={added ? () => void remove() : undefined}
       actions={(
-        <Button disabled={added || adding || !library.hasData} onClick={() => void add()} data-testid="directory-connect">
-          {translate(added ? 'apps.directory.added' : adding ? 'apps.directory.connecting' : 'integrations.connect')}
+        <Button disabled={(added && !expired) || adding || !library.hasData}
+          onClick={() => (entry.login ? signIn() : void add())} data-testid="directory-connect">
+          {action()}
         </Button>
       )}
-      devices={<MarketDevicePicker {...picker} submitLabel={translate('apps.directory.add')} />}
+      // A sign-in belongs to the computer it was made on, so it is not copied to the others.
+      devices={entry.login ? undefined : <MarketDevicePicker {...picker} submitLabel={translate('apps.directory.add')} />}
     >
+      {expired && <p className="text-sm text-destructive" role="status">{translate('apps.directory.signInExpiredDetail')}</p>}
       {!added && fields.length > 0 && (
         <div className="space-y-3">
           {fields.map((field) => (
