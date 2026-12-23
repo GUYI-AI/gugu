@@ -2,6 +2,7 @@ import type { SharedEdition } from '@gugu/edition-api/contract/shared'
 
 /** The personal edition. An account of any other kind is `unknown`, so what depends on the kind fails closed. */
 export const edition: SharedEdition = {
+  sessionCopy: { 'zh-CN': {}, 'en-US': {} },
   accountKind(metadata) {
     const kind = metadata?.gugu_account_kind
     return kind === undefined || kind === null || kind === 'personal' ? 'personal' : 'unknown'

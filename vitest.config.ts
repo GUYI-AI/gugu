@@ -550,7 +550,7 @@ export default defineConfig({
             ...SCROLLBARS_SHOWN,
           ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
-          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
+          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition-team/tests/browser/**/*.test.{ts,tsx}'],
         },
       },
       {

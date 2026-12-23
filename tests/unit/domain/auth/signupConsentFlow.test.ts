@@ -4,13 +4,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { i18n } from '../../../../apps/desktop/src/i18n'
 import '../../../../apps/desktop/src/i18n/registerMainCatalog'
-import { TeamApiProvider } from '../../../../apps/desktop/src/features/team/context'
-import { teamInvitation } from '../../../../apps/desktop/src/features/team/invitation'
-import { mockTeamApi } from '../../../fixtures/teamEdition'
+import { TeamApiProvider } from '../../../../apps/desktop/edition-team/ui/context'
+import { teamInvitation } from '../../../../apps/desktop/edition-team/ui/invitation'
+import { mockTeamApi } from '../../../../apps/desktop/edition-team/tests/fixtures/teamEdition'
 
 const m = vi.hoisted(() => ({ enabled: true, googleAvailable: false, accept: vi.fn(), request: vi.fn(), verify: vi.fn(), receive: null as null | ((link: string) => void) }))
-vi.mock('../../../../apps/desktop/src/features/team/invitation', async () => {
-  const { createTeamInvitationInbox } = await import('../../../../apps/desktop/src/features/team/invitation-state')
+vi.mock('../../../../apps/desktop/edition-team/ui/invitation', async () => {
+  const { createTeamInvitationInbox } = await import('../../../../apps/desktop/edition-team/ui/invitation-state')
   const inbox = createTeamInvitationInbox(receive => { m.receive = receive; return () => {} })
   inbox.start()
   return { teamInvitation: inbox }

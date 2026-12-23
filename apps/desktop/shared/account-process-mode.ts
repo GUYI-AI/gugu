@@ -24,6 +24,6 @@ export const ACCOUNT_UNREAD_CHANNEL = 'account-process:unread'
 export type AccountProcessHome = { accountId: string; deviceId: string | null; down: boolean }
 
 /** What a signed-in account is, as its page said while it showed it: the switcher's row for it. Not a secret. */
-export type PageSpace = { kind: 'personal' | 'team'; name: string | null }
+export type PageSpace = { kind: 'personal' | 'organization'; name: string | null }
 /** An account signed in on this computer (account-process/page-sign-ins.ts list): null `space` until its page has said. */
 export type ListedPageSignIn = { accountId: string; email: string | null; space: PageSpace | null }

@@ -846,27 +846,27 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/AccountIdentityMigration.tsx",
+    "file": "apps/desktop/edition-team/ui/AccountIdentityMigration.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamAuthPane.tsx",
+    "file": "apps/desktop/edition-team/ui/TeamAuthPane.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamInviteDialog.tsx",
+    "file": "apps/desktop/edition-team/ui/TeamInviteDialog.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamMembers.tsx",
+    "file": "apps/desktop/edition-team/ui/TeamMembers.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamTopupDialog.tsx",
+    "file": "apps/desktop/edition-team/ui/TeamTopupDialog.tsx",
     "count": 1
   },
   {

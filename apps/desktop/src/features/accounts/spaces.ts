@@ -6,14 +6,14 @@ import { sessionCoordinator } from '@/lib/sessionCoordinator'
 
 /**
  * @@@spaces - the account switcher's rows (accounts in their own processes, design §4): every account signed in on this
- * computer (the window's kept page sign-ins), what each page said it is (personal, or which team), each one's unread badge as
- * its own process counts it (server/account-unread.ts), and the ones a switch found signed out. Personal first, then teams
+ * computer (the window's kept page sign-ins), what each page said it is (personal, or which organization), each one's unread badge as
+ * its own process counts it (server/account-unread.ts), and the ones a switch found signed out. Personal first, then organizations
  * by name: ⌘⌥1…9 take them in this order.
  */
 export type Space = {
   accountId: string
   kind: PageSpace['kind']
-  /** The team's name; null for a personal account (and for a team whose page has not said yet: its email shows). */
+  /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
   name: string | null
   email: string | null
   unread: boolean
@@ -41,7 +41,7 @@ const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'per
 
 function publish(): void {
   snapshot = listed.map(row => ({
-    accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'team' ? row.space.name : null,
+    accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
     email: row.email, unread: (unread[row.accountId] ?? 0) > 0, signedOut: signedOut.has(row.accountId),
   })).sort(ordered)
   for (const listener of [...listeners]) listener()

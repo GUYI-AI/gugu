@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest'
-import { teamApi } from '../../../apps/desktop/src/features/team/runtime'
+import { teamApi } from '../../../apps/desktop/edition-team/ui/runtime'
 
 const requests = vi.hoisted(() => [] as Request[])
 

@@ -17,8 +17,8 @@ vi.mock('@/lib/googleLogin', () => {
   const idle = { phase: 'idle', busy: false }
   return { googleLogin: { available: false, getSnapshot: () => idle, subscribe: () => () => undefined } }
 })
-vi.mock('@/features/team/TeamAuthPane', () => ({ TeamAuthPane: () => null }))
-vi.mock('@/features/team/invitation', () => {
+vi.mock('../../../../apps/desktop/edition-team/ui/TeamAuthPane', () => ({ TeamAuthPane: () => null }))
+vi.mock('../../../../apps/desktop/edition-team/ui/invitation', () => {
   const idle = { pending: false, invalid: false }
   return { teamInvitation: { getSnapshot: () => idle, subscribe: () => () => undefined } }
 })

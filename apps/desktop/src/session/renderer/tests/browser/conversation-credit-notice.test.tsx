@@ -85,7 +85,7 @@ it.each([
   await page.viewport(1440, 960)
   await i18n.changeLanguage('zh-CN')
   document.documentElement.setAttribute('data-theme', 'light')
-  publishSelfIdentity({ userId: 'team-credit-fixture', displayName: '林晓', guguNumber: null, accountKind: 'team_member' })
+  publishSelfIdentity({ userId: 'team-credit-fixture', displayName: '林晓', guguNumber: null, managed: true })
   const turns: TranscriptTurn[] = [{ id: 'team-credit-turn', seq: 1, initiator: 'user', items: [
     { kind: 'message', id: 'team-credit-prompt', seq: 0, role: 'user', text: '继续' },
   ], outcome: { kind: 'error', reason: 'prompt_failed', guguReason: reason } }]

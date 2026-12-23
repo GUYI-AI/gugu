@@ -31,11 +31,10 @@ import { IconButton } from '../ui/IconButton'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { pickerModel, pickerSourceLabel, projectsOf, withColleagues, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { pickerModel, pickerSourceLabel, projectsOf, withMembers, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { myBotList } from '../chat/useGroupBots'
 import { useReplica, valueOf } from '../../lib/replica'
-import { useTeamColleagues } from '@/features/team/colleagues'
-import { ColleaguesFailed } from '@/features/team/ColleaguesFailed'
+import { edition } from '@gugu/edition/renderer'
 import { Chip } from '../ui/Chip'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
@@ -93,8 +92,8 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   useReadContacts()
   const { contacts: addressBook, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
-  const colleagues = useTeamColleagues()
-  const contacts = useMemo(() => withColleagues(addressBook, colleagues.people), [addressBook, colleagues.people])
+  const members = edition.directory.useMembers()
+  const contacts = useMemo(() => withMembers(addressBook, members.people), [addressBook, members.people])
   const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
@@ -311,7 +310,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
           }} /> : null}
         </div>
       </div>
-      <ColleaguesFailed reading={colleagues.reading} />
+      {members.notice}
       {!loadingContacts && contactsStatus === 'ready' && selectionUnavailable ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
       </>
   )

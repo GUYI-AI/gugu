@@ -122,7 +122,7 @@ vi.mock('../../../../apps/desktop/src/layouts/MainLayout', async () => {
 })
 
 // The team wrapper reads the organization from the backend; only what it leaves around the product matters here.
-vi.mock('../../../../apps/desktop/src/features/team/context', () => ({
+vi.mock('../../../../apps/desktop/edition-team/ui/context', () => ({
   TeamProvider: ({ children }: { children: ReactNode }) => children,
   TeamAccessGate: ({ children }: { children: ReactNode }) => children,
 }))

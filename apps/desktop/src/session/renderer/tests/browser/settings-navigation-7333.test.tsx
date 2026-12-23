@@ -72,10 +72,10 @@ vi.mock('@/lib/fileStorage', async (original) => {
   };
 });
 // A team account is one under a team session (App wraps it in TeamProvider); the team service is a double.
-vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble);
-const { mockTeamApi, teamApiDouble } = await import('../../../../../../../tests/fixtures/teamEdition');
+vi.mock('../../../../../edition-team/ui/runtime', async () => (await import('../../../../../edition-team/tests/fixtures/teamEdition')).teamRuntimeDouble);
+const { mockTeamApi, teamApiDouble } = await import('../../../../../edition-team/tests/fixtures/teamEdition');
 teamApiDouble.current = mockTeamApi('member');
-const { TeamProvider } = await import('@/features/team/context');
+const { TeamProvider } = await import('../../../../../edition-team/ui/context');
 const { SettingsPanel } = await import('@/components/SettingsPanel');
 const { ChatListPanel } = await import('@/components/ChatListPanel');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
@@ -196,7 +196,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(me.querySelector('.gg-settings-nav-header button')).toBeNull();
     expect(tier(me.querySelector('.gg-settings-nav-header .gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
     expect(getComputedStyle(me.querySelector('.gg-settings-nav-body')!).paddingInlineStart).toBe('16px');
-    await expect.element(page.getByTestId('settings-nav-team')).toBeVisible();
+    await expect.element(page.getByTestId('settings-nav-organization')).toBeVisible();
     await capture('F54');
 
     await renderWithAppProviders(harness, <UiPortalContainerProvider value={harness.container}>
@@ -509,18 +509,18 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await page.viewport(412, 820);
     const onSelect = vi.fn();
     await renderWithAppProviders(harness, <TeamProvider user={teamUser}><SettingsNav mobile user={teamUser} sections={SETTINGS_SECTIONS}
-      activeSection="team" onSelect={onSelect} /></TeamProvider>);
+      activeSection="organization" onSelect={onSelect} /></TeamProvider>);
     const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
     expect([...rows].map((row) => row.dataset.testid)).toEqual(
       SETTINGS_SECTIONS.filter((section) => section !== 'subscriptions').map((section) => `settings-nav-${section}`),
     );
-    const team = page.getByTestId('settings-nav-team').element();
+    const team = page.getByTestId('settings-nav-organization').element();
     expect(team.hasAttribute('aria-current')).toBe(false);
     harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(team);
     await userEvent.keyboard('{Enter}');
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith('team');
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('organization');
   });
 
   it('the real navigation responds to keyboard and copy keeps the original number', async () => {
