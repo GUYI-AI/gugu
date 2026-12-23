@@ -43,6 +43,11 @@ function ConnectionName({ name, renaming, onRename, onFailed, onEnd }: {
     : <span className="gg-model-name truncate" title={name}>{name}</span>;
 }
 
+/** The line under the name; a rename that failed says why there. */
+function RowLine({ problem, children }: { problem: string; children: ReactNode }) {
+  return problem ? <span role="alert" className="subscription-error block">{problem}</span> : children;
+}
+
 function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRemove, removable, onSelect, onRename, multiple }: Omit<Parameters<typeof SubscriptionModelRows>[0], 'connections' | 'error' | 'onRetry' | 'notice'> & { connection: HarnessConnection; multiple: boolean }) {
   const { translate } = useSessionMessages();
   const [renaming, setRenaming] = useState(false);
@@ -60,9 +65,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const signedOut = status?.kind === 'unauthenticated';
   const expired = signedOut && status.reason === 'expired';
   const choosable = multiple || native || provider === 'antigravity';
-  const description = renameFailed
-    ? <span role="alert" className="subscription-error block">{renameFailed}</span>
-    : refreshFailure(reading)
+  const description = refreshFailure(reading)
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
     // An unnamed row is titled by its plan (defaultName): the line then says only the product, not the plan twice.
     : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
@@ -72,7 +75,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     {(quota, brand) => { const name = connection.name || defaultName(brand); return <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`} data-coding-provider={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} leading={<AccountMark agent={agent.id} />}
       title={<ConnectionName name={name} renaming={renaming} onRename={next => onRename(connection.id, next)}
         onFailed={setRenameFailed} onEnd={() => { setRenameFailed(''); setRenaming(false); }} />}
-      description={description}
+      description={<RowLine problem={renameFailed}>{description}</RowLine>}
       control={<div className="gg-model-row-actions">
         {quota}
         {signedOut
