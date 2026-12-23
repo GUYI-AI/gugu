@@ -1,7 +1,7 @@
 import { cancelCookieImport, cookieImportStatus, defaultBrowser, importDefaultBrowserCookies } from './browser-cookie-import';
 import { listPersistedBrowserPartitions } from './browser-partition-cleanup';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
-import { standaloneKernelService } from './standalone-kernel-service';
+import { hasSeparateBrowserData, removeSeparateBrowserData } from './separate-browser-data';
 import { appSettingsService } from '@main/core/settings/settings-service';
 import {
   browserProfilePartition,
@@ -10,17 +10,17 @@ import {
   isBrowsingDataKind,
   type BrowserDataClearKind,
 } from '@shared/browser';
-import type { BrowserKernelAction } from '@shared/browser-kernel';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 
 /**
- * @@@desktop-browser - The browser procedures only a desktop answers: installing Chrome, importing the default browser's
- * logins and clearing browsing data. A Gugu server has no window, so its build never reaches this module (desktop-browser-host.ts); the server package's
+ * @@@desktop-browser - The browser procedures only a desktop answers: importing the default browser's
+ * logins, clearing browsing data and removing what an earlier separate Chrome left. A Gugu server has no window, so its build never reaches this module (desktop-browser-host.ts); the server package's
  * gate checks that (scripts/gugu-server/server-chunks.mts).
  */
 export const browserDesktopController = createRPCController({
-  kernelStatus: () => standaloneKernelService().status(),
-  kernelAction: (action: BrowserKernelAction) => standaloneKernelService().action(action),
+  separateBrowserData: async () => ({ present: await hasSeparateBrowserData() }),
+  removeSeparateBrowserData: () => removeSeparateBrowserData(),
+
   /** #7191 系统默认浏览器是哪一家、能不能从它导入登录(设置里那个按钮的文案用)。 */
   defaultBrowser: () => defaultBrowser(),
 

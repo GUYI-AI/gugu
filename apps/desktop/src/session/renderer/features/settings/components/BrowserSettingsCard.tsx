@@ -439,8 +439,61 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
                 }
               />
             ))}
+
+        <SeparateBrowserRow disabled={disabled} />
       </SettingsGroup>
     </>
+  );
+}
+
+/** Whether this computer still holds the separate Chrome an earlier build downloaded, or its profiles. */
+const separateBrowserData = replica({
+  name: 'separateBrowserData', scope: 'device',
+  read: () => rpc.browser.separateBrowserData() as Promise<{ present: boolean }>,
+});
+
+/** Shown only while there is something to remove. */
+function SeparateBrowserRow({ disabled }: { disabled: boolean }) {
+  const { translate } = useSessionMessages();
+  const showConfirm = useShowModal('confirmActionModal');
+  const reading = useReplica(separateBrowserData, []);
+  const [removing, setRemoving] = useState(false);
+  if (reading.state !== 'value' || !reading.value.present) return null;
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await rpc.browser.removeSeparateBrowserData();
+      toast({ title: translate('browserSettings.earlierChromeDeleted') });
+    } catch (error) {
+      toast({ title: translate('browserSettings.earlierChromeDeleteFailed'), description: messageForUser(error), variant: 'destructive' });
+    } finally {
+      await separateBrowserData.refresh();
+      setRemoving(false);
+    }
+  };
+  return (
+    <SettingsRow
+      title={translate('browserSettings.earlierChrome')}
+      description={translate('browserSettings.earlierChromeDescription')}
+      control={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="shrink-0 text-foreground-muted"
+          disabled={disabled || removing}
+          onClick={() => showConfirm({
+            title: translate('browserSettings.earlierChromeConfirmTitle'),
+            description: translate('browserSettings.earlierChromeConfirmDescription'),
+            confirmLabel: translate('browserSettings.earlierChromeDelete'),
+            variant: 'destructive',
+            onSuccess: () => { void remove(); },
+          })}
+        >
+          {translate('browserSettings.earlierChromeDelete')}
+        </Button>
+      }
+    />
   );
 }
 

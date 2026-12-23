@@ -46,10 +46,10 @@ const ipcMain = {
   removeListener: vi.fn(),
 }
 
-const kernelStatus = vi.fn(() => ({ state: 'installed' }))
+const separateBrowserData = vi.fn(() => ({ present: true }))
 const { hostDesktopBrowser } = await import(BROWSER_HOST)
 // What window-entry.ts does before main loads (desktop-browser-provider.ts), with a stand-in controller.
-hostDesktopBrowser(async () => ({ browserDesktopController: { kernelStatus } }) as never)
+hostDesktopBrowser(async () => ({ browserDesktopController: { separateBrowserData } }) as never)
 
 describe('window host (accounts in their own processes)', () => {
   it('answers picking a folder and every other request the table gives the window, and none of the account\'s', async () => {
@@ -68,13 +68,13 @@ describe('window host (accounts in their own processes)', () => {
     expect(handled.has('viewState.restoreNavigation')).toBe(false)
   })
 
-  it('answers the desktop\'s browser procedures the window entry provided (Chrome install, login import, data clearing)', async () => {
+  it('answers the desktop\'s browser procedures the window entry provided (login import, data clearing, an earlier Chrome\'s files)', async () => {
     bootWindowHost(ipcMain as never)
-    for (const channel of ['browser.kernelStatus', 'browser.kernelAction', 'browser.defaultBrowser', 'browser.importDefaultBrowserCookies',
+    for (const channel of ['browser.separateBrowserData', 'browser.removeSeparateBrowserData', 'browser.defaultBrowser', 'browser.importDefaultBrowserCookies',
       'browser.importStatus', 'browser.cancelImport',
       'browser.clearData', 'browser.clearProfileStorage', 'browser.clearBrowsingData']) expect(handled.has(channel)).toBe(true)
-    await expect(handled.get('browser.kernelStatus')!({ sender: { id: 1, once: vi.fn(), on: vi.fn() } })).resolves.toEqual({ state: 'installed' })
-    expect(kernelStatus).toHaveBeenCalledOnce()
+    await expect(handled.get('browser.separateBrowserData')!({ sender: { id: 1, once: vi.fn(), on: vi.fn() } })).resolves.toEqual({ present: true })
+    expect(separateBrowserData).toHaveBeenCalledOnce()
   })
 
   it('refuses a window row that names no procedure of the session host', () => {

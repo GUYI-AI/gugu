@@ -48,9 +48,6 @@ export class ProjectionInputQueue {
       a.input = y;
     } else if (x.kind === 'wheel' && y.kind === 'wheel' && Math.abs(x.deltaX + y.deltaX) <= 10_000 && Math.abs(x.deltaY + y.deltaY) <= 10_000) {
       a.input = { ...y, deltaX: x.deltaX + y.deltaX, deltaY: x.deltaY + y.deltaY };
-    } else if (x.kind === 'composition' && y.kind === 'composition') {
-      // Only the latest state of a composition matters.
-      a.input = y;
     } else return false;
     a.sequence = b.sequence;
     return true;

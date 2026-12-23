@@ -11,7 +11,7 @@ type Loader = () => Promise<{ browserDesktopController: BrowserDesktopProcedures
 
 /** Every desktop procedure, by name: a procedure added to the controller does not compile without its row here. */
 export const DESKTOP_BROWSER_PROCEDURES = {
-  kernelStatus: true, kernelAction: true, defaultBrowser: true, importDefaultBrowserCookies: true,
+  separateBrowserData: true, removeSeparateBrowserData: true, defaultBrowser: true, importDefaultBrowserCookies: true,
   importStatus: true, cancelImport: true,
   clearData: true, clearProfileStorage: true, clearBrowsingData: true,
 } as const satisfies Record<keyof BrowserDesktopProcedures, true>;

@@ -11,12 +11,12 @@ const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
-type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void>;
+type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>;
   /** A viewer is about to connect: it has no picture yet, so the next `refresh` paints one at once. */
   connecting(): void };
 const open = new WeakMap<SessionAppPageScreenTarget, Promise<Open>>();
 
-type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText' | 'Input.imeSetComposition'; params: Record<string, unknown> };
+type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText'; params: Record<string, unknown> };
 const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 } as const;
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
 /** Keys that type nothing, by their DOM `key`: the virtual key code Chromium needs to act on them. */
@@ -46,10 +46,7 @@ export function sessionAppPageInput(input: ProjectionInput, frame: Pick<Projecti
     case 'key':
       return sessionAppPageKeyInput(input, modifiers, held);
     case 'text':
-      // While a composition is shown, insertText commits it: the composed text is replaced, not typed twice.
       return [{ method: 'Input.insertText', params: { text: input.text } }];
-    case 'composition':
-      return [{ method: 'Input.imeSetComposition', params: { text: input.text, selectionStart: input.cursor, selectionEnd: input.cursor } }];
   }
 }
 
@@ -135,11 +132,6 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     void entry.catch(() => { if (open.get(target) === entry) open.delete(target); });
   }
   const screen = await entry;
-  // Standalone's capture keeps a stable layout until its previous viewer fully closes.
-  if (screen.closing) {
-    await screen.closing;
-    return connectSessionAppPageScreen(sessionId, page, send, state, presentation);
-  }
   let viewer: ReturnType<AppProjections['connect']>;
   try {
     screen.connecting();
@@ -151,7 +143,6 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
   }
   screen.viewers += 1;
   let closed = false;
-  let closing: Promise<void> | undefined;
   // The toolbar there: where the page is, its title, whether it is loading, whether it can go back or forward.
   const report = () => state(screen.page.state());
   screen.page.on('state', report);
@@ -160,18 +151,12 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     receive: viewer.receive,
     control: (control) => screen.page.control(control),
     close() {
-      if (closed) return closing;
+      if (closed) return;
       closed = true;
       screen.page.off('state', report);
       viewer.close();
       screen.viewers -= 1;
       if (screen.viewers === 0 && open.get(target) === entry) {
-        if (screen.page.serializedScreenClose) {
-          closing = screen.closing = screen.close().catch(() => {}).finally(() => {
-            if (open.get(target) === entry) open.delete(target);
-          });
-          return closing;
-        }
         open.delete(target);
         void screen.close().catch(() => {});
       }
