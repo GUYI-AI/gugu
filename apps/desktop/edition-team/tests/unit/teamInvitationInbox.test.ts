@@ -1,6 +1,6 @@
 // The team invitation inbox has one parse (invitation-state.ts `receive`): a link the system opened and a link pasted
 // in go the same way.
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createTeamInvitationInbox } from '../../ui/invitation-state'
 
 const link = (token: string) => `gugu-dev://team/invite?region=cn#invitation_token=${token}`
@@ -29,4 +29,15 @@ it('takes the site\'s invitation page, the link 「复制邀请」 copies, as th
   expect(inbox.receive(`https://gugu.nextmind.space/team/invite?region=hk#invitation_token=${'c'.repeat(64)}`)).toBe(true)
   expect(inbox.readLink()).toEqual({ token: 'c'.repeat(64), region: 'hk' })
   expect(inbox.receive('https://user@gugu.nextmind.space/team/invite?region=cn#invitation_token=x')).toBe(false)
+})
+
+it('takes a link on the scheme of its own build tier, and no other tier\'s', () => {
+  const own = `gugu-acceptance-enterprise://team/invite?region=cn#invitation_token=${'d'.repeat(64)}`
+  const inbox = createTeamInvitationInbox(() => () => {})
+  expect(inbox.receive(own)).toBe(false)
+  vi.stubGlobal('__GUGU_TIER__', 'acceptance-enterprise')
+  try {
+    expect(inbox.receive(own)).toBe(true)
+    expect(inbox.readLink()?.token).toBe('d'.repeat(64))
+  } finally { vi.unstubAllGlobals() }
 })
