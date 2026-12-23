@@ -104,6 +104,7 @@ import { appPartition } from '@shared/extensions/partition';
 import { log } from '@main/lib/logger';
 import {
   clearAppSessionData,
+  releaseAppSession,
   clearAppStorage,
   configureAppSession,
   appSessionBytes,
@@ -298,6 +299,22 @@ describe('configureExtensionSession', () => {
 
       expect(headers?.['Access-Control-Allow-Origin']).toBeUndefined();
     });
+  });
+
+  it('drops the last account’s bundle and network grants on switch without deleting App storage', async () => {
+    configureAppSession(bundle(['first.example.com'], '/bundles/first'));
+    const ses = fakeSessionFor(APP_ID);
+    releaseAppSession(APP_ID);
+    expect(configuredAppIds().has(APP_ID)).toBe(false);
+    expect(ses.handledSchemes.has('gugu-ext')).toBe(false);
+    expect(ses.clearStorageData).not.toHaveBeenCalled();
+    expect(ses.clearCache).not.toHaveBeenCalled();
+
+    configureAppSession(bundle(['second.example.com'], '/bundles/second'));
+    const response = await ses.protocolHandlers.get('gugu-ext')!({ url: `gugu-ext://${APP_ID}/index.html` });
+    const csp = response.headers.get('Content-Security-Policy');
+    expect(csp).toContain('https://second.example.com');
+    expect(csp).not.toContain('first.example.com');
   });
 
   it('stops serving the old bundle after an uninstall and reinstall', async () => {
