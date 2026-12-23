@@ -2,7 +2,7 @@ import { egress } from '@gugu/core/shared/egress'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { pauseElectronRealtimeChannels, reconnectElectronRealtimeChannels } from './realtime-channel'
 import { createLogger } from './lib/logger'
-import { edition } from '@gugu/edition/shared'
+import { wrapDataClient } from '@gugu/edition/shared'
 
 /** Observes the egress fetch of the main process's cloud clients: an answer is a transport fact. */
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -116,7 +116,7 @@ const currentToken = async () => {
   return currentAccessToken()
 }
 function resolveSupabase(): ElectronSupabaseClient {
-  return (cachedSupabase ??= edition.wrapDataClient(createGuguSupabaseClient({
+  return (cachedSupabase ??= wrapDataClient(createGuguSupabaseClient({
     accessToken: currentToken,
     wrapFetch: observeCloudAnswers
   }), currentToken, cloudFetch))
@@ -132,7 +132,7 @@ export const supabase = new Proxy({} as ElectronSupabaseClient, {
 
 /** A host-owned short-lived connection, with no stored GoTrue session or shared channel objects. */
 export function createElectronRealtimeClient(accessToken: () => Promise<string | null>) {
-  return edition.wrapDataClient(createGuguSupabaseClient({ accessToken, wrapFetch: observeCloudAnswers }), accessToken, cloudFetch)
+  return wrapDataClient(createGuguSupabaseClient({ accessToken, wrapFetch: observeCloudAnswers }), accessToken, cloudFetch)
 }
 
 // Returns an authenticated identity-schema client using the caller's access token.
