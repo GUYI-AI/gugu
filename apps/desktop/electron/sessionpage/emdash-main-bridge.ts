@@ -20,6 +20,7 @@ export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers,
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
 import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
 export { setNotificationWindow } from '@main/core/apps/app-notification-window'
 import { answerAppLink } from '@main/core/apps/app-link-events'
@@ -30,6 +31,7 @@ export { syncAppBackgrounds } from '@main/core/apps/app-background'
 import { answerAppWindow } from '@main/core/apps/app-window'
 export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
+export { setTaskPageWindow } from '@main/core/apps/task-page-window'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
@@ -251,6 +253,7 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'appBridge') return answerPageLink(params, account)
   if (method === 'appPage') return answerAppWindow(params, account)
   if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
+  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest)
   if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }

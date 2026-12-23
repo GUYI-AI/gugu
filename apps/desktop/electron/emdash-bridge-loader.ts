@@ -98,6 +98,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       emdashBridge.setAppLinkWindow(input => callWindow('appLink', input))
       // The window holds the browser tabs and their pages (computer-tabs.ts @@@computer-tabs-window).
       emdashBridge.setComputerPageWindow(request => callWindow('computerPage', request))
+      emdashBridge.setTaskPageWindow(request => callWindow('taskPage', request))
       onWindowAttached(() => {
         emdashBridge.resumePageLinks()
         emdashBridge.syncAppBackgrounds()
