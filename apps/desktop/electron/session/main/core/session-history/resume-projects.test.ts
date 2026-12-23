@@ -49,8 +49,8 @@ describe('resumeProjects', () => {
     const page = await ask();
     expect(page.pending).toBe(7);
     expect(page.projects).toEqual([
-      { directory: '/work/site', name: 'site', updatedAt: 9, lastPrompt: 'words of new', sessionCount: 15, session: session('new', '/work/site/web', 9) },
-      { directory: '/work/paper', name: 'paper', updatedAt: 3, lastPrompt: 'words of p', sessionCount: 1, session: session('p', '/work/paper', 3) },
+      { directory: '/work/site', name: 'site', updatedAt: 9, lastPrompt: 'words of new', lastReply: null, sessionCount: 15, session: session('new', '/work/site/web', 9) },
+      { directory: '/work/paper', name: 'paper', updatedAt: 3, lastPrompt: 'words of p', lastReply: null, sessionCount: 1, session: session('p', '/work/paper', 3) },
     ]);
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ status: 'not-imported', sort: 'updated' }));
   });
@@ -77,7 +77,9 @@ describe('resumeProjects', () => {
     said.none = { head: [agent('hello')], tail: [] };
     said.long = { head: [user('咖'.repeat(200))], tail: [] };
     rows = [folder('/w/a', [session('s', '/w/a')]), folder('/w/b', [session('none', '/w/b')]), folder('/w/c', [session('long', '/w/c')])];
-    expect((await ask()).projects.map(({ lastPrompt }) => lastPrompt)).toEqual(['the menu is done, shops next', 'title of none', `${'咖'.repeat(160)}…`]);
+    const { projects } = await ask();
+    expect(projects.map(({ lastPrompt }) => lastPrompt)).toEqual(['the menu is done, shops next', 'title of none', `${'咖'.repeat(160)}…`]);
+    expect(projects.map(({ lastReply }) => lastReply)).toEqual(['ok', 'hello', null]);
   });
 
   it('stops reading at the number asked for', async () => {

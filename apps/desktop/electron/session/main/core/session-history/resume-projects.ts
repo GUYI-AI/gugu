@@ -56,9 +56,9 @@ export async function resumeProjects(
     for (const { local } of sessions) {
       // It goes on in its own folder (bind-local-session.ts), which may be gone while the repository is still there.
       if (!local?.cwd || !(await deps.isDirectory(local.cwd))) continue;
-      const lastPrompt = await lastPromptOf(local, deps);
-      if (lastPrompt === null) continue;
-      projects.push({ directory, name: deps.path.basename(directory), updatedAt: local.updatedAt, lastPrompt, sessionCount, session: local });
+      const said = await lastWordsOf(local, deps);
+      if (said === null) continue;
+      projects.push({ directory, name: deps.path.basename(directory), updatedAt: local.updatedAt, ...said, sessionCount, session: local });
       break;
     }
   }
@@ -66,10 +66,14 @@ export async function resumeProjects(
 }
 
 /** What the card says of a session, or null when the session cannot be gone on with. */
-async function lastPromptOf(session: LocalSessionRow, deps: Pick<ResumeProjectsDeps, 'preview' | 'isImportable'>): Promise<string | null> {
+async function lastWordsOf(
+  session: LocalSessionRow,
+  deps: Pick<ResumeProjectsDeps, 'preview' | 'isImportable'>,
+): Promise<Pick<ResumeProject, 'lastPrompt' | 'lastReply'> | null> {
   try {
     if (!(await deps.isImportable(session))) return null;
-    return lastWords(await deps.preview(session)) ?? session.title;
+    const preview = await deps.preview(session);
+    return { lastPrompt: lastWords(preview, 'user') ?? session.title, lastReply: lastWords(preview, 'assistant') };
   } catch (error) {
     log.warn('[resume-projects] session passed over: it cannot be read', { filePath: session.filePath, error: String(error) });
     return null;
@@ -83,9 +87,9 @@ async function isImportable({ engine, filePath, providerSessionId, cwd, title }:
   return scan.status === 'ready' && scan.rows.length > 0;
 }
 
-function lastWords({ head, tail }: Pick<LocalSessionPreview, 'head' | 'tail'>): string | null {
+function lastWords({ head, tail }: Pick<LocalSessionPreview, 'head' | 'tail'>, by: 'user' | 'assistant'): string | null {
   const said = [...head, ...tail]
-    .filter(({ role }) => role === 'user')
+    .filter(({ role }) => role === by)
     .map(({ content }) => content.replace(/\s+/g, ' ').trim())
     // A bare command (`/compact`, `/exit`) says nothing about the work.
     .filter((content) => content && !/^\/[\w:-]+$/.test(content))

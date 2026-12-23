@@ -1,0 +1,56 @@
+import { useEffect, useMemo, useState } from 'react';
+import { retiredAssistantIdOf } from '@gugu/core/shared/retiredAssistant';
+import { platform } from '@/platform';
+import { useReplica, valueOf } from '@/lib/replica';
+import { useShellIdentity } from '@/lib/shellIdentity';
+import { useThisDeviceId } from '@/store/thisDevice';
+import { listHasNoSessions } from '@renderer/features/sidebar/sidebar-one-list-empty-rule';
+import { toast } from '@renderer/lib/hooks/use-toast';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory';
+import { log } from '@renderer/utils/logger';
+import { messageForUser } from '@/lib/userFacingError';
+import { cardKey, firstScreenCards, type FirstScreenCard } from './first-screen-model';
+import { openFirstScreenCard } from './open-first-screen-card';
+import { resumeProjectsOfThisComputer } from './resume-projects-replica';
+
+/**
+ * The first screen of an account with no agent yet (gugu-dev#2945): this computer's last projects to go on with,
+ * filled up to three with examples. null: the page keeps its usual face; 'pending': not known yet, ❌ draw either.
+ */
+export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: boolean; draftKey: string; askedDeviceId?: string }) {
+  const { translate } = useSessionMessages();
+  const shell = useShellIdentity();
+  const devices = useDirectoryDevices();
+  const directory = useLiveDeviceSessions();
+  const localDeviceId = useThisDeviceId();
+  const assistantId = retiredAssistantIdOf(shell);
+  const noSessions = useMemo(
+    () => listHasNoSessions(devices.map((device) => deviceSessionsOf(device, directory)), assistantId),
+    [devices, directory, assistantId]
+  );
+  // Only this computer's own page: the projects and the examples' folders are on it.
+  const here = enabled && platform.kind === 'electron' && (!askedDeviceId || askedDeviceId === localDeviceId);
+  const [picking, setPicking] = useState<string | null>(null);
+  // The session a press makes ends "no agent yet" while the page is still here: the cards stay until it opens.
+  const wanted = here && (noSessions === true || picking !== null);
+  const resume = useReplica(resumeProjectsOfThisComputer, wanted ? [] : null);
+  const readError = resume.state === 'error' ? resume.error : null;
+  useEffect(() => {
+    if (readError) log.warn('[first-screen] could not read the projects of this computer', { error: String(readError) });
+  }, [readError]);
+  if (!here) return null;
+  if (!wanted) return noSessions === null ? 'pending' as const : null;
+  const cards = firstScreenCards(resume.state === 'error' ? null : valueOf(resume));
+  if (!localDeviceId || cards === 'pending') return 'pending' as const;
+  const pick = (card: FirstScreenCard) => {
+    setPicking(cardKey(card));
+    void openFirstScreenCard(card, { draftKey, deviceId: localDeviceId, translate }).catch((error: unknown) => {
+      log.error('[first-screen] could not open a card', { card: 'project' in card ? 'project' : card.example.id, error: String(error) });
+      toast({ title: translate('firstScreen.failed'), description: messageForUser(error), variant: 'destructive' });
+      setPicking(null);
+    });
+  };
+  const resuming = cards.some((card) => 'project' in card);
+  return { title: translate(resuming ? 'firstScreen.resumeTitle' : 'firstScreen.exampleTitle'), cards, picking, pick };
+}

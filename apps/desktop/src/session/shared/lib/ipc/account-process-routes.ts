@@ -28,6 +28,7 @@ export const NAMESPACE_ROUTES = {
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
     ensureWorkFolder: A,
+    prepareExample: A,
   },
   browser: {
     agentState: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W, watchBrowserPage: W,

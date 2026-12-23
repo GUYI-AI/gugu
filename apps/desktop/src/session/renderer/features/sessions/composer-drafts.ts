@@ -28,8 +28,8 @@ export type DraftContextSelection = { provider: AgentProviderId | null; choice: 
  */
 type ComposerHandoff = {
   hiddenContext: string;
-  /** What that box had picked, so this one opens with the same (its provider is remembered the usual way). */
-  picked: {
+  /** What that box had picked, so this one opens with the same (its provider is remembered the usual way). Absent: a press on this box's own page (a first-screen example). */
+  picked?: {
     provider: AgentProviderId;
     model: string | null;
     platformModel: string | null;
