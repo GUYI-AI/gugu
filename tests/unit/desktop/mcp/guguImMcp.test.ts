@@ -3554,11 +3554,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const h = harness(['agent-1'])
     const endpoint = await h.deps.attachmentsEndpoint()
     let inFlight = 0, maxInFlight = 0
+    // Every upload waits here until four are under way, however long each file took to get there, and a moment more, in
+    // which a fifth would show. With fewer than four side by side, each is let go after a second and the count says so.
+    let fourUp!: () => void
+    const four = new Promise<void>((resolve) => { fourUp = resolve })
     const counting = (async (url: string, init?: RequestInit) => {
       if (url !== 'https://oss.test/') return endpoint.fetch(url, init)
       inFlight += 1
       maxInFlight = Math.max(maxInFlight, inFlight)
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      if (inFlight === 4) setTimeout(fourUp, 100)
+      await Promise.race([four, new Promise((resolve) => setTimeout(resolve, 1_000))])
       inFlight -= 1
       return endpoint.fetch(url, init)
     }) as typeof fetch
