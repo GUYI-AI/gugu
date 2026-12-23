@@ -10,7 +10,7 @@ import { discardStartupMotion, startStartupMotion } from '../../../../apps/deskt
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
   rememberFirstRunDone: vi.fn(),
-  enterFirstRun: vi.fn(async (_userId: string) => false),
+  enterFirstRun: vi.fn(async (_userId: string) => ({ firstTime: false, newAccount: false })),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
 const installer = vi.hoisted(() => ({ mounted: vi.fn() }))
