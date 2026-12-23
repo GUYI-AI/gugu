@@ -247,11 +247,11 @@ async function colonGap(sender: HTMLElement): Promise<number> {
 }
 
 const LONG_NAME = '产品设计组-月魁的超长显示名字用来测试省略'
-async function mountNames(width: number) {
+async function mountNames(width: number, quoted = '名字最多占这一行的四成，原话照样露出来') {
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.cssText = `position:fixed;left:0;top:0;width:${width}px;container:gg-chat-list / inline-size`
-  const reply = (id: string, sender: string) => <MessageBubble msg={message({ id, content: '收到', is_mine: false, sender_user_id: 'agent', reply_to_message_id: `${id}-q`, reply_to_sender_user_id: sender, reply_to_content: '名字最多占这一行的四成，原话照样露出来' })}
+  const reply = (id: string, sender: string) => <MessageBubble msg={message({ id, content: '收到', is_mine: false, sender_user_id: 'agent', reply_to_message_id: `${id}-q`, reply_to_sender_user_id: sender, reply_to_content: quoted })}
     memberProfiles={{ long: { displayName: LONG_NAME }, short: { displayName: '产品设计…' } } as unknown as Record<string, MemberProfileCardModel>}
     isGroup compactMobile={width < 400} onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />
   await renderWithAppProviders(harness, <>{reply('cut', 'long')}{reply('written', 'short')}</>)
@@ -259,6 +259,24 @@ async function mountNames(width: number) {
   return { cut: cut!, written: written!, name: cut!.querySelector<HTMLElement>('.gg-one-line-quote-name')! }
 }
 const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50))))
+
+it.each([347, 900])('under a short reply a long sender name gives way to the quoted words (%ipx)', async (width) => {
+  await page.viewport(width + 20, 600)
+  const { cut } = await mountNames(width)
+  await settle()
+  const text = cut.parentElement!.getBoundingClientRect().width
+  expect(cut.getBoundingClientRect().width, 'the name takes at most two fifths').toBeLessThanOrEqual(0.4 * text + 1)
+  expect(cut.nextElementSibling!.getBoundingClientRect().width, 'the words take the rest').toBeGreaterThanOrEqual(0.55 * text)
+})
+
+it.each([347, 900])('a long sender name takes the room short quoted words leave (%ipx)', async (width) => {
+  await page.viewport(width + 20, 600)
+  const { cut } = await mountNames(width, '好的')
+  await settle()
+  const words = cut.nextElementSibling as HTMLElement
+  expect(words.scrollWidth, 'the words are whole').toBeLessThanOrEqual(words.clientWidth)
+  expect(cut.getBoundingClientRect().width, 'the name is not held to its share').toBeGreaterThan(0.6 * cut.parentElement!.getBoundingClientRect().width)
+})
 
 // The colon after a cut name sits where it sits after a name that is written with "…": compared with that, not with a
 // sum of character widths.
