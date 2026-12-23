@@ -49,3 +49,28 @@ it.each([
   expect(draft.prompt).toBe(left);
   expect(draft.handoff?.sendWhenReady).toBe(false);
 });
+
+it('keeps a file attached while the models are being read for the person to send', async () => {
+  await open('late');
+  const draft = composerDrafts.forKey('late');
+  draft.setPending(note);
+  expect(draft.handoff?.sendWhenReady).toBe(false);
+  expect(draft.prompt).toBe('example words');
+  expect(draft.pending).toHaveLength(1);
+});
+
+it.each(['while the folder is made ready', 'once the words are in'])('does not send past a chosen file still being read, chosen %s', async (when) => {
+  const draft = composerDrafts.forKey(when);
+  if (when === 'once the words are in') await open(when);
+  else prepare.mockImplementation(async () => { draft.holdCardSend(); return { folder: '/Gugu/sample-sales', file: null }; });
+  if (when === 'once the words are in') draft.holdCardSend();
+  else expect(await open(when)).toBe(false);
+  expect(draft.handoff?.sendWhenReady).toBe(false);
+});
+
+it('leaves a team hand-off to go when the person adds a file', () => {
+  const draft = composerDrafts.forKey('team');
+  draft.setHandoff({ hiddenContext: '', sendWhenReady: true, picked: {} as never });
+  draft.setPending(note);
+  expect(draft.handoff?.sendWhenReady).toBe(true);
+});

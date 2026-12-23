@@ -81,6 +81,10 @@ export class ComposerDraft {
   get hasOwnInput(): boolean {
     return this.pending.length > 0 || (this.prompt.trim() !== '' && this.prompt !== this.handoff?.words);
   }
+  /** The person is putting a file in: what a first-screen press has on its way is now theirs to send. */
+  holdCardSend(): void {
+    if (this.handoff && !this.handoff.picked) this.handoff = { ...this.handoff, sendWhenReady: false };
+  }
   setPrompt(text: string): void {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
@@ -97,6 +101,7 @@ export class ComposerDraft {
       this.failedCreationInput = null;
     }
     this.pending = pending;
+    if (pending.length) this.holdCardSend();
     this.deliveryError = null;
     this.clearEmptyRetry();
   }

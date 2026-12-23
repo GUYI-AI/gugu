@@ -398,6 +398,7 @@ function useEnqueueInitialDraftAttachments(
   const enqueueAttachments = useCallback(async (files: File[]) => {
     const selected = fileSelection.choose(files);
     if (!selected.length) return;
+    draft?.holdCardSend(); // before the preview is read: the send must not leave without the file
     try {
       const queued = await Promise.all(
         selected.map(async ({ file, id }) => {
