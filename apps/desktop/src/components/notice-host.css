@@ -124,16 +124,24 @@
   background: var(--muted);
   color: var(--text-secondary);
 }
-/* 铃铛里没有头像的那几类(卡片、密码、事件):同卡片上的图标。 */
-.gg-notification-icon {
+/* 铃铛里不是头像的脸(程序的标志、咕咕、新设备):和头像一样大的圆。底用 --fg 的淡色,深色弹层上 --muted 看不见。 */
+.gg-notification-mark {
+  flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-control);
-  background: var(--muted);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--text-secondary);
 }
-.gg-notification-icon[data-tier='error'],
-.gg-notification-icon[data-tier='warning'],
+.gg-notification-mark > img { width: 100%; height: 100%; border-radius: 50%; }
+/* 咕咕的黑底标志在深色下分不出边。 */
+[data-theme='dark'] .gg-notification-mark[data-gugu] { box-shadow: 0 0 0 1px var(--border); }
+/* 几个智能体合起来的脸:两张小的,占一个头像的位置,前一张用所在的底色隔开。 */
+.gg-notification-pair { position: relative; flex: none; display: block; --pair-under: var(--bg); }
+[data-notification-popover] .gg-notification-pair { --pair-under: var(--menu-bg); }
+.gg-notification-pair > span { position: absolute; display: flex; border-radius: 50%; }
+.gg-notification-pair > span:first-child { inset: 0 auto auto 0; z-index: 1; box-shadow: 0 0 0 2px var(--pair-under); }
+.gg-notification-pair > span:last-child { inset: auto 0 0 auto; }
 .gugu-notice-card[data-tier='error'] .gugu-notice-card-icon,
 .gugu-notice-card[data-tier='warning'] .gugu-notice-card-icon {
   color: var(--danger-fg);
@@ -197,7 +205,10 @@
 [data-notification-popover] .gg-list-row { padding-block: 6px; }
 [data-notification-popover] :is(.gg-list-row-title, .gg-list-row-subtitle) { font-size: calc(13px * var(--text-scale, 1)); line-height: calc(18px * var(--text-scale, 1)); }
 [data-notification-popover] .gg-list-row-subtitle { min-height: calc(18px * var(--text-scale, 1)); }
+/* 名字永远是正文色,粗细分已读未读。 */
+[data-notification-scroll] .gg-list-row[data-read] .gg-list-row-title { font-weight: var(--font-weight-regular); }
+/* 「全部标为已读」的字右边和时间同一条线。 */
+[data-notification-popover] [data-testid='notification-mark-all-read'] { margin-inline-end: -9px; }
 /* An open group's agents sit one step in under its line (@@@bell-error-groups). Here, not as a utility class: .gg-list-row's
    padding is unlayered and beats @layer utilities, so ps-6 on the row never moved it. */
-.gg-list-row[data-group-member] { padding-inline-start: calc(var(--row-pad) + 24px); }
-.gg-list-row[data-group-member][data-mobile] { padding-inline-start: 32px; }
+.gg-list-row[data-group-member] { padding-inline-start: calc(var(--row-pad) + 28px + var(--row-gap)); }

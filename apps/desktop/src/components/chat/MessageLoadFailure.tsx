@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { requests } from '../../lib/connection/clock'
-import { addEntry } from '../../lib/notification-center'
 import { FailureLine } from '../failure/FailureLine'
 
 /**
@@ -16,12 +15,7 @@ export function MessageLoadFailure({ error, onRetry, inline }: { error: Error; o
   const key = useId()
   useEffect(() => { requests.failed(key, () => { void retryRef.current().catch(() => undefined) }) }, [key, error])
   useEffect(() => () => { requests.done(key) }, [key])
-  // The bell keeps it too, as seen: it is on screen. Each different error once; a retry failing the same way is not news.
-  const word = t('chatArea.loadFailedTitle')
-  useEffect(() => {
-    addEntry({ key: `read:${key}:${error.message}`, kind: 'event', tier: 'error', tone: 'error', at: Date.now(), title: word, detail: error.message, read: true })
-  }, [key, error.message, word])
-  const line = <FailureLine word={word} raw={error.message}
+  const line = <FailureLine word={t('chatArea.loadFailedTitle')} raw={error.message}
     action={{ label: t('chatArea.loadFailedRetry'), testId: 'chat-load-retry', run: () => { void onRetry().catch(() => undefined) } }} />
   return <div data-testid="chat-load-failed" data-inline={inline || undefined}
     className={inline ? 'shrink-0 px-4 py-1' : 'flex flex-1 items-center justify-center p-6'}>{line}</div>
