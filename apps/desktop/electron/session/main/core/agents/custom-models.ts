@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, customModelsSharePath, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
@@ -452,24 +452,18 @@ function sessionAsksFast(sessionId: string, connectionId: string, meta: CustomMo
   return ref?.connectionId === connectionId && meta.models.some(({ id, fast }) => id === ref.modelId && fast === true);
 }
 
-function harnessMatchInput(providerId: string, connection: CustomModelMeta & { keySaved: boolean }) {
+function matchForHarness(providerId: string, connection: CustomModelMeta & { keySaved: boolean }, modelId?: string) {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
   const capabilities = descriptor ? customModelHarnessCapabilities(providerId, descriptor) : undefined;
+  const nativeProtocol = capabilities?.modelProtocols[0];
   return {
-    harness: providerId, nativeProtocol: capabilities?.modelProtocols[0], protocols: capabilities?.modelProtocols,
-    convertFrom: capabilities?.customModel?.convertFrom, connection, allowDefaultModel: descriptor?.customModel?.modelOptional,
+    nativeProtocol,
+    matched: matchCustomModel({
+      harness: providerId, nativeProtocol, protocols: capabilities?.modelProtocols,
+      convertFrom: capabilities?.customModel?.convertFrom,
+      connection, modelId, hasModel: Boolean(modelId), allowDefaultModel: descriptor?.customModel?.modelOptional,
+    }),
   };
-}
-
-function matchForHarness(providerId: string, connection: CustomModelMeta & { keySaved: boolean }, modelId?: string) {
-  const input = harnessMatchInput(providerId, connection);
-  return { nativeProtocol: input.nativeProtocol, matched: matchCustomModel({ ...input, modelId, hasModel: Boolean(modelId) }) };
-}
-
-/** Whether the process running `running` can take `modelId` of the same connection without a restart. */
-export async function runningCustomModelReaches(providerId: string, running: CustomModelRef, modelId: string | undefined): Promise<boolean> {
-  const meta = (await registry.getAccount(namespace, running.connectionId))?.meta?.customModel;
-  return !meta || customModelsSharePath(harnessMatchInput(providerId, { ...meta, keySaved: true }), running.modelId, modelId);
 }
 
 /** What the Auto mode review rule reads about a Claude session on this saved connection, before the session exists. */
@@ -612,6 +606,25 @@ function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMet
     && endpoint.protocol === upstream.protocol && normalizeModelBaseUrl(endpoint.baseUrl) === upstream.baseUrl) ?? false;
 }
 
+// @@@launched-path - an engine process keeps the path it was started on, while the record's can change under it (Settings
+// rereads the address's list). A live model change is therefore compared with what this session was launched on.
+const launchedPaths = new Map<string, { connectionId: string; path: string }>();
+const pathKey = ({ endpoint, routeId }: { endpoint: CustomModelMeta['endpoints'][number]; routeId?: string }) => JSON.stringify([endpoint.protocol, endpoint.baseUrl, routeId]);
+
+/** Whether `value` (a model as the running engine names it) is served on another path than this session's process uses. */
+export async function customModelNeedsRestart(sessionId: string, value: string): Promise<boolean> {
+  const launched = launchedPaths.get(sessionId);
+  if (!launched) return false;
+  const row = db.select({ config: sessions.config, provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (!row?.provider || customModelRefFromOption(row.config?.model)?.connectionId !== launched.connectionId) return false;
+  const meta = (await registry.getAccount(namespace, launched.connectionId))?.meta?.customModel;
+  // Some engines name it `<provider>/<model>`.
+  const modelId = meta?.models.find(({ id }) => id === value)?.id ?? meta?.models.find(({ id }) => value.endsWith(`/${id}`))?.id;
+  if (!meta || !modelId) return false;
+  const { matched } = matchForHarness(row.provider, { ...meta, keySaved: true }, modelId);
+  return !matched.reason && pathKey(matched) !== launched.path;
+}
+
 export async function resolveCustomModel(providerId: string, sessionId: string, sourceSessionId?: string): Promise<ResolvedCustomModel | null> {
   migrateCustomModelConnections();
   const config = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sourceSessionId ?? sessionId)).get()?.config;
@@ -620,6 +633,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const selected = await readSelectedCustomModel(providerId, ref, 'bound');
   const { meta, name, endpoint: upstream, routeId } = selected;
   const { protocol } = upstream;
+  launchedPaths.set(sessionId, { connectionId: ref.connectionId, path: pathKey(selected) });
   const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
   const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
   // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.

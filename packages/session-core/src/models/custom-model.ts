@@ -376,15 +376,6 @@ function selectCustomEndpoint(
     ?? find(supported.filter((protocol) => served?.includes(protocol))) ?? find(supported);
 }
 
-/**
- * Whether one engine process can run both models of this connection. The process keeps the path it was started on, so two
- * models served on different paths need a restart between them.
- */
-export function customModelsSharePath(input: Omit<Parameters<typeof matchCustomModel>[0], 'modelId'>, running: string | undefined, target: string | undefined): boolean {
-  const [from, to] = [running, target].map((modelId) => matchCustomModel({ ...input, modelId }));
-  return from!.routeId === to!.routeId && from!.endpoint?.protocol === to!.endpoint?.protocol && from!.endpoint?.baseUrl === to!.endpoint?.baseUrl;
-}
-
 /** Resolve only within the provider addressing reported by this running custom session. */
 export function customModelRuntimeOption(ref: CustomModelRef, modelId: string, selected: string | null | undefined, advertised: readonly string[]): string | undefined {
   const candidate = ref.modelId && selected?.endsWith(`/${ref.modelId}`)

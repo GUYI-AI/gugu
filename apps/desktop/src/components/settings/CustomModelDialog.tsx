@@ -556,7 +556,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       ...(unverifiedReason ? { unverifiedReason } : {}),
       ...(typedKey ? { apiKey: typedKey } : {}),
       models: catalog ? catalogModels : models,
-      ...(lastCatalog.catalogModels?.length ? { catalogModels: lastCatalog.catalogModels, modelProtocols: lastCatalog.modelProtocols } : {}),
+      ...(lastCatalog.catalogModels?.length ? { catalogModels: lastCatalog.catalogModels, ...(lastCatalog.modelProtocols ? { modelProtocols: lastCatalog.modelProtocols } : {}) } : {}),
       ...(catalog ? { disabledModels: catalogDisabled } : {}),
     };
   }
@@ -564,7 +564,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     // An unreachable address still saves, with the reason recorded on the connection.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: normalizeModelBaseUrl(address), modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     const found = probe && probe !== LATE && probe.success ? probe.data : null;
-    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, modelProtocols: found?.modelProtocols };
+    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, ...(found?.modelProtocols ? { modelProtocols: found.modelProtocols } : {}) };
   }
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);

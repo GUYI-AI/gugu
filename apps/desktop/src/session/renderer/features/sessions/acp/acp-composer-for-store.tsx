@@ -6,7 +6,7 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
 import { withAutoReviewHint } from './auto-review-permission-hint';
-import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, customModelsSharePath, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { AnnotationTray } from '../annotations/annotation-tray';
@@ -614,26 +614,15 @@ export const ComposerForStore = observer(function ComposerForStore({
   const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null,
     runningPlatformModel, selectedModelOption);
 
-  const runningConnection = runningCustomModel && customReading.state === 'value'
-    ? customReading.value.find((record) => record.id === runningCustomModel.connectionId) : undefined;
-  const samePathAsRunning = useCallback((id: string) => {
-    const target = customModelRefFromOption(id);
-    const protocols = providerCapabilities?.modelProtocols;
-    return !target || !runningCustomModel || !runningConnection || !protocols || customModelsSharePath({
-      connection: runningConnection, harness: providerId ?? undefined, nativeProtocol: protocols[0], protocols,
-      convertFrom: providerCapabilities.customModel?.convertFrom,
-    }, runningCustomModel.modelId, target.modelId);
-  }, [runningConnection, runningCustomModel, providerCapabilities, providerId]);
   const planForOption = useCallback((id: string) => planModelSwitch({
     selection: composerModelSelection(id),
-    samePath: samePathAsRunning(id),
     advertised: advertisedModels,
     catalog: platformCatalog.models,
     runningOn,
     runningCustomModel,
     currentModel: store.model,
     liveSetting: providerCapabilities?.acp.liveSettings?.model,
-  }), [advertisedModels, platformCatalog.models, runningOn, runningCustomModel, store.model, providerCapabilities, samePathAsRunning]);
+  }), [advertisedModels, platformCatalog.models, runningOn, runningCustomModel, store.model, providerCapabilities]);
 
   const fastModelIds = store.fastModelIds;
   const canHotSwitchFast = agentOffersFastMode(providerCapabilities) && route !== 'unknown' && !runningCustomModel

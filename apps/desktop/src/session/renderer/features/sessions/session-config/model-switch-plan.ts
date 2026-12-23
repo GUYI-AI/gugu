@@ -75,8 +75,6 @@ interface ModelSwitchInputs {
   /** Provider-declared runtime contract for model changes. */
   liveSetting?: LiveSettingCapability;
   runningCustomModel?: CustomModelRef | null;
-  /** False when the connection serves the target on another path than the running process uses (`customModelsSharePath`). */
-  samePath?: boolean;
   currentModel?: string | null;
 }
 
@@ -86,7 +84,7 @@ export function planModelSwitch(input: ModelSwitchInputs): ModelSwitchPlan {
   const custom = source === 'own' ? customModelRefFromOption(modelId) : null;
   const displayName = runtimeModelId(modelId) ?? '';
   const sameCredentials = custom
-    ? custom.connectionId === input.runningCustomModel?.connectionId && input.runningOn === 'own' && input.samePath !== false
+    ? custom.connectionId === input.runningCustomModel?.connectionId && input.runningOn === 'own'
     : !input.runningCustomModel && source === input.runningOn;
   if (input.liveSetting?.recovery === 'unsupported' || input.liveSetting?.channel === 'unsupported') {
     return { kind: 'unsupported', modelId, displayName };

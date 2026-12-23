@@ -187,8 +187,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       connection={'group' in editing ? undefined : withLatestCatalog(editing, connections)}
       modelId={'group' in editing ? undefined : editingModel}
       manageCatalog={!('group' in editing) && !isCodingPlan(editing) && (editing.keySaved || editing.pendingImport) && editingModel === undefined}
-      // Reading the address's list may have updated the saved record while the dialog was open.
-      onClose={() => { setEditing(null); onAddClose?.(); refresh(); }}
+      onClose={() => { setEditing(null); onAddClose?.(); }}
     />}
   </>;
 });
