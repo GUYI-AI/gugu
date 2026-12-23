@@ -68,7 +68,7 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
               ))}
             </DropdownMenuGroup>
           ))}
-          {menu.unread.length > 0 ? <DropdownMenuItem disabled>{t('chatList.modelListFailed', { names: names(menu.unread) })}</DropdownMenuItem> : null}
+          {menu.unread.length > 0 ? <DropdownMenuItem disabled><span className="block max-w-64 whitespace-normal">{t('chatList.modelListFailed', { names: names(menu.unread) })}</span></DropdownMenuItem> : null}
         </>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>

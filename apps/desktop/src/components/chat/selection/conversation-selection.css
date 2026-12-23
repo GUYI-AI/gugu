@@ -74,8 +74,10 @@
 [data-selecting] { padding-bottom: calc(144px + env(safe-area-inset-bottom)) !important; }
 
 .gg-batch-row-leading { display: flex; align-items: center; gap: 8px; }
+/* The phone list gives the leading slot the avatar's width; with the tick beside it the slot takes both. */
+[data-phone-shell] [data-chat-row].gg-list-row.gg-row > .gg-list-row-leading:has(> .gg-batch-row-leading) { width: auto; }
 
-.gg-batch-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.gg-pane-header.gg-batch-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
 .gg-batch-header > :last-child { justify-self: end; }
 .gg-batch-header > :first-child { justify-self: start; }
 .gg-batch-header-title { font-size: var(--font-title); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
