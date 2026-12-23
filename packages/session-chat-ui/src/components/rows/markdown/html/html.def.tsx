@@ -27,7 +27,8 @@ import { useChatTranslator } from '@session-chat/localization';
 import { useViewShown } from '@session-chat/view-visibility';
 import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
-import { applyBodyType, htmlBlockClass, measureHtml } from './layout';
+import { applyBodyType, holdPictures, htmlBlockClass, measureHtml } from './layout';
+import { drawPictures } from './pictures';
 
 const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
 type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -81,7 +82,18 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         const shown = files && commands().onFileLinksShown?.(files);
         if (shown) onCleanup(shown);
         for (const button of root.querySelectorAll('[data-gg-copy]')) button.setAttribute('aria-label', translate('transcript.copyCode'));
-        if (untrack(() => props.node.layout.raw.figure)) {
+        const figure = untrack(() => props.node.layout.raw.figure);
+        if (figure?.kind === 'pictures') {
+          const width = root.clientWidth;
+          holdPictures(root, untrack(() => caches.htmlRenderHeight(figure.source, width)));
+          onCleanup(drawPictures(root, {
+            // The message, not the block: a block's number is another once the whole reply is parsed.
+            key: `${id.slice(0, id.lastIndexOf('#'))} ${figure.source}`,
+            read: (path) => commands().readOutputImage?.({ kind: 'file', path }) ?? Promise.resolve(null),
+            report: (height) => caches.setHtmlRenderHeight(figure.source, width, height),
+            view: commands().onViewAttachment && (({ path, name, url, thumb }) => commands().onViewAttachment?.({ attachment: { id: `${id}:${path}`, name, kind: 'image', dataUrl: url }, itemId: id, source: 'tool-output', thumb })),
+          }));
+        } else if (figure) {
           onCleanup(drawFigures(root, {
             labels: {
               diagram: translate('transcript.mermaidDiagram'),
@@ -177,7 +189,8 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
 
 export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
   kind: 'html',
-  margin: (block) => (block.figure ? { top: 16, bottom: 16 }
+  // Pictures sit close to the words that introduce them.
+  margin: (block) => (block.figure?.kind === 'pictures' ? { top: 8, bottom: 16 } : block.figure ? { top: 16, bottom: 16 }
     // A formula or a figure ends the block before; a heading that opens the next one still opens a section.
     : { top: /^<h[12]/.test(block.html) ? 24 : /^<h[3-6]/.test(block.html) ? 20 : 6, bottom: 6 }),
 
@@ -185,7 +198,7 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
     const width = Math.max(1, ctx.width);
     // A reactive read: the block is measured again when its page reports its height.
     const figure = block.figure;
-    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
+    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' || figure?.kind === 'pictures' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
     // A diagram and a page fill the row; a figure and text are as wide as they are.
     const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {
