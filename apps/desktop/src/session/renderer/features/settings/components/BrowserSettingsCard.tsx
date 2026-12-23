@@ -30,6 +30,7 @@ import {
 } from '@renderer/lib/ui/select';
 import { Switch } from '@/components/ui/Switch';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { log } from '@renderer/utils/logger';
 import { cn } from '@renderer/utils/utils';
 import { PRODUCT_NAME } from '@renderer/lib/app-identity';
 import {
@@ -109,23 +110,12 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
   const runClearBrowsingData = async (kind: BrowsingDataKind, label: string) => {
     setIsClearingBrowsingData(true);
     try {
-      const result = await rpc.browser.clearBrowsingData(kind);
-      if (!result.success) {
-        toast({
-          title: translate('browserSettings.clearBrowsingDataFailed'),
-          description: messageForUser(result.error),
-          variant: 'destructive',
-        });
-        return;
-      }
+      await rpc.browser.clearBrowsingData(kind, profiles.map((profile) => profile.id));
       reloadAllBrowserSessions();
       toast({ title: translate('browserSettings.clearedToast', { label }) });
     } catch (error) {
-      toast({
-        title: translate('browserSettings.clearBrowsingDataFailed'),
-        description: messageForUser(error),
-        variant: 'destructive',
-      });
+      log.error('Browsing data could not be cleared', { kind, error: String(error) });
+      toast({ title: translate('browserSettings.clearBrowsingDataFailed'), variant: 'destructive' });
     } finally {
       setIsClearingBrowsingData(false);
     }

@@ -3,7 +3,6 @@ import { clearBrowserData } from './browser-data-clear';
 import { clearPartitionBrowsingData, listPersistedBrowserPartitions } from './browser-partition-cleanup';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { standaloneKernelService } from './standalone-kernel-service';
-import { appSettingsService } from '@main/core/settings/settings-service';
 import {
   browserProfilePartition,
   DEFAULT_BROWSER_PROFILE_ID,
@@ -55,28 +54,23 @@ export const browserDesktopController = createRPCController({
     return { success: true };
   },
 
-  clearBrowsingData: async (kind: string) => {
-    if (!isBrowsingDataKind(kind)) {
-      return { success: false as const, error: 'Invalid browsing data kind' };
-    }
+  /** `profileIds`: the account's profiles, which its settings page has; this window may hold no account's settings. */
+  clearBrowsingData: async (kind: string, profileIds: readonly string[]) => {
+    if (!isBrowsingDataKind(kind)) throw new Error('Invalid browsing data kind');
     // A profile's own old partition is cleared by clearBrowserData; the rest are retired partitions no profile owns.
-    const partitions = await collectBrowserPartitions();
+    const partitions = collectBrowserPartitions(profileIds);
     for (const partition of await listPersistedBrowserPartitions()) {
       if (!partitions.includes(partition)) await clearPartitionBrowsingData(partition, kind);
     }
     for (const partition of partitions) await clearBrowserData(partition, kind);
-    return { success: true };
   },
 });
 
 // Explicit browsing-data controls include legacy on-disk partitions too. Their
 // retirement never authorizes startup deletion of cookies or unsaved site data.
-async function collectBrowserPartitions(): Promise<string[]> {
-  const browserSettings = await appSettingsService.get('browser');
+function collectBrowserPartitions(profileIds: readonly string[]): string[] {
   const partitions = new Set<string>([browserProfilePartition(DEFAULT_BROWSER_PROFILE_ID)]);
-  for (const profile of browserSettings.profiles) {
-    partitions.add(browserProfilePartition(profile.id));
-  }
+  for (const id of profileIds) partitions.add(browserProfilePartition(id));
   for (const partition of browserWebContentsRegistry.registeredPartitions) {
     partitions.add(partition);
   }
