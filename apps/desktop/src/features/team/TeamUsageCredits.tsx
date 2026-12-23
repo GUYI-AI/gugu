@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next'
-import { useReplicaPages } from '@/lib/replicaPages'
+import { useCursorPage } from '@/lib/replicaPages'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { Button } from '@/components/ui/Button'
 import { SectionLabel } from '@/components/ui/SectionLabel'
-import { EmptyRows, StatStrip } from '@/components/usage/UsageParts'
+import { CursorPager, EmptyRows, StatStrip } from '@/components/usage/UsageParts'
 import { stamp } from '@/components/usage/format'
 import { Gauge, Shield, WalletCards } from '@/lib/icons'
 import { formatCredits } from '@/lib/billing/spendingPowerCopy'
@@ -21,14 +21,15 @@ import './team.css'
 export function TeamUsageCredits({ panel = false }: { panel?: boolean }) {
   const { t, i18n } = useTranslation('team'), { t: ts } = useTranslation('settings')
   const session = useTeamSession(), context = session.context
-  const list = useReplicaPages(teamUsagePage, session.status === 'ready' && context ? [context.team_id, context.scope.label] : null,
+  const list = useCursorPage(teamUsagePage, session.status === 'ready' && context ? [context.team_id, context.scope.label] : null,
     page => page.next_cursor)
   if (list.first.state !== 'value') return <TeamReadingState reading={list.first} />
-  const usage = list.first.value, records = list.pages.flatMap(page => page.records), cap = usage.cap_credits
+  const usage = list.first.value, shown = list.current, cap = usage.cap_credits
   const month = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: 'long', timeZone: 'Asia/Shanghai' }).format(new Date(usage.scope.starts_at))
   return <section className="gg-usage-section" data-testid="team-usage">
     <SectionLabel trailing={<span className="gg-usage-caption">{month}</span>}>{t('thisMonth')}</SectionLabel>
     <RefreshFailed reading={list.first} />
+    {list.page > 1 && <RefreshFailed reading={shown} />}
     {usage.stop_reason && <div className="gg-team-usage-stop">
       <span className="gg-usage-muted" role="status">{teamFailureCopy(usage.stop_reason, t)}</span>
       <Button size="sm" onClick={() => openTeamPage('members')}>{t('contactAdmin')}</Button>
@@ -42,17 +43,16 @@ export function TeamUsageCredits({ panel = false }: { panel?: boolean }) {
     <div className="na-table-wrap gg-settings-surface">
       <table className="na-table na-table--ledger" data-testid="team-usage-records">
         <thead><tr><th>{ts('usage.na.colTime')}</th><th>{ts('usage.na.colCost')}</th></tr></thead>
-        <tbody>{records.map(row => <tr key={row.id}>
+        <tbody>{shown.state === 'value' && shown.value.records.map(row => <tr key={row.id}>
           <td data-label={ts('usage.na.colTime')}><div className="na-cell-stack">
             <span className="na-mono-xs">{stamp(row.occurred_at)}</span><span className="na-type">{row.label}</span>
           </div></td>
           <td data-label={ts('usage.na.colCost')}><span className="na-cost">{formatCredits(row.credits)}</span></td>
         </tr>)}</tbody>
       </table>
-      {records.length === 0 && <EmptyRows title={t('noUsage')} />}
+      {shown.state === 'value' ? shown.value.records.length === 0 && <EmptyRows title={t('noUsage')} /> : <TeamReadingState reading={shown} />}
     </div>
-    {list.moreFailed && <RefreshFailed reading={list.moreFailed} />}
-    {(list.more || list.loadingMore) && <Button variant="secondary" size="sm" disabled={list.loadingMore} onClick={() => list.more?.()}>{t('more')}</Button>}
+    <CursorPager page={list.page} previous={list.previous} next={list.next} />
     {!panel && <span className="gg-usage-caption">{t('usageFootnote')}</span>}
   </section>
 }
