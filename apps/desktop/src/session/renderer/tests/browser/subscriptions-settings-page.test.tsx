@@ -1046,7 +1046,9 @@ it('renames a saved subscription with Enter and cancels a later edit with Escape
   control.connectionsByProvider.claude = [{ id: 'saved-name', kind: 'account', name: 'Before', current: true }];
   root.render(<ModelsFixture />);
   await until('the saved subscription has its editable name', () => !!host.querySelector('[data-subscription-model="claude:saved-name"] .gg-model-name'));
-  const row = host.querySelector<HTMLElement>('[data-subscription-model="claude:saved-name"]')!, height = row.offsetHeight;
+  const row = host.querySelector<HTMLElement>('[data-subscription-model="claude:saved-name"]')!;
+  await until('the signed-in quota is read', () => !!row.querySelector('[role="meter"]'));
+  const height = row.offsetHeight;
   await userEvent.click(page.getByTestId('model-more-saved-name'));
   await userEvent.click(page.getByTestId('model-rename-saved-name'));
   await expect.element(page.getByRole('textbox', { name: '重命名', exact: true })).toHaveFocus();
