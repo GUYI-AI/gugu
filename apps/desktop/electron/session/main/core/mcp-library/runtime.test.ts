@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,6 +113,21 @@ describe.runIf(posix)('installing Node', () => {
     mise.mockRejectedValue(new Error('offline'));
     await expect(installRuntime('node')).rejects.toThrow('offline');
     expect(mise).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe.runIf(posix)('installing uv', () => {
+  it('installs its Python too, from where uv came, before a connector starts', async () => {
+    sample.mockImplementation(async (url: string) => ({ bytesPerSecond: url.includes('tsinghua') ? 100 : 1 }));
+    const directory = mkdtempSync(path.join(home, 'download-'));
+    const bin = path.join(directory, 'uv-0.14.0.data', 'scripts');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(path.join(bin, 'uvx'), '#!/bin/sh\n');
+    mise.mockImplementation(async (_bin: string, args: string[]) => (args[0] === 'where' ? directory : ''));
+    await installRuntime('uv');
+    const python = exec.mock.calls.find((call) => String(call[0]) === path.join(bin, 'uv'))!;
+    expect(python[1]).toEqual(['python', 'install', '3.12', '--no-bin', '--no-registry']);
+    expect((python[2] as { env: Record<string, string> }).env.UV_PYTHON_INSTALL_MIRROR).toContain('npmmirror');
   });
 });
 

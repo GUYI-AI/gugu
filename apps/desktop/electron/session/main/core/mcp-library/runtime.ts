@@ -26,6 +26,9 @@ const OLDEST_NODE_MAJOR = 18;
 const PROBE_MS = 20_000;
 /** A program just unpacked: an antivirus reads every file of it before the first run answers (minutes on Windows). */
 const FIRST_RUN_MS = 3 * 60_000;
+/** Python is thousands of small files: fifteen minutes where an antivirus reads each as it is written. */
+const PYTHON_MS = 15 * 60_000;
+const PYTHON_VERSION = '3.12';
 const DOWNLOAD_MS = 10 * 60_000;
 const SAMPLE_MS = 5_000;
 
@@ -61,11 +64,11 @@ const UV_FILES: Record<Source, string> = {
 /**
  * A computer that needed uv gets its Python from uv too, never whatever it finds (on a Mac, `python3` may be only the
  * stub that asks to install developer tools). 3.12: the version most packages ship ready-built wheels for, so nothing
- * has to be compiled.
+ * has to be compiled. It is installed with uv, not left to a connector's first start, whose time limit it can outlast.
  */
 const RUNTIME_ENV: Record<ConnectorRuntime, Record<string, string>> = {
   node: {},
-  uv: { UV_PYTHON_PREFERENCE: 'only-managed', UV_PYTHON: '3.12' },
+  uv: { UV_PYTHON_PREFERENCE: 'only-managed', UV_PYTHON: PYTHON_VERSION },
 };
 
 /** What the launcher adds when the China copy was the faster one, for the downloads the connector makes itself. */
@@ -236,12 +239,18 @@ async function install(runtime: ConnectorRuntime, report: Report): Promise<strin
       if (process.platform !== 'win32') await chmod(program, 0o755);
       // It has to answer from this computer before a connector is pointed at it.
       report({ step: 'setup' });
-      await execInProcessGroup(program, ['--version'], {
-        cwd: homedir(), env: { ...ownedStdioEnv(), PATH: bin + path.delimiter + ownedStdioEnv().PATH }, timeout: FIRST_RUN_MS,
-      });
+      const onPath = { ...ownedStdioEnv(), PATH: bin + path.delimiter + ownedStdioEnv().PATH };
+      await execInProcessGroup(program, ['--version'], { cwd: homedir(), env: onPath, timeout: FIRST_RUN_MS });
+      const defaults = await launcherDefaults(runtime, source);
+      if (runtime === 'uv') {
+        // For uv to use only: no `python` command for the person, and nothing in the Windows registry.
+        await execInProcessGroup(path.join(bin, process.platform === 'win32' ? 'uv.exe' : 'uv'),
+          ['python', 'install', PYTHON_VERSION, '--no-bin', '--no-registry'],
+          { cwd: homedir(), env: { ...defaults, ...onPath }, timeout: PYTHON_MS });
+      }
       await mkdir(connectorBinDir(), { recursive: true });
       const written = launcher + '.tmp';
-      await writeFile(written, connectorLauncher(program, bin, await launcherDefaults(runtime, source)));
+      await writeFile(written, connectorLauncher(program, bin, defaults));
       await chmod(written, 0o755);
       await replaceManagedLauncher(written, launcher);
       log.info('connector runtime installed', { runtime, source });
