@@ -1,7 +1,7 @@
 import { app, dialog, type BrowserWindow } from 'electron'
 import { guguLinkScheme } from '@gugu/core/shared/ui/guguLink'
 import { isOAuthCallback } from '../shared/oauth-callback'
-import { isTeamInvitationLink } from '../shared/team-invitation-link'
+import { isTeamInvitationLink } from '../edition-team/wire/team-invitation-link'
 import { OpenedLinkMailbox } from './opened-link-mailbox'
 import { hostCopy } from './host-locale-store'
 import { hostText } from '../shared/host-localization'

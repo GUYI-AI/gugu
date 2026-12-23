@@ -10,7 +10,7 @@ import { loadPhoneHost } from '../phoneHost'
 import { handlesServerLogin } from './inAppLinks'
 import { resolveShareLinkRoute, type QrScanRoute } from './qrScanRoute'
 import { isOwnLink } from '@gugu/core/shared/siteOrigin'
-import { isTeamInvitationLink } from '../../../shared/team-invitation-link'
+import { isTeamInvitationLink } from '../../../edition-team/wire/team-invitation-link'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */

@@ -1,4 +1,4 @@
-import type { TeamInvitationLink } from '../../../shared/team-invitation-link'
+import type { TeamInvitationLink } from '../../../edition-team/wire/team-invitation-link'
 import type { TeamApi } from '../../session/shared/team/types'
 import { TeamApiError } from '../../session/shared/team/errors'
 

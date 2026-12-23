@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamTopupDialog } from '@/features/team/TeamTopupDialog'
 import { TeamPage } from '@/features/team/TeamPage'
-import { TeamCheckoutError } from '../../../../../shared/team-topup'
+import { TeamCheckoutError } from '../../../../../edition-team/wire/team-topup'
 import type { OpenTeamPayment } from '@/features/team/topup-checkout'
 import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)

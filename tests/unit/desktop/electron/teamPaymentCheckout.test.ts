@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { createTeamPaymentCheckout } from '../../../../apps/desktop/electron/team-payment-checkout'
-import type { TeamCheckoutIntent } from '../../../../apps/desktop/shared/team-topup'
+import type { TeamCheckoutIntent } from '../../../../apps/desktop/edition-team/wire/team-topup'
 const actor = '11111111-1111-4111-8111-111111111111', team = '22222222-2222-4222-8222-222222222222'
 const token = (session = 'session-a', expiry = 1) => `header.${Buffer.from(JSON.stringify({ session_id: session, exp: expiry })).toString('base64url')}.fixture-signature`
 function fixture() {

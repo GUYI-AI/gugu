@@ -1,4 +1,4 @@
-import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../shared/team-topup'
+import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../edition-team/wire/team-topup'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
 export type OpenTeamPayment = (intent: TeamCheckoutIntent, action?: 'replace' | 'settled') => Promise<{ ok: true; order?: TeamTopupOrder } | { ok: false; error: { code: string } }>

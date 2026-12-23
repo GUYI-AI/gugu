@@ -1,8 +1,8 @@
 import type { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { TEAM_RPC_SCHEMA } from './team-rpc'
-import { teamAccountTokenHint } from './team-account-claims'
+import { TEAM_RPC_SCHEMA } from '../edition-team/wire/team-rpc'
+import { teamAccountTokenHint } from '../edition-team/wire/team-account-claims'
 
 type Client = ReturnType<typeof createGuguSupabaseClient>
 type Broadcast = { type: 'broadcast'; event: string; payload: unknown }

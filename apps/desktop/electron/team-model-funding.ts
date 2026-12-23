@@ -2,7 +2,7 @@ import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { createHash } from 'node:crypto'
 import type { RuntimeAuth } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { teamAccountTokenHint } from '../shared/team-account-claims'
+import { teamAccountTokenHint } from '../edition-team/wire/team-account-claims'
 import { teamCreditStopReason, type TeamCreditStopReason } from '@gugu/session-core/session-record/team-credits'
 
 interface TeamTaskFunding {

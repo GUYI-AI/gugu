@@ -2,7 +2,7 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { teamAccountTokenHint } from '../shared/team-account-claims'
+import { teamAccountTokenHint } from '../edition-team/wire/team-account-claims'
 
 export function createCloudComputerClientHost(readAuth: RuntimeAuthProvider['getAuth']) {
   /** #7199 主进程到云电脑管家的那一条;拿不到地址 = null(这个功能不在)。 */

@@ -1,4 +1,4 @@
-import { parseTeamInvitationLink, isTeamInvitationLink, type TeamInvitationLink } from '../../../shared/team-invitation-link'
+import { parseTeamInvitationLink, isTeamInvitationLink, type TeamInvitationLink } from '../../../edition-team/wire/team-invitation-link'
 
 type WatchLinks = (receive: (raw: string) => void, overflow: () => void) => (() => void) | undefined
 

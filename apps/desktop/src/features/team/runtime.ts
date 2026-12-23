@@ -1,5 +1,5 @@
 import { dataClient } from '@/lib/supabase'
-import { TEAM_RPC_SCHEMA } from '../../../shared/team-rpc'
+import { TEAM_RPC_SCHEMA } from '../../../edition-team/wire/team-rpc'
 import { createTeamApi, type TeamTransport } from '../../session/shared/team/api'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'

@@ -1,5 +1,5 @@
 import { replica } from '@/lib/replica'
-import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
+import { TeamCheckoutError, type TeamTopupOrder } from '../../../edition-team/wire/team-topup'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
 import type { CurrentTeamContext, TeamMemberState, TeamDirectoryMember, TeamProfile, TeamRole } from '../../session/shared/team/types'
