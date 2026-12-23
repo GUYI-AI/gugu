@@ -5,6 +5,7 @@ import {
 } from '@/components/connections/connected-app-catalog';
 import { connectorDirectory, directoryNeeds, searchDirectory, type DirectoryEntry } from '@/components/connections/connector-directory';
 import { useReplica } from '@/lib/replica';
+import { platform } from '@/platform';
 import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useMoreOnScroll } from '../skill-market/skill-market';
@@ -22,25 +23,26 @@ type ConnectorMarketProps<T extends CatalogApp> = {
   icon: (app: T, size: number) => ReactNode;
 };
 
+/** The directory's entries and which of them this computer already has; absent where there is no computer to add one to. */
+type DirectoryShelf = { entries: readonly DirectoryEntry[]; state: 'unknown' | 'value' | 'error'; added: ReadonlySet<string> };
+const NO_DIRECTORY: DirectoryShelf = { entries: [], state: 'value', added: new Set() };
+
 function Catalog<T extends CatalogApp>({
-  apps, query, open, icon,
-}: ConnectorMarketProps<T>) {
+  apps, query, open, icon, shelf,
+}: ConnectorMarketProps<T> & { shelf: DirectoryShelf }) {
   const { translate, locale } = useSessionMessages();
   const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
   const builtin = connectedAppsCatalog(apps, { tab: 'all', query, category: null }, locale);
-  const directory = useReplica(connectorDirectory, []);
-  const library = useMcpLibrary();
   const [entry, setEntry] = useState<DirectoryEntry | null>(null);
-  // Empty while unread: `counted` below says so, and nothing that would read as "none" is drawn until it is true.
-  const found = directory.state === 'value' ? searchDirectory(directory.value, query, apps) : [];
+  const found = searchDirectory(shelf.entries, query, apps);
   const categoryOf = (item: DirectoryEntry) => Object.hasOwn(APP_CATEGORIES, item.category) ? item.category : 'other';
   // The built-ins' categories in their order, then what only the directory has; "Other" stays last.
   const ids = [...new Set([...builtin.categories.map(({ id }) => id), ...found.map(categoryOf)])]
     .sort((a, b) => Number(a === 'other') - Number(b === 'other'));
   const count = (id: AppCategoryId) => builtin.results.filter((app) => appCategory(app) === id).length
     + found.filter((item) => categoryOf(item) === id).length;
-  // No numbers until the directory is here: a small one first would jump.
-  const counted = directory.state !== 'unknown';
+  // No numbers, and nothing that reads as "none", until the directory is here: a small number first would jump.
+  const counted = shelf.state !== 'unknown';
   const choices = [
     { value: 'all' as const, label: translate('apps.marketCategoryAll'), count: counted ? builtin.results.length + found.length : undefined },
     ...ids.map((id) => ({ value: id, label: categoryLabel(id, locale), count: counted ? count(id) : undefined })),
@@ -56,7 +58,6 @@ function Catalog<T extends CatalogApp>({
   const more = listed.length > size;
   const rows = visible.length + listed.length;
   const sentinel = useMoreOnScroll(() => setPage({ scope, size: size + PAGE }), more);
-  const added = new Set(library.servers?.map((server) => server.name));
   const needs = (item: DirectoryEntry) => {
     const need = directoryNeeds(item);
     return need && translate(need === 'key' ? 'apps.directory.needsKey' : 'apps.directory.needsConfig');
@@ -87,7 +88,7 @@ function Catalog<T extends CatalogApp>({
               description={locale.startsWith('zh') ? item.zh : item.en}
               detail={categoryLabel(categoryOf(item), locale)}
               icon={<DirectoryIcon entry={item} />}
-              status={added.has(item.server) ? translate('apps.directory.added') : needs(item)}
+              status={shelf.added.has(item.server) ? translate('apps.directory.added') : needs(item)}
               onOpen={() => setEntry(item)}
             />
           ))}
@@ -100,10 +101,26 @@ function Catalog<T extends CatalogApp>({
           <ShelfSkeleton more={rows > 0} label={translate('apps.directory.loading')} />
         </div>
       )}
-      {directory.state === 'error' && <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>}
+      {shelf.state === 'error' && <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>}
       {entry && <DirectoryDetail entry={entry} onClose={() => setEntry(null)} />}
     </>
   );
 }
 
-export const ConnectorMarketCatalog = observer(Catalog) as typeof Catalog;
+function WithDirectory<T extends CatalogApp>(props: ConnectorMarketProps<T>) {
+  const directory = useReplica(connectorDirectory, []);
+  const library = useMcpLibrary();
+  return <Catalog {...props} shelf={{
+    // Empty while unread; `state` says so.
+    entries: directory.state === 'value' ? directory.value : [],
+    state: directory.state,
+    added: new Set(library.servers?.map((server) => server.name)),
+  }} />;
+}
+
+/** A directory entry runs from the computer's own connector list, so a browser is offered the built-ins only. */
+function Market<T extends CatalogApp>(props: ConnectorMarketProps<T>) {
+  return platform.capabilities.agentRuntime ? <WithDirectory {...props} /> : <Catalog {...props} shelf={NO_DIRECTORY} />;
+}
+
+export const ConnectorMarketCatalog = observer(Market) as typeof Market;
