@@ -120,5 +120,8 @@ export function useEffectiveProvider(
     ? translateSelectionError(translate, error, errorProviderName)
     : null;
 
-  return { providerId, setProviderOverride, createDisabled, error: errorMessage, chosenByUser, known: true };
+  // Nothing picked while the installed agents are still being read is not an answer yet: a home card waiting to send
+  // would take it for "no agent here" and stop.
+  const settled = providerId !== null || statusesReading.state !== 'unknown';
+  return { providerId, setProviderOverride, createDisabled, error: errorMessage, chosenByUser, known: settled };
 }
