@@ -89,7 +89,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
       try {
         const operation = async () => {
           changed = true
-          host.set(undefined)
+          // Publish only the resolved identity. An intermediate empty owner disconnects the serving account on renewal.
           host.set(next)
           host.revoke()
           return host.persist(mirror)
