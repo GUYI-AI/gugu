@@ -29,7 +29,7 @@ import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountAuth, accountServing, onAccountDevice, onAccountUnread } from './account-ready'
+import { accountAuth, accountServing, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
@@ -293,6 +293,16 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 /** The desktop account process's report channel to the window (desktop-account-control.ts). */
 const WINDOW_REPORT_FD = 3
 
+/**
+ * The device row this computer registered for the account before, as its home keeps it: known without the network, so the
+ * window reaches this process offline too (it holds the account's sessions and view state). None at the account's first
+ * start; the registration that follows reports what the cloud answers (device-heartbeat-host.ts).
+ */
+async function reportRegisteredDevice(account: string): Promise<void> {
+  const { deviceFile, readCachedDeviceId } = await import('@gugu/core/cloud/deviceRuntime')
+  if (fs.existsSync(deviceFile(process.env, account))) reportAccountDevice(await readCachedDeviceId(process.env, account))
+}
+
 async function runDesktopAccount(): Promise<void> {
   const { redeemDesktopGrant, mintPageSignIn } = await import('./server/server-login')
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
@@ -316,10 +326,9 @@ async function runDesktopAccount(): Promise<void> {
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
   onAccountUnread((count) => reportUnreadToWindow(count, report))
-  if (grant) {
-    applyAccountEnv(input.account, process.env, input.directory, input.directory)
-    await redeemDesktopGrant(grant, input.account, input.directory)
-  }
+  applyAccountEnv(input.account, process.env, input.directory, input.directory)
+  if (grant) await redeemDesktopGrant(grant, input.account, input.directory)
+  await reportRegisteredDevice(input.account)
   await runAccount(input.account, input.directory, input.directory)
 }
 

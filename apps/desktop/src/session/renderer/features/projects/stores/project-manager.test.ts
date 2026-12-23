@@ -90,6 +90,10 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await im
 vi.mock('@renderer/lib/stores/view-state-cache', () => ({
   viewStateCache: {
     read: vi.fn(() => undefined),
+    holds: () => true,
+    whenHeld: (run: () => void) => run(),
+    onAccount: () => () => {},
+    takeLegacyLayout: () => new Map(),
   },
 }));
 

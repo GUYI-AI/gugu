@@ -10,6 +10,7 @@ import '@/lib/insecure-context-shims';
 installLocalRendererDiagnostics();
 import { hasEntryRoot, renderEntryRoot, unmountEntryRoot } from '@/lib/renderer-entry-root';
 import { chatListRestored } from '@/lib/chatSummariesBridge';
+import { askLocalHost } from '@/lib/session/viewStateReading';
 import { installRemoteHostSessionpageBridges } from './features/remote-hosts/install-sessionpage-bridges';
 import './lib/install-sessionpage-history-bridge';
 import { setupNavigationGuards } from '@renderer/app/view-registry';
@@ -273,30 +274,32 @@ function wireProcess(): void {
 async function mountSessionPage(): Promise<void> {
   const mountEl = window.__EMDASH_MOUNT__;
   const container = mountEl ?? (document.getElementById('root') as HTMLElement);
-  // View-state/settings restoration is additive. Do not hold the only React mount behind a
-  // non-critical RPC: a stale KV record, a first-run settings read, or a project mount failure
-  // must leave the task surface usable and visible rather than an endless host skeleton.
+  // Settings restoration is additive. Do not hold the only React mount behind a non-critical RPC: a first-run
+  // settings read or a project mount failure must leave the task surface usable and visible rather than an
+  // endless host skeleton.
   // Project loading is store-owned and may continue after the first render; it must never hold
   // the only React mount behind a slow database or filesystem call.
   void appState.projects.load().catch((error: unknown) => {
     log.warn('Project bootstrap failed:', error);
   });
 
+  // Main checks the workspace's saved view against its sessions (an archived one is not reopened); the rest of the
+  // workspace is in memory (ViewStateGate). No time limit, a dropped link asks again and a refusal fails the mount:
+  // mounted without the answer, the page would write the default view over the saved one.
+  const navigationRead = askLocalHost(() => rpc.viewState.restoreNavigation(readWorkspace('shell', 'navigation') ?? null) as Promise<NavigationSnapshot | null>);
   const results = await Promise.allSettled([
-    // Main checks the workspace's saved view against its sessions (an archived one is not reopened); the rest of the
-    // workspace is in memory since preload (view-state-cache, lib/workspace).
-    settleOptional(rpc.viewState.restoreNavigation(readWorkspace('shell', 'navigation') ?? null) as Promise<NavigationSnapshot> | null),
-    settleOptional(rpcOn(null).viewState.getForRestore(savedScreenSessionIds())),
+    navigationRead,
+    askLocalHost(() => rpcOn(null).viewState.getForRestore(savedScreenSessionIds())),
     settleOptional(prefetchAllAppSettings()),
     // The account's stored conversations (local rows, never the network): the list, the inner head and the open
     // conversation are in the first frame instead of arriving after it.
     chatListRestored(),
   ]);
-  const [navState, restoreResult] = results;
+  const savedNav = await navigationRead;
+  const [, restoreResult] = results;
   for (const result of results) {
     if (result.status === 'rejected') log.warn('Renderer bootstrap optional state failed:', result.reason);
   }
-  const savedNav = navState.status === 'fulfilled' ? (navState.value as NavigationSnapshot) : null;
   const sidebarResult = readWorkspace('shell', 'sidebar');
   const restoreState = restoreResult.status === 'fulfilled' ? restoreResult.value : null;
   restoreSavedScreenSessionLocations(restoreState?.locations ?? []);

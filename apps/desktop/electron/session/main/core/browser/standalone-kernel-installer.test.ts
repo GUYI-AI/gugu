@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,6 +51,14 @@ describe('the Computer Use installer', () => {
     vi.stubEnv('GUGU_TEST_UNSUPPORTED', '1');
     expect(await readStandaloneKernelAsset(program)).toBeNull();
     vi.unstubAllEnvs();
+  });
+
+  it('runs an installer reached through a link, which checks it was started by its own resolved path', async () => {
+    await installer(`import { fileURLToPath } from 'node:url';
+      if (process.argv[1] === fileURLToPath(import.meta.url)) print({ event: 'info', supported: true, browserVersion: '155.0.8059.12', revision: '1247', archiveBytes: 2000, sha256: '${'a'.repeat(64)}' });`);
+    // A junction on Windows, where a directory link needs no rights.
+    await symlink(path.join(dir, 'app'), path.join(dir, 'linked'), 'junction');
+    expect(await readStandaloneKernelAsset(path.join(dir, 'linked', 'program', 'lib', 'install-browser.mjs'))).toEqual(asset);
   });
 
   it('installs into the host folder with the egress proxy, reporting real bytes then installing', async () => {
