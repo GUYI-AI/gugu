@@ -39,6 +39,12 @@ export function onLocalHostLinkChange(changed: (open: boolean) => void): () => v
   })
 }
 
+/** Whether this computer's own host can be asked now; always, for a host inside the window. */
+export function localHostLinkOpen(): boolean {
+  const connection = findSessionHostBridge()?.connection
+  return !connection || connection.state() === 'open'
+}
+
 export function electronApi(): SessionHostBridge {
   const api = findSessionHostBridge()
   if (!api) {

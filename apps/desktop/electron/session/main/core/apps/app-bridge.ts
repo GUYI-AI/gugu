@@ -144,6 +144,7 @@ function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boo
       return opening;
     },
     pageId: webContentsId,
+    embedderId: binding.embedderId,
     extensionId: binding.extensionId,
     handed: handedFileOf(binding),
     ...(binding.personOpened ? { personOpened: true as const } : {}),

@@ -771,6 +771,7 @@ const {
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
+  accountProcessDevice: accountProcessHost?.deviceId,
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,

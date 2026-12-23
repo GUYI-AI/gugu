@@ -19,6 +19,8 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './pa
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerAppIconCall } from '@main/core/apps/app-icon'
+export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
@@ -230,8 +232,9 @@ export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
 export { setWindowFolderResolver } from '@main/core/apps/app-workspace-location'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 与会话的动作,以及密码库(只答它显示的账号)。
+// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
+  if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
@@ -250,7 +253,7 @@ export function emitSessionHostEvent<T>(event: EventDefinition<T>, data: T): voi
 }
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
-export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
+export { flushViewState } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.
 export { onKeyboardSettingsChanged } from '@main/core/settings/keyboard-settings'
 export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged } from '@main/core/settings/device-preferences'

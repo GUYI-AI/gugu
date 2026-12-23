@@ -622,6 +622,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null;
         return readConversationFile(!machine, machine ?? '', request);
       };
+      const page = store ? { kind: 'session' as const, projectId: store.projectId, sessionId: store.sessionId } : null;
       return ({
       ...outputMenu.commands,
       onHeldShown: (itemId) => store?.fillHeldTurn(itemId),
@@ -637,7 +638,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
-      onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
+      onOpenLink: (href) => followConversationLink(href, page),
+      conversationPage: () => page,
       onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
       onUnopenableLink: () => refuseLink(null),
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——

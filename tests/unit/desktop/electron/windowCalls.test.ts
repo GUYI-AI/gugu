@@ -114,6 +114,7 @@ describe('the account process asks the window of this computer', () => {
     await links.open(DEVICE)
     // The window switched to another account: this one's process keeps running, and its link stays open.
     shown = false
+    await expect(callWindow('appIcon', { base64: 'YQ==', pixels: 32 })).rejects.toMatchObject({ code: 'account_not_shown' })
     await expect(callWindow('password', { op: 'list' })).rejects.toMatchObject({ code: 'account_not_shown' })
     await expect(callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })).rejects.toMatchObject({ code: 'account_not_shown' })
     expect(asked).toEqual([])
