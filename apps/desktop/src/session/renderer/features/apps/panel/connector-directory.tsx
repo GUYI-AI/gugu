@@ -157,7 +157,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
                 aria-invalid={(asked && missing(field)) || undefined}
                 onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
               />
-              {asked && missing(field) && <p role="alert" className="mt-1 text-xs text-[var(--destructive)]">{translate('apps.directory.fillFirst')}</p>}
+              {asked && missing(field) && <p role="alert" className="mt-1 text-xs text-destructive">{translate('apps.directory.fillFirst')}</p>}
             </div>
           ))}
         </div>
