@@ -186,6 +186,17 @@ it('keeps a list on screen while an item that opens in bold is being written', (
   }
 });
 
+it('paints the stars of code as written while its fence is still open', () => {
+  for (const [written, drawn] of [
+    ['```sql\nSELECT *', 'SELECT *'],
+    ['```sql\nSELECT *\n``', 'SELECT *'],
+    ['~~~\nls src/ **', 'ls src/ **'],
+    ['- item\n\n  ```sql\n  SELECT *', 'SELECT *'],
+  ]) {
+    expect(blocksPlainText(createParseCaches().parseBlocksStreaming('m', written))).toContain(drawn);
+  }
+});
+
 it('keeps hard breaks across split chunks, edits, paragraph boundaries and finalization', () => {
   const caches = createParseCaches();
   const prefix = 'Start' + '\r\n行'.repeat(100);

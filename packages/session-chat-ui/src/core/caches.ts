@@ -95,6 +95,11 @@ function extendParagraph(last: Revision, markdown: string): Revision | undefined
 
 const FENCE = /^(?:[ \t]|>|(?:[-*+]|\d+[.)])[ \t])*(?:`{3,}|~{3,})/;
 
+/** Whether the text ends inside a code fence: what follows is code, to be painted as written. */
+function endsInFence(text: string): boolean {
+  return text.split('\n').filter((line) => FENCE.test(line)).length % 2 === 1;
+}
+
 /** The backtick run a line leaves open: where it starts and how long it is. A longer or shorter run inside is code. */
 function openCode(line: string): { at: number; run: string } | null {
   let open: { at: number; run: string } | null = null;
@@ -114,7 +119,7 @@ function openCode(line: string): { at: number; run: string } | null {
  */
 function finishInline(text: string): string {
   const lines = text.split('\n');
-  if (lines.filter((line) => FENCE.test(line)).length % 2) {
+  if (endsInFence(text)) {
     // The closing fence arrives one mark at a time.
     if (/^[ \t]*(?:`{1,2}|~{1,2})$/.test(lines.at(-1)!)) lines.pop();
     return lines.join('\n');
@@ -146,7 +151,8 @@ function parseGrowing(growing: string, parse: (text: string) => readonly Block[]
   let parsed = parse(table ? growing.slice(0, -opening[1].length) : drawn);
   // An unfinished `**` is drawn as the bold it is about to be. Held back, it took its whole block with it: a list
   // vanished and came back at every item that opens in bold, and the page jumped by its height.
-  if (!table && (hasUnclosedStrongMarker(parsed) || /(?:^|\s)\*{1,2}$/.test(drawn))) {
+  // Never inside an open fence: the `*` closing `SELECT *` there is code, not the start of a bold.
+  if (!table && !endsInFence(drawn) && (hasUnclosedStrongMarker(parsed) || /(?:^|\s)\*{1,2}$/.test(drawn))) {
     asWritten = false;
     const bare = finishInline(drawn.replace(/\*+$/, '').trimEnd()).trimEnd();
     parsed = parse(bare);
