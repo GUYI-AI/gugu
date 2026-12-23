@@ -101,7 +101,9 @@ async function claimant(typedName: string) {
   if (!icons.has(key)) {
     const rendered = app && fileIcon ? await renderAppIcon(app.rootDir, fileIcon) : null;
     if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
-    icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
+    // A detached window can decode this same file once its account is shown again.
+    if (!rendered || 'dataUrl' in rendered) icons.set(key, rendered?.dataUrl ?? null);
+    else if (!rendered.transient) icons.set(key, null);
   }
   return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, sessionHostLocale()).name, icon: icons.get(key) ?? null } };
 }
