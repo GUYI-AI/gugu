@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { toolRunId } from '@session-chat/state/flatten';
 import type { CommittedGroups } from './state/committed-groups';
 import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
@@ -2083,12 +2084,36 @@ export function ChatRoot(props: ChatRootProps) {
       setAnchor({ kind: 'anchor', itemId: row, edge: 'top', offset: Math.min(scrollTop - rowTop, header - rowTop) });
     };
 
+    /**
+     * While a reply runs, its next remark splits the step group before it, and the later steps get a group of their own.
+     * A step the reader opened stays in view: every group that could come to hold one is open, and no other.
+     */
+    const carryOpenStep = (toggle: HTMLElement, id: string) => {
+      const child = toggle.closest<HTMLElement>('[data-process-child]') ?? toggle.closest<HTMLElement>('[data-row-kind="tool-run"]');
+      if (child?.closest<HTMLElement>('[data-process-id]')?.dataset.live !== 'true') return;
+      let head: Element | null = child;
+      while (head instanceof HTMLElement && head.dataset.rowKind !== 'tool-run') head = head.previousElementSibling;
+      const group = head?.querySelector<HTMLElement>('[data-slot="tool-run"]');
+      const turnId = group?.dataset.turnId;
+      const current = group?.querySelector<HTMLElement>('[data-collapse-id]')?.dataset.collapseId;
+      if (!turnId || !current) return;
+      const willOpen = (key: string | undefined) => !!key && viewState().isCollapsed(key) !== (key === id);
+      const steps: HTMLElement[] = [];
+      for (let row = head!.nextElementSibling; row instanceof HTMLElement && row.dataset.processChild !== undefined; row = row.nextElementSibling) steps.push(row);
+      const last = willOpen(current) ? steps.findLastIndex((row) => willOpen(row.querySelector<HTMLElement>('[data-collapse-id]')?.dataset.collapseId)) : -1;
+      steps.forEach(({ dataset }, index) => {
+        const next = toolRunId(turnId, dataset.itemId!);
+        if (next !== current) viewState().setCollapsed(next, index <= last);
+      });
+    };
+
     const onClick = (e: Event) => {
       const target = e.target as HTMLElement;
       if (handleUserCardClick(target)) return;
       const collapseTarget = target.closest<HTMLElement>('[data-collapse-id]');
       if (collapseTarget?.dataset.collapseId) {
         const id = collapseTarget.dataset.collapseId;
+        carryOpenStep(collapseTarget, id);
         if (anchor().kind === 'tail' && props.stickToBottom !== false) {
           toggleFollowing(collapseTarget, id);
           return;
