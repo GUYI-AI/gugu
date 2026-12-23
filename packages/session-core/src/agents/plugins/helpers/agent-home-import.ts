@@ -441,16 +441,7 @@ async function writeItem(
 ): Promise<void> {
   signal?.throwIfAborted();
   const first = items[0]!;
-  if (first.parts) {
-    const held = await managedPlugin(home, first.path);
-    const before = held.length ? pluginHash(held) : undefined;
-    guard?.(null, before);
-    if (before === first.hash) return;
-    if (before && mode !== 'reimport' && !pluginContains(first.parts, held))
-      throw new ManagedConfigurationDiffers('Managed configuration already differs at ' + first.path);
-    await writePlugin(home, await managedPlugins(home), pluginDeclarations(home), first.path, first.parts, signal);
-    return;
-  }
+  if (first.parts) return writePluginItem(home, first, first.parts, mode, guard, signal);
   const target = join(home.configRoot, first.target);
   await makeDirectory(home, dirname(target));
   if (first.linkTarget !== undefined || first.sourceFile) {
@@ -518,6 +509,24 @@ async function writeItem(
     await disk.rename(temporary, target);
   }
   finally { await disk.rm(temporary, { force: true }); }
+}
+async function writePluginItem(
+  home: ResolvedAgentHome, item: Item, parts: PluginPart[], mode: 'import' | 'upgrade' | 'repair' | 'reimport',
+  guard?: (current: Buffer | null, currentHash?: string) => void, signal?: AbortSignal,
+): Promise<void> {
+  const held = await managedPlugin(home, item.path);
+  const before = held.length ? pluginHash(held) : undefined;
+  guard?.(null, before);
+  if (before === item.hash) return;
+  if (before && mode !== 'reimport' && !pluginContains(parts, held))
+    throw new ManagedConfigurationDiffers('Managed configuration already differs at ' + item.path);
+  await writePlugin(home, await managedPlugins(home), pluginDeclarations(home), item.path, parts, signal);
+}
+/** What Gugu holds of a plugin, and whether the terminal's has all of it: writing that over it only adds. */
+async function managedPluginState(home: ResolvedAgentHome, name: string, parts: PluginPart[] | undefined) {
+  const held = await managedPlugin(home, name);
+  if (!held.length) return { managedHash: undefined, onlyAdds: false };
+  return { managedHash: pluginHash(held), onlyAdds: !!parts && pluginContains(parts, held) };
 }
 async function currentItemHash(
   home: ResolvedAgentHome,
@@ -942,11 +951,8 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
     const { group, spec } = declaration;
     let managedHash: string | undefined, onlyAdds = false;
     try {
-      if (plugin) {
-        const held = await managedPlugin(home, path);
-        managedHash = held.length ? pluginHash(held) : undefined;
-        onlyAdds = !!item && held.length > 0 && pluginContains(item.parts!, held);
-      } else managedHash = await currentItemHash(home, localPath(item?.target ?? spec.target ?? path), spec, group);
+      if (plugin) ({ managedHash, onlyAdds } = await managedPluginState(home, path, item?.parts));
+      else managedHash = await currentItemHash(home, localPath(item?.target ?? spec.target ?? path), spec, group);
     } catch (error) { issues.push(issue(path, error)); continue; }
     const base = marker.files[id];
     // A rejected source is unreadable, never proof of a deletion.
