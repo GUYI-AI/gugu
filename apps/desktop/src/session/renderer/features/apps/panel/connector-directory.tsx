@@ -137,6 +137,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       icon={<DirectoryIcon entry={entry} />}
       subtitle={locale.startsWith('zh') ? entry.zh : entry.en}
       facts={facts}
+      notice={expired ? <p className="text-sm text-destructive" role="status">{translate('apps.directory.signInExpiredDetail')}</p> : undefined}
       onUninstall={added ? () => void remove() : undefined}
       actions={(
         <Button disabled={(added && !expired) || adding || !library.hasData}
@@ -147,7 +148,6 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       // A sign-in belongs to the computer it was made on, so it is not copied to the others.
       devices={entry.login ? undefined : <MarketDevicePicker {...picker} submitLabel={translate('apps.directory.add')} />}
     >
-      {expired && <p className="text-sm text-destructive" role="status">{translate('apps.directory.signInExpiredDetail')}</p>}
       {!added && fields.length > 0 && (
         <div className="space-y-3">
           {fields.map((field) => (

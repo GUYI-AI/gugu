@@ -107,7 +107,8 @@ export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, childr
     <Sheet onClose={onClose} titleId={titleId} testId="market-detail-dialog" dimNested
       desktopWidth={fixed?.width ?? "min(704px, 100%)"} desktopHeight={fixed?.height} desktopMaxHeight="calc(100dvh - 32px)"
       finalFocus={finalFocus ?? returnFocus}>
-      <div className={`relative flex min-h-0 flex-col ${fixed ? "h-full" : ""}`}>
+      {/* A dialog asked for from this card sits on it with no backdrop of its own (it is nested): the card dims itself. */}
+      <div className={`relative flex min-h-0 flex-col [[data-nested-dialog-open]>&]:after:absolute [[data-nested-dialog-open]>&]:after:inset-0 [[data-nested-dialog-open]>&]:after:z-20 [[data-nested-dialog-open]>&]:after:rounded-[var(--radius-dialog)] [[data-nested-dialog-open]>&]:after:bg-[var(--bg-overlay-modal)] ${fixed ? "h-full" : ""}`}>
         <ModalClose floating onClose={onClose} />
         <ModalSurfaceProvider>
           <MarketDetailConfirmations>{children}</MarketDetailConfirmations>
