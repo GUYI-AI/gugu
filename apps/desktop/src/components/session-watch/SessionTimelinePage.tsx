@@ -267,7 +267,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow bodyFill>
+      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow="session" bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -287,7 +287,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
       testId="agent-watch-timeline-page"
       actions={headerActions}
-      phoneHeaderRow
+      phoneHeaderRow="session"
       bodyFill
     >
       {lost === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}

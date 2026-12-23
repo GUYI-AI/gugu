@@ -25,7 +25,7 @@ import * as css from './file-change-summary.css'
  * 一个文件:就是那一行,没有标题,也没有展开 / 收起。多个文件:顶上一行「已编辑 3 个文件 +54 −19」,点它展开 / 收起清单(默认收起)。
  */
 const cardContext = (ctx: MeasureCtx): MeasureCtx => ctx.theme.layout.agentConversation
-  ? { ...ctx, width: conversationColumnWidth(ctx.width) } : ctx
+  ? { ...ctx, width: conversationColumnWidth(ctx.width, ctx.theme.layout.phone) } : ctx
 
 const HEAD = 52
 const BORDER = 2

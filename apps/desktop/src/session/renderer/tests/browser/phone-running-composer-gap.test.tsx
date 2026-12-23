@@ -86,7 +86,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       inputToRow: rect(row).top - rect(input).bottom,
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
-    expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
+    // Solid page color from 8px below the dock's top while agents run (the running row stands on that edge), else from 16.
+    expect(getComputedStyle(dock, '::before').backgroundImage).toBe(`linear-gradient(rgba(0, 0, 0, 0), ${theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)'} ${count > 0 ? 8 : 16}px)`)
     if (!keyboard) expect(rect(button).height).toBe(32)
     expect(rect(dock).bottom - rect(keyboard ? composer : row).bottom).toBe(8)
     if (token) {

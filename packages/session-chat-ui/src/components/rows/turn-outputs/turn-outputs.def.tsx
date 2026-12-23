@@ -15,7 +15,7 @@ import { PendingOutput } from './pending-output';
 import { TranscriptionTile } from './transcription-tile';
 import { VideoTile } from './video-tile';
 
-const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width) : ctx.width;
+const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width, ctx.theme.layout.phone) : ctx.width;
 const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
 
 export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, never>>({
