@@ -1,13 +1,12 @@
 import { cancelCookieImport, cookieImportStatus, defaultBrowser, importDefaultBrowserCookies } from './browser-cookie-import';
-import { clearBrowserData } from './browser-data-clear';
-import { clearPartitionBrowsingData, listPersistedBrowserPartitions } from './browser-partition-cleanup';
+import { listPersistedBrowserPartitions } from './browser-partition-cleanup';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { standaloneKernelService } from './standalone-kernel-service';
 import { appSettingsService } from '@main/core/settings/settings-service';
 import {
   browserProfilePartition,
   DEFAULT_BROWSER_PROFILE_ID,
-  isBrowserDataClearKind, isNamedBrowserProfileId,
+  isBrowserDataClearKind,
   isBrowsingDataKind,
   type BrowserDataClearKind,
 } from '@shared/browser';
@@ -16,8 +15,7 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 
 /**
  * @@@desktop-browser - The browser procedures only a desktop answers: installing Chrome, importing the default browser's
- * logins and clearing browsing data all work on this computer's standalone Chrome profiles. A Gugu server has no window
- * and runs no standalone Chrome, so its build never reaches this module (desktop-browser-host.ts); the server package's
+ * logins and clearing browsing data. A Gugu server has no window, so its build never reaches this module (desktop-browser-host.ts); the server package's
  * gate checks that (scripts/gugu-server/server-chunks.mts).
  */
 export const browserDesktopController = createRPCController({
@@ -43,29 +41,19 @@ export const browserDesktopController = createRPCController({
     if (!isBrowserDataClearKind(kind)) {
       return { success: false as const, error: 'Invalid browser data clear kind' };
     }
-    const partition = browserWebContentsRegistry.partition(browserId);
-    if (!partition) return { success: false };
-    await clearBrowserData(partition, kind === 'storage' ? 'all' : kind);
-    return { success: true };
+    return { success: await browserWebContentsRegistry.clearData(browserId, kind) };
   },
 
-  clearProfileStorage: async (profileId: string) => {
-    if (!isNamedBrowserProfileId(profileId)) return { success: false };
-    await clearBrowserData(browserProfilePartition(profileId), 'all');
-    return { success: true };
-  },
+  clearProfileStorage: async (profileId: string) => ({
+    success: await browserWebContentsRegistry.clearProfileStorage(profileId),
+  }),
 
   clearBrowsingData: async (kind: string) => {
     if (!isBrowsingDataKind(kind)) {
       return { success: false as const, error: 'Invalid browsing data kind' };
     }
-    // A profile's own old partition is cleared by clearBrowserData; the rest are retired partitions no profile owns.
     const partitions = await collectBrowserPartitions();
-    for (const partition of await listPersistedBrowserPartitions()) {
-      if (!partitions.includes(partition)) await clearPartitionBrowsingData(partition, kind);
-    }
-    for (const partition of partitions) await clearBrowserData(partition, kind);
-    return { success: true };
+    return { success: await browserWebContentsRegistry.clearBrowsingData(kind, partitions) };
   },
 });
 
@@ -80,5 +68,6 @@ async function collectBrowserPartitions(): Promise<string[]> {
   for (const partition of browserWebContentsRegistry.registeredPartitions) {
     partitions.add(partition);
   }
+  for (const partition of await listPersistedBrowserPartitions()) partitions.add(partition);
   return [...partitions];
 }

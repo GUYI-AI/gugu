@@ -7,7 +7,6 @@ import type { AppSettings } from '@shared/core/app-settings';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
-import { BrowserKernelSettingsConnected } from './BrowserKernelSettingsConnected';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
@@ -197,7 +196,6 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
         }
       />
 
-      <BrowserKernelSettingsConnected />
       <ImportLoginsRow
         profileId={isNamedBrowserProfileId(selectedDefault) ? selectedDefault : null}
         profileName={browserProfileLabel(selectedDefault, profiles, translate('browserSettings.isolatedPerTask'))}
@@ -606,8 +604,7 @@ function ImportLoginsRow({
 
 /**
  * The row while an import runs, with Cancel throughout: the import can wait for the person at macOS's keychain dialogs (the
- * row then says they come twice in a row; the read gives up by itself after 10 minutes, browser-keychain-reader.ts) or
- * at the standalone Chrome's own keychain dialog (standalone-cookie-key.ts).
+ * row then says they come twice in a row; the read gives up by itself after 10 minutes, browser-keychain-reader.ts).
  */
 function ImportingRow() {
   const { translate } = useSessionMessages();

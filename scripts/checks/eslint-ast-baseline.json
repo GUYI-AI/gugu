@@ -356,6 +356,11 @@
   },
   {
     "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/browser/native-session-app-page-screen.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/browser/page-protocol-maintenance.ts",
     "count": 1
   },
