@@ -141,7 +141,7 @@ async function write(text: string) {
 }
 
 async function pickCodex() {
-  await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
+  await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="harness"]')!.click() })
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-option-id="codex"]')!.click() })
 }
@@ -237,7 +237,7 @@ describe('phone first-send host readiness', () => {
     expect(rpc.options).not.toHaveBeenCalled()
     settingsRead.read = async () => ({})
     await act(async () => { failed()!.click() })
-    await until('read again', () => !failed() && trigger.textContent === 'This phone · build')
+    await until('read again', () => !failed() && trigger.textContent === 'buildThis phone')
     expect(trigger.getAttribute('aria-label')).toBe('This phone · build')
   })
 
@@ -270,7 +270,7 @@ describe('phone first-send host readiness', () => {
     expect(rpc.options).not.toHaveBeenCalled()
     store.loading = false
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
-    await until('the place', () => trigger().textContent === 'This phone · build')
+    await until('the place', () => trigger().textContent === 'buildThis phone')
     expect(trigger().querySelector('[data-unknown]')).toBeNull()
     await until('options read', () => rpc.options.mock.calls.length > 0)
     expect(rpc.options.mock.calls.map(([id]) => id)).toEqual(rpc.options.mock.calls.map(() => remote.device_id))
@@ -288,7 +288,7 @@ describe('phone first-send host readiness', () => {
     await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent?.includes('没有在线电脑') === true)
     expect(document.querySelector('[data-testid="prompt-editor"]')).not.toBeNull()
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-target-place"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
     expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
     expect(rpc.options).not.toHaveBeenCalled()
@@ -298,8 +298,8 @@ describe('phone first-send host readiness', () => {
   it('outside a group, the computer\'s folder is chosen and its menu opens on the full page; the task starts there', async () => {
     prepareCodex(true)
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
-    await until('the folder control', () => !!document.querySelector('[data-testid="agent-watch-create-folder"]'))
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder control', () => !!document.querySelector('[data-testid="phone-task-target-place"]'))
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-target-place"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
     const rows = [...document.querySelectorAll('[data-testid="phone-task-folder"]')].map((row) => row.textContent)
     expect(rows).toHaveLength(1)
@@ -548,7 +548,7 @@ describe('phone first-send host readiness', () => {
     expect(notice?.textContent).not.toContain('host request timed out')
     expect(warnings).toHaveBeenCalledWith('[phone/create-options] operation failed', { name: 'Error', code: 'host_call_timeout' })
     expect(harness.container.querySelector('[data-refresh-failed]')).not.toBeNull()
-    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!)
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!)
     expect(document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')?.disabled).toBe(false)
     expect(send().disabled).toBe(false)
   })

@@ -448,15 +448,14 @@ it.each([
   const sheet = page.getByTestId('phone-group-agent-sheet')
   await expect.element(sheet).toBeVisible()
   expect(sheet.element().getAttribute('data-sheet-fullscreen')).toBe('true')
-  await expect.element(sheet.getByTestId('agent-watch-create-folder')).toBeEnabled()
-  // The place is read (the memory, the mounts) before the folder key names it.
-  await until('the folder key names the group folder', () => sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')?.includes('gugu') === true)
-  // owner 12-19: the place and the model keep half the caption each.
+  await expect.element(sheet.getByTestId('phone-task-target-place')).toBeEnabled()
+  // The place is read (the memory, the mounts) before its row names it.
+  await until('the place names the group folder', () => sheet.getByTestId('phone-task-target-place').element().getAttribute('aria-label')?.includes('gugu') === true)
+  // owner 12-24: the place and, under it, the agent and model, a row each.
   const caption = sheet.getByTestId('phone-task-target-caption').element()
-  // The model's words keep about half the caption (191 of 388 px on a 412 phone; ❌ 69 px, 「Codex · G…」).
-  await until('the model is named beside the place', () => caption.querySelector('[data-testid="phone-task-target-model"]') !== null)
+  await until('the model is named under the place', () => caption.querySelector('[data-testid="phone-task-target-model"]') !== null)
   const model = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
-  expect(model.getBoundingClientRect().width).toBeGreaterThanOrEqual(caption.getBoundingClientRect().width * 0.45)
+  expect(model.getBoundingClientRect().top).toBeGreaterThanOrEqual(sheet.getByTestId('phone-task-target-place').element().getBoundingClientRect().bottom)
   await until('the online group computer is read through the real create page', () => f18.options.mock.calls.length > 0)
   expect(f18.options).toHaveBeenCalledWith(f18.hostId)
   await until('the selected online harness lists its models', () => f18.models.mock.calls.length > 0)

@@ -135,7 +135,7 @@ describe('creation keeps its navigation and draft ownership', () => {
     const stoppedPhone = { ...device, platform: 'android', capabilities: { host_kind: 'phone', host_runtime_capability: 0, terminals: [], runtimes: [] } } as Device
     await harness.render(pageOn(stoppedPhone, { onBack: vi.fn(), onCreated: vi.fn() }))
     expect(rpc.options).not.toHaveBeenCalled()
-    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
+    expect(harness.container.querySelector('[data-testid="phone-task-target-model"]')).toBeNull()
     expect(document.querySelector('[data-dimension="machine"][data-option-id]')).toBeNull()
   })
 
@@ -144,7 +144,7 @@ describe('creation keeps its navigation and draft ownership', () => {
     await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"]')?.getAttribute('aria-label')).toBe('工作位置 选择文件夹')
+    expect(harness.container.querySelector('[data-testid="phone-task-target-place"]')?.getAttribute('aria-label')).toBe('选择文件夹')
     // The input stays (as on the desktop): no other computer stands in, a send asks for the folder.
     expect(harness.container.querySelector('[data-testid="prompt-editor"]')).not.toBeNull()
     expect(rpc.machine).not.toHaveBeenCalled()
@@ -158,9 +158,9 @@ describe('creation keeps its navigation and draft ownership', () => {
     await harness.render(createNode(CreateSessionPage, { onCreated: vi.fn() }))
     const composer = state.composer!
     // Another computer is another folder: picked in the folder menu, where each folder names its computer.
-    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="phone-task-target-place"]')!.click() })
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"][data-option-id^="second-device"]')!.click() })
-    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
     expect(state.composer).toBe(composer)
     expect(composer.getState().text).toBe('正在输入的草稿')
     expect(document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-testid="agent-watch-create-options-drill"]')!.disabled).toBe(true)
