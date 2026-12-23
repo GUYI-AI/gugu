@@ -142,6 +142,8 @@ function popupPlacement(anchorRect: DOMRect, docked: boolean, doc: Document): Re
   const spaceAbove = anchorRect.top;
   const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
   return {
+    // 4px from the anchor, 8px from the edge of the page.
+    ['--popup-room' as string]: `${Math.max(120, (openAbove ? spaceAbove : spaceBelow) - 12)}px`,
     position: 'fixed',
     ...(docked
       ? { left: anchorRect.left, width: anchorRect.width }
@@ -408,9 +410,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
                   )}
                   {/* 上游:高亮那一行右侧给一个 ↵ 提示,告诉用户回车就是选它。
                       `aria-hidden` —— 读屏器已经从 `aria-selected` 知道这一条被选中了。 */}
-                  {index === selectedIndex && !item.disabled && !docked && (
-                    <span aria-hidden className={menu.menuRowTrailing}>
-                      ↵
+                  {!docked && (
+                    <span aria-hidden className={cx(menu.menuRowTrailing, styles.popupItemHint)}>
+                      {index === selectedIndex && !item.disabled ? '↵' : null}
                     </span>
                   )}
                 </div>
