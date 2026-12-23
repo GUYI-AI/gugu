@@ -527,14 +527,11 @@ it('Lane B F27: truncates long topic names and keeps the member and leave paths 
   expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
   expect(members.querySelector('.gg-room-chevron')).not.toBeNull()
   const leave = page.getByTestId('topic-details-leave')
-  const glyph = leave.element().querySelector('svg')!.getBoundingClientRect()
-  const label = leave.element().querySelector('span')!.getBoundingClientRect()
+  // Leaving is a row as on the group page: the page's full width, no icon.
   const tile = leave.element().getBoundingClientRect()
-  const text = leave.element().querySelector('span')!
-  expect([tile.x, tile.width, tile.height]).toEqual([20, 72, 52])
-  expect([glyph.width, glyph.height, glyph.x]).toEqual([20, 20, label.x])
-  expect(glyph.bottom).toBeLessThanOrEqual(label.top)
-  expect([getComputedStyle(text).fontSize, getComputedStyle(text).fontWeight]).toEqual(['12px', '500'])
+  expect([tile.x, tile.width, tile.height]).toEqual([20, 308, 48])
+  expect(leave.element().querySelector('svg')).toBeNull()
+  expect([getComputedStyle(leave.element()).fontSize, getComputedStyle(leave.element()).fontWeight]).toEqual(['15px', '500'])
   await leave.click()
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
 })
@@ -603,29 +600,29 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(getComputedStyle(details).paddingBlockStart).toBe('12px')
   const pageTop = header.getBoundingClientRect().y
   expect(['.gg-room-identity small', '.gg-room-section-heading'].map(selector =>
-    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([124, 292])
+    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([124, 284])
   const title = details.querySelector('[data-testid=group-name-display] > div > span')!
-  expect(title.getBoundingClientRect().x).toBe(76)
+  expect(title.getBoundingClientRect().x).toBe(68)
   expect([getComputedStyle(title).textAlign, getComputedStyle(title).fontSize, getComputedStyle(title).lineHeight, getComputedStyle(title).fontWeight]).toEqual(['start', '15px', '20px', '600'])
   const edit = page.getByTestId('group-name-edit')
   const editRect = edit.element().getBoundingClientRect()
-  expect([editRect.x, editRect.width, editRect.height, edit.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 36, 44, 24])
+  expect([editRect.x, editRect.width, editRect.height, edit.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([299, 44, 44, 16])
   const row = details.querySelector<HTMLElement>('[data-testid=group-settings-members]')!
   // k-27, section-by-section from the top of the app (not including the native status bar).
   const at = (selector: string) => details.querySelector(selector)!.getBoundingClientRect().y - pageTop
   expect(at('.gg-phone-topic-members-head'), 'member row').toBe(144)
-  expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(204)
-  expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(240)
-  expect(at('.gg-room-notification > span'), 'notification label').toBe(316)
-  expect(at('.gg-room-levels button'), 'first notification option').toBe(352)
-  expect(at('.gg-room-pin > span'), 'pin label').toBe(410)
-  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(406)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(456)
-  const [people, arrow] = [...row.querySelectorAll('svg')].map(x => x.getBoundingClientRect())
-  expect([people.x, people.width, row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x, arrow.x]).toEqual([20, 20, 52, 260])
+  expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(196)
+  expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(232)
+  expect(at('.gg-room-notification > span'), 'notification label').toBe(318)
+  expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
+  expect(at('.gg-room-pin > span'), 'pin label').toBe(366)
+  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(416)
+  // The group page's members row: the label on the text line, the + beside the count, the chevron at the row's end.
+  expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')
   const addRect = add.element().getBoundingClientRect()
-  expect([addRect.x, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 44, 44, 24])
+  expect([addRect.x, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([259.3125, 28, 28, 16])
   const pin = page.getByTestId(ids.chatDrawerPinSwitch)
   const trackElement = pin.element().querySelector('[data-slot=switch-track]')!
   const track = trackElement.getBoundingClientRect()
@@ -634,9 +631,9 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   canvas.fillRect(0, 0, 1, 1)
   canvas.fillStyle = getComputedStyle(trackElement).backgroundColor
   canvas.fillRect(0, 0, 1, 1)
-  expect(Array.from(canvas.getImageData(0, 0, 1, 1).data)).toEqual([237, 237, 237, 255])
+  expect(Array.from(canvas.getImageData(0, 0, 1, 1).data)).toEqual([245, 245, 245, 255])
   const thumb = pin.element().querySelector('[data-slot=switch-thumb]')!
-  expect([track.width, track.height, getComputedStyle(thumb).backgroundColor]).toEqual([44, 28, 'rgb(255, 255, 255)'])
+  expect([track.width, track.height, getComputedStyle(thumb).backgroundColor]).toEqual([32, 20, 'rgb(104, 105, 107)'])
   await expect.element(pin).toHaveAttribute('aria-checked', 'false')
   await captureLaneB('U22-U26-topic-settings')
   await pin.click()

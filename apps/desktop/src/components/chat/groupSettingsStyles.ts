@@ -22,37 +22,34 @@ const managementSettingsRowStyle: CSSProperties = {
 }
 export const managementSettingsDangerRowStyle: CSSProperties = { ...managementSettingsRowStyle, color: 'var(--danger-fg)' }
 export const settingsRowStyle: CSSProperties = {
-  display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, padding: '15px 0',
+  display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, padding: '10px 0',
 }
 export const settingsCenteredRowStyle: CSSProperties = { ...settingsRowStyle, alignItems: 'center' }
 export const settingsRowTitleStyle: CSSProperties = {
   fontSize: 'var(--font-body)', fontWeight: 500, color: 'var(--fg)',
 }
+/** A row's words: as heavy as the details page's own rows (400); the phone's rows set the variable to 500. */
+export const settingsRowLabelStyle: CSSProperties = { ...settingsRowTitleStyle, fontWeight: 'var(--settings-row-weight, 400)' }
 export const settingsRowSubtitleStyle: CSSProperties = {
-  fontSize: 'var(--font-body)', color: 'var(--muted-fg)', marginTop: 3, lineHeight: 1.5,
+  fontSize: 'var(--font-caption)', color: 'var(--muted-fg)', marginTop: 2, lineHeight: 'var(--lh-caption)',
 }
 export const settingsReadOnlyBoxStyle: CSSProperties = {
   border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', padding: 13,
-  fontSize: 'var(--font-body)', color: 'var(--text-secondary)', lineHeight: 1.6,
+  fontSize: 'var(--font-body)', color: 'var(--fg)', lineHeight: 1.6,
   background: 'var(--card)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
 }
 export const settingsTextareaStyle: CSSProperties = {
   width: '100%', boxSizing: 'border-box', resize: 'vertical', minHeight: 180,
   border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', padding: 13,
-  fontSize: 'var(--font-body)', color: 'var(--text-secondary)', lineHeight: 1.6,
+  fontSize: 'var(--font-body)', color: 'var(--fg)', lineHeight: 1.6,
   background: 'var(--card)', outline: 'none', fontFamily: 'inherit',
 }
 export const settingsInputStyle: CSSProperties = {
-  width: 64, textAlign: 'right', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', padding: '4px 8px',
+  width: 64, height: 'var(--control-h-md)', boxSizing: 'border-box', textAlign: 'right', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', padding: '0 10px',
   fontSize: 'var(--font-body)', color: 'var(--fg)', background: 'var(--card)', outline: 'none', fontFamily: 'inherit',
-}
-export const settingsSelectStyle: CSSProperties = {
-  border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', padding: '6px 10px',
-  fontSize: 'var(--font-body)', color: 'var(--fg)', background: 'var(--card)',
-  outline: 'none', fontFamily: 'inherit', cursor: 'pointer', flexShrink: 0,
 }
 export const settingsMutedTextStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--muted-fg)', flexShrink: 0 }
 export const settingsErrorStyle: CSSProperties = { padding: '8px 0 0', fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
 // Keep the inset consistent across the pages in each stack.
-export const settingsBodyStyle: CSSProperties = { flex: 1, overflowY: 'auto', padding: 'var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl)' }
+export const settingsBodyStyle: CSSProperties = { flex: 1, overflowY: 'auto', padding: '8px 26px 26px' }
 export const settingsMobileBodyStyle: CSSProperties = { ...settingsBodyStyle, padding: '8px 20px max(32px, env(safe-area-inset-bottom))', fontSize: '.9375rem', lineHeight: '1.25rem', overflowWrap: 'anywhere', overscrollBehavior: 'contain' }
