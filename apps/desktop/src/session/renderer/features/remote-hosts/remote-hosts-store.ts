@@ -17,7 +17,6 @@ import {
   projectVisibilityChangedChannel,
 } from '@shared/core/projects/projectEvents';
 import {
-  closeBridgeClients,
   closeMachineClient,
   machineClient,
   machineLinkState,
@@ -540,7 +539,6 @@ export class RemoteHostsStore {
     this.stopDevices = () => {
       offDevices();
       offProjects();
-      closeBridgeClients(bridge);
     };
     this.reconcile();
   }

@@ -32,6 +32,7 @@ const fake = vi.hoisted(() => ({
 
 vi.mock('@shared/remote-hosts', async (importOriginal) => {
   const bridge = {
+    lifetime: new AbortController().signal,
     openSessionHost: () => Object.assign(() => new Promise(() => {}), { watchPeerRestart: undefined }),
     listDevices: () => [{ id: MACHINE, label: MACHINE, isOnline: true }],
     subscribeDevices: () => () => {},

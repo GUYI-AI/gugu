@@ -1155,7 +1155,7 @@ function renderMainShell(view: ShellView) {
       {renderDirectChatPicker(view)}
       {renderContactsDialog(view)}
       {renderShellSettings(view)}
-      <RemoteMachinesHost enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
+      <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
       <AgentShareHost />
       <AgentSettingsHost />
