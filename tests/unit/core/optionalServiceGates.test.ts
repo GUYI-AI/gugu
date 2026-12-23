@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -132,6 +132,20 @@ const DATA_SITES: Entry[] = [
 ]
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
+
+// The edition mounted in this build lists its own call sites beside its code, paths relative to its directory.
+async function editionGates(): Promise<{ sites: Entry[]; dataSites: Entry[] }> {
+  const dir = process.env.GUGU_EDITION_DIR
+  const list = dir ? join(root, dir, 'tests/serviceGates.ts') : ''
+  if (!list || !existsSync(list)) return { sites: [], dataSites: [] }
+  const { serviceGates } = await import(/* @vite-ignore */ list) as { serviceGates: { sites: Entry[]; dataSites: Entry[] } }
+  const at = ({ gate, ...entry }: Entry): Entry => ({ ...entry, file: `${dir}/${entry.file}`,
+    gate: 'in' in gate && gate.in ? { ...gate, in: `${dir}/${gate.in}` } : gate })
+  return { sites: serviceGates.sites.map(at), dataSites: serviceGates.dataSites.map(at) }
+}
+const mounted = await editionGates()
+SITES.push(...mounted.sites)
+DATA_SITES.push(...mounted.dataSites)
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
