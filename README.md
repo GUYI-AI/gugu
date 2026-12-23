@@ -22,7 +22,7 @@ For example: you say one sentence in a group, and return entry, the R&D weekly a
 
 </div>
 
-<img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-hero-en-20261223.webp" width="100%" alt="Animation: the gugu window showing one group chat where a person hands out work in one message and several digital employees carry it out and hand off to each other, with the store system and weekly report on the right">
+<img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-hero-en-20261223b.webp" width="100%" alt="Animation: the gugu window showing one group chat where a person hands out work in one message and several digital employees carry it out and hand off to each other, with the store system and weekly report on the right">
 
 ## How is Gugu different from other agent products?
 
@@ -67,7 +67,7 @@ Claude Code, Codex, OpenCode, Qwen Code, GitHub Copilot, Antigravity, Hermes Age
 <td width="50%" valign="top"><h3>04 · Models and subscriptions</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-models-en-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-models-en-20261223.png" width="100%" alt="The engine menu and the model menu"></a><p>Pick an engine and a model for each task: gugu's models, an API key, or your own Claude Code and Codex sign-ins.</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>05 · Agent teamwork</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-en-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-en-20261223.png" width="100%" alt="A lead splits three jobs among three digital employees in a group and all three are running"></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the agent tree shows who did what.</p></td>
+<td width="50%" valign="top"><h3>05 · Agent teamwork</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-en-20261223b.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-en-20261223b.png" width="100%" alt="A lead splits three jobs among three digital employees in a group and all three are running"></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the agent tree shows who did what.</p></td>
 <td width="50%" valign="top"><h3>06 · Gugu Apps</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-apps-en-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-apps-en-20261223.webp" width="100%" alt="Calendar, Gugu Office, Context and Data Lens in the app market"></a><p>Install an App from the market and open it beside the chat. People use its page; agents use its tools.</p></td>
 </tr>
 <tr>
@@ -130,7 +130,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes; for now you build the client from source. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
@@ -171,3 +171,5 @@ First introduced on [LINUX DO](https://linux.do).
 ## License
 
 [Modified Apache License 2.0](LICENSE) · [Third-party licenses](THIRD_PARTY_NOTICES.md)
+
+The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE).

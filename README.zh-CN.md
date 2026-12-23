@@ -18,7 +18,7 @@
 
 [![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=%E7%89%88%E6%9C%AC&style=flat-square&color=328788)](https://gugu.nextmind.space/zh/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-%E4%BF%AE%E6%94%B9%E7%89%88%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20beta-2F6FDE?style=flat-square)](https://gugu.nextmind.space/zh/#downloads)
 
-<a href="https://gugu.nextmind.space/zh/#downloads"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E5%92%95%E5%92%95-1F883D?style=for-the-badge" height="44" alt="下载咕咕"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
+<a href="https://gugu.nextmind.space/zh/#downloads"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E5%92%95%E5%92%95-1F883D?style=for-the-badge" height="44" alt="下载咕咕"></a>&nbsp;&nbsp;<a href="docs/guides/self-hosting.zh-CN.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
 
 </div>
 
@@ -67,7 +67,7 @@ Claude Code、Codex、OpenCode、Qwen Code、GitHub Copilot、Antigravity、Herm
 <td width="50%" valign="top"><h3>04 · 模型与订阅</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-models-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-models-zh-20261223.png" width="100%" alt="智能体引擎菜单和模型菜单"></a><p>每个任务选引擎和模型：咕咕的模型、自己的 API key，或者照常用 Claude Code、Codex 的登录。</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>05 · 智能体协作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-zh-20261223.png" width="100%" alt="一个总主管在群里把三件事分给三个智能体，三个同时在执行"></a><p>把大活交给一个智能体。它按职责起子智能体，智能体树上看得出谁做了什么。</p></td>
+<td width="50%" valign="top"><h3>05 · 智能体协作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-zh-20261223b.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-zh-20261223b.png" width="100%" alt="一个总主管在群里把三件事分给三个智能体，三个同时在执行"></a><p>把大活交给一个智能体。它按职责起子智能体，智能体树上看得出谁做了什么。</p></td>
 <td width="50%" valign="top"><h3>06 · 咕咕 App</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-apps-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-apps-zh-20261223.webp" width="100%" alt="应用市场里的日历、咕咕办公、上下文和 Data Lens"></a><p>从市场装一个 App，在聊天旁边打开。人用它的页面，智能体用它的工具。</p></td>
 </tr>
 <tr>
@@ -115,7 +115,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 ### 自己部署与本地开发
 
-<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
+<a href="docs/guides/self-hosting.zh-CN.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
 
 | 仓库 | 内容 |
 | --- | --- |
@@ -130,7 +130,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 聊天机器人回答问题；数字员工在一台真实的设备上干活，能改文件、用浏览器、操作电脑软件，做完把结果交给你。
 
 **可以自己部署吗？**
-可以。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
+可以，目前要从源码构建客户端。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) 授权，不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
 
 **智能体在哪里运行，需要公网 IP 吗？**
 运行在你选的电脑或服务器上。机器登录同一账号后出现在设备列表里，不需要公网 IP。
@@ -171,3 +171,5 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 ## 许可
 
 [修改版 Apache License 2.0](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)
+
+社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) 授权。
