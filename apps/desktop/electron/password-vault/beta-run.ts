@@ -8,8 +8,9 @@ import { openPasswordRequest } from './beta-messages'
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
 const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|EDITOR|VISUAL|PAGER|GIT_(SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|CONFIG.*))$/
-/** Characters that draw a command differently from how bash reads it (a lone \r, direction overrides). */
-const HIDES = /[^\P{Cc}\t\n]|[\p{Bidi_Control}\u2028\u2029]/u
+/** Characters that draw a command differently from how bash reads it: controls (a lone \r), direction overrides,
+ * zero-width ones, and every space that bash does not take for a space. */
+const HIDES = /[^\P{Cc}\t\n]|\p{Bidi_Control}|\u200b|\u200c|\u200d|\u2060|[^\S \t\n]/u
 
 export interface RunInput { name: string; description: string; command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
@@ -62,7 +63,7 @@ export class BetaPasswordRuns {
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
     if (open) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
     if (process.platform === 'win32') return { status: 'not_available' as const, retry: false, error: 'password_run is not available on Windows yet.' }
-    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove control and text-direction characters (such as \\r): the card could not show the command as it runs.')
+    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove control, text-direction, zero-width and non-ASCII space characters: the card could not show the command as it runs.')
     const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
     if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
     if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')

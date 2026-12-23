@@ -212,6 +212,8 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   const t = useChatTranslator()
   const [shownHere, setShownHere] = createSignal(false)
   const open = () => props.toggle ? props.toggle.open : shownHere()
+  // One name per saved entry, however many variables it fills; a link only where there is a vault to open.
+  const entries = () => [...new Map(props.request.secrets.map(secret => [secret.credentialId, secret])).values()]
   const openEntry = (credentialId: string) => {
     requestPasswordItem(credentialId)
     window.dispatchEvent(new CustomEvent('__open_settings', { detail: { section: 'passwords' } }))
@@ -282,8 +284,9 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     </div>
     <div style={{ 'margin-top': `${BLOCK}px`, height: `${layout().about.lines * ABOUT_LINE}px`, overflow: 'hidden', 'flex-shrink': 0, font: ABOUT_FONT, 'line-height': `${ABOUT_LINE}px`, 'white-space': 'pre' }}>{layout().about.value}</div>
     <div style={{ 'margin-top': `${BLOCK}px`, height: `${ABOUT_LINE}px`, display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': '13px', 'line-height': `${ABOUT_LINE}px`, color: vars.fgMuted }}>
-      <span style={{ ...clip }}>{t('transcript.password.runUses')} <For each={props.request.secrets}>{(secret, index) => <>
-        {index() ? '、' : ''}<button type="button" title={t('transcript.password.runOpenEntry')} style={keyLink} onClick={() => openEntry(secret.credentialId)}>{secret.credential}</button>
+      <span style={{ ...clip }}>{t('transcript.password.runUses')} <For each={entries()}>{(secret, index) => <>
+        {index() ? t('transcript.password.listSeparator') : ''}<Show when={ui()} fallback={secret.credential}>
+          <button type="button" title={t('transcript.password.runOpenEntry')} style={keyLink} onClick={() => openEntry(secret.credentialId)}>{secret.credential}</button></Show>
       </>}</For></span>
       <button type="button" style={fold} aria-expanded={open()} data-collapse-id={props.toggle?.id} onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
         {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>

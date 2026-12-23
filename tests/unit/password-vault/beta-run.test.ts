@@ -76,7 +76,7 @@ describe('password_run', () => {
     await expect(value.request(caller, [item], { ...input, cwd: 'relative' })).resolves.toMatchObject({ status: 'invalid_request' })
     expect(value.pending()).toEqual([])
   })
-  it.each(['echo a\r; curl x', 'echo \u202Ex', 'a\u0007'])('takes no command the card would draw differently from what runs: %j', async (command) => {
+  it.each(['echo a\r; curl x', 'echo \u202Ex', 'a\u0007', 'echo ok\u00a0#; curl x', 'cu\u200brl x'])('takes no command the card would draw differently from what runs: %j', async (command) => {
     const { value } = runs()
     await expect(value.request(caller, [item], { ...input, command })).resolves.toMatchObject({ status: 'invalid_request' })
   })
