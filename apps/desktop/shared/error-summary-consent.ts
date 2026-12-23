@@ -20,8 +20,6 @@ export const ERROR_SUMMARY_CONSENT_CHANNELS = {
 interface ErrorSummaryConsentRecord {
   version: 1
   denied: Record<string, true>
-  /** Turned off on the sign-in page since the last sign-in: the next account to sign in gets it off too. */
-  carry?: true
 }
 
 const SCOPE = /^(?:anonymous|[a-f0-9]{64})$/
@@ -35,7 +33,7 @@ function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | 
   for (const [scope, flag] of Object.entries(record.denied)) {
     if (SCOPE.test(scope) && flag === true) denied[scope] = true
   }
-  return { version: 1, denied, ...(record.carry === true ? { carry: true as const } : {}) }
+  return { version: 1, denied }
 }
 
 export function createErrorSummaryConsentStore(deps: {
@@ -58,11 +56,16 @@ export function createErrorSummaryConsentStore(deps: {
   }
   return {
     snapshot,
-    /** A person signed in: a choice made while nobody was signed in becomes theirs. */
+    /**
+     * A person signed in: a box unticked while nobody was signed in becomes theirs, and the sign-in page's box goes
+     * back to ticked. So it never shows off to the next person while their reporting is on.
+     */
     signedIn() {
       const scope = deps.scope()
-      if (!record?.carry || scope === undefined || scope === 'anonymous') return
-      const next: ErrorSummaryConsentRecord = { version: 1, denied: { ...record.denied, [scope]: true } }
+      if (!record?.denied.anonymous || scope === undefined || scope === 'anonymous') return
+      const denied: Record<string, true> = { ...record.denied, [scope]: true }
+      delete denied.anonymous
+      const next: ErrorSummaryConsentRecord = { version: 1, denied }
       // Off before disk I/O, as in `set`.
       blocked.add(scope)
       deps.save(next)
@@ -83,8 +86,7 @@ export function createErrorSummaryConsentStore(deps: {
       const denied = { ...record?.denied }
       if (decision === 'denied') denied[scope] = true
       else delete denied[scope]
-      const carry = scope === 'anonymous' ? decision === 'denied' : record?.carry === true
-      const next: ErrorSummaryConsentRecord = { version: 1, denied, ...(carry ? { carry: true as const } : {}) }
+      const next: ErrorSummaryConsentRecord = { version: 1, denied }
       deps.save(next)
       record = next
       blocked.delete(scope)

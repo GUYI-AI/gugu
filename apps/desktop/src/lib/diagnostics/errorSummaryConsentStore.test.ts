@@ -9,7 +9,7 @@ function store(saved: { value: unknown } = { value: null }) {
     read: () => saved.value, save: (record) => { saved.value = structuredClone(record) },
     changed: () => {}, withdraw: () => {},
   })
-  return { made, saved, signIn: () => { scope = account; made.signedIn() }, signOut: () => { scope = 'anonymous' } }
+  return { made, saved, signIn: (id = account) => { scope = id; made.signedIn() }, signOut: () => { scope = 'anonymous' } }
 }
 
 it('a box unticked on the sign-in page stays off for the account that signs in', () => {
@@ -41,4 +41,17 @@ it('nothing is carried when the box was left ticked, and an unticking survives a
   const after = store(before.saved)
   after.signIn()
   expect(after.made.snapshot().decision).toBe('denied')
+})
+
+it('the box is ticked again once carried, so the next account never sees it off while its reporting is on', () => {
+  const { made, signIn, signOut } = store()
+  made.set('denied', 'anonymous')
+  signIn()
+  signOut()
+  expect(made.snapshot().decision).toBe('allowed')
+  signIn('b'.repeat(64))
+  expect(made.snapshot().decision).toBe('allowed')
+  signOut()
+  signIn()
+  expect(made.snapshot().decision).toBe('denied')
 })
