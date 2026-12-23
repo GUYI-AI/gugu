@@ -119,16 +119,11 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   ipcMain.on(HOST_SYSTEM_LANGUAGES_CHANNEL, (event) => {
     event.returnValue = app.getPreferredSystemLanguages()
   })
-  // @@@first-frame — the renderer's view state and this device's preferences before its first frame (shared/first-frame.ts),
-  // with the one-time move of the old preference keys. The window loads after the session page module
-  // (loadMainWindowContents), so it is there; a part that fails is logged and answered with null (and nothing settled).
+  // @@@first-frame — this device's preferences before the renderer's first frame (shared/first-frame.ts), with the one-time
+  // move of the old preference keys. The window loads after the session page module (loadMainWindowContents), so it is
+  // there; a failure is logged and answered with null (and nothing settled).
   ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
-    const answer: FirstFrameAnswer = { viewState: null, devicePreferences: null, settled: [] }
-    try {
-      answer.viewState = state.emdashBridgeModule?.viewStateSnapshot() ?? null
-    } catch (error) {
-      createLogger('view-state').error({ error: String(error) }, 'view state snapshot failed; the renderer starts without it')
-    }
+    const answer: FirstFrameAnswer = { devicePreferences: null, settled: [] }
     try {
       const preferences = state.emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
       if (preferences) Object.assign(answer, preferences)

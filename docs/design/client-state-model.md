@@ -17,7 +17,7 @@
 
 **当前实现与目标的差异**
 
-[视图状态表](../../apps/desktop/src/lib/session/viewStateTable.ts)已存在。[隐藏会话](../../apps/desktop/src/store/useLocalConversationHiding.ts)通过这张表读写标记。桌面由主进程数据库提供持久化，网页和手机使用本地存储，标记为 `persist: false` 的面板只保留内存状态。表已存在不代表全部视图都已迁移。
+[视图状态表](../../apps/desktop/src/lib/session/viewStateTable.ts)已存在。[隐藏会话](../../apps/desktop/src/store/useLocalConversationHiding.ts)通过这张表读写标记。桌面存在账号的会话库里：读和写走同一条宿主 RPC，由打开那个库的进程回答（窗口，或这个账号自己的进程），网页和手机使用本地存储，标记为 `persist: false` 的面板只保留内存状态。表已存在不代表全部视图都已迁移。
 
 **补充规则：**
 - **环境事实**（登录态、可达性、系统权限、前后台）属于 ①，形状是键值，推送档位是「信号」。登录态是生命周期的根，归会话发布（`observeRendererSession`）。
@@ -152,7 +152,7 @@
 | TanStack `persistQueryClientRestore` | `await` 之后才灌，中间隔着微任务 | 能省的手写代码不到 40 行，而 `maxBytes` / `maxEntries` 官方都没有，还得自己写；不传 `retry` 时写满配额会静默失败 |
 | Relay：归一化存储加 subscription | 只在内存里，不跨重启持久化 | 需要 GraphQL 和全局 id，归一化要改后端协议 |
 | Replicache、Zero、Linear、Electric、PowerSync、RxDB | 都是异步存储：要么先返回未知，要么拦住首帧 | 它们解决的是整库同步、离线写和冲突合并。账号数据不能整体下载，服务端还要按 RLS 做投影；在首帧这件事上，它们并不比我们强 |
-| 主进程 SQLite 加 preload 同步注入 | 对真值在主进程的数据来说很自然，现在已经这样做了（系统语言、app 设置、视图状态） | 账号数据的真值不在主进程；网页和手机两个壳没有主进程，手机上也没有同步的 IPC。localStorage 是三个壳上唯一都能同步读的存储，Chromium 第一次访问时会一次性同步取回整个 origin 的键值 |
+| 主进程 SQLite 加 preload 同步注入 | 对真值在主进程的数据来说很自然，现在已经这样做了（系统语言、设备偏好）。视图状态是账号的，窗口进程不一定打开账号的库，所以走 B：账号的界面画出来之前先读完（`ViewStateGate`），没读到就不画、不写 | 账号数据的真值不在主进程；网页和手机两个壳没有主进程，手机上也没有同步的 IPC。localStorage 是三个壳上唯一都能同步读的存储，Chromium 第一次访问时会一次性同步取回整个 origin 的键值 |
 
 **选择：** TanStack 式的按键副本，推送和顺序用 Linear 式的修订日志。归一化只做到「一个实体一个键」；消息这类流形状交给存储引擎处理。只有两种情况才需要换快照背后的存储：localStorage 拒绝写入快照块（配额不够，见第 2 节的持久化），或者手机上 WebView 回收 localStorage 在真机上造成了可见的问题。到那时只换快照读写那两个函数，模型定义和界面都不用改。
 
