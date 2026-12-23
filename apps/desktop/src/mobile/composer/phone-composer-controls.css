@@ -65,6 +65,8 @@
 .gg-phone-composer-sheet-head > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: 500; color: var(--text-secondary); }
 .gg-phone-composer-sheet-count { margin-inline-start: 6px; font-weight: 400; color: var(--text-secondary); }
 .gg-phone-composer-sheet-back { flex: 0 0 auto; }
+/* The round back key is as tall as its title row: without this the first row of the page starts against it. */
+.gg-phone-composer-sheet .gg-phone-bottom-sheet-title-row[data-leading] { margin-block-end: var(--spacing-sm); }
 .gg-phone-composer-sheet-close { position: relative; border-radius: 50%; }
 .gg-phone-composer-sheet-close::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--hover); }
 .gg-phone-composer-sheet-close > svg { position: relative; width: 16px; height: 16px; }

@@ -637,8 +637,9 @@ function CreateOnMachine({
         <AgentPlaceTriggerContent label={folder.waiting ? null : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')} />
       </ButtonPrimitive>
       {/* owner 12-18: the model stays in sight as words beside the place; while its catalogue is read it holds the unknown
-          slot (❌ a loading sentence above, a raw id, then the name). */}
-      {deviceId && <span className="gg-phone-target-model" data-testid="phone-task-target-model">
+          slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
+          be read, has no read under way: no words and no slot. */}
+      {deviceId && online && !(optionsError && !options) && <span className="gg-phone-target-model" data-testid="phone-task-target-model">
         {readingModelDefault ? <Unknown className="w-16" />
           : [options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}
       </span>}
