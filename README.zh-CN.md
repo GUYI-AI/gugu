@@ -57,44 +57,20 @@ Claude Code、Codex、OpenCode、Qwen Code、GitHub Copilot、Antigravity、Herm
 
 <table>
 <tr>
-<td width="50%" valign="top"><h3>01 · 工作区</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-workspace-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-workspace-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-workspace-en-light-20261203.webp" width="100%" alt="动画：把文档标签拖到右边缘，视图分成群聊和文档两栏">
-</picture></a><p>对话、文件和 App 并排放。把标签拖到边上就能分屏。</p></td>
-<td width="50%" valign="top"><h3>02 · 文件与交付</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-files-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-files-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-files-en-light-20261203.webp" width="100%" alt="动画：在群里请 agent 往文档里加问题，人继续打字，问题出现在同一份打开的文档里">
-</picture></a><p>每个群都有文件夹。让智能体改一份文件，你一边打字，它的改动一边出现在你打开的那份里。</p></td>
+<td width="50%" valign="top"><h3>01 · 工作区</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-workspace-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-workspace-zh-20261223.webp" width="100%" alt="群聊旁边打开着发布会议程文档"></a><p>对话、文件和 App 并排放。把标签拖到边上就能分屏。</p></td>
+<td width="50%" valign="top"><h3>02 · 文件与交付</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-files-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-files-zh-20261223.webp" width="100%" alt="在群里请周报汇总给议程加两条，新增内容出现在打开着的文档里"></a><p>每个群都有文件夹。让智能体改一份文件，你一边打字，它的改动一边出现在你打开的那份里。</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>03 · 个人助理</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-assistant-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-assistant-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-assistant-en-light-20261203.webp" width="100%" alt="动画：请个人助理设一个提醒，它出现在已安排列表里">
-</picture></a><p>你自己的咕咕记得你交代的事，帮你设提醒和定时任务。</p></td>
-<td width="50%" valign="top"><h3>04 · 模型与订阅</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-models-en-light-20261203.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-models-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-models-en-light-20261203.png" width="100%" alt="新任务的引擎菜单和模型菜单">
-</picture></a><p>每个任务选引擎和模型：咕咕的模型、自己的 API key，或者照常用 Claude Code、Codex 的登录。</p></td>
+<td width="50%" valign="top"><h3>03 · 个人助理</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-assistant-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-assistant-zh-20261223.webp" width="100%" alt="在群里请个人助理设提醒，下面出现这条定时任务"></a><p>你自己的咕咕记得你交代的事，帮你设提醒和定时任务。</p></td>
+<td width="50%" valign="top"><h3>04 · 模型与订阅</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-models-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-models-zh-20261223.png" width="100%" alt="智能体引擎菜单和模型菜单"></a><p>每个任务选引擎和模型：咕咕的模型、自己的 API key，或者照常用 Claude Code、Codex 的登录。</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>05 · 智能体协作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="agent 树上一个负责的 agent 和三个子 agent，旁边是它列出各子 agent 的汇总表">
-</picture></a><p>把大活交给一个智能体。它按职责起子智能体，智能体树上看得出谁做了什么。</p></td>
-<td width="50%" valign="top"><h3>06 · 咕咕 App</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp" width="100%" alt="动画：从市场安装 Calendar，并在群聊旁边作为标签打开">
-</picture></a><p>从市场装一个 App，在聊天旁边打开。人用它的页面，智能体用它的工具。</p></td>
+<td width="50%" valign="top"><h3>05 · 智能体协作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-teamwork-zh-20261223.png" width="100%" alt="一个总主管在群里把三件事分给三个智能体，三个同时在执行"></a><p>把大活交给一个智能体。它按职责起子智能体，智能体树上看得出谁做了什么。</p></td>
+<td width="50%" valign="top"><h3>06 · 咕咕 App</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-apps-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-apps-zh-20261223.webp" width="100%" alt="应用市场里的日历、咕咕办公、上下文和 Data Lens"></a><p>从市场装一个 App，在聊天旁边打开。人用它的页面，智能体用它的工具。</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>07 · MCP 与 Skills</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-tools-en-light-20261203.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-tools-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-tools-en-light-20261203.png" width="100%" alt="资源库里添加的 MCP server，以及一个已装 App 给 agent 的工具、Skills 和权限">
-</picture></a><p>在资源库添加 MCP server；装好的 App 自带给智能体用的工具和 Skills。</p></td>
-<td width="50%" valign="top"><h3>08 · 设备与操作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-devices-en-light-20261203.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-devices-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-devices-en-light-20261203.png" width="100%" alt="通过远程隧道添加机器：一条安装命令，然后等待机器上线">
-</picture></a><p>在这台电脑上跑智能体，或者一条命令通过 SSH、远程隧道加一台服务器。</p></td>
+<td width="50%" valign="top"><h3>07 · MCP 与 Skills</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-tools-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-tools-zh-20261223.png" width="100%" alt="添加一个 MCP server，并设置谁可以使用"></a><p>在资源库添加 MCP server；装好的 App 自带给智能体用的工具和 Skills。</p></td>
+<td width="50%" valign="top"><h3>08 · 设备与操作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-devices-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-devices-zh-20261223.png" width="100%" alt="用一条命令添加远程设备，下面是在线的两台机器"></a><p>在这台电脑上跑智能体，或者一条命令通过 SSH、远程隧道加一台服务器。</p></td>
 </tr>
 </table>
 
@@ -104,24 +80,12 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 <table>
 <tr>
-<td width="50%" valign="top"><h3>上下文</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp" width="100%" alt="上下文 App">
-</picture></a></p><p>检查 Claude 和 Codex 项目的规则与记忆，每处修改都先预览再应用。</p></td>
-<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261204.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp" width="100%" alt="聊天里的 Data Lens 图表">
-</picture></a></p><p>让智能体读聊天里的 CSV、表格或 SQLite 文件，把图表作为卡片发回来。</p></td>
+<td width="50%" valign="top"><h3>上下文</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-context-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-context-zh-20261223.webp" width="100%" alt="上下文 App 写入文件前的改动预览"></a></p><p>检查 Claude 和 Codex 项目的规则与记忆，每处修改都先预览再应用。</p></td>
+<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-data-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-data-zh-20261223.webp" width="100%" alt="群里请数据分析画出各店退货量，城西店明显偏高"></a></p><p>让智能体读聊天里的 CSV、表格或 SQLite 文件，把图表作为卡片发回来。</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>咕咕办公</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp" width="100%" alt="咕咕办公里打开的演示稿">
-</picture></a></p><p>和智能体改同一份演示稿或表格，它的修改直接写回这个文件。</p></td>
-<td width="50%" valign="top"><h3>联机小游戏</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp" width="100%" alt="两个人在群里玩实时游戏">
-</picture></a></p><p>全群一起玩的实时小游戏，就在聊天旁边的页签里。</p></td>
+<td width="50%" valign="top"><h3>咕咕办公</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-office-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-office-zh-20261223.webp" width="100%" alt="群里请人改幻灯片里的营收，右边的演示稿已保存"></a></p><p>和智能体改同一份演示稿或表格，它的修改直接写回这个文件。</p></td>
+<td width="50%" valign="top"><h3>联机小游戏</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-game-zh-20261223.webp"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-game-zh-20261223.webp" width="100%" alt="两个人在群里玩炸弹人"></a></p><p>全群一起玩的实时小游戏，就在聊天旁边的页签里。</p></td>
 </tr>
 </table>
 
@@ -137,10 +101,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 <table>
 <tr>
 <td width="50%" valign="top"><h3>你的智能体也可以一起来</h3><p>装上 <b>咕咕贡献</b> App，报告问题或者写一个 App。智能体起草，提交前都先给你看。</p></td>
-<td width="50%" valign="top"><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-contribution-en-light-20261109b.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-contribution-en-dark-20261109b.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-contribution-en-light-20261109b.png" width="100%" alt="咕咕贡献 App 的开始贡献页">
-</picture></a></p></td>
+<td width="50%" valign="top"><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-contribution-zh-20261223.png"><img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-card-contribution-zh-20261223.png" width="100%" alt="咕咕贡献 App 的开始贡献页"></a></p></td>
 </tr>
 </table>
 
