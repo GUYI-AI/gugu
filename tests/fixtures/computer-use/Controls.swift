@@ -63,6 +63,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     _ = button("Save file", #selector(saveFile), 330, 268)
     _ = button("Delete note", #selector(ask), 330, 100)
     _ = button("Other document", #selector(otherDocument), 330, 336)
+    _ = button("Save over", #selector(saveOver), 200, 100, 120)
     let choice = NSPopUpButton(frame: NSRect(x: 16, y: 40, width: 160, height: 28), pullsDown: false)
     choice.addItems(withTitles: ["Small", "Medium", "Large"]); choice.target = self; choice.action = #selector(picked); view.addSubview(choice)
     let context = NSMenu()
@@ -104,6 +105,13 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   @objc func saveFile() {
     let panel = NSSavePanel()
     panel.beginSheetModal(for: window) { record("save:\($0 == .OK ? "saved" : "cancel")") }
+  }
+  /// A Save panel whose name is already taken, so that saving puts "Replace?" on top of it.
+  @objc func saveOver() {
+    let panel = NSSavePanel()
+    panel.directoryURL = URL(fileURLWithPath: folder)
+    panel.nameFieldStringValue = "a.txt"
+    panel.beginSheetModal(for: window) { record("save-over:\($0 == .OK ? "saved" : "cancel")") }
   }
   @objc func ask() {
     let alert = NSAlert()
