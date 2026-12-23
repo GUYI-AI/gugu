@@ -50,7 +50,7 @@ export const NAMESPACE_ROUTES = {
     programNotifiedElsewhere: W, downloadWorkingCopyFile: W, saveFile: W, captureWidget: W,
     liveWindowSources: A, observeLiveWindowSources: A, unobserveLiveWindowSources: A, watchLiveWindow: A,
     sendLiveWindow: A, unwatchLiveWindow: A,
-    variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: W, appInChat: A, groupFileOpener: A,
+    variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: A, appInChat: A, groupFileOpener: A,
     sessionFilePlace: A, readChatFolderText: A, groupWorkspaceChanged: A, groupMountsChanged: A, devicesOnlineChanged: A,
     accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A,
     market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A,

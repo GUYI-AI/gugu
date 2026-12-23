@@ -82,7 +82,7 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
     // A market install keeps where its code is (`marketSource`): the sheet's first line names it.
     const installed = appsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
     notGivenAt = await given.recordInstallGrant(installed.manifest.id, grant);
-    (dependencies.afterInstall ?? applyInstalledApp)(installed);
+    await (dependencies.afterInstall ?? applyInstalledApp)(installed);
     return installed;
   });
   if (done.outcome === 'ask') return { outcome: 'ask', ask, asks };

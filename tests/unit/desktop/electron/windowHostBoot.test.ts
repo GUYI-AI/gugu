@@ -79,7 +79,7 @@ describe('window host (accounts in their own processes)', () => {
     expect(handled.has('extensions.list')).toBe(false)
     expect(handled.has('app.openInMenu')).toBe(false)
     expect(handled.has('app.rememberOpenIn')).toBe(false)
-    expect(handled.has('extensions.activate')).toBe(true)
+    expect(handled.has('extensions.activate')).toBe(false)
     expect(page.register).toHaveBeenCalledOnce()
     expect(page.relay).toHaveBeenCalledOnce()
     expect(handled.has('app.getSessionHomeDir')).toBe(false)

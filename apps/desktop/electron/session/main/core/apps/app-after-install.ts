@@ -1,15 +1,9 @@
-import {
-  configureAppSession,
-  isAppSessionConfigured,
-  reloadAppSurfaces,
-} from '@main/core/apps/app-session';
-import { appsService } from '@main/core/apps/apps-root';
+import { onAppWindow, refreshAppLists } from './app-window-link';
 import {
   stopAppBackground,
   syncAppBackgrounds,
 } from '@main/core/apps/app-background';
 import { retireAppPrograms } from '@main/core/apps/app-programs';
-import { notifyInstalledAppsChanged } from '@main/core/apps/app-bridge';
 import { log } from '@main/lib/logger';
 
 /**
@@ -21,24 +15,14 @@ import { log } from '@main/lib/logger';
  * background page — its tools answered "no running background page" — and an
  * upgrade an agent installed kept serving the previous version. Refs #6387.
  */
-export function applyInstalledApp(installed: { manifest: { id: string; apiVersion?: number; permissions?: { network?: readonly string[] } }; rootDir: string }): void {
+export async function applyInstalledApp(installed: { manifest: { id: string } }): Promise<void> {
   const id = installed.manifest.id;
-  // An upgrade replaces the files under a session that is already serving
-  // them. Without this, a tab that is open right now keeps enforcing the
-  // previous version's host list and being served its CSP — including when
-  // the new version *narrows* what it asks for. Only for a session that
-  // already exists: a fresh install is hardened when its surface activates.
-  if (isAppSessionConfigured(id)) {
-    configureAppSession({
-      extensionId: id,
-      apiVersion: installed.manifest.apiVersion,
-      rootDir: installed.rootDir,
-      networkHosts: appsService().grantedHosts(id),
-      declaredHosts: installed.manifest.permissions?.network ?? [],
-    });
-    // Same reason as a revoke, plus one more: the files behind the surface
-    // were just replaced, so what it is running is the previous version.
-    reloadAppSurfaces(id);
+  // The bundle is already on disk. An absent window has no pages to refresh.
+  // Its next activation reads the new files and grants.
+  try {
+    await onAppWindow({ kind: 'installed', appId: id });
+  } catch (error) {
+    log.warn('Could not refresh an installed App in the window', { extensionId: id, error });
   }
   // 升版时后台跑的还是上一版的文件 —— 与 reloadExtensionSurfaces 同一个理由,
   // 只是后台没有「可见的面」提醒任何人它旧了,所以更要在这里换掉。首次安装则是在这里拉起。
@@ -49,5 +33,5 @@ export function applyInstalledApp(installed: { manifest: { id: string; apiVersio
     log.warn('Extension program retirement failed after install', { extensionId: id, error });
   });
   // 摩擦单 F87: the files it claims open with it now — open group pages list again, and show so at once.
-  void notifyInstalledAppsChanged();
+  refreshAppLists();
 }

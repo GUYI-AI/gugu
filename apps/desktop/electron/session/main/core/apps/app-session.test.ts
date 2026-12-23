@@ -304,7 +304,15 @@ describe('configureExtensionSession', () => {
   it('drops the last account’s bundle and network grants on switch without deleting App storage', async () => {
     configureAppSession(bundle(['first.example.com'], '/bundles/first'));
     const ses = fakeSessionFor(APP_ID);
-    releaseAppSession(APP_ID);
+    const close = vi.fn();
+    const oldPage = { session: ses, isDestroyed: () => false, close, getURL: () => '', loadURL: vi.fn() };
+    pages.push(oldPage);
+    try {
+      releaseAppSession(APP_ID);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      pages.pop();
+    }
     expect(configuredAppIds().has(APP_ID)).toBe(false);
     expect(ses.handledSchemes.has('gugu-ext')).toBe(false);
     expect(ses.clearStorageData).not.toHaveBeenCalled();

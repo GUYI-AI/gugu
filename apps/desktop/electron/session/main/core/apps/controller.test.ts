@@ -70,6 +70,7 @@ const configured: { extensionId: string; networkHosts: readonly string[] }[] = [
 
 const hardened = new Set<string>();
 const reloaded: string[] = [];
+const released: string[] = [];
 
 vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => [...hardened][0] ?? null }));
 vi.mock('@main/core/apps/app-session', () => ({
@@ -79,6 +80,10 @@ vi.mock('@main/core/apps/app-session', () => ({
     return {};
   },
   isAppSessionConfigured: (appId: string) => hardened.has(appId),
+  releaseAppSession: (appId: string) => {
+    released.push(appId);
+    hardened.delete(appId);
+  },
   reloadAppSurfaces: (appId: string) => {
     reloaded.push(appId);
   },
@@ -190,6 +195,7 @@ async function installViaController(hosts: string[], tab?: Record<string, unknow
 beforeEach(async () => {
   configured.length = 0;
   reloaded.length = 0;
+  released.length = 0;
   const { extensions: apps } = appsService().list();
   for (const entry of apps) await appsController.uninstall({ extensionId: entry.manifest.id });
 });
@@ -333,11 +339,12 @@ process.stdin.on('end', () => process.exit(0));
 
   it('refuses to activate an extension that is switched off, and lists it as off', async () => {
     await installViaController([]);
+    expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
     const off = await appsController.setEnabled({ extensionId: APP_ID, enabled: false });
     expect(off.success, off.error).toBe(true);
     expect(off.data?.disabled).toEqual([APP_ID]);
     // Open surfaces are torn down at once, not on the next activate.
-    expect(reloaded).toContain(APP_ID);
+    expect(released).toContain(APP_ID);
 
     const result = await appsController.activate({ extensionId: APP_ID });
     expect(result.success).toBe(false);
@@ -349,6 +356,53 @@ process.stdin.on('end', () => process.exit(0));
     const on = await appsController.setEnabled({ extensionId: APP_ID, enabled: true });
     expect(on.data?.disabled).toEqual([]);
     expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
+  });
+
+  it('coordinates the account lifecycle with the window owning the live partition', async () => {
+    const { setAppWindowCall } = await import('./app-window-link');
+    const { applyPageRequest } = await import('./app-window');
+    const seen: string[] = [];
+    setAppWindowCall(async (request) => {
+      seen.push(request.kind);
+      if ('appId' in request) return applyPageRequest(request);
+      return null;
+    });
+    const args = { extensionId: APP_ID };
+    try {
+      await installViaController(['a.example.com']);
+      await appsController.quit(args);
+      expect((await appsController.activate(args)).success).toBe(true);
+      expect((await appsController.list()).data?.quit).toEqual([]);
+      expect(configured.at(-1)?.networkHosts).toEqual(['a.example.com']);
+      expect((await appsController.setPermissionGranted({ ...args, permission: 'a.example.com', granted: false })).success).toBe(true);
+      expect(configured.at(-1)?.networkHosts).toEqual([]);
+      expect(reloaded).toContain(APP_ID);
+      expect((await appsController.appData(args)).success).toBe(true);
+      expect((await appsController.clearAppData(args)).success).toBe(true);
+      expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
+      expect(hardened.has(APP_ID)).toBe(false);
+      expect((await appsController.uninstall(args)).success).toBe(true);
+      expect(seen.filter(kind => kind !== 'inventory')).toEqual([
+        'installed', 'activate', 'permissions', 'bytes', 'clear', 'disable', 'unbind', 'remove',
+      ]);
+    } finally {
+      setAppWindowCall(null);
+    }
+  });
+
+  it('does not report success when the window cannot open or clear the partition', async () => {
+    await installViaController([]);
+    const { setAppWindowCall } = await import('./app-window-link');
+    const args = { extensionId: APP_ID };
+    await appsController.quit(args);
+    setAppWindowCall(async () => { throw new Error('Window gone'); });
+    try {
+      expect(await appsController.activate(args)).toMatchObject({ success: false, error: 'Window gone' });
+      expect((await appsController.list()).data?.quit).toEqual([APP_ID]);
+      expect(await appsController.clearAppData(args)).toMatchObject({ success: false, error: 'Window gone' });
+    } finally {
+      setAppWindowCall(null);
+    }
   });
 
   // #7050 左栏「退出」:启用不变,主进程记着它退出了;它的页再被要(任何一处 activate)就作废,并告诉每个窗口。

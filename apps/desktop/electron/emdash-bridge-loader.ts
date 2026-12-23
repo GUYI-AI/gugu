@@ -89,6 +89,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // Electron in Node mode still advertises its version, but only the window owns nativeImage.
     emdashBridge.setAppIconHost(deviceKind() === 'server' ? 'server'
       : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
+    if (deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1') {
+      emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
+    }
     emdashBridge.setSystemNotificationsUsable(() => notificationGate.usable())
     // @@@2374 — 同理,加载即注入:扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)
     // 全要走宿主这个 renderer 通道,而通道的实现住在 main.js。传函数不传值,所以此刻窗口还没建

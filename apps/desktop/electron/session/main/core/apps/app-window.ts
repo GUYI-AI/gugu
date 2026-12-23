@@ -1,0 +1,86 @@
+import { isValidExtensionId } from '@shared/extensions/manifest';
+import { appsService, windowAppSelection } from './apps-root';
+import {
+  appSessionBytes, clearAppSessionData, clearAppStorage, configureAppSession, isAppSessionConfigured, releaseAppSession, reloadAppSurfaces,
+} from './app-session';
+import {
+  chatMembersChanged, chatsWithPages, groupMountsChanged, hasOpenPage, notifyGroupWorkspaceChanged,
+  notifyInstalledAppsChanged, notifyWatchedChatsChanged, onLastPageClosed, unbindAppSurfaces,
+} from './app-bridge';
+import type { AppPageRequest, AppRevision } from './app-window-link';
+
+/** From this computer's own account link only. Never accept a bundle directory or a grant list over the link. */
+export async function answerAppWindow(params: unknown, account: string): Promise<unknown> {
+  const current = windowAppSelection();
+  if (!current || current.accountId !== account) throw new Error('This window is not showing that account');
+  if (!params || typeof params !== 'object') throw new Error('Invalid App window request');
+  const request = params as AppPageRequest | AppRevision;
+  const result = 'appId' in request ? await applyPageRequest(request) : await applyRevision(request);
+  if (windowAppSelection() !== current) throw new Error('Account changed during App window request');
+  return result ?? null;
+}
+
+export async function applyRevision(change: AppRevision): Promise<void> {
+  switch (change.kind) {
+    case 'workspace': return notifyGroupWorkspaceChanged(change.changes);
+    case 'mounts': return groupMountsChanged();
+    case 'devices': return notifyWatchedChatsChanged();
+    case 'inventory': return notifyInstalledAppsChanged();
+    case 'skipped':
+      groupMountsChanged();
+      await Promise.all([notifyWatchedChatsChanged(), ...chatsWithPages().map((chatId) =>
+        chatMembersChanged(chatId, [{ memberId: null, left: false }]))]);
+      return;
+    case 'members': {
+      const byChat = new Map(change.changes);
+      if (change.renamed.length) for (const chatId of chatsWithPages()) {
+        byChat.set(chatId, [...(byChat.get(chatId) ?? []), ...change.renamed.map((memberId) => ({ memberId, left: false, renamed: true }))]);
+      }
+      await Promise.all([...byChat].map(([id, members]) => chatMembersChanged(id, members)));
+      return;
+    }
+    default: throw new Error('Unknown App revision');
+  }
+}
+
+export function applyPageRequest({ kind, appId }: AppPageRequest): void | boolean | Promise<number | void> {
+  if (typeof appId !== 'string' || !isValidExtensionId(appId)) throw new Error('Invalid App id');
+  switch (kind) {
+    case 'isOpen': return hasOpenPage(appId);
+    case 'untilClosed':
+      if (!hasOpenPage(appId)) return;
+      return new Promise<void>((resolve) => {
+        const stop = onLastPageClosed((id) => {
+          if (id === appId) { stop(); resolve(); }
+        });
+      });
+    case 'bytes': return appSessionBytes(appId);
+    case 'clear': return clearAppStorage(appId);
+    case 'unbind':
+    case 'disable':
+      unbindAppSurfaces(appId);
+      if (isAppSessionConfigured(appId)) releaseAppSession(appId);
+      return;
+    case 'remove':
+      if (!appsService().isInstalled(appId)) return clearAppSessionData(appId);
+      return;
+    case 'activate':
+    case 'installed':
+    case 'permissions': {
+      if (kind === 'installed' && !isAppSessionConfigured(appId)) return;
+      const service = appsService();
+      const installed = service.get(appId);
+      if (kind === 'activate' && !service.isEnabled(appId)) throw new Error(`Extension is switched off: ${appId}`);
+      configureAppSession({
+        extensionId: appId,
+        apiVersion: installed.manifest.apiVersion,
+        rootDir: installed.rootDir,
+        networkHosts: service.grantedHosts(appId),
+        declaredHosts: installed.manifest.permissions?.network ?? [],
+      });
+      if (kind !== 'activate') reloadAppSurfaces(appId);
+      return;
+    }
+    default: throw new Error('Unknown App page request');
+  }
+}
