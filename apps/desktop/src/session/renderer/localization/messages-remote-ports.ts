@@ -31,6 +31,7 @@ export const enUSRemotePortMessages = {
   'remotePorts.tunnelLoginCallback': "{device} is connected via cloud, so the sign-in result cannot be returned. Use code sign-in instead.",
   'remotePorts.openRequest': 'A program on {device} wants to open {host}',
   'remotePorts.openPage': 'Open',
+  'remotePorts.openFailed': 'Could not open {host}: the session on {device} cannot be shown.',
 } as const;
 
 export const zhCNRemotePortMessages: Record<keyof typeof enUSRemotePortMessages, string> = {
@@ -63,4 +64,5 @@ export const zhCNRemotePortMessages: Record<keyof typeof enUSRemotePortMessages,
   'remotePorts.tunnelLoginCallback': '{device} 经云端连接，登录结果无法回传。请改用验证码登录。',
   'remotePorts.openRequest': '{device} 上的程序想打开 {host}',
   'remotePorts.openPage': '打开',
+  'remotePorts.openFailed': '打不开 {host}：{device} 上的那个会话调不出来。',
 };

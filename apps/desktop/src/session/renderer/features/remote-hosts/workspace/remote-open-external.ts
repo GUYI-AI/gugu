@@ -21,8 +21,12 @@ export const LOGIN_FORWARD_MS = 15 * 60_000;
 type ExternalOpenTarget = {
   readonly deviceId: string;
   readonly sessionId: string;
+  /** This machine's localhost pages can be shown here (a direct SSH link), read when asked. */
+  hasBrowser(): boolean;
   hasBrowserTab(): boolean;
   openInBrowserTab(url: string): void;
+  /** Open the tab in this session, bringing it on screen first if it has left. False: it could not be shown. */
+  showInBrowserTab(url: string): Promise<boolean>;
 };
 
 type ExternalOpenDeps = {
@@ -71,21 +75,26 @@ const defaultDeps: ExternalOpenDeps = {
 
 export function openExternalFromMachine(
   target: ExternalOpenTarget,
-  input: { url: string; requestId: SessionpagePaneOpenRequest['requestId']; browser: boolean },
+  input: { url: string; requestId: SessionpagePaneOpenRequest['requestId'] },
   deps: ExternalOpenDeps = defaultDeps
 ): PaneOpenResult {
   const device = deps.deviceLabel(target.deviceId);
   const loopback = remoteLoopbackPort(input.url) !== null;
-  if (loopback && !input.browser) {
-    deps.tell(translateSessionMessage('remotePorts.tunnelLoopback', { device }));
+  const noLoopback = () => deps.tell(translateSessionMessage('remotePorts.tunnelLoopback', { device }));
+  if (loopback && !target.hasBrowser()) {
+    noLoopback();
     return { ok: false, failure: 'no_browser' };
   }
+  const host = new URL(input.url).host;
   deps.ask({
     key: `remote-open:${input.requestId}`,
-    title: () => translateSessionMessage('remotePorts.openRequest', { device, host: new URL(input.url).host }),
+    title: () => translateSessionMessage('remotePorts.openRequest', { device, host }),
+    // The answer can come long after the request: what the session and the link can do is read here.
     open: () => {
-      if (loopback) target.openInBrowserTab(input.url);
-      else openWebPage(target, input, device, deps);
+      if (!loopback) return openWebPage(target, input, device, deps);
+      if (!target.hasBrowser()) return noLoopback();
+      const failed = () => deps.tell(translateSessionMessage('remotePorts.openFailed', { device, host }));
+      void target.showInBrowserTab(input.url).then((shown) => { if (!shown) failed(); }, failed);
     },
   });
   return { ok: true };
@@ -93,13 +102,14 @@ export function openExternalFromMachine(
 
 function openWebPage(
   target: ExternalOpenTarget,
-  input: { url: string; requestId: SessionpagePaneOpenRequest['requestId']; browser: boolean },
+  input: { url: string; requestId: SessionpagePaneOpenRequest['requestId'] },
   device: string,
   deps: ExternalOpenDeps
 ): void {
+  const browser = target.hasBrowser();
   const callbacks = loginCallbackPorts(input.url);
   if (callbacks.length > 0) {
-    if (input.browser) {
+    if (browser) {
       const holder = `${LOGIN_PORT_HOLDER_PREFIX}${input.requestId}`;
       for (const remotePort of callbacks) {
         void deps
@@ -113,6 +123,6 @@ function openWebPage(
       deps.tell(translateSessionMessage('remotePorts.tunnelLoginCallback', { device }));
     }
   }
-  if (input.browser && target.hasBrowserTab()) target.openInBrowserTab(input.url);
+  if (browser && target.hasBrowserTab()) target.openInBrowserTab(input.url);
   else deps.openSystemBrowser(input.url);
 }
