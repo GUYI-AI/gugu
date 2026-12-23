@@ -30,15 +30,18 @@ const fake = vi.hoisted(() => ({
   clients: [] as FakeClient[],
 }));
 
-vi.mock('@shared/remote-hosts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@shared/remote-hosts')>()),
-  remoteHostReachable: () => true,
-  findRemoteHostsBridge: () => ({
+vi.mock('@shared/remote-hosts', async (importOriginal) => {
+  const bridge = {
     openSessionHost: () => Object.assign(() => new Promise(() => {}), { watchPeerRestart: undefined }),
     listDevices: () => [{ id: MACHINE, label: MACHINE, isOnline: true }],
     subscribeDevices: () => () => {},
-  }),
-}));
+  };
+  return {
+    ...(await importOriginal<typeof import('@shared/remote-hosts')>()),
+    remoteHostReachable: () => true,
+    findRemoteHostsBridge: () => bridge,
+  };
+});
 vi.mock('@shared/lib/ipc/session-host-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@shared/lib/ipc/session-host-client')>()),
   createSessionHostClient: () => {

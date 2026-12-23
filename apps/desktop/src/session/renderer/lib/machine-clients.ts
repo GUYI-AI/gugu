@@ -3,7 +3,7 @@
 //
 // 成本:连着的每台机器,这边每 5 s 一拍心跳(兼探活,见 MACHINE_LINK_HEARTBEAT_MS)、那边每 20 s 一拍;
 // 断了按 1s→60s 退避重连,那台机器重新上线 / 刚登上时当场重连。
-import { findRemoteHostsBridge, remoteHostReachable } from '@shared/remote-hosts';
+import { findRemoteHostsBridge, remoteHostReachable, type RemoteHostsBridge } from '@shared/remote-hosts';
 import {
   createSessionHostClient,
   type SessionHostClient,
@@ -20,6 +20,7 @@ import { machineCodec, machineRegistry } from './machine-routing';
 export type MachineLinkState = Exclude<SessionHostConnectionState, 'switching'> | 'tooOld' | 'unavailable';
 
 type Entry = {
+  bridge: RemoteHostsBridge;
   client: SessionHostClient;
   tooOld: boolean;
   versionMatchOwner: symbol | null;
@@ -51,9 +52,10 @@ function notify(deviceId: string): void {
 
 /** 那台机器的客户端(懒建;桥还没装 = 拿不到,调用方按「连不上」处理)。 */
 export function machineClient(deviceId: string): SessionHostClient | null {
-  const existing = entries.get(deviceId);
-  if (existing) return existing.client;
   const bridge = findRemoteHostsBridge();
+  const existing = entries.get(deviceId);
+  if (existing && existing.bridge === bridge) return existing.client;
+  if (existing) closeMachineClient(deviceId);
   if (!bridge?.openSessionHost) return null;
   // 那台机器此刻够不着就不开线(当场以 unreachable 失败,❌ 发一次没人应答的报到;客户端停在 closed、不退避)。
   // 回来的那一刻由 remote-hosts-store 的 reconcile 叫 reconnectMachine 当场重开。
@@ -66,6 +68,7 @@ export function machineClient(deviceId: string): SessionHostClient | null {
     { watchPeerRestart: opener.watchPeerRestart }
   );
   const entry: Entry = {
+    bridge,
     tooOld: false,
     versionMatchOwner: null,
     client: createSessionHostClient(openWhenReachable, {
@@ -246,6 +249,14 @@ export function onMachineReconnected(deviceId: string, cb: () => void): () => vo
 /** 那台机器刚上线 / 刚登上:别等退避。 */
 export function reconnectMachine(deviceId: string, options?: { automatic?: boolean }): void {
   entries.get(deviceId)?.client.reconnectNow(options);
+}
+
+// A retry can create a client before its device appears in the roster.
+// Dispose everything bound to the departing bridge, including those clients.
+export function closeBridgeClients(bridge: RemoteHostsBridge): void {
+  for (const [deviceId, entry] of [...entries]) {
+    if (entry.bridge === bridge && entries.get(deviceId) === entry) closeMachineClient(deviceId);
+  }
 }
 
 /** 那台机器被移除 / 换了账号:关掉它的线。 */
