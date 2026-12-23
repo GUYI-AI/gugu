@@ -12,6 +12,7 @@ import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { useChatStore } from '../store/chatContext'
 import { useDevicesStore } from '../store/devicesContext'
 import { messageById } from '../lib/messageById'
+import { firstFencedLine, markdownPlainText } from '../lib/markdownPlainText'
 import { subscribeMessageGone } from '../lib/messageGone'
 import { useReplicas } from '../lib/replica'
 import { Avatar } from './Avatar'
@@ -96,7 +97,15 @@ function appendToolBlock(blocks: Block[], entry: Extract<MessagePreviewEntry, { 
   else blocks.push({ kind: 'tools', id: entry.id, parts: [{ state: entry.state, count: entry.count }] })
 }
 
-function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) => PromptLookup | undefined, activityText: ReturnType<typeof useActivityPreviewText>): Block[] {
+/** A reply as words. One that is only code shows its lines, one that is only a picture says so, as a quoted message does. */
+function replyWords(text: string, picture: string): string {
+  const words = markdownPlainText(text)
+  if (words) return words
+  if (firstFencedLine(text)) return text.replace(/^ {0,3}(`{3,}|~{3,}).*$/gm, '').trim()
+  return /!\[[^\]]*\]\(/.test(text) ? picture : ''
+}
+
+function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) => PromptLookup | undefined, activityText: ReturnType<typeof useActivityPreviewText>, picture: string): Block[] {
   const blocks: Block[] = []
   const activities = new Set<string>()
   for (const entry of entries) {
@@ -116,7 +125,8 @@ function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) 
     } else if (entry.kind === 'tool') {
       appendToolBlock(blocks, entry)
     } else {
-      blocks.push({ kind: 'text', id: entry.id, text: entry.truncated ? `…${entry.text}` : entry.text })
+      const words = replyWords(entry.text, picture)
+      if (words) blocks.push({ kind: 'text', id: entry.id, text: entry.truncated ? `…${words}` : words })
     }
   }
   return blocks
@@ -205,7 +215,7 @@ export function MessagePreviewCard({
     entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
   )
   const lookupPrompt = usePromptMessages(promptIds, messages)
-  const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText) : []
+  const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText, t('messaging:quoteLine.image')) : []
   const senderIds = [...new Set(blocks.flatMap(block => {
     if (block.kind !== 'prompt' || !block.message || block.message instanceof Error) return []
     return block.message.sender_user_id ? [block.message.sender_user_id] : []

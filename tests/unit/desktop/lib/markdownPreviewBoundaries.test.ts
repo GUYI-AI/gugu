@@ -51,3 +51,14 @@ it('drops only an unclosed destination, keeping later words and links', () => {
   expect(markdownPlainText('[label](\nNext paragraph')).toBe('label Next paragraph')
   expect(markdownPlainText('![alt](<https://example.test/a b> after')).toBe('after')
 })
+
+it('keeps the pipes of an operator and of inline code, and drops a table’s', () => {
+  expect(markdownPlainText('|x| = 1')).toBe('|x| = 1')
+  expect(markdownPlainText('|x| + |y|\n\nif a || b')).toBe('|x| + |y| if a || b')
+  expect(markdownPlainText('| 写法 | 含义 |\n|---|---|\n| `a|b` | 或 |')).toBe('写法 含义 `a|b` 或')
+  expect(markdownPlainText('a | b\n--|--\n1 | 2\n\n|x| = 1')).toBe('a b 1 2 |x| = 1')
+})
+
+it('reads the rows of a cut table that lost its delimiter line', () => {
+  expect(markdownPlainText('727 |\n| West | 22.3% |\n| East | 1 |')).toBe('727 West 22.3% East 1')
+})
