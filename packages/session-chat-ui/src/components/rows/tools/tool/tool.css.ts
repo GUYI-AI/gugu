@@ -173,3 +173,6 @@ export const toolPayloadResult = style({ color: vars.fg });
 // that shows up uninvited, which is exactly why it is the one that gets to be
 // the loudest thing in the row.
 export const toolPayloadError = style({ color: vars.fgError });
+
+/** The disclosed payload's own surface: the same fill a code block has. */
+export const toolPanel = style({ flexShrink: 0, boxSizing: 'border-box', marginBottom: 4, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' });

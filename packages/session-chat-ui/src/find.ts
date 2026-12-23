@@ -20,6 +20,7 @@ import { announcedDayKey, flattenTier, turnOutcomeDetailId, type ItemNode } from
 import { messageBlocks } from '@session-chat/state/message-presentation';
 import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { segmentCtxFor } from '@session-chat/state/segment-ctx';
+import { stepDisclosureKey } from './components/rows/conversation-step/conversation-step.def';
 
 export type ChatFindStatus = { currentIndex: number; total: number };
 type Part = { text: string; gates: readonly FoldGate[] };
@@ -89,8 +90,8 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
   };
   switch (unit.kind) {
     case 'conversation-step': {
-      const step = unit.data as Parameters<typeof toolStepDetail>[0];
-      return part(toolStepDetail(step), behind(NONE, `${step.id}:conversation-text`));
+      const step = unit.data as Parameters<typeof stepDisclosureKey>[0];
+      return part(toolStepDetail(step), behind(NONE, stepDisclosureKey(step)));
     }
     case 'compaction-step': {
       const compaction = unit.data as { id: string; summary: string };

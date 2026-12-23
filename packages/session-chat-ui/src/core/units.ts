@@ -91,6 +91,8 @@ export type RenderUnit<D = unknown> = {
   conversationProcessOwner?: string;
   /** The paragraph (段落) this row draws part of, for render-verify (state/rv-marker.ts `ParagraphMarker`). */
   rvParagraph?: { id: string; open: boolean };
+  /** The tally this row is revealed by; absent on the tally's own level. */
+  toolRun?: string;
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */

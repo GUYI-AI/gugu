@@ -330,7 +330,7 @@ describe('agent conversation segment process', () => {
     ], active ? undefined : DONE);
     const runs = conversation(record, active, !active).filter(unit => unit.kind === 'tool-run');
     expect(runs.map(unit => unit.data)).toMatchObject([
-      { stepCount: 5, label: '1 thought · 2 commands · 2 MCP tools' },
+      { stepCount: 5, label: '1 thought, 2 commands, 2 MCP tools' },
     ]);
   });
   it('keeps the failure outcome visible beside the same readable reply/process structure', () => {

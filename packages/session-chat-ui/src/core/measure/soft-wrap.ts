@@ -22,7 +22,7 @@
  * than it was measured to be.
  */
 
-import { prepareWithSegments, walkLineRanges, type LayoutCursor } from '@chenglou/pretext';
+import { measureNaturalWidth, prepareWithSegments, walkLineRanges, type LayoutCursor } from '@chenglou/pretext';
 
 /**
  * Scrollbar width pinned in CSS so the off-screen measurer can name it.
@@ -83,9 +83,29 @@ export function measureSoftWrap(text: string, width: number, font: string): Soft
   const prepared = prepareWithSegments(text, font, { whiteSpace: 'pre-wrap' });
   const sourceOffsetAtCursor = createSourceOffsetResolver(text, prepared.segments);
   const wrapCandidates: number[] = [];
+  let lineStart = 0;
+  let forced = 0;
   const visualLineCount = walkLineRanges(prepared, Math.max(1, width), (visualLine) => {
-    wrapCandidates.push(sourceOffsetAtCursor(visualLine.end));
-  });
+    const end = sourceOffsetAtCursor(visualLine.end);
+    // Pretext keeps a run of symbols (`====`, `~~~^^^`) whole however wide it is; broken here, or its end is cut off.
+    if (visualLine.width > width + 0.5) {
+      // Its width counts the white space hanging at the end, which takes no room: only what shows has to fit.
+      const source = text.slice(lineStart, end);
+      const from = source.length - source.replace(/^[\r\n]+/, '').length;
+      const shown = source.slice(from).trimEnd();
+      const shownWidth = measureNaturalWidth(prepareWithSegments(shown, font, { whiteSpace: 'pre-wrap' }));
+      if (shownWidth > width + 0.5) {
+        const graphemes = [...graphemeSegmenter.segment(shown)];
+        const fit = Math.max(1, Math.floor(width / (shownWidth / graphemes.length)));
+        for (let at = fit; at < graphemes.length; at += fit) {
+          wrapCandidates.push(lineStart + from + graphemes[at].index);
+          forced += 1;
+        }
+      }
+    }
+    wrapCandidates.push(end);
+    lineStart = end;
+  }) + forced;
   // The last range ends at the end of the text; that is not a break.
   wrapCandidates.pop();
   // pre-wrap also reports the ends of explicit lines. Those breaks are already in the source.

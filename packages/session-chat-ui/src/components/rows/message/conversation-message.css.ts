@@ -98,3 +98,5 @@ export const processGlyphSlot = style({
   flex: 'none',
   textAlign: 'center',
 });
+
+globalStyle(`[data-chat-root][data-agent-conversation="true"] :is([data-slot="tool-run"], [data-slot="compaction-step"]) ${collapseHeader}`, { gap: 8, color: vars.fgMuted });
