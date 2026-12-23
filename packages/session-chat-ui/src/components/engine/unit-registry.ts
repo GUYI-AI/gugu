@@ -37,6 +37,7 @@ import {
   diffUnitDef,
 } from '@session-chat/components/rows/tools/diff/diff.def';
 import { executeFromItem, executeUnitDef } from '@session-chat/components/rows/tools/execute/execute.def';
+import { plainRawOutput } from '@session-chat/components/rows/tools/execute/execute.presenter';
 import { planReviewFromItem, planReviewUnitDef } from '@session-chat/components/rows/tools/plan-review/plan-review.def';
 import {
   fileOpUnitDef,
@@ -189,9 +190,13 @@ function stepData(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentC
 type ToolStep = Exclude<ToolNode, { kind: 'tool-group' }>;
 
 /** While a reply runs, what a command printed is in its terminal capture, not on the step: read it as the command row does. */
-const commandOutput = (tool: ToolStep, ctx: SegmentCtx) => tool.kind !== 'execute-tool-call' ? undefined
+const commandOutput = (tool: ToolStep, ctx: SegmentCtx) => {
+  if (tool.kind !== 'execute-tool-call') return undefined;
   // A settled turn is segmented without row state, and its record carries the output itself.
-  : ctx.settled ? tool.outputText : executeFromItem(tool, ctx).outputText;
+  if (ctx.settled) return tool.outputText ?? plainRawOutput(tool);
+  const { outputText, result } = executeFromItem(tool, ctx);
+  return outputText ?? result;
+};
 
 /** A finished command that printed something opens onto its output, in the row a failed one already uses. */
 const ranWithOutput = (tool: ToolStep, ctx: SegmentCtx) => tool.kind === 'execute-tool-call' && tool.status === 'done'

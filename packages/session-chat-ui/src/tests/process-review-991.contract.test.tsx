@@ -105,6 +105,42 @@ describe('process review boundaries', () => {
     }
   });
 
+  it('keeps a command opened while it ran open when it finishes with output', async () => {
+    const command = "printf 'first\\n'\nprintf 'second\\n'";
+    const v = mount([]);
+    v.state.transcript.history.seed([]);
+    const set = (step: Partial<ReturnType<typeof bash>>) => v.state.transcript.activeTurn.set({ id: 'live', seq: 0, initiator: 'user', startedAt: 1000,
+      items: [{ ...bash(command), ...step } as TranscriptItem] });
+    set({ status: 'running' });
+    await until('the summary appears', () => v.host.querySelector('[data-slot="tool-run"]') !== null);
+    v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
+    await until('the command appears', () => !!v.host.querySelector('[data-conversation-step="work"] > button'));
+    v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button')!.click();
+    await until('the whole command opens under it', () => !!v.host.querySelector('[data-slot="tool-call-request"]'));
+    set({ status: 'done', outputText: 'first\nsecond' });
+    await until('the finished command is a tool row', () => !!v.host.querySelector('[data-slot="tool-call-trigger"]'));
+    await v.settle();
+    expect(v.host.querySelector('[data-slot="tool-call-trigger"]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(v.host.querySelector('[data-slot="tool-call-result"]')!.textContent).toContain('second');
+  });
+
+  it('opens a finished command whose output arrived only as raw output', async () => {
+    for (const live of [false, true]) {
+      const step = { ...bash('ls'), rawOutput: 'src\ntests' };
+      const v = mount(live ? [] : [step, reply()]);
+      if (live) {
+        v.state.transcript.history.seed([]);
+        v.state.transcript.activeTurn.set({ id: 'live', seq: 0, initiator: 'user', startedAt: 1000, items: [step] });
+      } else v.state.viewState.setCollapsed('review:process', true);
+      await until('the summary appears', () => v.host.querySelector('[data-slot="tool-run"]') !== null);
+      v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
+      await until('the command appears', () => !!v.host.querySelector('[data-slot="tool-call-trigger"], [data-conversation-step="work"]'));
+      v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!.click();
+      await until('the output opens under the row', () => !!v.host.querySelector('[data-slot="tool-call-result"]'));
+      expect(v.host.querySelector('[data-slot="tool-call-result"]')!.textContent).toContain('tests');
+    }
+  });
+
   it('hangs a wrapped failure line under its text, not back at the marker', async () => {
     const reason = `cat: ${'no-such-directory/ '.repeat(30)}no-such-file.txt: No such file or directory`;
     const v = mount([{ ...bash('cat no-such-file.txt'), status: 'error' as const, outputText: `Exit code 1\n${reason}` }, reply()]);

@@ -65,6 +65,9 @@ export function shownDetail(item: Step): string | undefined {
   const parts = text.split('/').filter(Boolean);
   return text.startsWith('/') && parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : text;
 }
+/** The switch of what opens under a step. A call's is its own id, as on the tool row it becomes once it has printed something. */
+export const stepDisclosureKey = (item: ConversationStepData) => completion(item) ? conversationTextKey(item.id) : item.id;
+
 function canExpand(item: ConversationStepData, ctx: MeasureCtx): boolean {
   if (completion(item)) return !!stepText(item).text.trim();
   const text = stepDetail(item);
@@ -79,7 +82,7 @@ const NOTICE_TYPE = { size: 13, lineHeight: 20, inset: 0 };
 /** What the line has no room for, in the box a command's output opens in. */
 function detailPanel(item: ConversationStepData, ctx: MeasureCtx) {
   const text = completion(item) ? undefined : stepDetail(item);
-  if (!text || !canExpand(item, ctx) || !ctx.isCollapsed(conversationTextKey(item.id))) return null;
+  if (!text || !canExpand(item, ctx) || !ctx.isCollapsed(stepDisclosureKey(item))) return null;
   const sections = layoutToolPayload({ id: item.id, status: 'done', request: text, shell: item.kind === 'execute-tool-call' ? 'command' : 'plain' },
     ctx.width - 2 * PROCESS_CHILD_PANEL_PAD, ctx.theme.fonts, true);
   return toolPayloadGeometry(sections, ctx.theme.fonts.code.lineHeight, { panelMaxLines: PROCESS_CHILD_PANEL_LINES[surfaceOf(ctx)], panelPad: PROCESS_CHILD_PANEL_PAD });
@@ -99,11 +102,11 @@ export const conversationStepUnitDef = defineUnit<ConversationStepData, Record<s
     const detail = () => stepDetail(props.data);
     const text = () => stepText(props.data);
     const expandable = () => !!props.ctx.measureCtx && canExpand(props.data, props.ctx.measureCtx());
-    const expanded = () => props.ctx.viewState.isCollapsed(conversationTextKey(props.data.id));
+    const expanded = () => props.ctx.viewState.isCollapsed(stepDisclosureKey(props.data));
     const targets = () => toolActivationNames(props.data);
     return <div class={styles.row} data-conversation-step={props.data.id} onClick={event => activateToolRow(event, targets())}>
       <Show when={notice()} fallback={
-      <button type="button" class={styles.step} style={{ height: `${stepHeight(props.ctx.measureCtx!())}px`, 'font-size': `${props.ctx.measureCtx!().theme.config.roles.body.size}px`, 'line-height': `${props.ctx.measureCtx!().theme.fonts.body.lineHeight}px` }} data-collapse-id={expandable() ? conversationTextKey(props.data.id) : undefined}
+      <button type="button" class={styles.step} style={{ height: `${stepHeight(props.ctx.measureCtx!())}px`, 'font-size': `${props.ctx.measureCtx!().theme.config.roles.body.size}px`, 'line-height': `${props.ctx.measureCtx!().theme.fonts.body.lineHeight}px` }} data-collapse-id={expandable() ? stepDisclosureKey(props.data) : undefined}
         data-collapse-anchor={props.data.id} aria-expanded={expandable() ? expanded() : undefined} disabled={!expandable() && targets().length === 0}>
       <span class={styles.slot} aria-hidden="true"><Show when={notice() || failed()}><Show when={!failed()} fallback={<IconX />}><IconCheck /></Show></Show></span>
         <span class={styles.name}>{props.data.actionLabel}</span><Show when={detail()}>{value => <code class={styles.detail} title={value()}>{shownDetail(props.data)}</code>}</Show>
@@ -111,7 +114,7 @@ export const conversationStepUnitDef = defineUnit<ConversationStepData, Record<s
         <Show when={props.data.stateLabel}>{value => <span class={styles.status}>{value()}</span>}</Show>
       </button>
       }>
-        <CollapseHeader id={conversationTextKey(props.data.id)} anchorId={props.data.id} height={stepHeight(props.ctx.measureCtx!())}
+        <CollapseHeader id={stepDisclosureKey(props.data)} anchorId={props.data.id} height={stepHeight(props.ctx.measureCtx!())}
           collapsible={expandable()} expanded={expanded()}>{props.data.actionLabel}</CollapseHeader>
       </Show>
       <Show when={props.ctx.measureCtx && detailPanel(props.data, props.ctx.measureCtx())}>{panel =>
