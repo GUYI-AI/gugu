@@ -7,6 +7,21 @@ import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protoco
 import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel } from '@shared/events/appEvents';
 import * as sessionServices from '../session-extension-services';
 
+type FolderIds = { projectId: string; workspaceId: string };
+type AccountFolderResolver = (deviceId: string, path: string) => Promise<FolderIds>;
+let accountFolder: AccountFolderResolver | null = null;
+
+// Only a window with a separate account host delegates registration. File checks and watches stay here.
+export function setWindowFolderResolver(resolve: AccountFolderResolver | null): void {
+  accountFolder = resolve;
+}
+
+async function registerFolder(deviceId: string, root: CanonicalPath): Promise<FolderIds> {
+  if (accountFolder) return accountFolder(deviceId, root);
+  const { resolveFolderWorkspace } = await import('@main/core/session-timeline/folder-workspace');
+  return resolveFolderWorkspace(root);
+}
+
 /**
  * The folder on this computer a call names, canonical (`@@@canonical-path`) and there: a session's working copy, found the
  * one way main finds a session's (`agentSessionContext`, as an App tool call's `_meta` does); a group's folder on this
@@ -24,8 +39,7 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
     const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
     const root = await there(canonicalPath(target.folder.path));
-    const { resolveFolderWorkspace } = await import('@main/core/session-timeline/folder-workspace');
-    const { projectId, workspaceId } = await resolveFolderWorkspace(root).catch((error: unknown) => {
+    const { projectId, workspaceId } = await registerFolder(target.folder.deviceId, root).catch((error: unknown) => {
       throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
     });
     return { workspaceRoot: root, projectId, workspaceId };

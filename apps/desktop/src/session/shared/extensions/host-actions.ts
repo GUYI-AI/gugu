@@ -139,6 +139,8 @@ export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 
 /** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
 export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
+/** Resolve a local mount through the active account's project registry. */
+export const APP_RESOLVE_FOLDER_METHOD = 'extensions.resolveFolderWorkspace';
 export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
 /** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
 export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';

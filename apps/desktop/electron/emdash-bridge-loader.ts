@@ -5,6 +5,7 @@
 // ❌ No value import of ./sessionpage/emdash-main-bridge here: the module is still loaded only by main.ts's dynamic
 // import in app.whenReady; this file only names its type.
 import { app, type BrowserWindow } from 'electron'
+import { accountProcessModeOn } from '../shared/account-process-mode'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import {
   invokeRendererApps,
@@ -16,6 +17,7 @@ import {
 import { callWindow } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
+  APP_RESOLVE_FOLDER_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
@@ -164,6 +166,13 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         return () => hostPresentationListeners.delete(listener)
       },
     })
+    if (accountProcessModeOn()) {
+      emdashBridge.setWindowFolderResolver(async (deviceId, path) => {
+        const win = mainWindow()
+        if (!win || win.isDestroyed()) throw new Error('Renderer not ready')
+        return await invokeRendererApps(APP_RESOLVE_FOLDER_METHOD, { deviceId, path }, win.webContents.id) as { projectId: string; workspaceId: string }
+      })
+    }
     // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts 有模块级状态 lastLoginShellPath,
     // 报错时要靠它说明「当时 PATH 补没补上」;会话页 import 只会拿到读不到的复制品)。
     // 每次检测前都重读:咕咕开着时用户在别处装了 CLI / 改了 rc 或用户 PATH,启动时那份已经过期。

@@ -2,7 +2,7 @@ import * as os from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalPath } from '@gugu/session-core/files';
 import { folderWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { localRootOf } from './app-workspace-location';
+import { localRootOf, setWindowFolderResolver } from './app-workspace-location';
 
 const hooks = vi.hoisted(() => ({
   isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
@@ -22,6 +22,26 @@ describe('a group folder named by an App', () => {
     expect(await localRootOf({ workspace: folderWorkspace('d1', root) })).toEqual({ workspaceRoot: root, projectId: 'p1', workspaceId: 'w1' });
     expect(hooks.isThisDevice).toHaveBeenCalledWith('d1');
     expect(hooks.resolve).toHaveBeenCalledWith({ projectPath: root });
+  });
+
+  it('uses the account registry for local mounts without opening the window database', async () => {
+    const root = canonicalPath(os.tmpdir());
+    const place = { workspace: folderWorkspace('d1', root) };
+    const resolve = vi.fn().mockResolvedValue({ projectId: 'p', workspaceId: 'w' });
+    setWindowFolderResolver(resolve);
+    try {
+      hooks.isThisDevice.mockResolvedValue(true);
+      await expect(localRootOf(place)).resolves.toEqual({ workspaceRoot: root, projectId: 'p', workspaceId: 'w' });
+      expect(resolve).toHaveBeenCalledWith('d1', root);
+      resolve.mockRejectedValueOnce(new Error('account changed'));
+      await expect(localRootOf(place)).rejects.toThrow('account changed');
+      hooks.isThisDevice.mockResolvedValue(false);
+      await expect(localRootOf(place)).rejects.toThrow('another computer');
+      expect(resolve).toHaveBeenCalledTimes(2);
+      expect(hooks.resolve).not.toHaveBeenCalled();
+    } finally {
+      setWindowFolderResolver(null);
+    }
   });
 
   it('a folder on another computer is not-found here', async () => {

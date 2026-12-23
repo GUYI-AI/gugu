@@ -34,6 +34,7 @@ import {
   APP_CHOOSE_CREDENTIAL_METHOD,
   APP_APPROVE_SCRIPTS_METHOD,
   APP_CHOOSE_DEVICE_METHOD,
+  APP_RESOLVE_FOLDER_METHOD,
   type AppApproveScriptsAsk,
   type AppChooseDeviceAsk,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
@@ -255,6 +256,16 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const listed = remoteHostsStore.listedProject(sessionId);
     if (listed || typeof deviceId !== 'string') return listed;
     return remoteHostsStore.reachProject(sessionId, deviceId, typeof projectId === 'string' ? projectId : undefined);
+  },
+  [APP_RESOLVE_FOLDER_METHOD]: async (params: unknown) => {
+    const { deviceId, path } = (params ?? {}) as { deviceId?: unknown; path?: unknown };
+    const [{ thisDeviceId }, { rpcOn }] = await Promise.all([import('@/store/thisDevice'), import('@renderer/lib/ipc')]);
+    if (typeof path !== 'string' || typeof deviceId !== 'string' || await thisDeviceId.fetch() !== deviceId) {
+      throw new Error('This folder is not on the active account’s computer');
+    }
+    const workspace = await rpcOn(null).sessionTimeline.resolveFolderWorkspace(path);
+    if (await thisDeviceId.fetch() !== deviceId) throw new Error('The account changed while opening the folder');
+    return workspace;
   },
   [APP_FOLDER_TERMINAL_OFFER_METHOD]: async (params: unknown) => {
     const deviceId = (params as { deviceId?: unknown } | null)?.deviceId;
