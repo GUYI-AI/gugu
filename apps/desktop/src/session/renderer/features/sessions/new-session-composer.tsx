@@ -261,6 +261,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   // 原因写在框下、话留在框里,等他再按。还没有项目的框(交接发起框)❌ 替他发:交出去之后它可能还挂着一拍,
   // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
   const handoff = draft?.handoff;
+  // A first-screen card's words (`words`) that cannot be sent as things stand stop waiting, so the card stops turning
+  // and can be pressed again: the words stay in the box, under what says why.
+  const cannotSend = blocked || Boolean(blockReason) || (initialSession.modelKnown
+    && (!initialSession.provider || Boolean(initialSession.providerError) || initialSession.engineOutdated));
+  useEffect(() => {
+    if (cannotSend && handoff?.words !== undefined && handoff.sendWhenReady) draft?.holdCardSend();
+  }, [cannotSend, draft, handoff]);
   useEffect(() => {
     if (sendWithoutProject || !draft || !handoff?.sendWhenReady || !canSend) return;
     draft.setHandoff({ ...handoff, sendWhenReady: false });

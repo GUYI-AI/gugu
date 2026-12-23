@@ -2,7 +2,6 @@ import { cancelCookieImport, cookieImportStatus, defaultBrowser, importDefaultBr
 import { listPersistedBrowserPartitions } from './browser-partition-cleanup';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { hasSeparateBrowserData, removeSeparateBrowserData } from './separate-browser-data';
-import { appSettingsService } from '@main/core/settings/settings-service';
 import {
   browserProfilePartition,
   DEFAULT_BROWSER_PROFILE_ID,
@@ -14,8 +13,8 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 
 /**
  * @@@desktop-browser - The browser procedures only a desktop answers: importing the default browser's
- * logins, clearing browsing data and removing what an earlier separate Chrome left. A Gugu server has no window, so its build never reaches this module (desktop-browser-host.ts); the server package's
- * gate checks that (scripts/gugu-server/server-chunks.mts).
+ * logins, clearing browsing data and removing what an earlier separate Chrome left. A Gugu server has no window, so its
+ * build never reaches this module (desktop-browser-host.ts); the server package's gate checks that (scripts/gugu-server/server-chunks.mts).
  */
 export const browserDesktopController = createRPCController({
   separateBrowserData: async () => ({ present: await hasSeparateBrowserData() }),
@@ -48,26 +47,25 @@ export const browserDesktopController = createRPCController({
     success: await browserWebContentsRegistry.clearProfileStorage(profileId),
   }),
 
-  clearBrowsingData: async (kind: string) => {
-    if (!isBrowsingDataKind(kind)) {
-      return { success: false as const, error: 'Invalid browsing data kind' };
-    }
-    const partitions = await collectBrowserPartitions();
-    return { success: await browserWebContentsRegistry.clearBrowsingData(kind, partitions) };
+  /** `profileIds`: the account's profiles, which its settings page has; this window may hold no account's settings. */
+  clearBrowsingData: async (kind: string, profileIds: readonly string[]) => {
+    if (!isBrowsingDataKind(kind)) throw new Error('Invalid browsing data kind');
+    // Retired partitions that no profile owns any more are cleared with the rest.
+    const partitions = new Set(collectBrowserPartitions(profileIds));
+    for (const partition of await listPersistedBrowserPartitions()) partitions.add(partition);
+    await browserWebContentsRegistry.clearBrowsingData(kind, [...partitions]);
+    // Clearing everything also takes what the separate Chrome of an earlier build left: nothing can clear it by kind.
+    if (kind === 'all') await removeSeparateBrowserData();
   },
 });
 
 // Explicit browsing-data controls include legacy on-disk partitions too. Their
 // retirement never authorizes startup deletion of cookies or unsaved site data.
-async function collectBrowserPartitions(): Promise<string[]> {
-  const browserSettings = await appSettingsService.get('browser');
+function collectBrowserPartitions(profileIds: readonly string[]): string[] {
   const partitions = new Set<string>([browserProfilePartition(DEFAULT_BROWSER_PROFILE_ID)]);
-  for (const profile of browserSettings.profiles) {
-    partitions.add(browserProfilePartition(profile.id));
-  }
+  for (const id of profileIds) partitions.add(browserProfilePartition(id));
   for (const partition of browserWebContentsRegistry.registeredPartitions) {
     partitions.add(partition);
   }
-  for (const partition of await listPersistedBrowserPartitions()) partitions.add(partition);
   return [...partitions];
 }

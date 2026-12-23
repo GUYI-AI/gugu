@@ -100,6 +100,14 @@ describe('the record beside the journal', () => {
     expect(ids(merged([before, copy, outside], [journaled, later]))).toEqual(['rec-old', 'J:2', 'rec-cli', 'J:4']);
   });
 
+  it('history a fork copied while a sent message waited for its agent is above that message', () => {
+    // Sent at 2_000 and opened at 3_000, once the signed-in account was swapped: the fork re-stamped the history it copied.
+    const journaled = turn('J:1', [user('m-1', 'go on')], { startedAt: 2_000, openedAt: 3_000, endedAt: 3_500, outcome: { kind: 'done' } });
+    const copied = turn('rec-old', [user('rec-old:message:n-0', 'before the fork')], { startedAt: 2_900 });
+    const record = turn('rec-1', [user('rec-1:message:n-1', 'go on')], { startedAt: 3_020 });
+    expect(ids(merged([copied, record], [journaled]))).toEqual(['rec-old', 'J:1']);
+  });
+
   it('the same words sent again after a failure are two journaled turns, each with its own record copy', () => {
     const failed = turn('J:1', [user('m-1', 'go'), call('J:1:tool:c1', 'c1')], { startedAt: 1_000, endedAt: 1_500, outcome: { kind: 'error', reason: 'process_closed' } });
     const retried = turn('J:2', [user('m-2', 'go'), call('J:2:tool:c2', 'c2')], { startedAt: 2_000, endedAt: 2_500, outcome: { kind: 'done' } });

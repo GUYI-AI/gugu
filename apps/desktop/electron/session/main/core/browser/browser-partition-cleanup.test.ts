@@ -103,22 +103,23 @@ describe('explicit browsing-data cleanup', () => {
     ]);
 
     const clear = vi.fn(async (_kind: string, _partitions: readonly string[]) => true);
+    const removeSeparate = vi.fn(async () => {});
     const inert: unknown = new Proxy(function () { return inert; }, {
       get: (_target, key) => key === 'then' ? undefined : key === Symbol.iterator ? function* () {} : inert,
     });
     const imports: Record<string, Record<string, unknown>> = {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
-      '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
-      '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
+      '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' || kind === 'cookies' },
       './browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'], clearBrowsingData: clear } },
       './browser-partition-cleanup': { listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
+      './separate-browser-data': { removeSeparateBrowserData: removeSeparate },
     };
     const entry = join(__dirname, 'browser-desktop-controller.ts');
     const compiled = ts.transpileModule(readFileSync(entry, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     });
     const requireBuiltin = createRequire(import.meta.url);
-    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
+    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string, profileIds: string[]) => Promise<void> } } };
     // Vite supplies import.meta.env in the app; the CommonJS VM receives the same environment explicitly.
     runInNewContext(compiled.outputText.replaceAll('import.meta.env', 'testImportMetaEnv'), {
       testImportMetaEnv: { DEV: false },
@@ -127,14 +128,18 @@ describe('explicit browsing-data cleanup', () => {
       module, exports: module.exports,
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(await module.exports.browserDesktopController.clearBrowsingData('all')).toEqual({ success: true });
+    await module.exports.browserDesktopController.clearBrowsingData('all', ['work']);
     expect(clear).toHaveBeenCalledOnce();
     expect(clear).toHaveBeenCalledWith('all', expect.arrayContaining([
-      ...persisted, 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
+      ...persisted, 'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
     ]));
     const targets = clear.mock.calls[0] as unknown as [string, string[]];
     expect(new Set(targets[1]).size).toBe(targets[1].length);
     expect(targets[1]).not.toContain('persist:gugu-extension-paper-desk');
+    expect(removeSeparate).toHaveBeenCalledOnce();
+    // One kind of data only: what an earlier separate Chrome left stays until everything is cleared or it is deleted.
+    await module.exports.browserDesktopController.clearBrowsingData('cookies', ['work']);
+    expect(removeSeparate).toHaveBeenCalledOnce();
   });
 
   it('an absent partition directory is empty, but an inspection failure is not an empty successful cleanup', async () => {
