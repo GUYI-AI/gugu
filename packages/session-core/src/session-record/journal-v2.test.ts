@@ -133,7 +133,8 @@ describe('a Claude compaction referred to by its transcript line', () => {
 
   it.each([
     ['the line the adapter named', 'fc266b6a', ['compaction:record summary'], []],
-    ['the status frame, as before the adapter named it', '28530bae', ['[transcript file /r/rec.jsonl: compaction:28530bae not found]'], ['compaction:28530bae']],
+    // A host on an adapter that does not name the line (#6124 came with the newest ones only).
+    ['the status frame of an adapter that names no line', '28530bae', ['compaction:drawn summary'], []],
   ] as const)('under %s', (_case, compactionId, drawn, missing) => {
     const journal = decodeJournalTurn(encodeJournalTurn(turnOf(compaction(compactionId)), true))!;
     const resolved = resolveJournalTurn(journal, [rec], true, PLACE);
