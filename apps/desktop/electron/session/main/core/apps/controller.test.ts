@@ -358,6 +358,26 @@ process.stdin.on('end', () => process.exit(0));
     expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
   });
 
+  it('reports the committed install even when the window cannot refresh its pages', async () => {
+    const { setAppWindowCall } = await import('./app-window-link');
+    const seen: string[] = [];
+    setAppWindowCall(async (request) => {
+      seen.push(request.kind);
+      if (request.kind === 'installed') throw new Error('refresh failed');
+      return null;
+    });
+    try {
+      const source = writeBundle([]);
+      const inspected = await folderAsk(source);
+      const result = await folderGiven(source, inspected.ask.manifestDigest);
+      expect(seen).toContain('installed');
+      expect(result).toMatchObject({ success: true, data: { outcome: 'confirmed' } });
+      expect(appsService().isInstalled(APP_ID)).toBe(true);
+    } finally {
+      setAppWindowCall(null);
+    }
+  });
+
   it('coordinates the account lifecycle with the window owning the live partition', async () => {
     const { setAppWindowCall } = await import('./app-window-link');
     const { applyPageRequest } = await import('./app-window');

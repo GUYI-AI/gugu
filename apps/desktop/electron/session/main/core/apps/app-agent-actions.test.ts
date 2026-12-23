@@ -411,11 +411,17 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
     const v2 = { ...v1, version: '2.0.0' };
     inspectDirectory.mockReturnValue({ manifest: v2, manifestDigest: 'digest-2' });
     installFromDirectory.mockReturnValue({ manifest: v2, rootDir: '/tmp/notes' });
-    const run = (notifyInstalledChanged: () => Promise<void>) =>
-      runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall: vi.fn() }) as Promise<{
+    const run = (notifyInstalledChanged: () => Promise<void>, afterInstall: () => void = vi.fn()) =>
+      runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall }) as Promise<{
         installed: boolean; next?: string;
       }>;
     const note = 'It is installed; the gugu window has not confirmed it yet (it may be busy), so the App shows there in a moment or after a reload.';
+
+    const listChanged = vi.fn(async () => {});
+    const stalePage = await run(listChanged, () => false);
+    expect(stalePage.installed).toBe(true);
+    expect(stalePage.next?.startsWith(note)).toBe(true);
+    expect(listChanged).toHaveBeenCalledTimes(1);
 
     const refused = await run(() => Promise.reject(new Error('IPC timeout: extensions:cmd/extensions.installedChanged')));
     expect(refused.installed).toBe(true);

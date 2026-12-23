@@ -261,11 +261,14 @@ const INSTALLED_CHANGED_WAIT_MS = 1500;
  */
 export function announceInstalledChanged(
   notify: () => Promise<void> = notifyInstalledAppsChanged,
+  refreshed = true,
 ): Promise<'shown' | 'pending' | 'failed'> {
   const told = notify().then(
     () => 'shown' as const,
     () => 'failed' as const,
   );
+  // Still notify the list of the installed bundle when a page failed to refresh.
+  if (!refreshed) return Promise.resolve('failed');
   const waited = new Promise<'pending'>((resolve) => {
     setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref();
   });

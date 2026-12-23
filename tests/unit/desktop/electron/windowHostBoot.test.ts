@@ -50,6 +50,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/rpc', async () => {
   return { rpcRouter: router, hostRpcRouter: () => withDesktopBrowser(router as { browser: object }) }
 })
 
+const state = await import('../../../../apps/desktop/electron/session/main/core/apps/app-window-state')
 const { appsRoot, appsService } = await import('../../../../apps/desktop/electron/session/main/core/apps/apps-root')
 const { bootWindowHost, windowRouter, setWindowAppAccount } = await import('../../../../apps/desktop/electron/session/main/window-host-boot')
 const { NAMESPACE_ROUTES, windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
@@ -98,17 +99,30 @@ describe('window host (accounts in their own processes)', () => {
   it('drops old page bindings and grants only when the account changes', () => {
     setWindowAppAccount('first')
     const previous = appsService()
+    const first = state.windowApps
+    first.chatsDrawnIn.set('group', { chat: null })
+    first.chatsBeingRead.set('group', Promise.resolve())
+    first.icons.set('shared', 'first-icon')
+    first.appViewAgentIds.set('session', 'agent')
     expect(appsRoot()).toBe(join('/window', 'accounts', 'first', 'apps'))
     page.ids.add('workspace')
     setWindowAppAccount('first')
     expect(appsService()).toBe(previous)
+    expect(state.windowApps).toBe(first)
     expect(page.release).not.toHaveBeenCalled()
     setWindowAppAccount('second')
     expect(page.unbind).toHaveBeenCalledWith('workspace')
     expect(page.release).toHaveBeenCalledWith('workspace')
     expect(appsService()).not.toBe(previous)
+    expect(() => first.check()).toThrow('account')
+    expect(state.windowApps.chatsDrawnIn.size).toBe(0)
+    expect(state.windowApps.chatsBeingRead.size).toBe(0)
+    expect(state.windowApps.icons.size).toBe(0)
+    expect(state.windowApps.appViewAgentIds.size).toBe(0)
+    const second = state.windowApps
     expect(appsRoot()).toBe(join('/window', 'accounts', 'second', 'apps'))
     setWindowAppAccount(null)
+    expect(() => second.check()).toThrow('account')
     expect(page.unbind).toHaveBeenCalledTimes(2)
     expect(page.release).toHaveBeenCalledTimes(2)
     expect(() => appsService()).toThrow('No account')

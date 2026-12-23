@@ -15,12 +15,16 @@ import { log } from '@main/lib/logger';
  * background page — its tools answered "no running background page" — and an
  * upgrade an agent installed kept serving the previous version. Refs #6387.
  */
-export async function applyInstalledApp(installed: { manifest: { id: string } }): Promise<void> {
+export async function applyInstalledApp(installed: { manifest: { id: string } }): Promise<boolean> {
   const id = installed.manifest.id;
   // The bundle is already on disk. An absent window has no pages to refresh.
   // Its next activation reads the new files and grants.
   try {
     await onAppWindow({ kind: 'installed', appId: id });
+    return true;
+  } catch (error) {
+    log.warn('App installed but its open pages could not refresh', { extensionId: id, error });
+    return false;
   } finally {
     // 升版时后台跑的还是上一版的文件 —— 与 reloadExtensionSurfaces 同一个理由,
     // 只是后台没有「可见的面」提醒任何人它旧了,所以更要在这里换掉。首次安装则是在这里拉起。
