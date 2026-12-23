@@ -1,4 +1,5 @@
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
+import { CLISpinner } from '@renderer/lib/components/cliSpinner';
 import { RelativeTime } from '@renderer/lib/ui/relative-time';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cardKey, type FirstScreenCard } from './first-screen-model';
@@ -26,7 +27,7 @@ export function FirstScreenCards({ cards, picking, onPick }: {
             ) : <img className="gg-first-screen-page" alt="" src={card.example.picture} />}
           </span>
           <span className="gg-first-screen-line">
-            {'project' in card ? <AgentIcon id={card.project.session.engine === 'codex' ? 'codex' : 'claude'} size={16} /> : (
+            {picking === cardKey(card) ? <CLISpinner /> : 'project' in card ? <AgentIcon id={card.project.session.engine === 'codex' ? 'codex' : 'claude'} size={16} /> : (
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5"
                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={card.example.icon} /></svg>
             )}

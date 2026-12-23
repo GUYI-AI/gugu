@@ -11,6 +11,7 @@ vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage:
 vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 
 const { AgentCreationBody } = await import('./agent-creation-body');
+const { composerDrafts } = await import('./composer-drafts');
 
 const FOLDER = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'];
 const GENERAL = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'];
@@ -50,6 +51,19 @@ it('draws the folder starters once a folder is known, never the general ones bef
   expect(row().hasAttribute('aria-hidden')).toBe(false);
   expect(seen()).toEqual(FOLDER);
   expect(frames.some((frame) => frame.some((label) => GENERAL.includes(label)))).toBe(false);
+});
+
+it('keeps the first screen\'s cards while the words of a pressed one are on their way, not while the person types', async () => {
+  const card = () => host.querySelector('[data-testid="card"]')!.parentElement!;
+  const show = async (keep: boolean) => act(async () => root.render(
+    <AgentCreationBody title="t" draftKey="kept-cards" intro={{ title: 'Go on', keep, body: <i data-testid="card" /> }} controls={null} testId="create" />
+  ));
+  composerDrafts.set('kept-cards', 'Turn sales.csv into a chart');
+  await show(true);
+  expect(card().classList).not.toContain('invisible');
+  expect(host.querySelector('h1')!.textContent).toBe('Go on');
+  await show(false);
+  expect(card().classList).toContain('invisible');
 });
 
 it('draws the general starters only when there is definitely no folder', async () => {

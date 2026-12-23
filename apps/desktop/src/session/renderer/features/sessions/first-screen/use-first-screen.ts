@@ -10,6 +10,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory';
 import { log } from '@renderer/utils/logger';
 import { messageForUser } from '@/lib/userFacingError';
+import { composerDrafts } from '../composer-drafts';
 import { cardKey, firstScreenCards, type FirstScreenCard } from './first-screen-model';
 import { openFirstScreenCard } from './open-first-screen-card';
 import { resumeProjectsOfThisComputer } from './resume-projects-replica';
@@ -32,6 +33,10 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
   // Only this computer's own page: the projects and the examples' folders are on it.
   const here = enabled && platform.kind === 'electron' && (!askedDeviceId || askedDeviceId === localDeviceId);
   const [picking, setPicking] = useState<string | null>(null);
+  const draft = composerDrafts.forKey(draftKey);
+  // The press is over and the page is still here: the send failed, or the person took over the words in the box.
+  const over = picking !== null && draft.handoff?.sendWhenReady === false && !draft.creating;
+  useEffect(() => { if (over) setPicking(null); }, [over]);
   // The session a press makes ends "no agent yet" while the page is still here: the cards stay until it opens.
   const wanted = here && (noSessions === true || picking !== null);
   const resume = useReplica(resumeProjectsOfThisComputer, wanted ? [] : null);
@@ -45,6 +50,7 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
   if (!localDeviceId || cards === 'pending') return 'pending' as const;
   const pick = (card: FirstScreenCard) => {
     setPicking(cardKey(card));
+    draft.setHandoff(null); // one left by an earlier press would end this one at once
     void openFirstScreenCard(card, { draftKey, deviceId: localDeviceId, translate }).catch((error: unknown) => {
       log.error('[first-screen] could not open a card', { card: 'project' in card ? 'project' : card.example.id, error: String(error) });
       toast({ title: translate('firstScreen.failed'), description: messageForUser(error), variant: 'destructive' });
