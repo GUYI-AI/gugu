@@ -21,7 +21,7 @@ import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
 import { afterGithubStar, offerGithubStar } from '../productTour/githubStarNotice'
 import { TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
-import { watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
+import { holdFirstInstallImportNotices, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { FirstRunFrame } from './FirstRunFrame'
 import { readStoredThemePackSlots } from '@renderer/lib/theme/theme-pack-store'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
@@ -66,6 +66,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
         // 新用户的明暗跟随系统(owner 11-26),不问:这台电脑从没选过主题(连「咕咕默认」也没点过)就写一次
         // 「跟随系统」。出厂值仍是浅色(@@@1424);这台电脑上选过的 ❌ 被改。
         if (firstTime && readStoredThemePackSlots() === null) writeThemePreference('system')
+        if (firstTime) holdFirstInstallImportNotices(user.id)
         done()
       })
       .catch((e: unknown) => {

@@ -7,6 +7,8 @@ import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-
 import { agentConfigImportHomes, openAgentHomeImportPage } from './ensure-agent-home'
 import { machineLabel, machineLinkState, onEachMachine, subscribeMachineLink } from '@renderer/lib/machine-clients'
 import { rendererLogger } from '@/lib/log'
+import { events } from '@renderer/lib/ipc'
+import { sessionAgentStatusChangedChannel } from '@shared/core/sessions/sessionEvents'
 
 const key = 'gugu.firstInstallImport.v1'
 const shown = new Set<string>()
@@ -46,12 +48,33 @@ export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], ma
   })
 }
 
+const pendingKey = (accountId: string) => `gugu.firstResultPending.v1:${encodeURIComponent(accountId)}`
+
+/** A new account: its import card waits for the first finished turn, so nothing sits over the first screen. */
+export function holdFirstInstallImportNotices(accountId: string): void {
+  try { localStorage.setItem(pendingKey(accountId), '1') } catch { /* The card then shows right away. */ }
+}
+
+export function watchFirstInstallImportNotices(accountId: string): () => void {
+  let pending = false
+  try { pending = localStorage.getItem(pendingKey(accountId)) !== null } catch { /* Nothing was held. */ }
+  if (!pending) return watchNow(accountId)
+  let stop: (() => void) | undefined
+  const off = events.on(sessionAgentStatusChangedChannel, ({ reading }) => {
+    if (stop || reading?.status !== 'idle' || reading.detail !== 'done') return
+    off()
+    try { localStorage.removeItem(pendingKey(accountId)) } catch { /* It waits for one more result next time. */ }
+    stop = watchNow(accountId)
+  })
+  return () => { off(); stop?.() }
+}
+
 /**
  * Reuse the same notice on connected machines; no new notice entry point or automatic import. The watch lives as long as
  * the signed-in account: stopping it (sign-out, another account) withdraws the notices it raised for that account, which
  * come back on its next sign-in unless they were handled.
  */
-export function watchFirstInstallImportNotices(accountId: string): () => void {
+function watchNow(accountId: string): () => void {
   let active = true
   const raised = new Set<string>()
   const read = (machine: string | null) => {
