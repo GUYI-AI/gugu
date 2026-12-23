@@ -15,7 +15,7 @@ import { runIntervalRecorder } from './run-interval-recorder';
 import { createTokenScanClient, type TokenCachePager, type TokenScanResult } from './token-scan-client';
 import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
-import { openCodeUsageDays } from './opencode-receipts';
+import { hasPendingOpenCodeUsage, openCodeUsageDays } from './opencode-receipts';
 import { configRootsFor, type TokenSession } from './token-scan';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 
@@ -183,6 +183,9 @@ export async function buildLocalUsageSnapshot(
     intervals,
     tokenRows,
   });
-  if (stats.incompleteSnapshots) snapshot.incompleteEngines = ['antigravity'];
+  const incomplete = [];
+  if (stats.incompleteSnapshots) incomplete.push('antigravity');
+  if (hasPendingOpenCodeUsage()) incomplete.push('opencode');
+  if (incomplete.length) snapshot.incompleteEngines = incomplete;
   return snapshot;
 }

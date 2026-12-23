@@ -86,14 +86,15 @@ function reconcileSnapshot(known: CachedFile | undefined, next: CachedFile): Cac
   const index = (e: TokenEntry) => Number(e.key.slice(e.key.lastIndexOf(':') + 1));
   const removed = old.filter(e => !present.has(e.key));
   if (!removed.length) return next;
-  if (state?.partial || !entries.length || missing.size) {
+  if (state?.partial || !entries.length || state?.invalidCounters || removed.some(e => missing.has(index(e)))) {
     next.parsed.entries = [...entries, ...removed].sort((a, b) => index(a) - index(b));
     next.parsed.state = { ...state, partial: true };
     return next;
   }
-  const stamp = [state?.file, next.size, next.mtimeMs, state?.ctimeMs].join(':');
+  const stamp = [state?.file, next.size, next.mtimeMs, state?.ctimeMs, state?.alternateStamp].join(':');
+  const modified = Math.max(next.mtimeMs, Number(state?.alternateMtimeMs ?? 0));
   // 连续点击刷新可能两次都撞在整行边界。给文件留一个静止期再接受缩短。
-  if (known.parsed.state?.pendingShrink === stamp && Date.now() - next.mtimeMs >= 30_000) return next;
+  if (known.parsed.state?.pendingShrink === stamp && Date.now() - modified >= 30_000) return next;
   return { ...known, parsed: { ...known.parsed, state: { ...known.parsed.state, pendingShrink: stamp } } };
 }
 
@@ -105,19 +106,15 @@ async function locateSnapshots(reader: SnapshotReader, sessions: TokenSession[],
   const located = await reader.locateSnapshots(roots, new Set(ids.keys()));
   for (const file of located) files.push({ ...file, owner: ids.get(file.providerSessionId) });
   if (located.length < ids.size) stats.incompleteSnapshots = true;
-  // 已解绑时只取仍属于该咕咕会话的缓存,不按历史 ID 再开文件。删除本机会话后自然退出。
-  const detached = new Map(sessions.filter(s => s.sessionId && !s.providerSessionId).map(s => [s.sessionId, s]));
-  if (detached.size) {
-    for (const [path, cached] of memory.files) {
-      const { owner, scope, root } = cached.parsed.state ?? {};
-      if (typeof owner !== 'string' || typeof scope !== 'string' || root !== roots[0] || ids.has(scope)) continue;
-      const session = detached.get(owner);
-      if (!session) continue;
-      files.push({ path, providerSessionId: scope, owner, cacheOnly: 'detached' });
-      sessions.push({ ...session, providerSessionId: scope });
-      detached.delete(owner);
-    }
-    if (detached.size) stats.incompleteSnapshots = true;
+  // 解绑或重绑后只读同一配置根下、仍归属活跃咕咕会话的旧缓存。未启动的会话没有旧计数。
+  const owners = new Map(sessions.map(s => [s.sessionId, s]));
+  for (const [path, cached] of memory.files) {
+    const { owner, scope, root } = cached.parsed.state ?? {};
+    if (typeof owner !== 'string' || typeof scope !== 'string' || root !== roots[0] || ids.has(scope)) continue;
+    const session = owners.get(owner);
+    if (!session) continue;
+    files.push({ path, cachePath: path, providerSessionId: scope, owner, cacheOnly: 'detached' });
+    sessions.push({ ...session, providerSessionId: scope });
   }
   return files;
 }
@@ -125,12 +122,13 @@ async function locateSnapshots(reader: SnapshotReader, sessions: TokenSession[],
 function canReuseSnapshot(parsed: ParsedLogFile, file: LocatedLog): boolean {
   const state = parsed.state;
   return !file.alternate && !state?.alternate && state?.file === file.path
-    && state.owner === file.owner && !state.pendingShrink;
+    && state.owner === file.owner && !state.pendingShrink && typeof state.invalidCounters === 'boolean';
 }
 
-function incompleteSnapshot({ entries, state }: ParsedLogFile): boolean {
-  return !entries.length || !!state?.partial || !!state?.pendingShrink
-    || (Array.isArray(state?.missing) && state.missing.length > 0);
+function incompleteSnapshot({ state }: ParsedLogFile): boolean {
+  // 未完成步骤只参与分叉判定。没有完整计数的旧缓存仍须保守处理。
+  const invalid = state?.invalidCounters ?? (Array.isArray(state?.missing) && state.missing.length > 0);
+  return !!state?.partial || !!state?.pendingShrink || !!invalid;
 }
 
 /** 追加日志可从旧偏移继续,重写型快照必须整份重读。 */
@@ -236,7 +234,7 @@ export async function collectTokenEntries(options: {
       const known = !('readSnapshot' in reader) || cached?.parsed.state?.owner === owner ? cached : undefined;
       if (cacheOnly) {
         if (known) parsedFiles.set(path, known.parsed);
-        if (!known || cacheOnly === 'missing' || known.parsed.state?.partial) stats.incompleteSnapshots = true;
+        if (!known || cacheOnly === 'missing' || incompleteSnapshot(known.parsed)) stats.incompleteSnapshots = true;
         return;
       }
       try {

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@main/db/client', () => ({
+  sessionDatabaseConnection: () => mocks.db,
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
     return mocks.db;
@@ -354,6 +355,37 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
     fixture.sqlite.exec("DELETE FROM sessions WHERE id IN ('one', 'two')");
     expect(snapshotToRows(await usageController.localDaily(range), 'u', 'd')).toEqual([]);
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE kind='opencode-usage'").get()).toEqual({ n: 0 });
+  });
+
+  it('retries a transient receipt write once storage is writable, and deduplicates replay', async () => {
+    fixture.sqlite.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/fixture');
+      INSERT INTO sessions (id, project_id, provider) VALUES ('retry', 'p1', 'opencode');
+    `);
+    const receipt = { sessionId: 'retry', requestId: 'one', at: at(23, 9), input: 2, read: 10, output: 4, write: 4 };
+    const range = { from: '2026-09-23', to: '2026-09-23' };
+    fixture.sqlite.pragma('query_only = ON');
+    try {
+      recordOpenCodeUsage(receipt);
+      expect((await usageController.localDaily(range)).incompleteEngines).toEqual(['opencode']);
+    } finally {
+      fixture.sqlite.pragma('query_only = OFF');
+    }
+    const other = openPhysicalDatabase(fixture.sqlite.name);
+    try {
+      mocks.db = drizzle(other, { schema });
+      const snapshot = await usageController.localDaily(range);
+      expect(snapshot.incompleteEngines).toBeUndefined();
+      expect(snapshot.engines.some(row => row.inputTokens > 0)).toBe(false);
+    } finally {
+      mocks.db = fixture.db;
+      other.close();
+    }
+    const read = async () => snapshotToRows(await usageController.localDaily(range), 'u', 'd')
+      .find(r => r.engine === 'opencode')?.input_tokens;
+    expect(await read()).toBe(2);
+    recordOpenCodeUsage(receipt);
+    expect(await read()).toBe(2);
   });
 
   it('marks a cold missing export for sync protection and clears the marker on recovery or deletion', async () => {

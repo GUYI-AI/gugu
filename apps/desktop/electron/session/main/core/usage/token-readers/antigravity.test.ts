@@ -169,6 +169,16 @@ it('skips an oversized tool line without swallowing later usage', async () => {
   await writeFile(file, tool + '\n' + JSON.stringify(base) + '\n');
   const result = await scan();
   expect(result.entries.map(entry => entry.input)).toEqual([80]);
+  expect(result.stats.incompleteSnapshots).toBeFalsy();
+});
+
+it('protects a skipped oversized usage record even if the marker crosses a chunk', async () => {
+  const file = await fixture(id, []);
+  const prefix = '{"type":'.padEnd(1024 ** 2 - 3);
+  const line = prefix + '"PLANNER_RESPONSE","text":"' + 'x'.repeat(32 * 1024 ** 2) + '"}';
+  await writeFile(file, line + '\n' + JSON.stringify(base) + '\n');
+  const result = await scan();
+  expect(result.entries.map(entry => entry.input)).toEqual([80]);
   expect(result.stats.incompleteSnapshots).toBe(true);
 });
 
@@ -267,4 +277,92 @@ it('checks precision and stops matching a copied prefix after the histories dive
   await fixture(id, [base, later, { ...later, step_index: 3 }]);
   await fixture(child, [base, { ...later, input_tokens: 9 }, { ...later, step_index: 3 }]);
   expect((await scan([main, fork])).entries.filter(e => e.providerSessionId === child).map(e => e.input)).toEqual([9, 80]);
+});
+
+it('does not block other days for drafts, valid footers or unfinished non-billed steps', async () => {
+  const draft = { ...main, providerSessionId: '', sessionId: 'unstarted' };
+  const file = await fixture(id, [base]);
+  expect((await scan([main, draft])).stats.incompleteSnapshots).toBeFalsy();
+  for (const status of ['RUNNING', 'CANCELLED', 'ERROR']) {
+    await fixture(id, [base, { ...base, step_index: 2, status }]);
+    expect((await scan()).stats.incompleteSnapshots).toBeFalsy();
+  }
+  await writeFile(file, JSON.stringify(base) + '\n{"type":"SESSION_END"}');
+  expect((await scan()).stats.incompleteSnapshots).toBeFalsy();
+  await fixture(id, [{ type: 'USER_INPUT', step_index: 0, created_at: base.created_at }]);
+  expect((await scan()).stats.incompleteSnapshots).toBeFalsy();
+});
+
+it('retains incomplete counter protection across detach and hydrate', async () => {
+  const owner = { ...main, sessionId: 's' };
+  const saved: CachedLogFileSave[] = [];
+  await fixture(id, [base, { ...base, step_index: 2, cache_read_tokens: undefined }]);
+  expect((await scan([owner], createParsedFileMemory(), saved)).stats.incompleteSnapshots).toBe(true);
+  const memory = createParsedFileMemory();
+  hydrateParsedFileMemory(memory, saved);
+  const result = await scan([{ ...owner, providerSessionId: '' }], memory);
+  expect(result.stats.incompleteSnapshots).toBe(true);
+  expect(result.entries.map(e => e.input)).toEqual([80]);
+});
+
+it('keeps each previous binding once until the owning Gugu session is deleted', async () => {
+  const owner = { ...main, sessionId: 's' };
+  const memory = createParsedFileMemory();
+  await fixture(id, [base]);
+  await scan([owner], memory);
+  await fixture(child, [{ ...base, input_tokens: 7 }]);
+  for (const providerSessionId of [child, '', id]) {
+    const result = await scan([{ ...owner, providerSessionId }], memory);
+    expect(result.entries.map(e => e.input).sort((a, b) => a - b)).toEqual([7, 80]);
+  }
+  expect((await scan([], memory)).entries).toHaveLength(0);
+});
+
+it('recomputes the fork prefix when a parent or earlier child step arrives late', async () => {
+  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time } };
+  const second = { ...base, step_index: 2, input_tokens: 50 };
+  const third = { ...base, step_index: 3, input_tokens: 31, created_at: new Date(time + 2000).toISOString() };
+  for (const lateParent of [false, true]) {
+    const saved: CachedLogFileSave[] = [];
+    await fixture(id, [base]);
+    await fixture(child, [base, { ...second, status: lateParent ? 'DONE' : 'RUNNING' }, third]);
+    await scan([main, fork], createParsedFileMemory(), saved);
+    if (lateParent) await fixture(id, [base, second]);
+    await fixture(child, [base, second, third]);
+    const warm = createParsedFileMemory();
+    hydrateParsedFileMemory(warm, saved);
+    const result = await scan([main, fork], warm);
+    expect(result.entries).toEqual((await scan([main, fork])).entries);
+    expect(result.entries.map(e => e.input)).toEqual([80, 50, 31]);
+  }
+});
+
+it('recognizes a corrected subsecond copy in the SQLite creation second', async () => {
+  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time } };
+  const subsecond = { ...base, created_at: new Date(time + 500).toISOString() };
+  await fixture(id, [subsecond]);
+  await fixture(child, [{ ...subsecond, input_tokens: 60 }, { ...base, step_index: 2, created_at: new Date(time + 1500).toISOString() }]);
+  expect((await scan([main, fork])).entries.map(e => e.input)).toEqual([80, 80]);
+});
+
+it('keeps simultaneous independent steps when the fork time is precise', async () => {
+  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time + 100 } };
+  const simultaneous = { ...base, step_index: 2, created_at: new Date(time + 600).toISOString() };
+  await fixture(id, [base, simultaneous]);
+  await fixture(child, [base, { ...simultaneous, input_tokens: 1 }]);
+  const result = await scan([main, fork]);
+  expect(result.entries.filter(e => e.providerSessionId === child).map(e => e.input)).toEqual([1]);
+});
+
+it('tracks both export timestamps and accepts a valid alternate next to a user-only stub', async () => {
+  const primary = await fixture(id, [{ type: 'USER_INPUT', step_index: 0 }]);
+  await fixture(id, [base, { ...base, step_index: 2 }], 'antigravity-acp');
+  expect((await scan()).entries).toHaveLength(2);
+  await fixture(id, [base]);
+  const old = new Date(Date.now() - 60_000);
+  await utimes(primary, old, old);
+  const memory = createParsedFileMemory();
+  expect((await scan([main], memory)).entries).toHaveLength(2);
+  await fixture(id, [base], 'antigravity-acp');
+  for (let n = 0; n < 2; n++) expect((await scan([main], memory)).entries).toHaveLength(2);
 });

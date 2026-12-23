@@ -48,6 +48,12 @@ export type DeviceDailyUsage = {
   peakConcurrency: number
 }
 
+/** 本地写入范围。补算的额外日期只允许更新或删除当时缺记录的引擎。 */
+export type UsageWriteScope = {
+  incompleteEngines?: readonly string[]
+  replay?: { before: string; fromByEngine: ReadonlyMap<string, string> }
+}
+
 export type LocalUsageSnapshot = {
   /** 含。 */
   from: string

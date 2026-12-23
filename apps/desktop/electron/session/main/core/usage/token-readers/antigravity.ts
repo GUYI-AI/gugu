@@ -41,32 +41,67 @@ async function locate(paths: readonly string[]): Promise<string[]> {
   return found;
 }
 
+// 过长工具行只跳过该行。若计数标记可能跨块,也要保留不完整信号。
+const planner = Buffer.from('"PLANNER_RESPONSE"');
+function hasPlannerMarker(previous: Buffer, part: Buffer) {
+  return part.includes(planner) || (previous.length > 0
+    && Buffer.concat([previous, part.subarray(0, planner.length - 1)]).includes(planner));
+}
+
 // 限制单行内存。超长行可能是工具输出,跳到下一个换行符继续读,保留旧计数。
 async function* transcriptLines(stream: AsyncIterable<Buffer>) {
   const limit = 32 * 1024 ** 2;
   let frames = new JsonlFramer();
   let pending = 0;
+  let suffix = Buffer.alloc(0);
+  let plannerSeen = false;
   for await (const chunk of stream) {
     let start = 0;
     while (start < chunk.length) {
       const end = chunk.indexOf(0x0a, start);
       const stop = end === -1 ? chunk.length : end + 1;
-      pending += stop - start;
-      if (pending <= limit) {
-        for (const line of frames.write(chunk.subarray(start, stop))) yield { line, tail: false };
-      } else if (pending - (stop - start) <= limit) {
-        frames = new JsonlFramer();
-        yield { line: null, tail: false };
+      const part = chunk.subarray(start, stop);
+      pending += part.length;
+      if (pending !== part.length || end === -1) plannerSeen ||= hasPlannerMarker(suffix, part);
+      if (end === -1) {
+        const last = part.length < planner.length ? Buffer.concat([suffix, part]) : part;
+        suffix = Buffer.from(last.subarray(1 - planner.length));
       }
-      if (end !== -1) pending = 0;
+      if (pending <= limit) {
+        for (const line of frames.write(part)) yield { line, tail: false };
+      } else if (pending - part.length <= limit) {
+        frames = new JsonlFramer();
+      }
+      if (end !== -1) {
+        if (pending > limit && plannerSeen) yield { line: null, tail: false };
+        pending = 0;
+        if (suffix.length) suffix = Buffer.alloc(0);
+        plannerSeen = false;
+      }
       start = stop;
     }
   }
+  if (pending > limit) yield { line: null, tail: true };
   for (const line of frames.end()) yield { line, tail: true };
 }
 
+// 区分不计费、计数缺失和完整计数。相同步号以最后一次写入为准。
+function collectSteps(latest: Map<number, TokenEntry | null | undefined>, datedInput: boolean) {
+  const entries: TokenEntry[] = [];
+  const missing: number[] = [];
+  let invalidCounters = !latest.size && !datedInput;
+  for (const index of [...latest.keys()].sort((a, b) => a - b)) {
+    const entry = latest.get(index);
+    if (entry) entries.push(entry);
+    else missing.push(index);
+    if (entry === null) invalidCounters = true;
+  }
+  return { entries, missing, invalidCounters };
+}
+
 async function readSteps(stream: AsyncIterable<Buffer>, id: string) {
-  const latest = new Map<number, TokenEntry | null>();
+  const latest = new Map<number, TokenEntry | null | undefined>();
+  let datedInput = false;
   let partial = false;
   for await (const { line, tail } of transcriptLines(stream)) {
     if (line === null) {
@@ -74,7 +109,8 @@ async function readSteps(stream: AsyncIterable<Buffer>, id: string) {
       continue;
     }
     // 工具结果常远大于计数行。和 Claude 一样先筛选,不把工具正文解析成对象。
-    if (!tail && !line.includes('"PLANNER_RESPONSE"')) continue;
+    const checkInput = !latest.size && !datedInput && line.includes('"USER_INPUT"');
+    if (!tail && !checkInput && !line.includes('"PLANNER_RESPONSE"')) continue;
     if (!line.trim()) continue;
     let row: Record<string, unknown>;
     try { row = JSON.parse(line); }
@@ -84,20 +120,18 @@ async function readSteps(stream: AsyncIterable<Buffer>, id: string) {
       partial = true;
       break;
     }
-    if (!row || !counter(row.step_index)) { partial = true; continue; }
+    if (row?.type !== 'PLANNER_RESPONSE') {
+      if (checkInput && row?.type === 'USER_INPUT') {
+        datedInput = typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at));
+      }
+      continue;
+    }
+    if (!counter(row.step_index)) { partial = true; continue; }
     const index = row.step_index;
-    if (row.type !== 'PLANNER_RESPONSE') continue;
-    latest.set(index, row.status === 'DONE' ? step(id, index, row) : null);
+    latest.set(index, row.status === 'DONE' ? step(id, index, row) : undefined);
     if (latest.size > 100_000) throw new Error('Transcript snapshot limit exceeded');
   }
-  const entries: TokenEntry[] = [];
-  const missing: number[] = [];
-  for (const index of [...latest.keys()].sort((a, b) => a - b)) {
-    const entry = latest.get(index);
-    if (entry) entries.push(entry);
-    else missing.push(index);
-  }
-  return { entries, missing, partial };
+  return { ...collectSteps(latest, datedInput), partial };
 }
 
 async function readSnapshot(file: string, id: string): Promise<ParsedLogFile> {
@@ -108,14 +142,14 @@ async function readSnapshot(file: string, id: string): Promise<ParsedLogFile> {
       throw new Error('Unusable transcript snapshot');
     }
     const stream = handle.createReadStream({ autoClose: false, end: before.size - 1, highWaterMark: 1 << 20 });
-    const { entries, missing, partial } = await readSteps(stream, id);
+    const { entries, ...state } = await readSteps(stream, id);
     const after = await handle.stat();
     const current = await lstat(file);
     if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs
       || current.dev !== after.dev || current.ino !== after.ino || current.nlink !== 1 || relative(file, await realpath(file))) {
       throw new Error('Transcript changed during scan');
     }
-    return { v: TOKEN_CACHE_VERSION, offset: before.size, state: { missing, partial, ctimeMs: after.ctimeMs }, entries };
+    return { v: TOKEN_CACHE_VERSION, offset: before.size, state: { ...state, ctimeMs: after.ctimeMs, mtimeMs: after.mtimeMs }, entries };
   } finally {
     await handle.close();
   }
@@ -145,11 +179,17 @@ export const antigravityTokenReader: SnapshotReader = {
     // 新旧目录共存时,只接受与另一份前缀完全相符的较长记录。冲突时保留上次可信快照。
     const other = await readSnapshot(alternate, id);
     const [short, long] = primary.entries.length < other.entries.length ? [primary, other] : [other, primary];
-    if (!short.entries.length || !short.entries.every((entry, i) => {
+    if (short.state?.invalidCounters && Array.isArray(short.state.missing) && short.state.missing.length) {
+      throw new Error('Unresolved transcript counters');
+    }
+    if (!short.entries.every((entry, i) => {
       const copy = long.entries[i];
       return entry.key === copy.key && entry.ts === copy.ts && sameTokenCounts(entry, copy);
     })) throw new Error('Conflicting transcript exports');
-    return long;
+    // 两份导出任一仍在写入时,不能用另一份的旧时间确认截短。
+    const alternateStamp = [alternate, other.offset, other.state?.mtimeMs, other.state?.ctimeMs].join(':');
+    return { ...long, state: { ...long.state, alternateStamp, alternateMtimeMs: other.state?.mtimeMs,
+      ctimeMs: primary.state?.ctimeMs, partial: !!short.state?.partial || !!long.state?.partial } };
   },
 };
 
@@ -159,6 +199,23 @@ function stepIndex(entry: TokenEntry): number {
 
 function sameTokenCounts(a: TokenEntry, b: TokenEntry): boolean {
   return a.input === b.input && a.output === b.output && a.cacheRead === b.cacheRead && a.cacheWrite === b.cacheWrite;
+}
+
+// 父记录可用时每次重算。只有前缀完整、分界明确,才给将来缺父记录时存一个回退点。
+function rememberBoundary(child: ParsedLogFile, parent: ParsedLogFile, first: TokenEntry | undefined, created: number) {
+  const state = child.state ?? {};
+  const previous = state.forkBoundary;
+  const ready = first && !parent.state?.partial && !state.partial
+    && [state.missing, parent.state?.missing].every(missing =>
+      !Array.isArray(missing) || !missing.some(index => index <= stepIndex(first)));
+  if (!ready || !first) {
+    if (!previous) return false;
+    delete state.forkBoundary;
+    return true;
+  }
+  if (Array.isArray(previous) && previous[0] === created && previous[1] === first.key && previous[2] === first.ts) return false;
+  child.state = { ...state, forkBoundary: [created, first.key, first.ts] };
+  return true;
 }
 
 /** 只在已知父子关系内排除继承的前缀。 */
@@ -188,7 +245,7 @@ export function antigravityForkEntries(
     const firstCertain = created % 1000 === 0 ? created + 1000 : created + 1;
     // 只记父子确实分开的位置。父会话随后被删除,也不丢当时已确认的同秒新增步骤。
     const boundary = child.state?.forkBoundary;
-    const firstOwn = Array.isArray(boundary) && boundary[0] === created
+    const firstOwn = !parent && Array.isArray(boundary) && boundary[0] === created
       ? child.entries.find(e => e.key === boundary[1] && e.ts === boundary[2]) : undefined;
     let diverged = false;
     const own = child.entries.filter(entry => {
@@ -198,17 +255,14 @@ export function antigravityForkEntries(
       if (diverged) return true;
       if (!parent || unknown.has(index)) return entry.ts >= firstCertain;
       const copy = inherited.get(index);
-      // 与 Codex 一样只认共同前缀。分叉时刻的复制步允许原地修正计数。
-      if (copy && copy.ts === entry.ts && (entry.ts === created || sameTokenCounts(entry, copy))) return false;
+      // 同序号同时间戳落在分叉的精度区间内,无法区分复制后的修正和独立请求,保守地只计一次。
+      // 超出精度区间后,计数有差异即视为已经分开。
+      if (copy && copy.ts === entry.ts && (entry.ts < firstCertain || sameTokenCounts(entry, copy))) return false;
       diverged = true;
       return true;
     });
     result.set(path, own);
-    const first = own[0];
-    if (!firstOwn && first && parent && !parent.state?.partial && !unknown.has(stepIndex(first))) {
-      child.state = { ...child.state, forkBoundary: [created, first.key, first.ts] };
-      changed.add(path);
-    }
+    if (parent && rememberBoundary(child, parent, own[0], created)) changed.add(path);
   }
   return result;
 }
