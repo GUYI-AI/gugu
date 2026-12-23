@@ -313,16 +313,21 @@ it.each([
 });
 
 it.each([
-  { modelId: 'ark-code-latest', force: '1', model: 'inherit' },
-  { modelId: 'claude-sonnet-5', force: undefined, model: undefined },
-])('runs every subagent on $modelId only when the address is not known to serve Claude', async ({ modelId, force, model }) => {
-  const connection = await saveCustomModel({ name: 'Provider', apiKey: 'claude-secret', preset: null, models: [{ id: modelId }],
+  { name: 'no list and no Claude name', modelId: 'ark-code-latest', force: '1' },
+  { name: 'a list without Claude', modelId: 'glm-5.4', catalogModels: ['glm-5.4', 'deepseek-v4-pro'], force: '1' },
+  { name: 'a Claude session model', modelId: 'claude-sonnet-5', force: undefined },
+  { name: 'Claude in the list', modelId: 'glm-5.4', catalogModels: ['glm-5.4', 'claude-haiku-5-5'], force: undefined },
+  { name: 'another enabled Claude model', modelId: 'glm-5.4', others: [{ id: 'claude-sonnet-5' }], force: undefined },
+  { name: 'a switched-off Claude model', modelId: 'glm-5.4', disabledModels: [{ id: 'claude-sonnet-5' }], force: undefined },
+])('forces one model on every subagent only when the address is not known to serve Claude: $name', async ({ modelId, catalogModels, others = [], disabledModels, force }) => {
+  const connection = await saveCustomModel({ name: 'Provider', apiKey: 'claude-secret', preset: null, models: [{ id: modelId }, ...others], catalogModels, disabledModels,
     endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.example' }] });
   state.fixture!.sqlite.exec("INSERT OR IGNORE INTO projects (id,name,path) VALUES ('project','Project','/repo')");
   state.fixture!.sqlite.prepare('INSERT INTO sessions (id,project_id,provider,runtime,config) VALUES (?,?,?,?,?)').run('session-1', 'project', 'claude', 'acp', JSON.stringify({ version: '1', type: 'acp', model: customModelOptionId({ connectionId: connection.id, modelId }) }));
   for (const env of [(await acpSpawn('claude')).env, (await claudeSessionSettings()).env]) {
     expect(env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe(force);
-    expect(env.CLAUDE_CODE_SUBAGENT_MODEL).toBe(model);
+    // The settings document outranks the user's own settings: naming a model there would replace the one they set.
+    expect(env).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL');
   }
 });
 

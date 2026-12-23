@@ -29,12 +29,12 @@ function claudeModelEnv(custom: ResolvedCustomModel, reviewer: string | undefine
     // Claude Code sees a gateway (our loopback forwarder) and defers MCP tools by default. Only an upstream
     // that declares tool search can accept those blocks. Otherwise declare the tools upfront.
     ...(custom.supportsToolSearch ? {} : { ENABLE_TOOL_SEARCH: 'false' }),
-    // Subagents asked for by alias (haiku, sonnet, opus) or by definition go out as claude-*, which an address serving
-    // another family refuses (2.1.318 measured: 404, the subagent fails). There they all run on the session's model.
+    // Subagents asked for by alias (haiku, sonnet, opus) or by definition go out as claude-*, which an address without
+    // Claude models refuses (2.1.318 measured: 404, the subagent fails). There they all run on the subagent model the
+    // user set (CLAUDE_CODE_SUBAGENT_MODEL), else on the session's model.
     // The ANTHROPIC_DEFAULT_*_MODEL variables would also work, but rename the picker's alias rows to this model.
     // https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model
-    ...(custom.models[0] && !/claude/i.test(custom.models[0])
-      ? { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } : {}),
+    ...(custom.models[0] && !custom.servesClaude ? { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } : {}),
     // No reviewer = Auto mode is off for this session (the menu says why); nothing else is named in its place.
     ...(reviewer ? { CLAUDE_CODE_AUTO_MODE_MODEL: reviewer, CLAUDE_CODE_AUTO_MODE_SERVER: '0' } : {}),
     ...(custom.capabilities?.contextWindow ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(custom.capabilities.contextWindow) } : {}),

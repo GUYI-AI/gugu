@@ -410,6 +410,8 @@ export type ResolvedCustomModel = {
   entries: CustomModelEntry[];
   upstreamEndpoint: string;
   supportsToolSearch: boolean;
+  /** A Claude model is known at the address: the session's own, one saved on the connection, or one in its last list. */
+  servesClaude: boolean;
   routeId?: string;
   removed?: boolean;
   /** The harness speaks another protocol and reaches this connection through a format converter. */
@@ -601,6 +603,11 @@ function routedCustomModelEntries(
     ? routedEntries : [{ id: modelId }, ...routedEntries]);
 }
 
+function knowsClaudeModel(meta: CustomModelMeta, modelId: string | undefined): boolean {
+  const saved = [...meta.models, ...(meta.disabledModels ?? [])].map(({ id }) => id);
+  return [modelId ?? '', ...saved, ...(meta.catalogModels ?? [])].some((id) => /claude/i.test(id));
+}
+
 function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMeta['endpoints'][number]): boolean {
   // Preset identity alone does not describe a route with an overridden address.
   const preset = providerPresets.find(({ id }) => id === meta.preset);
@@ -635,7 +642,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
     connectionId: ref.connectionId, name,
     apiKey, endpoint,
     models, protocol: selected.harnessProtocol ?? protocol, capabilities: selectedEntry, entries, routeId,
-    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
+    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
     ...(config?.effort && customModelEfforts(selectedEntry, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(config.effort) ? { effort: config.effort } : {}),
   };
 }
