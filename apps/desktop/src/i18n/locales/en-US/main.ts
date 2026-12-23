@@ -183,6 +183,7 @@ export default {
     "rules": "Rules",
     "skills": "Skills",
     "agents": "Agents and commands",
+    "plugins": "Plugins",
     "models": "Models"
   },
   "issue": {

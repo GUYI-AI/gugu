@@ -431,7 +431,10 @@ export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AG
       throw new Error('Managed configuration import record is invalid');
     }
     const marker = value as AgentHomeMarker;
-    if (filename === AGENT_HOME_MARKER && await splitWholeFileBaselines(home, marker)) await writeMarker(home, marker);
+    if (filename === AGENT_HOME_MARKER) {
+      const split = await splitWholeFileBaselines(home, marker), adopted = adoptRecordedGroups(home, marker);
+      if (split || adopted) await writeMarker(home, marker);
+    }
     return marker;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
@@ -458,6 +461,18 @@ async function splitWholeFileBaselines(home: ResolvedAgentHome, marker: AgentHom
     delete marker.files[path];
   }
   return true;
+}
+
+/** A recorded file's group is imported, also when a declaration has moved the file to another group since. */
+function adoptRecordedGroups(home: ResolvedAgentHome, marker: AgentHomeMarker): boolean {
+  const declarations = importDeclarations(home), before = marker.groups.length;
+  for (const id of Object.keys(marker.files)) {
+    const file = id.split('#')[0]!;
+    for (const { group, spec, path } of declarations) {
+      if (!marker.groups.includes(group) && matchesPath(file, path) && itemId(file, spec) === id) marker.groups.push(group);
+    }
+  }
+  return marker.groups.length > before;
 }
 
 async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = AGENT_HOME_MARKER): Promise<void> {
@@ -572,7 +587,7 @@ function byTarget(items: SnapshotItem[]): SnapshotItem[][] {
   return [...grouped.values()];
 }
 function groupCount(items: Item[], group: AgentHomeGroupId): number {
-  if (group === 'skills' || group === 'agents') {
+  if (group === 'skills' || group === 'agents' || group === 'plugins') {
     return new Set(items.map((item) => {
       const prefix = item.spec.path.replace(/\/$/, '');
       return item.path.startsWith(`${prefix}/`) ? `${prefix}/${item.path.slice(prefix.length + 1).split('/')[0]}` : item.path;

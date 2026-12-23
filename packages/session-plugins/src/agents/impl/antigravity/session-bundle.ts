@@ -252,7 +252,7 @@ export const antigravitySessionBundleDescriptor = {
   shellEnv: { passThrough: ['GEMINI_HOME'] },
   skills: ANTIGRAVITY_SKILLS,
   configRoot: {
-    importGroups: [{ id: 'settings', paths: ['antigravity-cli/settings.json'], evidence: 'agy settings.' }, { id: 'skills', paths: ['config/skills/', 'antigravity-cli/skills/'], evidence: 'Shared and CLI skills directories.' }, { id: 'hooks', paths: ['config/hooks.json'], evidence: 'Antigravity user hooks file.' }, { id: 'mcp', paths: ['config/mcp_config.json'], evidence: 'Antigravity user MCP file.' }],
+    importGroups: [{ id: 'settings', paths: ['antigravity-cli/settings.json'], evidence: 'agy settings.' }, { id: 'skills', paths: ['config/skills/', 'antigravity-cli/skills/'], evidence: 'Shared and CLI skills directories.' }, { id: 'hooks', paths: ['config/hooks.json'], evidence: 'Antigravity user hooks file.' }, { id: 'mcp', paths: ['config/mcp_config.json'], evidence: 'Antigravity user MCP file.' }, { id: 'plugins', paths: ['config/plugins/', 'config/import_manifest.json'], evidence: 'agy 1.6.3 `plugin install` writes ~/.gemini/config/plugins/<name> and records it in config/import_manifest.json.' }],
     credentialPaths: [{ path: 'antigravity-cli/antigravity-oauth-token', evidence: 'CLI OAuth credentials.' }],
     signIn: { link: ['antigravity-cli/antigravity-oauth-token'], evidence: 'agy 1.5.26 (Google sign-in, Linux): with only this file present in Gugu\'s root, a new chat lists the Google catalog and answers, and a chat carried from the person\'s root resumes; without it the resume asks to sign in.' },
     envVar: 'GEMINI_HOME',

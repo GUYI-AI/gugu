@@ -3,7 +3,7 @@ import { z } from 'zod';
 /** Comparing or re-importing a harness that was never imported (the settings page only; sessions never wait for it). */
 export const AGENT_HOME_NOT_IMPORTED = 'AGENT_HOME_NOT_IMPORTED';
 
-export const agentHomeGroupIdSchema = z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']);
+export const agentHomeGroupIdSchema = z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'plugins', 'models']);
 export const agentHomeIssueSchema = z.object({
   path: z.string(),
   reason: z.enum(['symlink', 'sensitive', 'database', 'tooLarge', 'sourceChanged', 'unreadable', 'excluded', 'historyLimit', 'kept']),

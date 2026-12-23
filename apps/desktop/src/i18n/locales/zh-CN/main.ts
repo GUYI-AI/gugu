@@ -178,6 +178,7 @@ export default {
     "rules": "规则",
     "skills": "技能",
     "agents": "子代理和命令",
+    "plugins": "插件",
     "models": "模型"
   },
   "issue": {

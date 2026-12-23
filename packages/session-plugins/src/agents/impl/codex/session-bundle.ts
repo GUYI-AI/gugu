@@ -193,6 +193,7 @@ export const codexSessionBundleDescriptor = {
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
+      { id: 'plugins', paths: ['plugins/cache/', 'plugins/data/'], evidence: 'openai/codex codex-rs/plugin-materialization/src/store.rs: installed plugins are plugins/cache/<marketplace>/<plugin>/<version> (PLUGINS_CACHE_DIR), their state plugins/data (PLUGINS_DATA_DIR). Codex 0.180.0: with config.toml alone, offline, no plugin skill or MCP server loads.' },
     ],
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;

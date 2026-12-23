@@ -519,6 +519,30 @@ it('streams large files inside declared skill trees instead of omitting them by 
   expect((await diffAgentHome(home)).entries).toContainEqual(expect.objectContaining({ path, state: 'unchanged' }));
 });
 
+it('keeps a recorded file imported after a declaration moves it to another group', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-home-regroup-'));
+  roots.push(root);
+  const declare = (importGroups: AgentConfigRoot['importGroups']) => resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root',
+    configRoot: { envVar: 'TEST_HOME', userPath: '.test', evidence: 'Fixture.', credentialPaths: [], carryExclusions: [], importGroups },
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
+  const before = declare([{ id: 'agents', paths: ['agents/', 'plugins/'], evidence: 'One group.' }]);
+  const after = declare([
+    { id: 'agents', paths: ['agents/'], evidence: 'Agents.' },
+    { id: 'plugins', paths: ['plugins/'], evidence: 'Plugins.' },
+  ]);
+  await mkdir(join(before.userConfigRoot, 'plugins'), { recursive: true });
+  await writeFile(join(before.userConfigRoot, 'plugins/installed.json'), '{}');
+  await importAgentHome(before, { groups: new Set(['agents']) });
+  // A file the earlier declaration did not reach is now offered to the group the person had taken in.
+  await writeFile(join(before.userConfigRoot, 'plugins/added.json'), '{}');
+
+  expect((await readAgentHomeMarker(after))!.groups).toEqual(['agents', 'plugins']);
+  const scanned = await scanAgentHome(after);
+  expect(scanned.groups.map(({ id, imported }) => [id, imported])).toEqual([['agents', true], ['plugins', true]]);
+  expect(Object.fromEntries((await diffAgentHome(after)).entries.map((entry) => [entry.path, entry.state])))
+    .toEqual({ 'plugins/installed.json': 'unchanged', 'plugins/added.json': 'userAdded' });
+});
+
 it('carries a whole-file baseline over to the key projections a file is later split into', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-split-'));
   roots.push(root);

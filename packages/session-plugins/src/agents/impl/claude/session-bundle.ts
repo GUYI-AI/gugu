@@ -101,7 +101,8 @@ export const claudeSessionBundleDescriptor = {
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
-      { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: 'https://code.claude.com/docs/en/sub-agents and /plugins' },
+      { id: 'agents', paths: ['agents/', 'commands/'], evidence: 'https://code.claude.com/docs/en/sub-agents' },
+      { id: 'plugins', paths: ['plugins/'], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: plugins load from plugins/cache and plugins/marketplaces; neither is reinstalled when missing.' },
     ],
     historySession: (path: string) => {
       const parts = path.split('/');
@@ -121,7 +122,7 @@ export const claudeSessionBundleDescriptor = {
     carryExclusions: [
       ...['projects', 'file-history', 'todos'].map((path) => ({ path, upgradeHistory: true, evidence: 'Claude session records copied when migrating existing Gugu tasks.' })),
       ...['shell-snapshots', 'statsig', 'logs', 'cache', '.cache', 'debug', 'telemetry', 'backups', 'session-env', '.last-cleanup', 'ide',
-        'history.jsonl', 'paste-cache', 'plugins/cache', 'plugins/marketplaces'].map((path) => ({ path, evidence: 'Claude runtime logs, telemetry, cached content, lockfiles or snapshots.' })),
+        'history.jsonl', 'paste-cache'].map((path) => ({ path, evidence: 'Claude runtime logs, telemetry, cached content, lockfiles or snapshots.' })),
       { path: 'sessions', evidence: 'Claude writes live process metadata and per-session key files here; resumable transcripts are in projects/.' },
     ],
     legacyCleanup: [{ path: 'settings.local.json', update: (fs, path) => stripManagedJsonHooks(fs, path, 'user') }],

@@ -1,7 +1,7 @@
 /** managed-config-root is the default for every harness that declares configRoot. */
 export type AgentInjectionMode = 'runtime' | 'managed-config-root';
 
-export type AgentHomeGroupId = 'settings' | 'hooks' | 'mcp' | 'rules' | 'skills' | 'agents' | 'models';
+export type AgentHomeGroupId = 'settings' | 'hooks' | 'mcp' | 'rules' | 'skills' | 'agents' | 'plugins' | 'models';
 
 /**
  * Top-level field selection separates hooks from other settings in the same file.

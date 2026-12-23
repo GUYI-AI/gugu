@@ -263,7 +263,7 @@ const agentConfigRootSchema = z
     osHome: z.literal('profile').optional(),
     evidence: z.string().min(1),
     importGroups: z.array(z.object({
-      id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']),
+      id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'plugins', 'models']),
       paths: z.array(z.union([importPathSchema(true), z.object({
         path: importPathSchema(true),
         keys: z.array(z.string().min(1)).optional(),
