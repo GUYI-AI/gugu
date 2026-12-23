@@ -14,9 +14,11 @@
 
 [English](README.md) · **简体中文** · [关于咕咕](#关于咕咕) · [常见问题](#常见问题) · [官网](https://gugu.nextmind.space/zh/) · [文档](https://gugu.nextmind.space/help/) · [产品对比](https://gugu.nextmind.space/help/comparison/overview/) · [微信群](#交流)
 
+[Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
+
 [![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=%E7%89%88%E6%9C%AC&style=flat-square&color=328788)](https://gugu.nextmind.space/zh/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-%E4%BF%AE%E6%94%B9%E7%89%88%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20beta-2F6FDE?style=flat-square)](https://gugu.nextmind.space/zh/#downloads)
 
-<a href="https://gugu.nextmind.space/zh/#downloads"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E5%92%95%E5%92%95-1F883D?style=for-the-badge" height="44" alt="下载咕咕"></a>
+<a href="https://gugu.nextmind.space/zh/#downloads"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E5%92%95%E5%92%95-1F883D?style=for-the-badge" height="44" alt="下载咕咕"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
 
 </div>
 
@@ -113,6 +115,8 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 ### 自己部署与本地开发
 
+<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
+
 | 仓库 | 内容 |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android、无界面服务器与共享智能体运行代码 |
@@ -144,7 +148,9 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 ## 交流
 
-[加入咕咕 Discord](https://discord.gg/GTaY7dPhff)，用中文或英文提问、分享你的用法。
+[Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
+
+在 Discord 或 Reddit 上用中文或英文提问、分享你的用法。
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="咕咕群二维码，打开 gugu.nextmind.space，在咕咕里加入或去下载">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="咕咕微信群二维码，打开 gugu.nextmind.space"></p>
 

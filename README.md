@@ -14,9 +14,11 @@ For example: you say one sentence in a group, and return entry, the R&D weekly a
 
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [FAQ](#faq) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
+[Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
+
 [![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20beta-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
 
-<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
 </div>
 
@@ -113,6 +115,8 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 ### Self-hosting and local development
 
+<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
+
 | Repository | Contents |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
@@ -144,7 +148,9 @@ A [modified Apache 2.0](LICENSE). Personal use and internal use within one organ
 
 ## Community
 
-[Join the Gugu Discord](https://discord.gg/GTaY7dPhff) to ask a question or share what you’ve built. English and Chinese are welcome.
+[Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
+
+Ask a question or share what you’ve built on Discord or Reddit. English and Chinese are welcome.
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 
