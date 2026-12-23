@@ -100,6 +100,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       emdashBridge.setComputerPageWindow(request => callWindow('computerPage', request))
       onWindowAttached(() => {
         emdashBridge.resumePageLinks()
+        emdashBridge.syncAppBackgrounds()
         void emdashBridge.flushPendingAppStorage().catch((error: unknown) => {
           createLogger('apps').error({ err: error }, 'Failed to clear pending App storage')
         })
