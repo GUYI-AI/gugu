@@ -17,16 +17,26 @@ type Context = { draftKey: string; deviceId: string; translate: ReturnType<typeo
 /**
  * A project goes on in a group named after its folder, with the one session imported and asked where it got to. An
  * example is this page's own send: its folder picked, its words in the box, sent as soon as the box can.
+ * false: the box holds the person's own words or files, so the press ended without writing or sending.
  */
-export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, deviceId, translate }: Context): Promise<void> {
+export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, deviceId, translate }: Context): Promise<boolean> {
+  const draft = composerDrafts.forKey(draftKey);
+  if (draft.hasOwnInput) return false;
   if ('example' in card) {
+    // The box is this press's while the folder is made ready: typing, attaching or a later press ends it.
+    const claim = { hiddenContext: '', sendWhenReady: false };
+    draft.setPrompt(''); // the words of an earlier press
+    draft.setFailedCreationInput(null);
+    draft.setDeliveryError(null);
+    draft.setHandoff(claim);
     const { folder: path, file } = await rpc.app.prepareExample(card.example.id);
     const { folder } = await openFolderProject(null, path);
-    const draft = composerDrafts.forKey(draftKey);
+    if (draft.handoff !== claim || draft.hasOwnInput || draft.creating) return false;
+    const words = translate(card.example.prompt, file ? { file } : undefined);
     draft.setFolderSelection({ deviceId, folder: { ...folder, deviceId, path } });
-    draft.setPrompt(translate(card.example.prompt, file ? { file } : undefined));
-    draft.setHandoff({ hiddenContext: '', sendWhenReady: true });
-    return;
+    draft.setPrompt(words);
+    draft.setHandoff({ hiddenContext: '', sendWhenReady: true, words });
+    return true;
   }
   const userId = getRendererSession()?.user.id;
   if (!userId) throw new Error('first screen: not signed in');
@@ -39,4 +49,5 @@ export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, dev
   });
   await enqueueSessionInput({ deviceId: machineRegistry.machineOf(projectId), sessionId, text: translate('firstScreen.resume.prompt'), queued: false });
   await openLink({ kind: 'session', sessionId, projectId });
+  return true;
 }

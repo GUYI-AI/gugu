@@ -35,7 +35,7 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
   const [picking, setPicking] = useState<string | null>(null);
   const draft = composerDrafts.forKey(draftKey);
   // The press is over and the page is still here: the send failed, or the person took over the words in the box.
-  const over = picking !== null && draft.handoff?.sendWhenReady === false && !draft.creating;
+  const over = picking !== null && draft.handoff?.words !== undefined && !draft.handoff.sendWhenReady && !draft.creating;
   useEffect(() => { if (over) setPicking(null); }, [over]);
   // The session a press makes ends "no agent yet" while the page is still here: the cards stay until it opens.
   const wanted = here && (noSessions === true || picking !== null);
@@ -50,13 +50,14 @@ export function useFirstScreen({ enabled, draftKey, askedDeviceId }: { enabled: 
   if (!localDeviceId || cards === 'pending') return 'pending' as const;
   const pick = (card: FirstScreenCard) => {
     setPicking(cardKey(card));
-    draft.setHandoff(null); // one left by an earlier press would end this one at once
-    void openFirstScreenCard(card, { draftKey, deviceId: localDeviceId, translate }).catch((error: unknown) => {
+    void openFirstScreenCard(card, { draftKey, deviceId: localDeviceId, translate }).then((went) => {
+      if (!went) setPicking(null);
+    }).catch((error: unknown) => {
       log.error('[first-screen] could not open a card', { card: 'project' in card ? 'project' : card.example.id, error: String(error) });
       toast({ title: translate('firstScreen.failed'), description: messageForUser(error), variant: 'destructive' });
       setPicking(null);
     });
   };
   const resuming = cards.some((card) => 'project' in card);
-  return { title: translate(resuming ? 'firstScreen.resumeTitle' : 'firstScreen.exampleTitle'), cards, picking, pick };
+  return { title: translate(resuming ? 'firstScreen.resumeTitle' : 'firstScreen.exampleTitle'), cards, picking, hidden: draft.hasOwnInput, pick };
 }

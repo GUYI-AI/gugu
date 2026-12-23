@@ -39,6 +39,8 @@ type ComposerHandoff = {
   };
   /** Send it as soon as this box can. Cleared on the first attempt and when the person edits the words. */
   sendWhenReady: boolean;
+  /** What a first-screen card put in the box: these words are not the person's typing. */
+  words?: string;
 };
 
 /** The unsubmitted input and the existing creation lifecycle follow the draft, not its page. */
@@ -75,6 +77,10 @@ export class ComposerDraft {
 
   get attachments() { return this.pending.map(({ chip }) => chip); }
 
+  /** Words or files the person put in the box. */
+  get hasOwnInput(): boolean {
+    return this.pending.length > 0 || (this.prompt.trim() !== '' && this.prompt !== this.handoff?.words);
+  }
   setPrompt(text: string): void {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;

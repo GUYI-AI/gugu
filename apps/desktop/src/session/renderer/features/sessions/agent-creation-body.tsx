@@ -12,8 +12,8 @@ const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'grou
 const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
 /** What a page draws in place of the title and the starters; 'pending': not known yet, neither is drawn. */
-/** `keep`: a card was pressed and its words are in the box on their way; they are not the person typing. */
-export type CreationIntro = { title: string; body: ReactNode; keep?: boolean } | 'pending';
+/** `hidden`: the box holds the person's own words or files (a pressed card's words in it do not count). */
+export type CreationIntro = { title: string; body: ReactNode; hidden?: boolean } | 'pending';
 
 /** The title and what is under it: the starters, or the first screen's own cards. What is typed hides either. */
 function CreationHero({ title, intro, typed, unknown, children }: {
@@ -24,7 +24,7 @@ function CreationHero({ title, intro, typed, unknown, children }: {
   children: ReactNode;
 }) {
   const own = typeof intro === 'object' ? intro : undefined;
-  const hidden = own ? typed && !own.keep : typed || unknown;
+  const hidden = own ? Boolean(own.hidden) : typed || unknown;
   return (
     <>
       {title && <h1 className={cn('gg-type-page-title mt-3 text-balance', intro === 'pending' && 'invisible')}>{own?.title ?? title}</h1>}
