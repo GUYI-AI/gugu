@@ -83,6 +83,54 @@ it.each([
   await until('the failure goes with the field', () => input() === null && row().querySelector('[role="alert"]') === null);
 });
 
+/** Starts a rename of the other device while the first one's save is still out; `answer` settles that save. */
+async function renameOtherWhileSaving() {
+  const opened = await openRename();
+  let answer!: { ok: () => void; fail: (error: Error) => void };
+  opened.rename.mockImplementationOnce(() => new Promise<void>((ok, fail) => { answer = { ok, fail }; }));
+  await userEvent.keyboard('build-box{Enter}');
+  await until('the save is out', () => opened.rename.mock.calls.length === 1);
+  const start = async (id: string) => {
+    const row = harness.container.querySelector<HTMLElement>(`[data-device-id="${id}"]`)!;
+    if (!row.querySelector('.gg-device-expanded')) await userEvent.click(row.querySelector('[data-testid="settings-device-summary"]')!);
+    await userEvent.click(row.querySelector('[data-testid="settings-device-menu-button"]')!);
+    await userEvent.click(page.getByTestId('settings-device-rename-button'));
+    await until('its field is open', () => row.querySelector('input') === document.activeElement);
+    return row;
+  };
+  return { ...opened, answer, start };
+}
+
+it('what is typed while a save runs is not taken and then lost: the name is read-only until the answer', async () => {
+  const { rename, input } = await openRename();
+  let fail!: (error: Error) => void;
+  rename.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+  await userEvent.keyboard('build-box{Enter}');
+  await until('the field waits', () => input()!.readOnly);
+  await userEvent.keyboard('-2');
+  expect(input()!.value).toBe('build-box');
+  fail(new Error('Failed to fetch'));
+  await until('the field takes text again', () => !input()!.readOnly);
+  await userEvent.keyboard('-2');
+  expect(input()!.value).toBe('build-box-2');
+});
+
+it('a save that answers late does not close the rename of another device', async () => {
+  const { answer, start } = await renameOtherWhileSaving();
+  const other = await start('d-2');
+  answer.ok();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(other.querySelector('input')).toBe(document.activeElement);
+});
+
+it('a save that fails late does not leave its error for the next rename of that device', async () => {
+  const { answer, start } = await renameOtherWhileSaving();
+  await start('d-2');
+  answer.fail(new Error('Failed to fetch'));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect((await start('d-1')).querySelector('[role="alert"]')).toBeNull();
+});
+
 it('the conversation card keeps its size and its name type while the name is edited', async () => {
   await renderWithAppProviders(harness, <ConversationCard avatar={<span />} name="Release notes" subtitle="3 agents" onRename={async () => {}}
     notify={null} action={null} onDetails={() => {}} />, { auth: { id: 'rename-in-place', nickname: 'tester' }, contacts: {} });
@@ -110,4 +158,24 @@ it('a browser profile is renamed in its row, with its ••• still there', as
   await userEvent.keyboard('Office{Enter}');
   await until('the field closes', () => row.querySelector('input') === null);
   expect(updateAsync).toHaveBeenCalledExactlyOnceWith({ profiles: [{ id: 'work', name: 'Office' }, { id: 'home', name: 'Home' }] });
+});
+
+it('a browser profile whose save answers late does not close the rename of another one', async () => {
+  let answer!: () => void;
+  const updateAsync = vi.fn(() => new Promise<void>(resolve => { answer = resolve; }));
+  browser.api = fakeAppSettings({ profiles: [{ id: 'work', name: 'Work' }, { id: 'home', name: 'Home' }], defaultProfileId: 'work' }, { updateAsync });
+  await renderWithAppProviders(harness, <BrowserSettingsCard />, { auth: { id: 'rename-in-place', nickname: 'tester' }, contacts: {} });
+  const start = async (name: string) => {
+    await userEvent.click(page.getByRole('button', { name: `${name} browser profile actions` }));
+    await userEvent.click(page.getByRole('menuitem', { name: 'Rename' }));
+    await expect.element(page.getByRole('textbox', { name: `Rename ${name} browser profile` })).toHaveFocus();
+    await until('the menu is gone', () => document.querySelector('[role="menuitem"]') === null);
+  };
+  await start('Work');
+  await userEvent.keyboard('Office{Enter}');
+  await until('the save is out', () => updateAsync.mock.calls.length === 1);
+  await start('Home');
+  answer();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await expect.element(page.getByRole('textbox', { name: 'Rename Home browser profile' })).toHaveFocus();
 });

@@ -987,7 +987,6 @@ export default {
     "retry": "Retry",
     "runsAsRoot": "Runs as administrator",
     "runsAsRootHint": "Runs as root; agents can change any file on the machine.",
-    "save": "Save",
     "search": "Search by name, system, or address",
     "serverVersion": "Gugu server {{version}}",
     "title": "Devices",
