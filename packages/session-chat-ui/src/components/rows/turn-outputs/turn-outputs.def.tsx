@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { createMemo, createResource, For, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { FileMark, IconGlobe } from '@session-chat/components/primitives/icons';
 import { defineUnit } from '@session-chat/core/units';
@@ -10,12 +10,16 @@ import { openedOutputLook } from '@session-chat/state/opened-outputs';
 import { OutputRowEnd } from '../file-change-summary/file-change-controls';
 import { conversationColumnWidth } from '../message/metrics';
 import * as css from './turn-outputs.css';
+import { FirstScreenWait } from './first-screen-wait';
+import { arriving, settling } from './first-screen-wait.css';
 import { useOpenedImagePreview } from './opened-image-preview';
 import { PendingOutput } from './pending-output';
 import { TranscriptionTile } from './transcription-tile';
 import { VideoTile } from './video-tile';
 
 const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width, ctx.theme.layout.phone) : ctx.width;
+/** One finished work alone is drawn large. What it is decides that, never its picture or whether this device opens it: a card keeps its size. */
+const isSingle = (outputs: readonly TurnOutput[]) => outputs.length === 1 && outputs[0]!.kind === 'opened' && openedOutputLook(outputs[0]!.output).firstScreen;
 const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
 
 export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, never>>({
@@ -24,6 +28,7 @@ export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, nev
   vars: {},
   measure(data, ctx) {
     const width = widthOf(ctx);
+    if (isSingle(data.outputs)) return css.SINGLE_HEIGHT;
     const rows = Math.ceil(data.outputs.length / columnsOf(width));
     return rows * Math.min(css.SIZE, width) + (rows - 1) * css.GAP;
   },
@@ -33,14 +38,20 @@ export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, nev
     return (
       <div data-slot="turn-outputs" class={css.grid} style={{ width: `${widthOf(props.ctx.measureCtx!())}px` }}>
         <For each={[...outputs().keys()]}>
-          {(id, index) => <OutputTile output={() => outputs().get(id)!} index={index()} animate={props.data.active} imageName={t('transcript.outputImage')} />}
+          {(id, index) => <OutputTile output={() => outputs().get(id)!} index={index()} single={isSingle(props.data.outputs)} animate={props.data.active} imageName={t('transcript.outputImage')} />}
         </For>
       </div>
     );
   },
 });
 
-function OutputTile(props: { output: () => TurnOutput; index: number; animate: boolean; imageName: string }) {
+/** A name too long for its line breaks before its extension or port first, not inside them. */
+function BreakableName(props: { name: string }) {
+  const at = () => Math.max(props.name.search(/\.[^.\s]+$/), props.name.search(/:\d+/));
+  return <Show when={at() > 0} fallback={props.name}>{props.name.slice(0, at())}<wbr />{props.name.slice(at())}</Show>;
+}
+
+function OutputTile(props: { output: () => TurnOutput; index: number; single: boolean; animate: boolean; imageName: string }) {
   const transcription = () => { const output = props.output(); return output.kind === 'transcription' ? output : undefined; };
   const video = () => { const output = props.output(); return output.kind === 'video' ? output : undefined; };
   const imageOrFile = () => { const output = props.output(); return output.kind !== 'transcription' && output.kind !== 'video' ? output : undefined; };
@@ -56,16 +67,16 @@ function OutputTile(props: { output: () => TurnOutput; index: number; animate: b
   const finishedDelay = createMemo(() => -since(completedAt()));
   return (
     <div class={css.tile} data-output-id={props.output().id} data-state={transcription()?.status ?? video()?.status ?? props.output().kind}
-      data-animate={props.animate ? '' : undefined}
+      data-animate={props.animate ? '' : undefined} data-single={props.single ? '' : undefined}
       style={{ '--output-delay': `${startedDelay()}ms`, '--output-finish-delay': `${finishedDelay()}ms` }}>
       <Show when={video()}>{output => <VideoTile output={output()} animate={props.animate} />}</Show>
       <Show when={transcription()}>{output => <TranscriptionTile output={output()} animate={props.animate} />}</Show>
-      <Show when={imageOrFile()}>{output => <ImageOrFileTile output={output} animate={props.animate} imageName={props.imageName} />}</Show>
+      <Show when={imageOrFile()}>{output => <ImageOrFileTile output={output} index={props.index} single={props.single} animate={props.animate} imageName={props.imageName} />}</Show>
     </div>
   );
 }
 
-function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: boolean; imageName: string }) {
+function ImageOrFileTile(props: { output: () => ImageOrFileOutput; index: number; single: boolean; animate: boolean; imageName: string }) {
   const t = useChatTranslator();
   const commands = useCommands();
   const result = () => props.output();
@@ -83,7 +94,11 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
       return null;
     }
   });
-  const preview = useOpenedImagePreview(() => (look()?.kind === 'image' ? opened() : undefined));
+  const reason = () => { const output = opened(); return output && commands().outputUnavailable?.(output); };
+  const preview = useOpenedImagePreview(() => ((look()?.kind === 'image' || look()?.firstScreen) && !reason() ? opened() : undefined));
+  // The outline stays until the picture has come over it whole.
+  const [drawing, setDrawing] = createSignal(false);
+  const waited = createMemo((was) => was || preview.waiting(), false);
   const image = () => {
     const value = result();
     return value.kind === 'image' ? value.dataUrl : value.kind === 'image-ref' ? read() ?? undefined : undefined;
@@ -102,7 +117,6 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
   // A mounted placeholder reveals on paint, even if fetching the image outlasts the tool's completion.
   const revealFromPaint = createMemo((wasPending) => wasPending || (result().generated === true && result().kind === 'pending'), false);
   const name = () => look()?.name ?? props.imageName;
-  const reason = () => { const output = opened(); return output && commands().outputUnavailable?.(output); };
   const canOpen = () => !!(image() ? commands().onViewAttachment : opened() && !reason() && commands().onOpenOutput);
   let thumb: HTMLImageElement | undefined;
   const open = () => {
@@ -112,18 +126,21 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
   };
   return (
     <>
-      <button ref={preview.observe} data-pane-opener="" class={css.surface} type="button" disabled={!canOpen()}
+      <button ref={preview.observe} data-pane-opener="" class={opened() ? `${css.surface} ${css.paper}` : css.surface} type="button" disabled={!canOpen()}
         style={{ '--output-finish-delay': revealFromPaint() ? '0ms' : undefined }}
         title={reason() || status() || name()}
-        aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : undefined} onClick={open}>
+        aria-label={canOpen() ? t('transcript.outputOpenLabel', { name: name() }) : opened() && name()} onClick={open}>
         <Show when={image()}>{src => <img ref={thumb} class={result().generated ? `${css.image} ${css.reveal}` : css.image} src={src()} alt={name()} />}</Show>
         <Show when={result().generated && props.animate && image()}><span class={css.finishScan} aria-hidden="true" /></Show>
-        <Show when={preview.url()}>{src => <img class={css.openedImage} src={src()} alt={name()} onError={preview.undecodable} />}</Show>
-        <Show when={preview.url() ? undefined : look()}>{file => (
-          <span class={css.document}>
-            <span><Show when={file().kind === 'page'} fallback={<FileMark name={file().name} ink size={28} />}><IconGlobe /></Show></span>
-            <strong>{file().name}</strong>
-            <small>{reason() || file().extension || t('transcript.outputWebsite')}</small>
+        <Show when={look()}>{file => (
+          <span class={css.picture} data-slot="output-picture">
+            <Show when={drawing() || preview.waiting()}><FirstScreenWait look={file()} index={props.index} /></Show>
+            <Show when={preview.url()} fallback={<Show when={!preview.waiting()}>
+              <span class={waited() ? settling : undefined}><Show when={file().kind === 'page'} fallback={<FileMark name={file().name} ink size={28} />}><IconGlobe /></Show></span>
+            </Show>}>
+              {src => <img class={preview.late() ? `${css.openedImage} ${arriving}` : css.openedImage} src={src()} alt="" data-waiting={preview.waiting() ? '' : undefined}
+                onLoad={(event) => { setDrawing(true); preview.decoded(); setDrawing(event.currentTarget.getAnimations().length > 0); }} onAnimationEnd={() => setDrawing(false)} onError={preview.undecodable} />}
+            </Show>
           </span>
         )}</Show>
         <Show when={status()}>{label => (
@@ -132,8 +149,17 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
           </Show>
         )}</Show>
       </button>
-      <Show when={opened()}>{output => <span class={css.menu}><OutputRowEnd output={output()} itemId={result().id}
-        name={name()} canOpen={canOpen()} /></span>}</Show>
+      <Show when={opened()}>{output => (
+        <span class={css.foot} data-slot="output-foot"><span class={css.footRow}>
+          <span>
+            <strong><BreakableName name={name()} /></strong>
+            <Show when={reason() || (props.single && (look()?.extension || t('transcript.outputWebsite')))}>{line => <small>{line()}</small>}</Show>
+          </span>
+          <Show when={!reason()}>
+            <span class={css.end}><OutputRowEnd output={output()} itemId={result().id} name={name()} canOpen={canOpen()} small={!props.single} /></span>
+          </Show>
+        </span></span>
+      )}</Show>
     </>
   );
 }

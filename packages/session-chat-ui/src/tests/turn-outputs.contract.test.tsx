@@ -295,12 +295,12 @@ it('draws an opened image from its own bytes and keeps the icon when they cannot
     await until('the opened image draws', () => card('o1')?.querySelector('img')?.naturalWidth, (width) => width === 1);
     expect(card('o1')!.querySelector('img')!.src).toMatch(/^blob:/);
     expect(card('o1')!.querySelector('[data-file-icon]')).toBeNull();
-    await until('the unreadable image settles', () => readOutputImage.mock.calls.length, (n) => n === 2);
+    await until('the unreadable image settles', () => readOutputImage.mock.calls.length, (n) => n === 3);
     expect(card('o2')!.querySelector('img')).toBeNull();
     expect(card('o2')!.querySelector('[data-file-icon="image"]')).not.toBeNull();
-    // Only images are read; a document keeps its mark.
-    expect(readOutputImage.mock.calls.map(([output]) => output.path)).not.toContain('/Users/me/reports/汇报.html');
+    // The host has no first screen for this page: it keeps its mark.
     expect(card('o3')!.querySelector('img')).toBeNull();
+    expect(card('o3')!.querySelector('[data-slot="output-picture"] svg')).not.toBeNull();
     card('o1')!.querySelector('button')!.click();
     expect(onOpenOutput).toHaveBeenCalledOnce();
   } finally {

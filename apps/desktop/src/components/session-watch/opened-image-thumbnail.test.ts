@@ -54,6 +54,14 @@ describe.each([
 ])('$kind session', ({ local, deviceId, on }) => {
   const read = (request: SessionpageOpenedFileReadRequest) => readConversationFile(local, deviceId, request)
 
+  it('does not read a document: there is no picture in its bytes', async () => {
+    const deck = join(store, 'deck.pptx')
+    writeFileSync(deck, jpeg)
+    machine.opened.set('fox', [deck])
+    expect(await readOpenedImageThumbnail(read, 'fox', deck)).toBeNull()
+    expect(machine.reads).toEqual([])
+  })
+
   it('shows a picture it opened outside the working copy', async () => {
     machine.opened.set('fox', [picture])
     const blob = await readOpenedImageThumbnail(read, 'fox', picture)

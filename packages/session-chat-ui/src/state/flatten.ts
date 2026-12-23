@@ -2,7 +2,7 @@ import { readCommittedGroup, type CachePass } from './committed-groups';
 import { decorateConversationDensity, lastConversationMessage } from './conversation-density';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
-import { turnOutputs } from './turn-outputs';
+import { editsBeyondCards, turnOutputs } from './turn-outputs';
 import { planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
 import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
@@ -416,8 +416,9 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
         };
         const emitArtifacts = () => {
           if (activityEvent && !ctx.active) for (const item of block.items) artifactItems.add(item.id);
-          if (summary) processItem({ ...summary, id: `${block.id}:file-changes` }, undefined, owner);
-          hasArtifacts = summary !== null;
+          const edits = editsBeyondCards(summary, turnOutputsOpened);
+          if (edits) processItem({ ...edits, id: `${block.id}:file-changes` }, undefined, owner);
+          hasArtifacts = edits !== null;
         };
         if (!output.reply && activityEvent && !ops.length) {
           emitOutputs();
@@ -516,9 +517,9 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
     function emitArtifactsAndCompletion() {
       if (!ctx.agentConversation) emitTurnOutputs();
-      const summary = artifactItems.size
+      const summary = editsBeyondCards(artifactItems.size
         ? fileChangeSummary(run.map(part => ({ items: (part.items as readonly ChatItem[]).filter(item => !artifactItems.has(item.id)) })), turn.id)
-        : allChanges;
+        : allChanges, turnOutputsOpened);
       if (summary) processItem(summary, undefined, resultOwner);
       hasArtifacts ||= summary !== null;
       closeReply();

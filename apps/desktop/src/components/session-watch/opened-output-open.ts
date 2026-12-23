@@ -138,12 +138,14 @@ export const OUTPUT_THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024
  * The thumbnail of an image card (`readOutputImage`): the file read where the session keeps it, by the same read the phone
  * opens the card with. That read only gives files the session's machine recorded as opened (`readOpenedFile`), wherever
  * they are, so a picture saved outside the working copy shows too. Larger than OUTPUT_THUMBNAIL_MAX_BYTES → null (icon).
+ * Not a picture → null unread: nothing draws a first screen of a page or a document yet, and its bytes would not decode.
  */
 export async function readOpenedImageThumbnail(
   read: (request: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>,
   conversationId: string,
   path: string,
 ): Promise<Blob | null> {
+  if (openedOutputLook({ kind: 'file', path }).kind !== 'image') return null
   const tooLarge = new AbortController()
   try {
     const bytes = await readWholeOpenedFile({

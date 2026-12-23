@@ -64,6 +64,8 @@ export type OpenedOutputLook = {
    * 本机文件不算 —— 文件怎么送到别的设备是另一件事。
    */
   machineOnly: boolean;
+  /** Finished work with a first screen to show: a page, slides, a document, a sheet. Someone else's website is not. */
+  firstScreen: boolean;
 };
 
 function basenameOf(path: string): string {
@@ -73,6 +75,8 @@ function basenameOf(path: string): string {
 
 /** 画成「图片」的扩展名(手机上点开进看图器,见 components/session-watch/opened-output-open)。 */
 const IMAGE_EXTENSIONS = new Set(['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP', 'SVG', 'BMP', 'AVIF']);
+
+const FIRST_SCREEN_EXTENSIONS = new Set(['HTML', 'HTM', 'PPTX', 'DOCX', 'PDF', 'XLSX']);
 
 const PRIVATE_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$|\.local$/i;
 
@@ -88,6 +92,7 @@ export function openedOutputLook(output: OpenedOutput): OpenedOutputLook {
       kind: extension && IMAGE_EXTENSIONS.has(extension) ? 'image' : 'document',
       extension,
       machineOnly: false,
+      firstScreen: extension !== null && FIRST_SCREEN_EXTENSIONS.has(extension),
     };
   }
   const url = output.kind === 'page' ? output.url : '';
@@ -102,5 +107,6 @@ export function openedOutputLook(output: OpenedOutput): OpenedOutputLook {
     kind: 'page',
     extension: null,
     machineOnly: PRIVATE_HOST.test(host),
+    firstScreen: PRIVATE_HOST.test(host),
   };
 }

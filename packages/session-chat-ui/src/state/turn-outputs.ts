@@ -1,7 +1,7 @@
 import { toolCallName } from '@gugu/session-core/acp/client';
 import type { ChatItem, FileChangeSummaryItem, ToolStatus, TurnOutput, TurnOutputsItem } from '../model';
 import { isListedInSummary } from './file-change-summary';
-import { openedFilePath, type OpenedEntry } from './opened-outputs';
+import { openedFilePath, openedOutputLook, type OpenedEntry } from './opened-outputs';
 import { transcriptionOutputs } from './transcription-output';
 import { videoOutput } from './video-output';
 
@@ -11,6 +11,18 @@ function imageOutputStatus(status: ToolStatus, active: boolean, cancelled: boole
   if (status === 'error') return 'failed';
   if (active) return 'pending';
   return status === 'running' && cancelled ? 'cancelled' : 'unavailable';
+}
+
+/**
+ * The Edited card of a turn, or null where it would only name again what the output cards show: every file in it was made
+ * in this turn and has a card with its first screen. One edited file, or one without such a card, and it lists them all.
+ */
+export function editsBeyondCards(summary: FileChangeSummaryItem | null, entries: readonly OpenedEntry[]): FileChangeSummaryItem | null {
+  const made = (file: FileChangeSummaryItem['files'][number]) => file.diffs[0]?.patches.some(patch => patch.changes.some(change => change.path === file.path && change.operation === 'add'));
+  return summary?.files.every(file => made(file) && entries.some(({ output }) => {
+    const path = openedFilePath(output);
+    return path && openedOutputLook(output).firstScreen && isListedInSummary({ ...summary, files: [file] }, path);
+  })) ? null : summary;
 }
 
 export function turnOutputs(
@@ -32,7 +44,8 @@ export function turnOutputs(
     }
     const file = opened.get(item.id);
     const path = file && openedFilePath(file);
-    if (file && (!path || !isListedInSummary(summary, path))) {
+    // The Edited card shows what changed in a page the agent wrote; its card here shows the page.
+    if (file && (!path || openedOutputLook(file).firstScreen || !isListedInSummary(summary, path))) {
       outputs.push({ id: `${item.id}:opened`, kind: 'opened', output: file });
     }
     if (!('toolCallId' in item)) return;
