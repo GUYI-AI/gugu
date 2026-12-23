@@ -125,6 +125,36 @@ it('keeps the drawn pictures when the row is built again, and reads them afresh 
   expect(row()!.querySelector('img')!.naturalWidth).toBe(48);
 });
 
+it('keeps a message\'s picture height when a later message shows the same file at another size', async () => {
+  const ctx = makeContractCtx({ width: 280 });
+  const [first, later] = ['first', 'later'].map((message) => parseMarkdownToBlocks(message, '![a](/work/a.png)')[0] as HtmlBlock);
+  root = document.createElement('div');
+  root.style.cssText = 'position:relative;width:280px';
+  document.body.append(root);
+  const Render = htmlBlockDef.Render;
+  let size = 48;
+  const readOutputImage = async () => png(size, size);
+  const [both, setBoth] = createSignal(false);
+  const draw = (block: HtmlBlock) => <Render node={measureBlockCached(block, ctx) as never} />;
+  dispose = render(() => (
+    <ThemeContext.Provider value={() => ctx.theme}>
+      <CachesContext.Provider value={ctx.caches}>
+        <CommandsContext.Provider value={() => ({ readOutputImage }) as never}>
+          {draw(first!)}
+          <Show when={both()}>{draw(later!)}</Show>
+        </CommandsContext.Provider>
+      </CachesContext.Provider>
+    </ThemeContext.Provider>
+  ), root);
+  const settled = () => root!.querySelectorAll('.gg-md-pictures[data-settled]');
+  await until('the first is drawn', () => settled().length === 1);
+  size = 200;
+  setBoth(true);
+  await until('the later one is drawn', () => settled().length === 2);
+  expect(measureBlockCached(first!, ctx).height).toBe(48);
+  expect(measureBlockCached(later!, ctx).height).toBe(200);
+});
+
 it('names a picture on the web, or inside a sentence, instead of drawing it', () => {
   for (const source of ['![x](https://example.com/x.png)', 'see ![x](/work/x.png) here'])
     expect((parseMarkdownToBlocks('t', source)[0] as HtmlBlock).figure).toBeUndefined();
