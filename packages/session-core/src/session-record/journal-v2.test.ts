@@ -1,6 +1,6 @@
 import { appendFile, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { transcriptTurnSchema, type TranscriptItem, type TranscriptTurn } from '../acp/models/turns/turn';
 import type { RecordEntry } from './contract';
@@ -64,19 +64,19 @@ describe('a v2 journal turn drawn from the transcript', () => {
     expect(waiting.missing).toEqual(['message:m1/text', 'tool:c1']);
     const settled = resolveJournalTurn(journal, [rec], true, PLACE);
     expect(words(settled.turn)).toEqual(['look', 'deep', 'hello', 'wait', '',
-      '[transcript file /r/rec.jsonl: message:m1 has 5 characters, 11 were drawn]', '[transcript file /r/rec.jsonl: tool:c1 not found]']);
+      '[transcript file rec.jsonl: message:m1 has 5 characters, 11 were drawn]', '[transcript file rec.jsonl: tool:c1 not found]']);
   });
 
   it('says no transcript file was found when there is none, naming where it looked', () => {
     const { turn } = resolveJournalTurn(journal, [], true, { path: '/r/rec.jsonl', read: false });
-    expect(words(turn).filter((one) => one.startsWith('['))).toEqual(Array(4).fill('[transcript file not found: /r/rec.jsonl]'));
+    expect(words(turn).filter((one) => one.startsWith('['))).toEqual(Array(4).fill('[transcript file not found: rec.jsonl]'));
   });
 
   it('draws a reference written final as not found at once, and asks nothing more for it', () => {
     const final = line([ref('tool:c1', shell('tool', `${T}:tool:c1`, 3, { toolCallId: 'c1' }), { final: true })]);
     const { turn, missing } = resolveJournalTurn(final, [], false, PLACE);
     expect(missing).toEqual([]);
-    expect(words(turn)).toEqual(['[transcript file /r/rec.jsonl: tool:c1 not found]']);
+    expect(words(turn)).toEqual(['[transcript file rec.jsonl: tool:c1 not found]']);
   });
 });
 
@@ -133,7 +133,8 @@ describe('a Claude compaction referred to by its transcript line', () => {
 
   it.each([
     ['the line the adapter named', 'fc266b6a', ['compaction:record summary'], []],
-    ['the status frame, as before the adapter named it', '28530bae', ['[transcript file /r/rec.jsonl: compaction:28530bae not found]'], ['compaction:28530bae']],
+    // A host on an adapter that does not name the line (#6124 came with the newest ones only).
+    ['the status frame of an adapter that names no line', '28530bae', ['compaction:drawn summary'], []],
   ] as const)('under %s', (_case, compactionId, drawn, missing) => {
     const journal = decodeJournalTurn(encodeJournalTurn(turnOf(compaction(compactionId)), true))!;
     const resolved = resolveJournalTurn(journal, [rec], true, PLACE);
@@ -347,7 +348,7 @@ describe('the fold with a v2 journal', () => {
       journal.append(turn(1, 0, 4, [sentAt('a', 0), said('a'), said('gone')], 'cancelled'));
       await fold.begin();
       await write(lines(['user', 'a', 1], ['assistant', 'a', 2, 'stop_sequence']));
-      expect(await drawnOf(fold)).toEqual([['said a', `[transcript file ${path}: message:msg_gone not found]`]]);
+      expect(await drawnOf(fold)).toEqual([['said a', `[transcript file ${basename(path)}: message:msg_gone not found]`]]);
       expect(fold.missingRefs().map(({ refs }) => refs)).toEqual([['message:msg_gone/text']]);
     });
   });

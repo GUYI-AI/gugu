@@ -491,7 +491,7 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
       // A group stands for its calls; it goes when none of them is drawn.
       return children.length ? [{ ...shell, children } as TranscriptItem] : [];
     }
-    const found = ref.r.startsWith('message:') ? messageOf(shell, ref, index.message(ref)) : callOf(shell, index.item(ref));
+    const found = foundIn(index, shell, ref, settled || !!ref.final);
     if (found && !found.short) return [found.item];
     const name = ref.t ? `${ref.r}/${ref.t}` : ref.r;
     if (!ref.final && !missing.includes(name)) missing.push(name);
@@ -510,6 +510,16 @@ type Found = { item: TranscriptItem; short?: true; had?: number };
 function callOf(shell: TranscriptItem, found: TranscriptItem | undefined): Found | undefined {
   const title = (shell as { title?: unknown }).title;
   return found ? { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}) } as TranscriptItem } : undefined;
+}
+
+/**
+ * What a reference is drawn from. A compaction's shell holds all of it (`shellOf`), so a record that names it otherwise
+ * loses nothing: the id an adapter without `_claude/transcriptUuid` gives is in no record (gugu-dev#2927). Once the record
+ * has had its say (`done`), it is drawn as the runtime drew it.
+ */
+function foundIn(index: RecordIndex, shell: TranscriptItem, ref: JournalRef, done: boolean): Found | undefined {
+  if (ref.r.startsWith('message:')) return messageOf(shell, ref, index.message(ref));
+  return callOf(shell, index.item(ref)) ?? (done && ref.r.startsWith('compaction:') ? { item: shell } : undefined);
 }
 
 function textOf(item: TranscriptItem): string {
@@ -543,7 +553,8 @@ const TRANSCRIPT_MISSING_CODE = 'transcript-entry-missing';
  * transcript file; the file without this item; or the item with fewer words than were drawn.
  */
 function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPlace, short?: { had: number; drawn: number }): TranscriptSessionNotice {
-  const path = place.path ?? '';
+  // The file's name, not its place on the machine: this line is read by people, some on another machine.
+  const path = place.path?.split(/[\\/]/).pop() ?? '';
   const detail = !place.read
     ? `transcript file not found: ${path}`
     : short
@@ -557,7 +568,7 @@ function missingLine(shell: TranscriptItem, ref: JournalRef, place: TranscriptPl
     detail,
     // No file: there is no key to look for in it.
     ...(place.read ? { effectiveValue: ref.r } : {}),
-    ...(place.path !== null ? { requestedValue: place.path } : {}),
+    ...(place.path !== null ? { requestedValue: path } : {}),
     ...(short ? { title: `${short.had}/${short.drawn}` } : {}),
   } as TranscriptSessionNotice;
 }
