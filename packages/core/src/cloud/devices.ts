@@ -1,4 +1,3 @@
-import { PHONE_AGENT_HOSTING } from '../shared/phoneAgentHosting'
 import { permanentlyRemove } from './agentIdentityRemoval'
 import { parseSessionBootFailures } from '../shared/sessionBootTasks'
 import { parseVersionRequestOutcome } from '../shared/serverVersionOutcome'
@@ -144,7 +143,7 @@ export function isPhoneDevice(device: Pick<Device, 'capabilities'>): boolean {
 
 export function isAgentHostDevice(device: Pick<Device, 'capabilities'>): boolean {
   return !isPhoneDevice(device)
-    || (PHONE_AGENT_HOSTING && typeof device.capabilities.host_runtime_capability === 'number'
+    || (typeof device.capabilities.host_runtime_capability === 'number'
       && device.capabilities.host_runtime_capability > 0 && device.capabilities.runtimes.length > 0)
 }
 
