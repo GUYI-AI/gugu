@@ -65,7 +65,14 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       await library.add([directoryServer(entry, values)]);
       // Added is not yet working: a wrong key or a missing program shows here, while the person is looking.
       const check = await library.check(entry.server);
-      if (check.status !== 'ok') failed(translate('apps.directory.notConnecting', { name: entry.name }), reason(check.failure));
+      if (check.status === 'needs-login') {
+        // Turned away: nothing was connected. Take it back out, so what was typed can be corrected here.
+        await library.remove(entry.server);
+        failed(translate('apps.directory.notConnected', { name: entry.name }), translate('apps.directory.rejected'));
+      } else if (check.status === 'failed') {
+        // Kept: a first start can be slow, or want a program that is installed next.
+        failed(translate('apps.directory.notConnecting', { name: entry.name }), reason(check.failure));
+      }
     } catch (error) {
       log.error('Directory connector could not be added:', { id: entry.id, error: String(error) });
       failed(translate('mcpLibrary.saveFailed'), messageForUser(error));
