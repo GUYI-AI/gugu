@@ -31,7 +31,7 @@ export function ComposerFastMode({
   const { translate } = useMessages();
   const rowRef = useRef<HTMLDivElement>(null);
   const [rowSide, setRowSide] = useState<FastModeHintPlacement['side']>('left');
-  const placeRowHint = () => setRowSide(sideAwayFromPicker(rowRef.current, picker, 192) ?? 'left');
+  const placeRowHint = () => setRowSide(sideAwayFromPicker(rowRef.current, picker, 192 + styles.BESIDE_GAP) ?? 'left');
   const label = translate('composer.fastModeLabel');
   const button = (
     <button
@@ -68,7 +68,7 @@ export function ComposerFastMode({
       {button}
     </div>
   );
-  // Beside the card, away from the list, as the effort menu opens (same 16px clears the card edge): above the row it would
+  // Beside the card, away from the list, as the effort menu opens (same offset): above the row it would
   // cover the card's title or the Thinking row; on the list's side, the list.
-  return renderHint ? renderHint(row, { side: rowSide, sideOffset: 16 }) : row;
+  return renderHint ? renderHint(row, { side: rowSide, sideOffset: styles.MODEL_DETAIL_PAD_X + styles.BESIDE_GAP + (rowSide === 'bottom' ? 4 : 0) }) : row;
 }

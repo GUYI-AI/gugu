@@ -128,7 +128,7 @@ for (const { normal, width, theme } of scenarios) it(normal
     await page.elementLocator(document.querySelector<HTMLElement>('[data-dimension="effort"][data-testid="agent-watch-create-options-drill"]')!).click()
     const levels = Array.from(document.querySelectorAll('[data-testid="phone-thinking-options"] [role="radio"]'))
     expect(levels.map(level => level.getAttribute('data-option-id'))).toEqual(['low', 'medium', 'high'])
-    expect(levels.map(level => level.querySelector('.gg-aw-choice-label')?.textContent)).toEqual(['低', '中', '高'])
+    expect(levels.map(level => level.querySelector('.gg-phone-composer-choice-name')?.textContent)).toEqual(['低', '中', '高'])
     await page.getByTestId('agent-watch-create-controls-sheet-back').click()
   }
   const toggle = panel.getByRole('switch', { name: '快速模式', exact: true })
