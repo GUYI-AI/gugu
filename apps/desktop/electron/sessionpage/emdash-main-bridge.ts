@@ -235,6 +235,7 @@ export {
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
 export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
+export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'

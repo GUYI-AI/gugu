@@ -142,15 +142,6 @@ export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 
 /** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
 export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
-/** The window already checked the App and its grant. Only its current account can answer these local reads and edits. */
-export const APP_ACCOUNT_WORKSPACE_METHOD = 'extensions.accountWorkspace';
-export type AppWorkspaceRequest =
-  | { kind: 'page'; accountId: string; id: string }
-  | { kind: 'roster'; accountId: string }
-  | { kind: 'folder'; accountId: string; deviceId: string; path: string }
-  | { kind: 'session'; accountId: string; sessionId: string; includeAgent: boolean }
-  | { kind: 'draft'; accountId: string; workspace: string; id: string; text?: string | null };
-
 export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
 /** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
 export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';

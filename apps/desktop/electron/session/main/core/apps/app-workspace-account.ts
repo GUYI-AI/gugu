@@ -1,9 +1,16 @@
-import type { AppWorkspaceRequest } from '@shared/extensions/host-actions';
+import type { PageCall } from './app-page-link';
 import type { AgentSessionContext } from './app-agent-context';
 import { windowAppSelection } from './apps-root';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 
-type Request = (request: AppWorkspaceRequest) => Promise<unknown>;
+export type AppAccountRequest =
+  | { kind: 'page'; accountId: string; call: PageCall }
+  | { kind: 'roster'; accountId: string }
+  | { kind: 'folder'; accountId: string; deviceId: string; path: string }
+  | { kind: 'session'; accountId: string; sessionId: string; includeAgent: boolean }
+  | { kind: 'draft'; accountId: string; workspace: string; id: string; text?: string | null };
+
+type Request = (request: AppAccountRequest) => Promise<unknown>;
 let request: Request | null = null;
 
 /** Installed only by the desktop window whose session database belongs to another process. */
@@ -21,14 +28,14 @@ export function windowWorkspaceRequest() {
   const check = () => {
     if (windowAppSelection() !== selection) throw new Error('The account changed while opening the workspace');
   };
-  const ask = async (input: AppWorkspaceRequest) => {
+  const ask = async (input: AppAccountRequest) => {
     check();
     const result = await send(input);
     check();
     return result;
   };
   return {
-    page: (id: string) => ask({ kind: 'page', accountId, id }),
+    page: (call: PageCall) => ask({ kind: 'page', accountId, call }),
     roster: async () => new Map(await ask({ kind: 'roster', accountId }) as [string, string][]),
     folder: (deviceId: string, path: string) =>
       ask({ kind: 'folder', accountId, deviceId, path }) as Promise<{ projectId: string; workspaceId: string }>,

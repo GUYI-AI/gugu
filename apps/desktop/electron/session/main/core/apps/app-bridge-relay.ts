@@ -210,6 +210,7 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
 export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
   return Promise.resolve().then((): Promise<unknown> => {
     const window = requireHostWindow();
+    if (method === 'appMemberFaces') return window.drawMemberFaces(params as Parameters<typeof window.drawMemberFaces>[0]);
     if (method === 'appListChanged') return window.notifyInstalledExtensionsChanged();
     if (method === 'appRenderer') {
       const request = params as { embedderId: number; method: string; params: unknown };

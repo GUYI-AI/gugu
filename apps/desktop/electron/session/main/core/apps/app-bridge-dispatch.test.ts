@@ -948,7 +948,7 @@ describe('extension host method routing', () => {
     const agents = [{ agentId: 'local-agent', deviceId: null }];
     hooks.agents.list.mockResolvedValue({ agents, unreached: [] });
     expect(await ask('listAgents')).toEqual(ok(agents));
-    expect(await ask('getContext')).toBe('window');
+    expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
     hooks.enabled = false;
     expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
   });

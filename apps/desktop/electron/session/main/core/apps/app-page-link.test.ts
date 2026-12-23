@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerPageLink, handPageCall, releasePageDocument, servePageCall, setPageLink } from './app-page-link';
+import { answerPageLink, handPageCall, releasePageDocument, servePageCall, setPageLink, type PageCall } from './app-page-link';
 
 const h = vi.hoisted(() => ({
   bindings: new Map<number, SurfaceBinding>(), owner: { accountId: 'A' }, request: vi.fn(), answer: vi.fn(),
@@ -29,16 +29,19 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-it('takes the caller from the document and transports only a single-use id through the renderer', async () => {
-  const result = { ok: true, value: ['item'] };
-  h.answer.mockResolvedValue(result);
-  const data = { extensionId: 'unrelated', gesture: true };
-  await expect(handPageCall(page, false, 'promptsList', data)).resolves.toEqual(result);
-  expect(h.answer).toHaveBeenCalledWith(expect.objectContaining({ extensionId: 'demo' }), false, 'promptsList', data, expect.any(Function));
-  const [id] = h.request.mock.calls[0]!;
-  expect(h.request).toHaveBeenCalledWith(expect.any(String));
-  await expect(servePageCall(id)).rejects.toThrow('changed');
-  expect(h.answer).toHaveBeenCalledOnce();
+it('derives caller identity from the document, keeps dispatch context, and waits for a human decision', async () => {
+  vi.useFakeTimers();
+  try {
+    const answer = Promise.withResolvers<unknown>();
+    h.answer.mockReturnValueOnce(answer.promise);
+    const args = { extensionId: 'unrelated', gesture: false };
+    const chat = { chat: null, members: [] };
+    const call = handPageCall(page, true, 'dispatch', args, chat);
+    await vi.advanceTimersByTimeAsync(40_000);
+    answer.resolve({ ok: true, value: 'confirmed' });
+    await expect(call).resolves.toEqual({ ok: true, value: 'confirmed' });
+    expect(h.answer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ extensionId: 'demo' }), true, 'dispatch', args, expect.any(Function), chat);
+  } finally { vi.useRealTimers(); }
 });
 
 it('stops account watches on navigation and never sends a late update to the new document', async () => {
@@ -53,23 +56,22 @@ it('stops account watches on navigation and never sends a late update to the new
   expect(h.hear).toHaveBeenCalledOnce();
 });
 
-it('refuses a different account, replacement page and replies from a previous selection', async () => {
+it('rejects a background account and a result returned after navigation', async () => {
   await expect(answerPageLink({ kind: 'views' }, 'B')).rejects.toThrow('not showing');
-  h.request.mockImplementationOnce(async (id: string) => {
-    h.bindings.set(page.pageId, { ...page });
-    await servePageCall(id);
-  });
-  await expect(handPageCall(page, true, 'callProgram', {})).rejects.toThrow('page changed');
-  expect(h.answer).not.toHaveBeenCalled();
-  h.bindings.set(page.pageId, page);
   h.answer.mockImplementationOnce(() => {
-    h.owner = { accountId: 'A' };
+    releasePageDocument(page.pageId);
     return { ok: true };
   });
-  await expect(handPageCall(page, true, 'promptsList', {})).rejects.toThrow('account changed');
+  await expect(handPageCall(page, true, 'promptsList', {})).rejects.toThrow('document closed');
 });
 
-it('does not accept a renderer result in place of the answer from the account process', async () => {
-  h.request.mockResolvedValue({ ok: true });
-  await expect(handPageCall(page, true, 'callProgram', {})).rejects.toThrow('did not answer');
+it('retargeting the same document while a request is running does not cancel a completed action', async () => {
+  h.request.mockImplementationOnce(async (call: PageCall) => {
+    const reply = await servePageCall(call);
+    h.bindings.set(page.pageId, { ...page, tabId: 'new' });
+    return reply;
+  });
+  h.answer.mockResolvedValue({ ok: true, value: 1 });
+  await expect(handPageCall(page, true, 'dispatch', {})).resolves.toEqual({ ok: true, value: 1 });
+  expect(h.answer).toHaveBeenCalledOnce();
 });

@@ -19,7 +19,6 @@ import { deviceKind } from '../shared/device-kind'
 import { callWindow, onWindowAttached } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
-  APP_ACCOUNT_WORKSPACE_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
@@ -44,6 +43,7 @@ interface EmdashBridgeLoaderDeps {
   emdashBridgeModule: () => EmdashBridgeModule | null
   /** main.ts `let emdashBridge`: written the moment the preloaded module is adopted, before any hook is injected. */
   setEmdashBridge: (bridge: EmdashBridgeModule) => void
+  callAccountApp: NonNullable<Parameters<EmdashBridgeModule['setWindowWorkspaceRequest']>[0]>
   publishSessionHostLocale: () => void
   /** main.ts `const notificationGate`. */
   notificationGate: ReturnType<typeof createNotificationGate>
@@ -159,6 +159,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         )
       },
       drawMemberFaces: (people) => {
+        if (desktopAccount) return callWindow('appMemberFaces', people) as Promise<Record<string, string>>
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
       },
@@ -188,13 +189,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         return () => hostPresentationListeners.delete(listener)
       },
     })
-    if (accountProcessModeOn()) {
-      emdashBridge.setWindowWorkspaceRequest(async (request) => {
-        const win = mainWindow()
-        if (!win || win.isDestroyed()) throw new Error('Renderer not ready')
-        return invokeRendererApps(APP_ACCOUNT_WORKSPACE_METHOD, request, win.webContents.id)
-      })
-    }
+    if (accountProcessModeOn()) emdashBridge.setWindowWorkspaceRequest(deps.callAccountApp)
     // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts 有模块级状态 lastLoginShellPath,
     // 报错时要靠它说明「当时 PATH 补没补上」;会话页 import 只会拿到读不到的复制品)。
     // 每次检测前都重读:咕咕开着时用户在别处装了 CLI / 改了 rc 或用户 PATH,启动时那份已经过期。

@@ -1,14 +1,17 @@
 import { sessionDataAccountId } from '@main/db/session-data-dir';
 import { fileRefOf, isWorkspace } from '@shared/extensions/app-runtime-protocol';
-import type { AppWorkspaceRequest } from '@shared/extensions/host-actions';
+import type { AppAccountRequest } from '../apps/app-workspace-account';
 
 /** The account owns the row and editor buffers. Never accept a path to the working directory from the page. */
-export async function accountAppWorkspace(input: Exclude<AppWorkspaceRequest, { kind: 'folder' }>) {
+export async function accountAppWorkspace(input: AppAccountRequest) {
   if (!input?.accountId || input.accountId !== sessionDataAccountId()) throw new Error('Wrong account for this workspace');
   if (input.kind === 'page') {
     const { servePageCall } = await import('../apps/app-page-link');
-    await servePageCall(input.id);
-    return null;
+    return servePageCall(input.call);
+  }
+  if (input.kind === 'folder') {
+    const { resolveFolderWorkspace } = await import('./folder-workspace');
+    return resolveFolderWorkspace(input.path);
   }
   if (input.kind === 'roster') {
     const { appAgentRoster } = await import('../session-extension-services');

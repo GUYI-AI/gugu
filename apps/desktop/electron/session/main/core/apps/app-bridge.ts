@@ -73,6 +73,7 @@ import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/c
 import type { BridgeCaller } from './app-bridge-types';
 import { pageCaller, agentOf, handedFileOf } from './app-page-caller';
 import { handPageCall, pageLink, postToWindow, releasePageDocument, windowPages } from './app-page-link';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { bindingDispatchHandlers } from './app-bridge-bindings';
 import { bindings, deliver, reportFrom, sayAboutPage, type SurfaceBinding } from '../app-pages/bindings';
@@ -530,11 +531,13 @@ function createSurfaceBinding(
  * on it is told now; else the page about to open it, or be moved to it, when it binds there.
  */
 export async function deliverToSessionFilePage(candidate: Pick<FileOpenerCandidate, 'extensionId' | 'tabKind'>, at: FilePlace, sessionId: string, filePath: string): Promise<void> {
+  const selection = windowAppSelection();
   const workspace = sessionWorkspace(sessionId);
   const file = await workspaceRelativeFile({ workspace }, filePath);
+  if (selection !== windowAppSelection()) throw new Error('The account changed while opening a file link');
   if (!file) throw new Error(`${filePath} is not in this session's working copy`);
   const event = placeLink(candidate, at, file);
-  const open = [...bindings].filter(([, binding]) => binding.extensionId === candidate.extensionId && binding.workspace === workspace && binding.filePath === file);
+  const open = [...bindings].filter(([, binding]) => binding.extensionId === candidate.extensionId && binding.tabName === event.tab && binding.workspace === workspace && binding.filePath === file);
   for (const [webContentsId] of open) {
     const contents = webContents.fromId(webContentsId);
     if (contents && !contents.isDestroyed()) sendEvent(contents, event);
@@ -1703,7 +1706,7 @@ const appDispatchHandlers = {
       throw Object.assign(new Error('A binding is the person\'s: a page an agent works puts no draft into it'), { code: 'denied' });
     }
     const { dispatchForApp } = await import('@main/core/apps/app-send');
-    const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
+    const drawnIn = caller.drawnIn ?? (page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined);
     const operator = page?.operator;
     return await dispatchForApp(
       appId,
@@ -2358,8 +2361,10 @@ const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
 async function answerPage(page: SurfaceBinding, gesture: boolean, method: string, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
   const clicked = method === 'taskMessage' ? { ...page } : page;
   try {
-    const result = await handPageCall(page, gesture, method, Object.hasOwn(windowHandlers, method) ? {} : args);
-    if (result !== 'window') return result;
+    if (accountProcessModeOn() && !Object.hasOwn(windowHandlers, method)) {
+      const chat = method === 'dispatch' && clicked.resourceChat ? chatsDrawnIn.get(clicked.resourceChat) : undefined;
+      return await handPageCall(clicked, gesture, method, args, chat);
+    }
     return await answerCall(pageCaller(clicked, page.pageId, gesture), method, args);
   } catch (error) {
     return failure(page.extensionId, method, error);
@@ -2368,13 +2373,12 @@ async function answerPage(page: SurfaceBinding, gesture: boolean, method: string
 
 export async function answerBoundPage(
   page: SurfaceBinding, gesture: boolean, method: string, args: Record<string, unknown>, hear: BridgeCaller['hear'],
-): Promise<ExtensionBridgeResponse | 'window'> {
+  drawnIn?: BridgeCaller['drawnIn'],
+): Promise<ExtensionBridgeResponse> {
   const service = appsService();
   if (!service.isInstalled(page.extensionId) || !service.isEnabled(page.extensionId)) return denied('This App is not active');
-  // Native arguments (including binary uploads) stay in the original window. It calls answerCall with
-  // the unmodified arguments and gesture, so conditional permission checks still use the real inputs.
-  if (Object.hasOwn(windowHandlers, method)) return 'window';
-  return answerCall({ ...pageCaller(page, page.pageId, gesture), hear }, method, args);
+  if (Object.hasOwn(windowHandlers, method)) return denied('This action belongs to the drawing window');
+  return answerCall({ ...pageCaller(page, page.pageId, gesture), hear, ...(drawnIn ? { drawnIn } : {}) }, method, args);
 }
 
 function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
