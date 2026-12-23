@@ -21,7 +21,7 @@ export type PictureHost = {
   /** The same for a row and the one built in its place. */
   key: string;
   read?(path: string): Promise<Blob | null>;
-  /** The paragraph's height as drawn, once every picture has settled. */
+  /** The paragraph's height as drawn, once every picture has settled and again whenever a new width changes it. */
   report(height: number): void;
   view?(picture: { path: string; name: string; url: string; thumb: HTMLImageElement }): void;
 };
@@ -32,6 +32,9 @@ export function drawPictures(root: HTMLElement, host: PictureHost): () => void {
   const links = [...row.querySelectorAll<HTMLAnchorElement>('[data-gg-picture]')];
   const drawn: (Drawn | undefined)[] = links.map(() => undefined);
   let stopped = false;
+  const report = () => host.report(Math.ceil(row.getBoundingClientRect().height));
+  // Pictures wrap and scale with the column, so the height drawn at one width says nothing about another.
+  const resized = new ResizeObserver(() => { if (row.clientWidth) report(); });
   const show = (at: number, picture: Drawn) => {
     const link = links[at]!;
     drawn[at] = picture;
@@ -49,7 +52,8 @@ export function drawPictures(root: HTMLElement, host: PictureHost): () => void {
     if (drawn.includes(undefined)) return;
     row.setAttribute('data-settled', '');
     row.style.removeProperty('height');
-    host.report(Math.ceil(row.getBoundingClientRect().height));
+    report();
+    resized.observe(row);
   };
   const read = async (link: HTMLAnchorElement, at: number) => {
     const blob = await host.read?.(link.dataset.ggPicture!).catch(() => null);
@@ -80,6 +84,7 @@ export function drawPictures(root: HTMLElement, host: PictureHost): () => void {
   return () => {
     stopped = true;
     near.disconnect();
+    resized.disconnect();
     if (drawn.includes(undefined)) return release(drawn);
     const gone = { key: host.key, pictures: drawn as Drawn[] };
     leaving.add(gone);

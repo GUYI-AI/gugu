@@ -55,6 +55,38 @@ it.each([
   expect(measureBlockCached(block, ctx).height).toBe(painted);
 });
 
+it.each([
+  ['a small picture', '![icon](/work/icon.png)'],
+  ['two pictures that wrap when the column narrows', '![a](/work/wide.png) ![b](/work/wide.png)'],
+])('reports its height again when the column changes width: %s', async (_name, source) => {
+  const block = parseMarkdownToBlocks('t', source)[0] as HtmlBlock;
+  const ctx = makeContractCtx({ width: 600 });
+  const at = (width: number) => measureBlockCached(block, { ...ctx, width });
+  const [node, setNode] = createSignal(at(600));
+  root = document.createElement('div');
+  root.style.cssText = 'position:relative;width:600px';
+  document.body.append(root);
+  const Render = htmlBlockDef.Render;
+  const readOutputImage = async (output: { path?: string }) => /icon/.test(output.path!) ? png(48, 48) : png(1600, 880);
+  dispose = render(() => (
+    <ThemeContext.Provider value={() => ctx.theme}>
+      <CachesContext.Provider value={ctx.caches}>
+        <CommandsContext.Provider value={() => ({ readOutputImage }) as never}>
+          <Render node={node() as never} />
+        </CommandsContext.Provider>
+      </CachesContext.Provider>
+    </ThemeContext.Provider>
+  ), root);
+  const row = () => root!.querySelector<HTMLElement>('.gg-md-pictures')!;
+  const painted = () => Math.ceil(row().getBoundingClientRect().height);
+  await until('every picture has settled', () => row().hasAttribute('data-settled'));
+  for (const width of [280, 600, 360]) {
+    root.style.width = `${width}px`;
+    setNode(at(width));
+    await until(`the height at ${width}px is the one drawn`, () => at(width).height === painted());
+  }
+});
+
 it('keeps the drawn pictures when the row is built again, and reads them afresh once they have gone', async () => {
   const block = parseMarkdownToBlocks('t', '![a](/work/a.png) ![gone](/work/gone.png)')[0] as HtmlBlock;
   const ctx = makeContractCtx({ width: 280 });

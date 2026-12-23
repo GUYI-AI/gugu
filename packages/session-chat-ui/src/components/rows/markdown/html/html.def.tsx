@@ -84,13 +84,12 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         for (const button of root.querySelectorAll('[data-gg-copy]')) button.setAttribute('aria-label', translate('transcript.copyCode'));
         const figure = untrack(() => props.node.layout.raw.figure);
         if (figure?.kind === 'pictures') {
-          const width = root.clientWidth;
-          holdPictures(root, untrack(() => caches.htmlRenderHeight(figure.source, width)));
+          holdPictures(root, untrack(() => caches.htmlRenderHeight(figure.source, root.clientWidth)));
           onCleanup(drawPictures(root, {
             // The message, not the block: a block's number is another once the whole reply is parsed.
             key: `${id.slice(0, id.lastIndexOf('#'))} ${figure.source}`,
             read: (path) => commands().readOutputImage?.({ kind: 'file', path }) ?? Promise.resolve(null),
-            report: (height) => caches.setHtmlRenderHeight(figure.source, width, height),
+            report: (height) => caches.setHtmlRenderHeight(figure.source, root.clientWidth, height),
             view: commands().onViewAttachment && (({ path, name, url, thumb }) => commands().onViewAttachment?.({ attachment: { id: `${id}:${path}`, name, kind: 'image', dataUrl: url }, itemId: id, source: 'tool-output', thumb })),
           }));
         } else if (figure) {

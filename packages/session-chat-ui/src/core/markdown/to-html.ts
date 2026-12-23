@@ -128,6 +128,13 @@ function pictureFiles(node: Element): string[] | null {
   return files.length ? files : null;
 }
 
+/** A paragraph `pictureFiles` named, its images now chips: the row they are drawn in. */
+function pictureRow(paragraph: Element, files: readonly string[]): Element {
+  const chips = paragraph.children.filter((child): child is Element => child.type === 'element' && child.tagName !== 'br');
+  chips.forEach((chip, at) => { chip.properties.dataGgPicture = files[at]; });
+  return element('div', { className: ['gg-md-pictures'], ...(chips.length > 1 ? { dataMany: '' } : {}) }, chips);
+}
+
 function imageChip(image: Element, slot: boolean): Element {
   const src = typeof image.properties.src === 'string' ? image.properties.src : '';
   const alt = typeof image.properties.alt === 'string' && image.properties.alt ? image.properties.alt : src;
@@ -161,15 +168,6 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
           return imageChip(child, wholeDocument);
         }
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
-        const pictures = parent.type === 'root' && !wholeDocument ? pictureFiles(child) : null;
-        if (pictures) {
-          const images = child.children.filter((image): image is Element => image.type === 'element' && image.tagName === 'img');
-          return element('div', { className: ['gg-md-pictures'], ...(images.length > 1 ? { dataMany: '' } : {}) }, images.map((image, index) => {
-            const chip = imageChip(image, false);
-            chip.properties.dataGgPicture = pictures[index];
-            return chip;
-          }));
-        }
         visit(child);
         if (child.tagName !== 'table') return child;
         // A table's lines (`sourceLines`) go to its scroll box: the box is the block a page meets at the top.
@@ -178,7 +176,10 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
         return { type: 'element', tagName: 'div', properties: { className: ['gg-md-table-scroll'], ...line }, children: [{ ...child, properties: table }] };
       });
     };
+    // Read while the images are still images; the rows are built once they are chips.
+    const pictures = wholeDocument ? [] : tree.children.map((child) => (child.type === 'element' ? pictureFiles(child) : null));
     visit(tree);
+    pictures.forEach((files, at) => { if (files) tree.children[at] = pictureRow(tree.children[at] as Element, files); });
   };
 }
 
