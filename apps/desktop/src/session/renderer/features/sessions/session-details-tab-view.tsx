@@ -92,7 +92,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
       <DetailsHero
         avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />}
         name={editing
-          ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" />
+          ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" className="w-full text-center leading-[22px]" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
         sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--ok)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
       />

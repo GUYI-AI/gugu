@@ -977,7 +977,6 @@ export default {
       "sshNote": "Gugu server stays installed. To delete it, use “Uninstall Gugu server”.",
       "title": "Remove \"{{name}}\"?"
     },
-    "renameFailed": "Could not rename it. Try again later.",
     "replaced": {
       "hint": "May have been replaced by “{{name}}”",
       "why": "It has the same host name and kind as “{{name}}”, which is online, while this one is offline and appeared before it. That is what a reinstall or a new data directory leaves behind: the old row does not go away on its own. Two machines can also share a name; remove it only if it is the same one.",

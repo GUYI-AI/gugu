@@ -117,6 +117,7 @@ export default {
   },
   "errors": {
     "offline": "Could not connect. Check your network and try again.",
+    "renameFailed": "Could not rename it. Try again later.",
     "transferNotConfigured": "File transfers are not configured on this server. Ask the administrator to finish setup.",
     "transferFull": {
       "download": {
