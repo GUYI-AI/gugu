@@ -1,19 +1,21 @@
-import type { BrowserKernelError, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
+import type { BrowserKernelError, BrowserKernelKind, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
 import type { StandaloneKernelAsset, StandaloneKernelInstallation, StandaloneKernelProgress } from './standalone-kernel-installer';
 
 type Dependencies = {
   /** The Computer Use installer, and what it would download here (null: no build for this computer). */
   source(): Promise<{ provider: BrowserKernelProvider; asset: StandaloneKernelAsset | null }>;
+  selection(): Promise<BrowserKernelKind>;
+  select(value: BrowserKernelKind): Promise<void>;
   installation(): Promise<StandaloneKernelInstallation | null>;
   reportRepair(error: unknown): void;
   install(input: { asset: StandaloneKernelAsset; signal: AbortSignal; progress(value: StandaloneKernelProgress): void }): Promise<StandaloneKernelInstallation>;
-  remove(): Promise<void>;
+  remove(selectBuiltin: () => Promise<void>): Promise<void>;
   /** Which failure the person is told about; the full error is the caller's to log. */
   failure(error: unknown): BrowserKernelError;
 };
-type Operation = { cancellation: AbortController; progress: StandaloneKernelProgress; done: Promise<void> };
+type Operation = { cancellation: AbortController; previous: BrowserKernelKind; progress: StandaloneKernelProgress; done: Promise<void> };
 
-/** User consent starts an installation; installation and removal share one write order. */
+/** User consent starts an installation; completion, cancellation and selection changes share one write order. */
 export class StandaloneKernelManager {
   private intent = 0;
   private active: Operation | null = null;
@@ -36,7 +38,8 @@ export class StandaloneKernelManager {
   }
 
   async status(): Promise<BrowserKernelStatus> {
-    const [{ installation, needsRepair }, { provider, asset }] = await Promise.all([
+    const [selected, { installation, needsRepair }, { provider, asset }] = await Promise.all([
+      this.dependencies.selection(),
       this.installationStatus(),
       this.dependencies.source().catch(() => ({ provider: 'unavailable' as const, asset: null })),
     ]);
@@ -44,6 +47,7 @@ export class StandaloneKernelManager {
     return {
       provider,
       supported: asset !== null,
+      selected: active && !active.cancellation.signal.aborted ? 'standalone' : selected,
       phase: active ? active.cancellation.signal.aborted ? 'cancelling' : active.progress.stage : 'idle',
       asset: asset ? { version: asset.version, downloadBytes: asset.bytes, pin: asset.sha256 } : null,
       installation: installation ? { version: installation.version, installedBytes: installation.installedBytes } : null,
@@ -54,8 +58,27 @@ export class StandaloneKernelManager {
     };
   }
 
+  async useBuiltin(): Promise<void> {
+    ++this.intent;
+    this.active?.cancellation.abort(new Error('Standalone browser download cancelled'));
+    await this.write(() => this.dependencies.select('builtin'));
+  }
+
+  /** A stale installed row may never confer permission to download. */
+  async useInstalled(version: string): Promise<void> {
+    const intent = this.intent;
+    await this.write(async () => {
+      if (this.active || intent !== this.intent) return;
+      const installed = await this.dependencies.installation();
+      if (intent !== this.intent) return;
+      if (!installed || installed.version !== version) throw new Error('The installed browser changed. Check the version again.');
+      await this.dependencies.select('standalone');
+      this.error = null;
+    });
+  }
+
   /** Only the archive named by the confirmation may start. Cancellation covers the queued probes too. */
-  async download(pin: string): Promise<void> {
+  async downloadAndSwitch(pin: string): Promise<void> {
     const intent = this.intent;
     await this.write(async () => {
       if (this.active || intent !== this.intent) return;
@@ -69,10 +92,14 @@ export class StandaloneKernelManager {
       if (intent !== this.intent) return;
       if (installed) {
         if (installed.sha256 !== pin) throw new Error('The installed browser changed. Check the version again.');
+        await this.dependencies.select('standalone');
         return;
       }
+      const previous = await this.dependencies.selection();
+      if (intent !== this.intent) return;
       const operation: Operation = {
         cancellation: new AbortController(),
+        previous,
         progress: { stage: 'downloading', receivedBytes: 0, totalBytes: asset.bytes },
         done: Promise.resolve(),
       };
@@ -82,6 +109,9 @@ export class StandaloneKernelManager {
         await this.dependencies.install({ asset, signal: operation.cancellation.signal, progress: value => {
           if (this.active === operation && !operation.cancellation.signal.aborted) operation.progress = value;
         } });
+        await this.write(async () => {
+          if (this.active === operation && intent === this.intent && !operation.cancellation.signal.aborted) await this.dependencies.select('standalone');
+        });
       }).catch(error => {
         if (!operation.cancellation.signal.aborted) this.error = this.dependencies.failure(error);
       }).finally(() => { if (this.active === operation) this.active = null; });
@@ -92,13 +122,15 @@ export class StandaloneKernelManager {
     ++this.intent;
     const operation = this.active;
     operation?.cancellation.abort(new Error('Standalone browser download cancelled'));
+    if (operation) await this.write(() => this.dependencies.select(operation.previous));
     await operation?.done;
   }
 
   async remove(): Promise<void> {
     await this.write(async () => {
       if (this.active) throw new Error('The standalone browser is still being installed');
-      await this.dependencies.remove();
+      // Preferences change before removal; profiles and existing built-in tabs are never removed here.
+      await this.dependencies.remove(() => this.dependencies.select('builtin'));
       this.error = null;
     });
   }

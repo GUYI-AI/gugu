@@ -23,23 +23,14 @@ const GUID = /^[\w-]+$/;
 const CANCEL_GRACE_MS = 3_000;
 
 /**
- * Headless Chrome has no dialog and would save
+ * The built-in browser asks where to save a download the moment it begins. A headless Chrome has no dialog and would save
  * into ~/Downloads without asking, so downloads go to a private scratch directory instead, the dialog opens at once while
  * Chrome keeps downloading, and the finished file is moved to the chosen place. Cancelling stops the download and deletes
  * what it wrote. The scratch directory goes away with the browser.
  */
 export async function manageDownloads(connection: DownloadConnection, saver: DownloadSaver, scratchRoot: string): Promise<void> {
   const scratch = await mkdtemp(path.join(scratchRoot, 'downloads-'));
-  const waiting = new Map<string, { name: string; state?: Outcome['state']; resolve(outcome: Outcome): void }>();
-  let closed = false;
-  const removeScratchIfDone = async () => {
-    if (closed && ![...waiting.values()].some(entry => entry.state === 'completed')) {
-      await rm(scratch, { recursive: true, force: true });
-    }
-  };
-  const cancelChromeDownload = async (guid: string) => {
-    if (!closed) await connection.send('Browser.cancelDownload', { guid }).catch(() => undefined);
-  };
+  const waiting = new Map<string, { name: string; resolve(outcome: Outcome): void }>();
   try {
     await connection.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: scratch, eventsEnabled: true });
   } catch (error) {
@@ -59,7 +50,7 @@ export async function manageDownloads(connection: DownloadConnection, saver: Dow
     try {
       const destination = await saver.chooseFile(name);
       if (destination === null) {
-        await cancelChromeDownload(guid);
+        await connection.send('Browser.cancelDownload', { guid }).catch(() => undefined);
         await Promise.race([finished, new Promise(resolve => setTimeout(resolve, CANCEL_GRACE_MS).unref())]);
         return;
       }
@@ -73,17 +64,16 @@ export async function manageDownloads(connection: DownloadConnection, saver: Dow
         return copyFile(from, destination);
       });
     } catch (error) {
-      await cancelChromeDownload(guid);
+      await connection.send('Browser.cancelDownload', { guid }).catch(() => undefined);
       saver.failed(name, error instanceof Error ? error : new Error(String(error)));
     } finally {
-      await leftovers(guid);
       waiting.delete(guid);
-      await removeScratchIfDone();
+      await leftovers(guid);
     }
   };
 
   connection.on('event', message => {
-    if (closed || message.sessionId) return; // Download events belong to the browser, never to one page's session.
+    if (message.sessionId) return; // Download events belong to the browser, never to one page's session.
     const params: { guid?: unknown; suggestedFilename?: unknown; state?: unknown; receivedBytes?: unknown; totalBytes?: unknown } = message.params ?? {};
     const { guid } = params;
     if (typeof guid !== 'string' || !GUID.test(guid)) return;
@@ -96,17 +86,12 @@ export async function manageDownloads(connection: DownloadConnection, saver: Dow
       if (state === 'inProgress' && typeof receivedBytes === 'number' && typeof totalBytes === 'number') {
         saver.progress?.(active.name, receivedBytes, totalBytes);
       } else if (state === 'completed' || state === 'canceled') {
-        if (active.state) return;
-        active.state = state;
         active.resolve({ state });
       }
     }
   });
   connection.once('closed', () => {
-    closed = true;
-    for (const entry of waiting.values()) {
-      if (!entry.state) { entry.state = 'canceled'; entry.resolve({ state: 'canceled' }); }
-    }
-    void removeScratchIfDone().catch(() => undefined);
+    for (const { resolve } of waiting.values()) resolve({ state: 'canceled' });
+    void rm(scratch, { recursive: true, force: true });
   });
 }

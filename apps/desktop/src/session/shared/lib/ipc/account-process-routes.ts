@@ -29,11 +29,11 @@ export const NAMESPACE_ROUTES = {
     getSessionHomeDir: A,
   },
   browser: {
-    agentState: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W, watchBrowserPage: W,
-    showBrowserContextMenu: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
-    inspectAnnotation: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
+    agentState: W, closeAgentBadgeLayers: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W,
+    layoutPage: W, releasePage: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
+    inspectAnnotation: W, setAnnotationBrowsing: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
     unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, getActiveBrowser: W, defaultBrowser: W,
-    importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
+    importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, openDevTools: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
     clearBrowsingData: W, kernelStatus: W, kernelAction: W,
   },
   remotePorts: {

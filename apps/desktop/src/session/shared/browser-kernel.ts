@@ -1,4 +1,7 @@
-export type BrowserKernelAction = 'cancel' | 'remove' | { type: 'download'; pin: string };
+export type BrowserKernelKind = 'builtin' | 'standalone';
+export type BrowserKernelAction = 'builtin' | 'cancel' | 'remove'
+  | { type: 'use-installed'; version: string }
+  | { type: 'download-and-switch'; pin: string };
 
 /**
  * The Computer Use App ships the installer: `missing` (not installed), `disabled` (turned off) or `outdated` (a version
@@ -13,6 +16,7 @@ export type BrowserKernelStatus = {
   provider: BrowserKernelProvider;
   /** Whether this computer has a Chrome for Testing build; known once the provider is ready. */
   supported: boolean;
+  selected: BrowserKernelKind;
   phase: 'idle' | 'downloading' | 'installing' | 'cancelling';
   asset: { version: string; downloadBytes: number; pin: string } | null;
   installation: { version: string; installedBytes: number } | null;

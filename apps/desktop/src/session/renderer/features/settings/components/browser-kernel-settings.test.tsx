@@ -20,7 +20,7 @@ const button = (name: string) => {
   return found;
 };
 const text = () => document.body.textContent ?? '';
-const initial: BrowserKernelStatus = { provider: 'ready', supported: true, phase: 'idle',
+const initial: BrowserKernelStatus = { provider: 'ready', supported: true, selected: 'builtin', phase: 'idle',
   asset: { version: '158.0.8127.36', downloadBytes: 200_339_070, pin: 'a'.repeat(64) }, installation: null,
   receivedBytes: 0, totalBytes: 200_339_070, error: null };
 
@@ -34,13 +34,13 @@ describe('standalone browser consent', () => {
     await clickElement(button('browserSettings.kernelLater'));
     expect(action).not.toHaveBeenCalled();
     await clickElement(button('browserSettings.kernelStandalone'));
-    await clickElement(button('browserSettings.kernelDownload'));
-    await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ type: 'download', pin: 'a'.repeat(64) }));
+    await clickElement(button('browserSettings.kernelDownloadAndSwitch'));
+    await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ type: 'download-and-switch', pin: 'a'.repeat(64) }));
   });
 
   it('shows actual bytes and cancellation during a transfer', async () => {
     const action = vi.fn(async () => {});
-    await harness.render(<BrowserKernelSettings status={{ ...initial, phase: 'downloading', receivedBytes: 84_142_409 }} action={action} openComputerUse={vi.fn()} onError={vi.fn()} />);
+    await harness.render(<BrowserKernelSettings status={{ ...initial, selected: 'standalone', phase: 'downloading', receivedBytes: 84_142_409 }} action={action} openComputerUse={vi.fn()} onError={vi.fn()} />);
     const progress = document.querySelector('progress') as HTMLProgressElement;
     expect(progress.value).toBe(84_142_409);
     expect(progress.max).toBe(200_339_070);
@@ -53,7 +53,8 @@ describe('standalone browser consent', () => {
     const action = vi.fn(async () => {});
     await harness.render(<BrowserKernelSettings status={{ ...initial, installation: { version: '158.0.8127.36', installedBytes: 712_000_000 } }} action={action} openComputerUse={vi.fn()} onError={vi.fn()} />);
     expect(text()).toContain('browserSettings.kernelInstalled 158.0.8127.36 712 MB');
-    expect(action).not.toHaveBeenCalled();
+    await clickElement(button('browserSettings.kernelStandalone'));
+    await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ type: 'use-installed', version: '158.0.8127.36' }));
     expect(text()).not.toContain('browserSettings.kernelConfirmTitle');
   });
 
@@ -64,7 +65,7 @@ describe('standalone browser consent', () => {
       await harness.render(<BrowserKernelSettings key={provider} status={{ ...initial, provider, supported: false, asset: null }} action={action} openComputerUse={openComputerUse} onError={vi.fn()} />);
       await clickElement(button('browserSettings.kernelStandalone'));
       await vi.waitFor(() => expect(text()).toContain(`browserSettings.${message}`));
-      expect(text()).not.toContain('browserSettings.kernelDownload');
+      expect(text()).not.toContain('browserSettings.kernelDownloadAndSwitch');
       await clickElement(button('browserSettings.kernelOpenComputerUse'));
       expect(openComputerUse).toHaveBeenCalledOnce();
       expect(action).not.toHaveBeenCalled();
@@ -78,9 +79,9 @@ describe('standalone browser consent', () => {
     }
   });
 
-  it('reports unsupported hardware on a computer Chrome for Testing has no build for', async () => {
+  it('draws nothing on a computer Chrome for Testing has no build for', async () => {
     await harness.render(<BrowserKernelSettings status={{ ...initial, supported: false, asset: null }} action={vi.fn()} openComputerUse={vi.fn()} onError={vi.fn()} />);
-    expect(text()).toContain('browserSettings.kernelUnsupported');
+    expect(container.textContent).toBe('');
   });
 
   it('allows a damaged installation to be removed when there is no usable installer', async () => {

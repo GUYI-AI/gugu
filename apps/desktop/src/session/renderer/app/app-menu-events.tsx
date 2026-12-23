@@ -60,8 +60,8 @@ import {
   sessionOpenAppInPaneChannel,
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
-import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
 import { listenForBrowserNotices } from '@renderer/features/browser/browser-notices';
+import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
@@ -88,6 +88,8 @@ export function AppMenuEvents() {
     });
   }, [showConfirmQuitModal]);
 
+  useEffect(() => listenForBrowserNotices(), []);
+
   useEffect(() => {
     return events.on(browserLinkCopiedChannel, ({ kind }) => {
       const title =
@@ -99,8 +101,6 @@ export function AppMenuEvents() {
       toast({ title });
     });
   }, []);
-
-  useEffect(() => listenForBrowserNotices(), []);
 
   useEffect(() => bindSessionFocusRequests(navigate), [navigate]);
 
