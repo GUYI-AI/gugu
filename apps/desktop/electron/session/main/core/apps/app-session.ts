@@ -86,6 +86,13 @@ export function configureAppSession(bundle: AppBundle): Session {
  * inherits state the user believed they had removed.
  */
 export async function clearAppSessionData(appId: string): Promise<void> {
+  const ses = releaseAppSession(appId);
+  await ses.clearStorageData();
+  await ses.clearCache();
+}
+
+/** Drop this bundle and its grants, keeping the App's browser storage when switching accounts. */
+export function releaseAppSession(appId: string): Session {
   const entry = configured.get(appId);
   const ses = entry?.session ?? session.fromPartition(appPartition(appId));
   configured.delete(appId);
@@ -95,8 +102,7 @@ export async function clearAppSessionData(appId: string): Promise<void> {
   // and CSP to whatever gets installed next.
   teardownAppProtocol(ses);
   releaseBeforeRequest(ses);
-  await ses.clearStorageData();
-  await ses.clearCache();
+  return ses;
 }
 
 /** Where a session's folder holds what a page saved. The rest is Chromium's own (caches, quota and network state), and clearing makes that grow. */

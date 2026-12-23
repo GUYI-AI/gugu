@@ -495,6 +495,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
   window: () => state.mainWindow,
   copy: () => hostCopy().accountProcess,
   homeChanged: (home) => {
+    state.emdashBridgeModule?.setWindowAppAccount(home?.accountId ?? null)
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
