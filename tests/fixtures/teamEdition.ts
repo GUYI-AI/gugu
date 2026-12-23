@@ -188,7 +188,7 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
     summary: async () => ({ team_balance_credits: cd('1236'), unit: { version: 2, currency: 'CNY', face_value: 1 }, revision: 7,
       members: caps.map(cap => ({ ...cap })) }),
     usageMemberPage: async (filter, page) => {
-      const members = filterActive(filter).map(person => ({ ...caps.find(cap => cap.member_id === person.id)!, name: person.name,
+      const members = filterActive(filter).map(person => ({ ...caps.find(cap => cap.member_id === person.id)!, identity_id: person.identity_id!, name: person.name,
         avatar: null, unit_ids: placement.get(person.id) ?? [], agents: agent_counts.agent_count }))
         .sort((a, b) => Number(b.used_credits) - Number(a.used_credits) || a.member_id.localeCompare(b.member_id))
       const start = (page - 1) * 10

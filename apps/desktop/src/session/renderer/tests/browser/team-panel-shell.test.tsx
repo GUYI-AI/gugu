@@ -99,11 +99,14 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
     expect(topupOrders).not.toHaveBeenCalled()
     expect(members).not.toHaveBeenCalled()
   } else {
+    const linFace = () => document.querySelector<HTMLImageElement>('.gg-team-member img[alt="林晓"]')?.src
     await until('administrative seat usage loads', () => Boolean(document.querySelector('.gg-team-member-usage')))
     expect(document.querySelectorAll('.gg-team-toolbar [role=tab]')).toHaveLength(3)
     expect(document.querySelector('.gg-team-page')?.textContent).toContain('lin@example.test')
     expect(document.querySelector('.gg-team-usage-column')?.textContent).toContain('本月积分')
     expect(document.querySelector('.gg-team-member-usage')?.textContent).toContain('126 / 200')
+    const originalFace = linFace()
+    expect(originalFace).toBeTruthy()
     await userEvent.click(rows()[0])
     await until('the member drawer shows its credits', () => !!document.querySelector('.gg-team-drawer-credit'))
     // The credits block starts on the drawer's content edge, the edge its rows start on.
@@ -117,6 +120,9 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
     await click('积分与用量')
     await until('the permitted balance loads', () => document.querySelector('.gg-team-balance')?.textContent?.includes('1,236') === true)
     await expect.element(page.getByRole('button', { name: '充值', exact: true })).toBeVisible()
+    await expect.element(page.getByText('充值', { exact: true })).toBeVisible()
+    await until('the same member is in the ranking', () => Boolean(linFace()))
+    expect(linFace()).toBe(originalFace)
     await until('recent paid orders load', () => document.querySelectorAll('.gg-team-line').length === 3)
   }
   await click('我的用量')

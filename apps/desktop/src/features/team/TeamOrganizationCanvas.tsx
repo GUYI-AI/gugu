@@ -48,6 +48,8 @@ function CanvasStage({ placement, cards, drawerOpen, ref, overlay, children }: {
 }) {
   const { t } = useTranslation('team'), stage = useRef<HTMLDivElement>(null), waiting = useRef<string | null>(null)
   const expanding = useRef<string | null>(null)
+  // Mount the world at its measured transform. A painted origin would animate the first fit as if it were a pan.
+  const [measured, setMeasured] = useState(false)
   const [view, setView] = useState({ x: 0, y: 0, z: 1 }), [moving, setMoving] = useState(false)
   const zoom = (factor: number, x: number, y: number) => setView(old => {
     const z = Math.min(ZOOM.max, Math.max(ZOOM.min, old.z * factor))
@@ -74,7 +76,7 @@ function CanvasStage({ placement, cards, drawerOpen, ref, overlay, children }: {
     at: point => { const box = stage.current!.getBoundingClientRect(); return { x: (point.clientX - box.left - view.x) / view.z, y: (point.clientY - box.top - view.y) / view.z } },
   }))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the first layout alone decides the first view; later ones keep the reader's
-  useLayoutEffect(fit, [])
+  useLayoutEffect(() => { fit(); setMeasured(true) }, [])
   // A card asked for before it was placed is centered by the layout that places it.
   useLayoutEffect(center, [placement, drawerOpen])
   useLayoutEffect(() => {
@@ -105,7 +107,7 @@ function CanvasStage({ placement, cards, drawerOpen, ref, overlay, children }: {
     }}
     onPointerMove={event => { if (moving) setView(old => ({ ...old, x: old.x + event.movementX, y: old.y + event.movementY })) }}
     onPointerUp={() => setMoving(false)} onPointerCancel={() => setMoving(false)}>
-    <div className="gg-team-canvas-world" data-moving={moving || undefined} style={placed(view.x, view.y, `scale(${view.z})`)}>{children}</div>
+    {measured && <div className="gg-team-canvas-world" data-moving={moving || undefined} style={placed(view.x, view.y, `scale(${view.z})`)}>{children}</div>}
     {overlay}
     <OrganizationLegend />
     <div className="gg-team-canvas-zoom">

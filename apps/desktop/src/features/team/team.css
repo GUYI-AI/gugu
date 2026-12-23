@@ -154,7 +154,9 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-pagination > span { flex: 1; }
 .gg-team-credit-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; padding-bottom: 24px; margin-bottom: 16px; border-bottom: 1px solid var(--border-color); }
 .gg-team-credit-summary .gg-team-balance { align-items: start; }
-.gg-team-credit-summary .gg-team-balance button { display: block; padding: 0; height: auto; }
+.gg-team-balance .gg-team-recharge { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; height: auto; max-width: 100%; }
+.gg-team-recharge strong { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.gg-team-recharge > span { border: 1px solid var(--border-strong); border-radius: var(--radius-capsule); padding: 3px 10px; color: var(--fg); font-size: var(--font-caption); }
 .gg-team-recent-topups > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gg-team-recent-topups .gg-team-state { min-height: 80px; }
 .gg-team-usage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 24px; }
@@ -408,8 +410,8 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-card:is([data-kind=more], [data-kind=pending], [data-kind=draft]) { border-style: dashed; background: var(--bg); }
 .gg-team-card[data-kind=more] { width: max-content; min-width: 208px; }
 .gg-team-card[data-kind=more] strong { font-weight: var(--font-weight-semibold); }
-.gg-team-card[data-kind=root] { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
-.gg-team-card[data-kind=root] :is(.gg-team-branch-size, small) { color: inherit; opacity: .72; }
+.gg-team-card[data-kind=root]:not([data-selected], [data-drop], :hover) { border-color: var(--border-strong); }
+.gg-team-card[data-kind=root] { background: color-mix(in srgb, var(--fg) 4%, var(--card)); }
 .gg-team-card strong { font-size: var(--font-title); line-height: 21px; }
 .gg-team-card .gg-team-agent-meter { position: absolute; inset: auto 12px 8px; }
 .gg-team-card .gg-team-agent-segments { height: 5px; }
@@ -427,7 +429,6 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-card-toggle { position: absolute; inset-inline-end: -12px; top: 20px; display: grid; min-width: 24px; height: 24px; padding: 0 5px; place-items: center; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--card); color: var(--team-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
 .gg-team-card:hover > .gg-team-card-toggle { border-color: var(--fg); color: var(--fg); }
-.gg-team-card[data-kind=root] > .gg-team-card-toggle { border-color: color-mix(in srgb, var(--primary-fg) 35%, var(--primary)); background: var(--primary); color: var(--primary-fg); }
 .gg-team-card > .gg-team-card-menu { position: absolute; inset: 4px 14px auto auto; opacity: 0; background: var(--card); color: var(--team-secondary); }
 .gg-team-card:is(:hover, :focus-within) > .gg-team-card-menu, .gg-team-card > .gg-team-card-menu[aria-expanded=true] { opacity: 1; }
 .gg-team-card[data-naming] > .gg-team-card-menu { display: none; }
