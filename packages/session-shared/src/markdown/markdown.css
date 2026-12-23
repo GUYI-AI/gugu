@@ -618,3 +618,21 @@
   99%, to { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
 }
 .gg-md--transcript a.gg-md-image { font-size: 0.875em; line-height: 1.3; }
+
+/* ── pictures the reply names, drawn (pictures.ts) ──
+   Never larger than they are, never taller than 320: a chart's labels can be read, and the words after it stay in view. */
+.gg-md-pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+/* The height held until they are read; after that, their own. */
+.gg-md-pictures:not([data-settled]) { height: 320px; }
+.gg-md-pictures[data-many]:not([data-settled]), :root[data-phone-root] .gg-md-pictures:not([data-settled]) { height: 160px; }
+.gg-md--transcript .gg-md-pictures > a.gg-md-image:not([data-failed]) { display: block; position: relative; max-width: 100%; padding: 0; border-radius: 8px; overflow: hidden; box-shadow: none; }
+.gg-md--transcript .gg-md-pictures > a.gg-md-image:not([data-failed])::before { display: none; }
+/* Not read yet: a quiet box of a picture's usual shape. */
+.gg-md--transcript .gg-md-pictures > a.gg-md-image:not([data-failed], [data-drawn]) { height: 100%; aspect-ratio: 4 / 3; background: var(--md-fill); color: transparent; }
+.gg-md--transcript .gg-md-pictures > a[data-drawn] { background: none; cursor: zoom-in; }
+/* Its edge is drawn on the picture: outside it, the message's own box would cut three sides off. */
+.gg-md--transcript .gg-md-pictures > a[data-drawn]::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--md-rule-soft); pointer-events: none; }
+/* The focus ring goes inside for the same reason. */
+.gg-md--transcript .gg-md-pictures > a[data-drawn]:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--md-link); outline-offset: -2px; }
+.gg-md-pictures img { display: block; width: auto; height: auto; max-width: 100%; max-height: 320px; }
+.gg-md-pictures[data-many] img { max-height: 160px; }
