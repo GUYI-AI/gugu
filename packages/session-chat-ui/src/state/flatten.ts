@@ -49,6 +49,9 @@ export function isDeliveredFromAgent(item: ChatItem): boolean {
   return !!message.guguDelivery || isDeliveryEnvelope(message.text);
 }
 
+/** A turn gugu stopped so a message could go in: nobody pressed stop, so nothing says it was stopped. */
+const stoppedForMessage = (turn: TranscriptTurn) => turn.outcome?.kind === 'cancelled' && turn.outcome.reason === 'interrupted_for_message';
+
 /**
  * 这一轮的原始用户指令，给 turn-outcome 行的「取回指令」用。
  *
@@ -440,7 +443,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
             ...(sending ? { sending, starting } : {}),
-            ...(block === blocks.at(-1) && turn.outcome ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
+            ...(block === blocks.at(-1) && turn.outcome && !stoppedForMessage(turn) ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
         }
         const expanded = ops.length > 0 && (ctx.revealAllFolds || turnProcessExpanded(block.live, ctx.isTurnProcessExpanded?.(toggle) ?? false));
         const steps = () => {
@@ -535,10 +538,9 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
     function emitOutcome() {
       // A refused turn ends like a done one, but it is the turn a person most needs to step back from.
-      // A turn stopped so the harness could take a new message draws nothing (owner 2026-11-27 05:35: not disclosed): no row,
+      // A turn stopped so a new message could go in draws nothing (owner 2026-11-27 05:35: not disclosed): no row,
       // so the messages on either side of it stay one group.
-      if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal')
-        && !(turn.outcome.kind === 'cancelled' && turn.outcome.reason === 'interrupted_for_message')) {
+      if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal') && !stoppedForMessage(turn)) {
         const prompt = turnPrompt(turn);
         processItem({
           kind: 'turn-outcome',

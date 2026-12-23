@@ -164,8 +164,8 @@ export class AcpRuntime {
     return this.manager.steerQueuedPrompt(sessionId, id);
   }
 
-  cancelTurn(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
-    return this.manager.cancel(sessionId, turnId, personStop);
+  cancelTurn(sessionId: string, turnId?: string, personStop?: true, forMessage?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+    return this.manager.cancel(sessionId, turnId, personStop, forMessage);
   }
 
   finishHistoryRevert(sessionId: string): void { this.manager.finishHistoryRevert(sessionId); }

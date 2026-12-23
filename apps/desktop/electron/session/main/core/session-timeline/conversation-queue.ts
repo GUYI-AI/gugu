@@ -79,7 +79,7 @@ export async function sendNowEndingTurn(sessionId: string, messageId: string, re
   const turn = await runningTurn(sessionId);
   if (!turn || sessionLife().busyTurn(sessionId) !== refusedTurn) return;
   if (sessionLife().read(sessionId).pending.items.some(item => item.messageId === messageId && item.state === 'queued')) {
-    await cancelTurn(sessionId, turn);
+    await cancelTurn(sessionId, turn, true);
   }
 }
 
@@ -122,9 +122,9 @@ async function runningTurn(sessionId: string): Promise<string | null> {
 }
 
 /** Stops that turn only: a cancel that arrives after it ended stops nothing. */
-async function cancelTurn(sessionId: string, turnId: string | null): Promise<void> {
+async function cancelTurn(sessionId: string, turnId: string | null, forMessage?: true): Promise<void> {
   if (turnId === null) return;
-  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId, turnId });
+  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId, turnId, ...(forMessage && { forMessage }) });
   if (!result.success) throw new Error(typeof result.error === 'string' ? result.error : JSON.stringify(result.error));
 }
 
