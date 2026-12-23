@@ -247,6 +247,59 @@ describe('Standalone page projection over the real pipe adapter', () => {
     }
   });
 
+  it('slows down on a page that keeps refusing the screencast, says so once, and starts over at a navigation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let stuck = false;
+    const f = await projected(command => {
+      if (!stuck || command.method !== 'Page.startScreencast') return false;
+      queueMicrotask(() => f.chrome.deliver({ id: command.id, sessionId: 'watch-projected', error: { message: 'Not attached to an active page' } }));
+      return true;
+    });
+    const failed = vi.fn();
+    f.page.on('screen-error', failed);
+    const navigate = (loaderId: string) => f.chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
+      frame: { id: 'main', loaderId, url: `https://fixture.test/${loaderId}` },
+    } });
+    const starts = () => f.sent('Page.startScreencast').length;
+    try {
+      await turn();
+      stuck = true;
+      navigate('second');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(failed).toHaveBeenCalledOnce();
+      const quick = starts();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(starts() - quick).toBeLessThanOrEqual(6);
+      expect(failed).toHaveBeenCalledOnce();
+
+      // A new page is asked at once, not at the slow pace.
+      const before = starts();
+      navigate('third');
+      await turn();
+      expect(starts()).toBe(before + 1);
+
+      // Once the page takes the request, the picture comes back.
+      stuck = false;
+      await vi.advanceTimersByTimeAsync(2_000);
+      f.paint('bmV3');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['bmV3']);
+
+      // Closed while a retry is waiting: nothing more is asked.
+      stuck = true;
+      navigate('fourth');
+      await turn();
+      await f.viewer.close();
+      const closed = starts();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(starts()).toBe(closed);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('asks again when Chrome does not answer the screencast start', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     let held: Command | undefined;

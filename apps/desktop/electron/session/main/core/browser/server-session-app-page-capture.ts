@@ -29,6 +29,9 @@ const SCREENCAST_MAX_SIDE = 1600;
  */
 const BETWEEN_PAGES = 'Not attached to an active page';
 const BETWEEN_PAGES_RETRY_MS = 50;
+/** About a second at that pace. A page still refusing then is reported, and asked far less often. */
+const BETWEEN_PAGES_QUICK_RETRIES = 20;
+const BETWEEN_PAGES_SLOW_RETRY_MS = 2_000;
 
 /**
  * @@@page-frames - The page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the next
@@ -47,12 +50,14 @@ export class SessionAppPageCapture {
   private receive: ((frame: ScreencastFrame) => void) | undefined;
   private stopping: Promise<unknown> = Promise.resolve();
   private offFeedback = () => {};
+  private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly send: CaptureCommand, private readonly currentDocument: () => CaptureDocument,
     private readonly feedback: BrowserPageFeedback,
     private readonly available: () => boolean, private readonly failed: (error: unknown) => void) {}
 
-  async start(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
+  /** `refused` counts the retries behind this try; anything else that starts the screencast begins from none. */
+  async start(publish: (frame: SessionAppPageScreenFrame) => void, refused = 0): Promise<void> {
     this.stop();
     const generation = this.generation;
     const live = () => generation === this.generation && this.available();
@@ -86,7 +91,9 @@ export class SessionAppPageCapture {
       if (error instanceof CaptureReplyTimeout) { void this.start(publish); return; }
       // The restart a navigation causes lands here. Given up on, the picture stays on the page before (@@@page-frames).
       if (error instanceof Error && error.message === BETWEEN_PAGES) {
-        setTimeout(() => { if (live()) void this.start(publish); }, BETWEEN_PAGES_RETRY_MS);
+        if (refused === BETWEEN_PAGES_QUICK_RETRIES) this.failed(error);
+        this.retry = setTimeout(() => { if (live()) void this.start(publish, refused + 1); },
+          refused < BETWEEN_PAGES_QUICK_RETRIES ? BETWEEN_PAGES_RETRY_MS : BETWEEN_PAGES_SLOW_RETRY_MS);
         return;
       }
       // A navigation aborts the document's commands; its invalidated feedback restarts the screencast on the new one.
@@ -99,6 +106,7 @@ export class SessionAppPageCapture {
 
   stop(): void {
     this.generation++;
+    clearTimeout(this.retry);
     this.offFeedback();
     this.offFeedback = () => {};
     if (!this.receive) return;
