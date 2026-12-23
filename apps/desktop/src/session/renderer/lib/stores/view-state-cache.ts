@@ -154,8 +154,9 @@ class ViewStateCache {
     if (this.loading !== run) return;
     this.take(entries);
     this.held = { account };
-    this.tellAccount();
+    // What waited moves old values in; the followers told next read them with the rest.
     for (const waiting of this.waiting.splice(0)) waiting();
+    this.tellAccount();
     this.changed();
   }
 

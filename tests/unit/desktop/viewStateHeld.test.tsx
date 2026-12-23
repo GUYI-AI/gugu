@@ -93,6 +93,17 @@ it('stores that load before the entries take them once they are here, and write 
   expect(saves().at(-1)).toEqual(['viewState.save', 'workspace:acc/placement', { participants: { rightWidth: 640, placements: { c1: placement } } }])
 })
 
+it('old localStorage values are in the workspace before the stores that read it are told', async () => {
+  const placement = { source: { kind: 'chat', chatId: 'c1' }, target: { kind: 'chat', chatId: 'c2' } }
+  const { viewStateCache, readWorkspace } = await desktop(async () => ({}))
+  localStorage.setItem('gugu.group-participant-pane.v1:acc', JSON.stringify({ rightWidth: 620, placements: { c1: placement } }))
+  const { groupParticipantPanes } = await import('../../../apps/desktop/src/session/renderer/features/chats/group-participant-panes')
+  await viewStateCache.load('acc')
+  expect(groupParticipantPanes.rightWidth).toBe(620)
+  groupParticipantPanes.rememberWidth(640)
+  expect(readWorkspace('placement', 'participants')).toEqual({ rightWidth: 640, placements: { c1: placement } })
+})
+
 it('a read that decides what is drawn asks again after a dropped link, and passes on a refusal', async () => {
   const started = await desktop(async () => ui)
   const { askLocalHost } = await import('../../../apps/desktop/src/lib/session/viewStateReading')
