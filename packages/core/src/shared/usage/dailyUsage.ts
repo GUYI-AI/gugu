@@ -53,6 +53,8 @@ export type LocalUsageSnapshot = {
   from: string
   /** 含。 */
   to: string
+  /** 仅用于本机同步决策。该引擎的日志未读全时,不下调用量或删除旧行。 */
+  incompleteEngines?: string[]
   engines: EngineDailyUsage[]
   device: DeviceDailyUsage[]
 }

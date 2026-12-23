@@ -68,6 +68,20 @@ it('counts only steps after the fork when the parent is unavailable', async () =
   expect((await scan([fork])).entries.map(e => e.ts)).toEqual([time + 2000]);
 });
 
+it('retains a verified same-second fork boundary when only the child survives a restart', async () => {
+  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time } };
+  const saved: CachedLogFileSave[] = [];
+  await fixture(id, [base]);
+  await fixture(child, [base, { ...base, step_index: 2, input_tokens: 11 }]);
+  await scan([main, fork], createParsedFileMemory(), saved);
+  const memory = createParsedFileMemory();
+  hydrateParsedFileMemory(memory, saved);
+  expect((await scan([fork], memory)).entries.map(e => e.input)).toEqual([11]);
+  await fixture(child, [base, { ...base, step_index: 2, input_tokens: 11 },
+    { ...base, step_index: 3, input_tokens: 5, created_at: new Date(time + 2000).toISOString() }]);
+  expect((await scan([fork], memory)).entries.map(e => e.input)).toEqual([11, 5]);
+});
+
 it('keeps new fork steps when copied counters are missing or share the creation timestamp', async () => {
   const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time } };
   const next = { ...base, step_index: 2, input_tokens: 11, output_tokens: 10, cache_read_tokens: 10 };
@@ -122,13 +136,24 @@ it('confirms a shortened export before replacing the last complete snapshot', as
   const file = await fixture(id, [base, { ...base, step_index: 2 }]);
   expect((await scan([main], memory)).entries).toHaveLength(2);
   await fixture(id, [base]);
+  const old = new Date(Date.now() - 60_000);
+  await utimes(file, old, old);
   expect((await scan([main], memory)).entries).toHaveLength(2);
   expect((await scan([main], memory)).entries).toHaveLength(1);
-  await fixture(id, [base], 'antigravity-acp');
+  await fixture(id, [{ ...base, input_tokens: 43 }], 'antigravity-acp');
   expect((await scan()).entries).toHaveLength(0);
   expect((await scan([main], memory)).entries).toHaveLength(1);
   await rm(file);
   expect((await scan()).entries).toHaveLength(1);
+});
+
+it('counts compatible exports once, even when only the alternate grows', async () => {
+  const memory = createParsedFileMemory();
+  await fixture(id, [base]);
+  await fixture(id, [base], 'antigravity-acp');
+  expect((await scan([main], memory)).entries).toHaveLength(1);
+  await fixture(id, [base, { ...base, step_index: 2 }], 'antigravity-acp');
+  expect((await scan([main], memory)).entries).toHaveLength(2);
 });
 
 it('streams exports larger than 32 MiB and keeps the final value of each step', async () => {
@@ -136,6 +161,15 @@ it('streams exports larger than 32 MiB and keeps the final value of each step', 
   const tool = JSON.stringify({ step_index: 0, type: 'TOOL', content: 'x'.repeat(1024 ** 2) });
   await writeFile(file, tool.concat('\n').repeat(33) + JSON.stringify(base));
   expect((await scan()).entries.map(entry => entry.input)).toEqual([80]);
+});
+
+it('skips an oversized tool line without swallowing later usage', async () => {
+  const file = await fixture(id, []);
+  const tool = JSON.stringify({ step_index: 0, type: 'TOOL', content: 'x'.repeat(33 * 1024 ** 2) });
+  await writeFile(file, tool + '\n' + JSON.stringify(base) + '\n');
+  const result = await scan();
+  expect(result.entries.map(entry => entry.input)).toEqual([80]);
+  expect(result.stats.incompleteSnapshots).toBe(true);
 });
 
 it('can read a valid cold prefix with an unfinished final line and pick up the repair', async () => {
@@ -157,4 +191,80 @@ it('rejects path escapes and linked transcripts', async () => {
   await symlink(join(root, 'antigravity-cli', 'brain', id), join(root, 'antigravity-cli', 'brain', child), 'junction');
   await rm(join(root, 'other'));
   expect((await scan([{ ...main, providerSessionId: child }])).entries).toHaveLength(0);
+});
+
+it('keeps shrink confirmation across worker restarts, without accepting a partial export', async () => {
+  const saved: CachedLogFileSave[] = [];
+  const restart = () => {
+    const memory = createParsedFileMemory();
+    hydrateParsedFileMemory(memory, saved);
+    return scan([main], memory, saved);
+  };
+  const file = await fixture(id, [base, { ...base, step_index: 2 }]);
+  await restart();
+  await fixture(id, [base]);
+  expect((await restart()).entries).toHaveLength(2);
+  expect((await restart()).entries).toHaveLength(2);
+  const old = new Date(Date.now() - 60_000);
+  await utimes(file, old, old);
+  expect((await restart()).entries).toHaveLength(2);
+  expect((await restart()).entries).toHaveLength(1);
+  expect((await restart()).stats.cacheHits).toBe(1);
+  await writeFile(file, JSON.stringify(base) + '\n' + JSON.stringify({ ...base, step_index: 2 }) + '\n{"step_index":');
+  expect((await restart()).entries).toHaveLength(2);
+  expect((await restart()).entries).toHaveLength(2);
+});
+
+it('preserves the last complete step when its counters disappear and a later step arrives', async () => {
+  const memory = createParsedFileMemory();
+  await fixture(id, [base, { ...base, step_index: 2, input_tokens: 15 }]);
+  await scan([main], memory);
+  await fixture(id, [base, { ...base, step_index: 2, cache_read_tokens: undefined }, { ...base, step_index: 3 }]);
+  for (let i = 0; i < 2; i++) {
+    expect((await scan([main], memory)).entries.map(e => e.input)).toEqual([80, 15, 80]);
+  }
+  await fixture(id, [base, { ...base, step_index: 2, input_tokens: 10 }, { ...base, step_index: 3 }]);
+  expect((await scan([main], memory)).entries.map(e => e.input)).toEqual([80, 10, 80]);
+});
+
+it('counts a UUID once and keeps the managed cache across a product directory change', async () => {
+  const memory = createParsedFileMemory();
+  const original = await fixture(id, [base], 'antigravity-acp');
+  const result = await scan([main, { ...main, providerSessionId: id.toUpperCase() }], memory);
+  expect(result.entries).toHaveLength(1);
+  expect((await scan([{ ...main, providerSessionId: id.toUpperCase() }], memory)).entries).toEqual(result.entries);
+  await rm(original);
+  await fixture(id, []);
+  expect((await scan([main], memory)).entries).toEqual(result.entries);
+  await fixture(id, [{ ...base, input_tokens: 30 }]);
+  expect((await scan([main], memory)).entries[0]?.input).toBe(30);
+});
+
+it('uses only the same configured root while its junction is offline', async () => {
+  const parent = root;
+  const memory = createParsedFileMemory();
+  try {
+    root = join(parent, 'actual');
+    await fixture(id, [base]);
+    const target = root;
+    root = join(parent, 'alias');
+    await symlink(target, root, 'junction');
+    await scan([main], memory);
+    await rm(root, { recursive: true });
+    expect((await scan([main], memory)).entries).toHaveLength(1);
+    root = join(parent, 'other');
+    expect((await scan([main], memory)).entries).toHaveLength(0);
+  } finally {
+    root = parent;
+  }
+});
+
+it('checks precision and stops matching a copied prefix after the histories diverge', async () => {
+  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time } };
+  const later = { ...base, step_index: 2, created_at: new Date(time + 5000).toISOString() };
+  await fixture(child, [{ ...base, created_at: new Date(time + 500).toISOString() }, later]);
+  expect((await scan([fork])).entries.map(e => e.ts)).toEqual([time + 5000]);
+  await fixture(id, [base, later, { ...later, step_index: 3 }]);
+  await fixture(child, [base, { ...later, input_tokens: 9 }, { ...later, step_index: 3 }]);
+  expect((await scan([main, fork])).entries.filter(e => e.providerSessionId === child).map(e => e.input)).toEqual([9, 80]);
 });

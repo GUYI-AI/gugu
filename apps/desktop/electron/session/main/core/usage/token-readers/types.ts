@@ -44,13 +44,20 @@ export type TokenLogReader = {
   readLine(entry: Record<string, unknown>, state: ReaderState): TokenEntry | null;
 };
 
-export type LocatedLog = { path: string; providerSessionId: string; cacheOnly?: boolean };
+export type LocatedLog = {
+  path: string;
+  providerSessionId: string;
+  cacheOnly?: 'missing' | 'detached';
+  alternate?: string;
+  cachePath?: string;
+  owner?: string;
+};
 
 // 整份重写的日志可能在两次扫描间暂时消失。只允许按当前会话的确切路径回退到缓存。
 export type SnapshotReader = {
   provider: string;
-  locateSnapshots(roots: readonly string[], ids: ReadonlySet<string>, cached: (path: string) => boolean): Promise<LocatedLog[]>;
-  readSnapshot(path: string, providerSessionId: string): Promise<import('../token-log-file').ParsedLogFile>;
+  locateSnapshots(roots: readonly string[], ids: ReadonlySet<string>): Promise<LocatedLog[]>;
+  readSnapshot(path: string, providerSessionId: string, alternate?: string): Promise<import('../token-log-file').ParsedLogFile>;
 };
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

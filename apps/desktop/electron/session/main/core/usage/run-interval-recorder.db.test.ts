@@ -322,7 +322,7 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
     // A producer may briefly remove its export while replacing it. Sync must not clear the day.
     rmSync(join(dir, 'transcript_full.jsonl'));
     // A detached provider session still owns its already recorded usage.
-    fixture.sqlite.exec("UPDATE sessions SET provider_session_id = NULL WHERE id = 'two'");
+    fixture.sqlite.exec("UPDATE sessions SET provider_session_id = NULL WHERE id IN ('one', 'two')");
     const reopened = openPhysicalDatabase(fixture.sqlite.name);
     try {
       mocks.db = drizzle(reopened, { schema });
@@ -354,6 +354,32 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
     fixture.sqlite.exec("DELETE FROM sessions WHERE id IN ('one', 'two')");
     expect(snapshotToRows(await usageController.localDaily(range), 'u', 'd')).toEqual([]);
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE kind='opencode-usage'").get()).toEqual({ n: 0 });
+  });
+
+  it('marks a cold missing export for sync protection and clears the marker on recovery or deletion', async () => {
+    vi.stubEnv('GUGU_MACHINE_HOME', home);
+    const id = '4108bd4a-21ac-4133-a05d-3a02bb0b24d3';
+    fixture.sqlite.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/fixture');
+      INSERT INTO sessions (id, project_id, provider, provider_session_id, created_at)
+        VALUES ('test', 'p1', 'antigravity', '${id}', '2026-09-23 12:00:00');
+    `);
+    const range = { from: '2026-09-23', to: '2026-09-23' };
+    expect((await usageController.localDaily(range)).incompleteEngines).toEqual(['antigravity']);
+    const dir = join(home, ...agentHomeSegments('antigravity', '.gemini'),
+      'antigravity-cli', 'brain', id, '.system_generated', 'logs');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'transcript_full.jsonl'), JSON.stringify({
+      step_index: 0, created_at: new Date(at(23, 9)).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE',
+      input_tokens: 80, cache_read_tokens: 20, output_tokens: 12,
+    }));
+    const recovered = await usageController.localDaily(range);
+    expect(recovered.incompleteEngines).toBeUndefined();
+    expect(recovered.engines[0]?.inputTokens).toBe(80);
+    fixture.sqlite.exec("DELETE FROM sessions WHERE id = 'test'");
+    const removed = await usageController.localDaily(range);
+    expect(removed.incompleteEngines).toBeUndefined();
+    expect(removed.engines).toHaveLength(0);
   });
 
   it('pages only numeric receipts and does not count prompts, invalid JSON or timestamps outside the window', async () => {

@@ -76,14 +76,13 @@ function addManagedTranscripts(providerSessions: TokenSession[], rootsByProvider
     parent: sql<string | null>`CASE WHEN json_valid(${sessions.config}) THEN json_extract(${sessions.config}, '$.forkedFrom.sessionId') END`,
     source: sql<string | null>`CASE WHEN json_valid(${sessions.config}) THEN json_extract(${sessions.config}, '$.forkFromProviderSessionId') END`,
   }).from(sessions).where(eq(sessions.provider, 'antigravity')).all();
-  const ids = new Map(refs.map(row => [row.id, row.native?.trim()]));
+  const ids = new Map(refs.map(row => [row.id, row.native?.trim().toLowerCase()]));
   for (const row of refs) {
-    const providerSessionId = row.native?.trim();
-    if (!providerSessionId) continue;
+    const providerSessionId = ids.get(row.id) ?? '';
     const source = typeof row.source === 'string' ? row.source.trim() : '';
     const parent = source || (row.parent ? ids.get(row.parent) : null);
     providerSessions.push({
-      provider: 'antigravity', providerSessionId,
+      provider: 'antigravity', providerSessionId, sessionId: row.id,
       ...((row.parent || row.source) ? { fork: { parent: parent ?? null, createdMs: sqliteTextToMs(row.created) } } : {}),
     });
   }
@@ -175,13 +174,15 @@ export async function buildLocalUsageSnapshot(
       return createdAtMs === null ? [] : [{ engine: row.provider ?? UNKNOWN_ENGINE, createdAtMs }];
     });
   const intervals = readIntervals(startMs, endMs, now);
-  const { rows: tokenRows } = await scanGuguTokens(startMs, endMs);
+  const { rows: tokenRows, stats } = await scanGuguTokens(startMs, endMs);
 
-  return combineLocalUsage({
+  const snapshot = combineLocalUsage({
     from: request.from,
     to: request.to,
     sessions: sessionRows,
     intervals,
     tokenRows,
   });
+  if (stats.incompleteSnapshots) snapshot.incompleteEngines = ['antigravity'];
+  return snapshot;
 }

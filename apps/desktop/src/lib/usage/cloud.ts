@@ -106,6 +106,6 @@ export async function fetchLedgerPage(options: { page: number; pageSize: number;
 
 // ── 写:本机汇总 → 云端这台设备的那几行 ──
 
-export function replaceDeviceRows(rows: UsageDailyRow[], deviceId: string, from: string, to: string): Promise<void> {
-  return replaceUsageDeviceRows(dataClient, rows, deviceId, from, to)
+export function replaceDeviceRows(rows: UsageDailyRow[], deviceId: string, from: string, to: string, incompleteEngines?: string[]): Promise<void> {
+  return replaceUsageDeviceRows(dataClient, rows, deviceId, from, to, incompleteEngines)
 }

@@ -48,8 +48,8 @@ export function readSourceSpansByProviderSession(): Map<string, SourceSpans> {
   for (const row of db.select({
     id: sessions.id, provider: sessions.provider, providerSessionId: sessions.providerSessionId,
   }).from(sessions).all()) {
-    // OpenCode 回执按咕咕会话落库。即便引擎会话已解绑,来源仍能对上。
-    const providerSessionId = row.provider === 'opencode' ? row.id : row.providerSessionId?.trim();
+    // 回执和托管快照都能关联咕咕会话。即便引擎会话已解绑,来源仍能对上。
+    const providerSessionId = row.provider === 'opencode' || row.provider === 'antigravity' ? row.id : row.providerSessionId?.trim();
     if (providerSessionId) providerSessionBySession.set(row.id, providerSessionId);
   }
   const out = new Map<string, SourceSpans>();

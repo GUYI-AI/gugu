@@ -5,15 +5,15 @@ export const USAGE_FIRST_DELAY_MS = 30_000
 export const USAGE_SYNC_INTERVAL_MS = 30 * 60_000
 const MIN_INTERVAL_MS = 10 * 60_000
 const ROW_SHAPE_VERSION = 2
-export type UsageSyncState = { fullAt?: number; lastAt?: number; shape?: number }
+export type UsageSyncState = { fullAt?: number; lastAt?: number; shape?: number; retryFrom?: string }
 type UsageSyncIdentity = { userId: string; deviceId: string }
-export type UsageSyncResult = 'unsupported' | 'throttled' | 'synced'
+export type UsageSyncResult = 'unsupported' | 'throttled' | 'synced' | 'partial'
 export interface UsageSyncDependencies {
   identity(): Promise<UsageSyncIdentity | null>
   readState(key: string): UsageSyncState | Promise<UsageSyncState>
   writeState(key: string, state: UsageSyncState): void | Promise<void>
   snapshot(request: LocalUsageRequest): Promise<LocalUsageSnapshot>
-  replaceRows(rows: UsageDailyRow[], deviceId: string, from: string, to: string): Promise<void>
+  replaceRows(rows: UsageDailyRow[], deviceId: string, from: string, to: string, incompleteEngines?: string[]): Promise<void>
   now?: () => number
 }
 function localDay(date: Date): string {
@@ -37,12 +37,27 @@ export function createUsageSync(deps: UsageSyncDependencies): (options?: { force
     if (!force && state.lastAt && now - state.lastAt < MIN_INTERVAL_MS) return 'throttled'
     const to = localDay(new Date(now))
     const full = !state.fullAt || state.shape !== ROW_SHAPE_VERSION
-    const from = fromDay(to, full ? 400 : 8)
-    const snapshot = await deps.snapshot({ from, to })
+    let from = fromDay(to, full ? 400 : 8)
+    let snapshot = await deps.snapshot({ from, to })
+    // 读取恢复后补齐已滑出八天窗口的日期。长期缺文件时仍只扫通常的八天。
+    const earliest = fromDay(to, 400)
+    const retry = typeof state.retryFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(state.retryFrom)
+      ? (state.retryFrom < earliest ? earliest : state.retryFrom) : from
+    if (retry < from && !snapshot.incompleteEngines?.length) {
+      from = retry
+      snapshot = await deps.snapshot({ from, to })
+    }
     const current = await deps.identity()
     if (current?.userId !== userId || current.deviceId !== deviceId) throw new Error('Usage sync owner changed')
-    await deps.replaceRows(snapshotToRows(snapshot, userId, deviceId), deviceId, from, to)
-    await deps.writeState(key, { fullAt: full ? now : state.fullAt, lastAt: now, shape: ROW_SHAPE_VERSION })
+    const rows = snapshotToRows(snapshot, userId, deviceId)
+    const checkpoint = { fullAt: full ? now : state.fullAt, lastAt: now, shape: ROW_SHAPE_VERSION }
+    if (snapshot.incompleteEngines?.length) {
+      await deps.replaceRows(rows, deviceId, from, to, snapshot.incompleteEngines)
+      await deps.writeState(key, { ...checkpoint, retryFrom: retry < from ? retry : from })
+      return 'partial'
+    }
+    await deps.replaceRows(rows, deviceId, from, to)
+    await deps.writeState(key, checkpoint)
     return 'synced'
   }
   return (options = {}) => {
