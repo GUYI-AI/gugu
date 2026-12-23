@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isAccountSessionDir } from '../../../../../shared/session-layout';
-import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
+import { APP_INSTALL_DIRECTORIES } from '../../migrations/app-install-directory';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
 import { isValidExtensionId } from '@shared/extensions/manifest';
@@ -92,7 +92,8 @@ function stillInstalled(appId: string): boolean {
   if (!isAccountSessionDir(here, selection.accountId)) throw new Error('The App directory does not match this account');
   const accounts = dirname(here);
   return readdirSync(accounts, { withFileTypes: true }).some(entry =>
-    entry.isDirectory() && lstatSync(join(accounts, entry.name, APP_INSTALL_DIRECTORY, appId), { throwIfNoEntry: false }));
+    entry.isDirectory() && APP_INSTALL_DIRECTORIES.some(directory =>
+      lstatSync(join(accounts, entry.name, directory, appId), { throwIfNoEntry: false })));
 }
 
 function untilClosed(appId: string): Promise<void> | void {

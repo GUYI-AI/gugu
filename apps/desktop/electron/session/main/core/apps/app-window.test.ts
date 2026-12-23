@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
@@ -11,6 +11,10 @@ const state = vi.hoisted(() => ({
   current: { accountId: 'A' } as { accountId: string } | null,
   files: vi.fn(), members: vi.fn(), mounts: vi.fn(), devices: vi.fn(), clear: vi.fn(), bytes: vi.fn(),
 }));
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+});
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => state.current,
   appsRoot: () => join(sessionDataDirFor(state.root, state.current!.accountId), 'apps'),
@@ -32,6 +36,8 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 afterEach(() => {
   setAppWindowCall(null);
   state.current = { accountId: 'A' };
+  if (state.root) rmSync(state.root, { recursive: true, force: true });
+  state.root = '';
   vi.clearAllMocks();
 });
 
@@ -109,4 +115,27 @@ it('only the final uninstall may remove device storage and a later reinstall sur
   await expect(answerAppWindow(remove, 'B')).resolves.toBe(true);
   expect([...partition]).toEqual(['B reinstalled']);
   expect(state.remove).toHaveBeenCalledOnce();
+});
+
+it('keeps a legacy installation on another account without migrating it or retaining unrelated partitions', async () => {
+  state.root = mkdtempSync(join(tmpdir(), 'partition-'));
+  const other = sessionDataDirFor(state.root, 'B');
+  const legacy = join(other, 'task-extensions', 'example');
+  mkdirSync(legacy, { recursive: true });
+  state.remove.mockResolvedValue(undefined);
+  await expect(answerAppWindow({ kind: 'remove', appId: 'example' }, 'A')).resolves.toBe(true);
+  expect(state.remove).not.toHaveBeenCalled();
+  expect(lstatSync(legacy).isDirectory()).toBe(true);
+  expect(lstatSync(join(other, 'apps'), { throwIfNoEntry: false })).toBeUndefined();
+  await expect(answerAppWindow({ kind: 'remove', appId: 'unrelated' }, 'A')).resolves.toBe(true);
+  expect(state.remove).toHaveBeenCalledExactlyOnceWith('unrelated');
+});
+
+it('rejects reclamation when an installation cannot be checked', async () => {
+  state.root = mkdtempSync(join(tmpdir(), 'partition-'));
+  mkdirSync(sessionDataDirFor(state.root, 'B'), { recursive: true });
+  const denied = Object.assign(new Error('Access denied'), { code: 'EACCES' });
+  vi.mocked(lstatSync).mockImplementationOnce(() => { throw denied; });
+  await expect(answerAppWindow({ kind: 'remove', appId: 'example' }, 'A')).rejects.toBe(denied);
+  expect(state.remove).not.toHaveBeenCalled();
 });
