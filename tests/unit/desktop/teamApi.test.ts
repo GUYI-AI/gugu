@@ -62,7 +62,8 @@ describe('team HTTP contract boundary', () => {
     const member = { name: 'Person', avatar: null, unit_ids: ['a', 'b'], used_credits: '10', cap_credits: null, cap_revision: 2 }
     const first = { ...member, rank: 11, member_id: 'one', identity_id: 'person-one', active_agent_count: 3 }
     const second = { ...member, rank: 12, member_id: 'two', identity_id: 'person-two', agent_count_bucket: 'dozens' }
-    const data = { version: 1, team_id: 'team-ming', page: 2, page_size: 10, total_count: 12, scope, unit, rows: [first, second] }
+    const rows: Record<string, unknown>[] = [first, second]
+    const data = { version: 1, team_id: 'team-ming', page: 2, page_size: 10, total_count: 12, scope, unit, rows }
     const transport = vi.fn(async (_request: TeamRequest) => ({ ok: true, data }))
     const api = createTeamApi(transport), filter = { unit_ids: ['a'] }, signal = new AbortController().signal
     const result = await api.usageMemberPage(filter, 2, signal)
