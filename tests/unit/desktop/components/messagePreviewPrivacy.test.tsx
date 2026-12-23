@@ -77,9 +77,9 @@ it('shows a reply written in Markdown as its words', async () => {
   await renderPreview({
     running: true, now: null, ended: null, activityVersion: 1,
     entries: [{ kind: 'text', id: 'reply', truncated: true, at: null, activity: null, activityVersion: 1,
-      text: '| 727 |\n## By store\n**West** fell most.\n| Store | Q3 |\n|---|--:|\n| West | 22.3% |' }],
+      text: '727 |\n| East | 9 |\n\n## By store\n**West** fell most.\n| Store | Q3 |\n|---|--:|\n| West | 22.3% |' }],
   })
-  expect(h.container.querySelector('.mp-text')?.textContent).toBe('…727 By store West fell most. Store Q3 West 22.3%')
+  expect(h.container.querySelector('.mp-text')?.textContent).toBe('…727 East 9 By store West fell most. Store Q3 West 22.3%')
 })
 
 it('shows the lines of a reply that is only code', async () => {
@@ -89,4 +89,13 @@ it('shows the lines of a reply that is only code', async () => {
       text: '```sql\nselect 1\n```' }],
   })
   expect(h.container.querySelector('.mp-text')?.textContent).toBe('select 1')
+})
+
+it('says a reply that is only a picture is one, without its address', async () => {
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'text', id: 'picture', truncated: false, at: null, activity: null, activityVersion: 1, text: '![](https://example.test/a.png)' }],
+  })
+  expect(h.container.querySelector('.mp-text')?.textContent).not.toContain('example.test')
+  expect(h.container.querySelector('.mp-text')?.textContent).toMatch(/\[图片\]|\[Image\]|quoteLine\.image/)
 })

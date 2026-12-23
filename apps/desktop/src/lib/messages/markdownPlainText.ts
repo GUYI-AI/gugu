@@ -41,12 +41,23 @@ function withoutFencedBlocks(text: string, chartLabel?: string): string {
   return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
 }
 
-/** A table is its cells here. A cut preview can hold half a row, so a pipe at either edge marks one. */
+/**
+ * A table is its cells here: the rows around a delimiter line, and lines written as rows (`| a | b |`) for a cut preview
+ * that lost its delimiter. Any other pipe is the writer's (`|x| = 1`), and inline code keeps its own.
+ */
 function withoutTableSyntax(text: string): string {
-  return text.split('\n').flatMap(line => {
-    if (!/^\s*\||(?<!\\)\|\s*$/.test(line)) return [line]
-    return /^[\s|:-]*-[\s|:-]*$/.test(line) ? [] : [line.replace(/(?<!\\)\|/g, ' ').replace(/ {2,}/g, ' ').trim()]
-  }).join('\n')
+  const lines = text.split('\n')
+  const delimiter = lines.map(line => line.includes('|') && /^[\s|:-]*-[\s|:-]*$/.test(line))
+  const row = lines.map(line => /^\s*\| .* \| .* \|\s*$/.test(line))
+  delimiter.forEach((found, at) => {
+    if (!found) return
+    if (lines[at - 1]?.includes('|')) row[at - 1] = true
+    for (let below = at + 1; lines[below]?.includes('|'); below++) row[below] = true
+  })
+  if (row[1] && /\s\|\s*$/.test(lines[0]!)) row[0] = true // the cut left the end of a row above the rest
+  return lines.flatMap((line, at) => delimiter[at] ? [] : !row[at] ? [line] : [line.split(INLINE_CODE)
+    .map((part, index) => index % 3 === 0 ? part.replace(/(?<!\\)\|/g, ' ').replace(/ {2,}/g, ' ') : index % 3 === 1 ? part : '')
+    .join('').trim()]).join('\n')
 }
 
 function replaceInlineLinks(text: string): string {

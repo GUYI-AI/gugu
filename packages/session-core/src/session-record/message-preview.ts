@@ -104,13 +104,23 @@ function stateOfTool(node: ToolNode): MessagePreviewStateKey {
   }
 }
 
+/** Link and picture addresses go before the cut, so the tail of one never shows as words. Code is left as written. */
+function withoutLinkTargets(text: string): string {
+  const fenced = fencedLineMask(text);
+  return text.split('\n').map((line, index) => fenced[index] ? line : line.replace(
+    /(`+)(?!`)[^\n]*?\1(?!`)|(!\[[^\]\n]*\]|\])\((?:<[^>\n]*>|[^()\n]|\([^()\n]*\))*\)/g,
+    (match, ticks: string | undefined, label: string | undefined) => ticks ? match : label === ']' ? ']()' : '![]()',
+  )).join('\n');
+}
+
 /** The last words of a reply. A cut inside a code block opens it again, so the closing fence is not read as an opening one. */
 function tailOfReply(text: string): string {
   const cut = Math.max(0, text.length - MESSAGE_PREVIEW_TEXT_LIMIT);
   const head = text.slice(0, cut);
   let fence = '';
   const open = fencedLineMask(`${head}\nx`, index => { fence = /`{3,}|~{3,}/.exec(head.split('\n')[index])![0]; }).at(-1);
-  const tail = sliceWholeCharacters(text, cut, text.length);
+  // A cut inside a link's label leaves its closer behind.
+  const tail = sliceWholeCharacters(text, cut, text.length).replace(cut ? /^([^[\n]*?)\]\(\)/ : /(?!)/, '$1');
   return open ? `${fence}\n${tail}` : tail;
 }
 
@@ -130,7 +140,8 @@ function pushItemEntries(
     // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
     if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
     // Line breaks stay: the card needs them to tell Markdown's headings, lists and tables from the words.
-    const text = item.text.replace(/[^\S\n]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
+    // A blank line stays too: it is what ends a table.
+    const text = withoutLinkTargets(item.text).replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     push({ kind: 'text', id: item.id,
       text: tailOfReply(text),
       truncated: text.length > MESSAGE_PREVIEW_TEXT_LIMIT, at: item.at ?? null, ...activity(item) });

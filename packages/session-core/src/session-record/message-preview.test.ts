@@ -212,10 +212,18 @@ describe('预览投影', () => {
 
 it('keeps the line breaks of a reply and reopens a code block the tail cuts into', () => {
   const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
-  expect(entry('## 结论\n\n| 门店 |  跌幅 |\n')).toMatchObject({ text: '## 结论\n| 门店 | 跌幅 |' });
+  expect(entry('## 结论\n\n| 门店 |  跌幅 |\n')).toMatchObject({ text: '## 结论\n\n| 门店 | 跌幅 |' });
   const code = 'select *\n'.repeat(20);
   expect(entry(`~~~~sql\n${code}~~~~\n查完了`)).toMatchObject({ text: expect.stringMatching(/^~~~~\n[\s\S]*\n~~~~\n查完了$/) });
   expect(entry(`\`\`\`\n${code}\`\`\`\n${'好'.repeat(80)}`)).toMatchObject({ text: '好'.repeat(70) });
+});
+
+it('takes link and picture addresses out before the cut, outside code', () => {
+  const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
+  const address = `https://example.test/${'segment/'.repeat(12)}chart.png`;
+  expect(entry(`![三季度复购率](${address})`)).toMatchObject({ text: '![]()', truncated: false });
+  expect(entry(`见[报告](${address})和 \`rows[0](x)\``)).toMatchObject({ text: '见[报告]()和 `rows[0](x)`' });
+  expect(entry(`[${'长'.repeat(80)}](${address}) 好了`)).toMatchObject({ text: `${'长'.repeat(64)} 好了` });
 });
 
 it('starts the 70-unit message tail on a whole character', () => {
