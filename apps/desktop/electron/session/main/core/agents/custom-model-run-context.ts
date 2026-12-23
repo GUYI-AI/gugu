@@ -72,8 +72,11 @@ export async function resolveCustomModelRunContext(providerId: string, sessionId
   if (providerId === 'claude') {
     const resolution = await reviewResolution(custom, scope);
     const reviewer = armReviewer(sessionId, resolution);
+    // Claude Code checks a model with one request on the messages path, or its chat form when the local router converts.
+    const upstream = new URL(custom.upstreamEndpoint + (custom.converted ? '/chat/completions' : '/v1/messages'));
     return {
       ...marker,
+      customModel: { ...marker.customModel, checkedAt: upstream.host + upstream.pathname },
       // No main model = the adapter's own default: the permission gate hides Auto mode before launch.
       ...(model?.trim() ? claudeReviewRunContext(resolution) : { autoReviewAllowed: false }),
       credentialEnv: claudeModelEnv(custom, reviewer),

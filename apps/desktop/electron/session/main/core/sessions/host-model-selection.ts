@@ -1,5 +1,6 @@
 import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
 import { peekAcpRuntimeClient } from '@main/core/acp/controller'
+import { runningCustomModelReaches } from '@main/core/agents/custom-models'
 import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
@@ -42,11 +43,13 @@ export async function applyEmdashSessionModelSelection(input: {
     return reloadOutcome(await reloadEmdashSession({ sessionId, reason, resetModel: true }))
   }
   const target = selection.source === 'platform' ? 'platform' : 'own'
-  const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId))).at(0)
+  const row = (await db.select({ config: sessions.config, provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId))).at(0)
   const { modelId } = selection
   const runningCustom = customModelRefFromOption(row?.config?.model)
   const requestedCustom = customModelRefFromOption(modelId)
-  if (target === input.runningOn && runningCustom?.connectionId === requestedCustom?.connectionId) {
+  const samePath = !runningCustom || !requestedCustom || !row?.provider
+    || await runningCustomModelReaches(row.provider, runningCustom, requestedCustom.modelId)
+  if (target === input.runningOn && runningCustom?.connectionId === requestedCustom?.connectionId && samePath) {
     const client = await peekAcpRuntimeClient()
     const hot = client
       ? await client.setModelOption({

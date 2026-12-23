@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, detectModelProtocol, matchCustomModel, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
+import { CONVERSION_PREFERENCE, chatModel, customModelAcceptsImages, customModelCatalogLevels, customModelDefaultEffort, customModelEfforts, customModelEntrySchema, customModelMetaSchema, proposedDefaultEffort, customModelOptionId, customModelRefFromOption, customModelRuntimeOption, detectModelProtocol, matchCustomModel, customModelsSharePath, modelEndpointSchema, normalizeModelBaseUrl, runtimeModelId, sessionModelSelectionSchema } from './custom-model';
 import { providerPresets } from './provider-presets';
 
 const connectionId = '481825a8-60b9-4c83-8d1b-f104e3db0269';
@@ -89,6 +89,22 @@ describe('custom model protocol matching', () => {
     expect(matchCustomModel({ ...claude, connection: { endpoints: [anthropic, chat], keySaved: true, harnessProtocols: { codex: 'openai-chat-completions' } } })).toEqual({ endpoint: anthropic });
     expect(matchCustomModel({ ...claude, connection: { endpoints: [anthropic], keySaved: true, harnessProtocols: { claude: 'openai-chat-completions' } } })).toEqual({ endpoint: anthropic });
     expect(matchCustomModel({ ...claude, connection: { endpoints: [anthropic, chat], keySaved: true, harnessProtocols: { claude: 'gemini-generate-content' } } })).toEqual({ endpoint: anthropic });
+  });
+  it('takes the path the address\'s own list names for this model', () => {
+    const chat = { protocol: 'openai-chat-completions' as const, baseUrl: 'https://relay.test/v1' };
+    const anthropic = { protocol: 'anthropic-messages' as const, baseUrl: 'https://relay.test' };
+    const claude = { harness: 'claude', nativeProtocol: 'anthropic-messages' as const, convertFrom: ['openai-chat-completions' as const] };
+    const connection = { endpoints: [chat, anthropic], keySaved: true, modelProtocols: {
+      'chat-only': ['openai-chat-completions' as const], both: ['openai-chat-completions' as const, 'anthropic-messages' as const],
+      unusable: ['gemini-generate-content' as const],
+    } };
+    expect(matchCustomModel({ ...claude, connection, modelId: 'chat-only' })).toEqual({ endpoint: chat, converted: true });
+    for (const modelId of ['both', 'unusable', 'not-listed']) expect(matchCustomModel({ ...claude, connection, modelId })).toEqual({ endpoint: anthropic });
+    expect(customModelsSharePath({ ...claude, connection }, 'both', 'chat-only')).toBe(false);
+    expect(customModelsSharePath({ ...claude, connection }, 'both', 'not-listed')).toBe(true);
+    expect(matchCustomModel({ ...claude, connection: { ...connection, harnessProtocols: { claude: 'anthropic-messages' } }, modelId: 'chat-only' })).toEqual({ endpoint: anthropic });
+    const route = { id: connectionId, incoming: 'any' as const, outgoing: 'anthropic-messages' as const };
+    expect(matchCustomModel({ ...claude, connection: { ...connection, routes: [route] }, modelId: 'chat-only' })).toEqual({ endpoint: anthropic, routeId: route.id });
   });
   it.each([
     ['https://open.bigmodel.cn/api/anthropic', 'anthropic-messages'],

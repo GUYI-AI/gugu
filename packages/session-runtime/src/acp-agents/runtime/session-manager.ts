@@ -1828,7 +1828,7 @@ export class SessionManager implements InboundRouter {
       acpSessionId,
       billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
       ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
-      ...(input.runContext.customModel ? { customModelKey: true } : {}),
+      ...(input.runContext.customModel ? { customModelKey: true, modelCheckedAt: input.runContext.customModel.checkedAt } : {}),
       ...(provider?.capabilities.acp.liveSettings
         ? { liveSettings: provider.capabilities.acp.liveSettings }
         : {}),

@@ -317,6 +317,13 @@ it('remembers nonempty catalogs without enabling them, and clears them when the 
   expect(edited.catalogModels).toBeUndefined();
 });
 
+it('remembers what the list says each model is served as, for a connection saved before it was read', async () => {
+  const { id } = await saveCustomModel({ name: 'Relay', preset: null, endpoints, models: [{ id: 'chat-only' }], apiKey: 'fixture-secret', catalogModels: ['chat-only', 'unsaid'] });
+  stubTransport(async () => Response.json({ data: [{ id: 'chat-only', supported_endpoint_types: ['openai', 'openai-video'] }, { id: 'unsaid' }] }));
+  await detectCustomModelProtocols({ baseUrl: 'https://provider.test/v1', connectionId: id, listOnly: true });
+  expect(await storedCustomModel(id)).toMatchObject({ catalogModels: ['chat-only', 'unsaid'], modelProtocols: { 'chat-only': ['openai-chat-completions'] } });
+});
+
 it('only performs a model request from an explicit test when no models are listed', async () => {
   const fetcher = vi.fn(async (_url: string, init?: RequestInit) => new Response(null, { status: init?.method === 'POST' ? 200 : 404 }));
   stubTransport(fetcher);

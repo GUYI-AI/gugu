@@ -1,4 +1,4 @@
-import { CUSTOM_MODEL_PROBE_DEADLINE_MS, chatModel, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { CUSTOM_MODEL_PROBE_DEADLINE_MS, chatModel, listedModelProtocols, type ModelProtocol } from '@gugu/session-core/models/custom-model';
 import { requestEndpoint } from './connection-endpoint-request';
 import type { ConnectionModelList, CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 
@@ -56,7 +56,12 @@ export async function listEndpointModels(
           .map(({ id }) => gemini ? id.trim().replace(/^models\//, '') : id.trim())
       ),
     ].sort((a, b) => a.localeCompare(b));
-    return models.length > 0 ? { kind: 'listed', models } : { kind: 'unlisted', reason: 'no-list' };
+    const served = data.flatMap((entry: unknown) => {
+      const { id, supported_endpoint_types } = (entry ?? {}) as { id?: unknown; supported_endpoint_types?: unknown };
+      const protocols = listedModelProtocols({ supported_endpoint_types });
+      return typeof id === 'string' && models.includes(id.trim()) && protocols.length ? [[id.trim(), protocols] as const] : [];
+    });
+    return models.length > 0 ? { kind: 'listed', models, ...(served.length ? { modelProtocols: Object.fromEntries(served) } : {}) } : { kind: 'unlisted', reason: 'no-list' };
   }, trace);
   return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
 }
@@ -161,22 +166,24 @@ export async function probeEndpointProtocols(
   const early = input.modelId && !input.listOnly ? tryProtocols(input.modelId) : undefined;
   const listed = await listing;
   const failures: ProtocolProbe['failures'] = [];
-  const models = listed.find(list => list.kind === 'listed')?.models ?? [];
+  const list = listed.find(list => list.kind === 'listed');
+  const models = list?.models ?? [];
+  const catalog = { models, ...(list?.modelProtocols ? { modelProtocols: list.modelProtocols } : {}) };
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });
-  if (input.listOnly) return { endpoints: [], models, failures };
+  if (input.listOnly) return { endpoints: [], ...catalog, failures };
   const modelId = input.modelId ?? models[0];
   if (!modelId) {
     for (const protocol of order) failures.push({ step: protocol, reason: 'no-model' });
-    return { endpoints: [], models, failures };
+    return { endpoints: [], ...catalog, failures };
   }
   const all = await (early ?? tryProtocols(modelId));
   // No protocol carried the model and one said it does not offer it: that word is the answer, as when the protocols were
   // asked one after another and the asking stopped there. A protocol that did carry it is never hidden by another's word.
   const firstUnserved = all.findIndex((answer) => answer.unserved);
   const answers = firstUnserved >= 0 && !all.some((answer) => answer.connected) ? all.slice(0, firstUnserved + 1) : all;
-  return probeOutcome(answers, models, failures);
+  return probeOutcome(answers, catalog, failures);
 }
 
 async function probeProtocol(
@@ -203,7 +210,7 @@ async function probeProtocol(
 
 function probeOutcome(
   answers: readonly Awaited<ReturnType<typeof probeProtocol>>[],
-  models: ProtocolProbe['models'],
+  catalog: Pick<ProtocolProbe, 'models' | 'modelProtocols'>,
   failures: ProtocolProbe['failures'],
 ): ProtocolProbe {
   const endpoints: ProtocolProbe['endpoints'] = [];
@@ -215,5 +222,5 @@ function probeOutcome(
     if (answer.unserved) unserved.push({ protocol: answer.protocol, baseUrl: answer.unserved });
     failures.push({ step: answer.protocol, reason: answer.last ?? 'unreachable' });
   }
-  return { endpoints, models, failures, ...(refused.length ? { refused } : {}), ...(unserved.length ? { unserved } : {}) };
+  return { endpoints, ...catalog, failures, ...(refused.length ? { refused } : {}), ...(unserved.length ? { unserved } : {}) };
 }

@@ -1,9 +1,10 @@
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, customModelsSharePath, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
@@ -264,6 +265,9 @@ async function readCustomModelForSave(id: string, apiUrl: string): Promise<Store
   return existing;
 }
 
+/** The address's last list and what it said about each model travel together. */
+const rememberedCatalog = ({ catalogModels, modelProtocols }: Pick<CustomModelMeta, 'catalogModels' | 'modelProtocols'>) => ({ catalogModels, modelProtocols });
+
 function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined): CustomModelMeta {
   const unverified = input.unverified ?? prior?.unverified;
   return customModelMetaSchema.parse({
@@ -274,9 +278,7 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
     // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
     unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
     disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
-    catalogModels: prior && !input.apiKey && customModelApiUrl(prior) === apiUrl
-      ? prior.catalogModels ?? input.catalogModels
-      : input.catalogModels,
+    ...rememberedCatalog(prior?.catalogModels && !input.apiKey && customModelApiUrl(prior) === apiUrl ? prior : input),
   });
 }
 
@@ -360,7 +362,7 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
   const target = { endpoint: endpoint.baseUrl, apiKey: key, protocol: endpoint.protocol, env: connectionProbeEnv() };
   const result = await listEndpointModels(target);
   if (result.kind === 'listed' && input.connectionId && !input.apiKey) {
-    await rememberModelCatalog(input.connectionId, key, result.models, meta =>
+    await rememberModelCatalog(input.connectionId, key, result, meta =>
       meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
   }
   return input.modelId && result.kind === 'unlisted' && result.reason === 'no-list'
@@ -377,21 +379,21 @@ export async function detectCustomModelProtocols(input: DetectCustomModelProtoco
     baseUrl, apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
   if (probe.models.length && input.connectionId && !input.apiKey) {
-    await rememberModelCatalog(input.connectionId, apiKey, probe.models, meta => customModelApiUrl(meta) === baseUrl);
+    await rememberModelCatalog(input.connectionId, apiKey, probe, meta => customModelApiUrl(meta) === baseUrl);
   }
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };
 }
 
-async function rememberModelCatalog(connectionId: string, key: string, models: string[], sameAddress: (meta: CustomModelMeta) => boolean) {
+async function rememberModelCatalog(connectionId: string, key: string, { models, modelProtocols }: { models: string[]; modelProtocols?: CustomModelMeta['modelProtocols'] }, sameAddress: (meta: CustomModelMeta) => boolean) {
   // A request that finished after removal or a credential/address change cannot update the saved catalog.
   await serializeCustomModelWrite(async () => {
     const row = await registry.getAccount(namespace, connectionId);
     const meta = row?.meta?.customModel;
     if (!row || !meta || !isActive(row) || !sameAddress(meta)) return;
-    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index])) return;
+    if (isDeepStrictEqual([meta.catalogModels, meta.modelProtocols], [models, modelProtocols])) return;
     if (await registry.resolveSecret(namespace, connectionId) !== key) return;
-    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models } } });
+    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models, modelProtocols } } });
   }).catch(() => log.warn('[custom-models] could not remember the model list', { connectionId }));
 }
 
@@ -450,18 +452,24 @@ function sessionAsksFast(sessionId: string, connectionId: string, meta: CustomMo
   return ref?.connectionId === connectionId && meta.models.some(({ id, fast }) => id === ref.modelId && fast === true);
 }
 
-function matchForHarness(providerId: string, connection: CustomModelMeta & { keySaved: boolean }, modelId?: string) {
+function harnessMatchInput(providerId: string, connection: CustomModelMeta & { keySaved: boolean }) {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
   const capabilities = descriptor ? customModelHarnessCapabilities(providerId, descriptor) : undefined;
-  const nativeProtocol = capabilities?.modelProtocols[0];
   return {
-    nativeProtocol,
-    matched: matchCustomModel({
-      harness: providerId, nativeProtocol, protocols: capabilities?.modelProtocols,
-      convertFrom: capabilities?.customModel?.convertFrom,
-      connection, modelId, hasModel: Boolean(modelId), allowDefaultModel: descriptor?.customModel?.modelOptional,
-    }),
+    harness: providerId, nativeProtocol: capabilities?.modelProtocols[0], protocols: capabilities?.modelProtocols,
+    convertFrom: capabilities?.customModel?.convertFrom, connection, allowDefaultModel: descriptor?.customModel?.modelOptional,
   };
+}
+
+function matchForHarness(providerId: string, connection: CustomModelMeta & { keySaved: boolean }, modelId?: string) {
+  const input = harnessMatchInput(providerId, connection);
+  return { nativeProtocol: input.nativeProtocol, matched: matchCustomModel({ ...input, modelId, hasModel: Boolean(modelId) }) };
+}
+
+/** Whether the process running `running` can take `modelId` of the same connection without a restart. */
+export async function runningCustomModelReaches(providerId: string, running: CustomModelRef, modelId: string | undefined): Promise<boolean> {
+  const meta = (await registry.getAccount(namespace, running.connectionId))?.meta?.customModel;
+  return !meta || customModelsSharePath(harnessMatchInput(providerId, { ...meta, keySaved: true }), running.modelId, modelId);
 }
 
 /** What the Auto mode review rule reads about a Claude session on this saved connection, before the session exists. */

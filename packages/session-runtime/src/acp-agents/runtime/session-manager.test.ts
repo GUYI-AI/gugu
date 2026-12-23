@@ -4094,7 +4094,7 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
     const h = makeAcpHarness();
     const rt = new AcpRuntime(h.deps);
     const input = resumeInput('conv-switched', { model: 'relay-model' });
-    input.runContext.customModel = { model: 'relay-model' };
+    input.runContext.customModel = { model: 'relay-model', checkedAt: 'relay.test/v1/messages' };
     h.agent.loadSession.mockResolvedValueOnce({ configOptions: [{
       id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'previous-platform-model',
       options: [{ value: 'relay-model', name: 'relay-model' }, { value: 'previous-platform-model', name: 'previous-platform-model' }],
@@ -4107,7 +4107,7 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
     expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request.value)).toEqual(['relay-model']);
     await expect(rt.sendPrompt('conv-switched', { text: 'must not reach the connection' })).resolves.toMatchObject({
       success: false,
-      error: { type: 'invalid_state', message: expect.stringContaining("Model 'relay-model' not found") },
+      error: { type: 'invalid_state', message: expect.stringContaining("Model 'relay-model' not found at relay.test/v1/messages") },
     });
     expect(h.agent.prompt).not.toHaveBeenCalled();
   });

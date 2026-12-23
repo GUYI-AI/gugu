@@ -55,7 +55,7 @@ export function draftFastMode(input: {
  * address. A converted route shares one forwarder key per record, so it cannot tell sessions apart and offers none.
  */
 export function customModelFastSupported(
-  connection: Pick<CustomModelConnection, 'endpoints' | 'keySaved' | 'harnessProtocols' | 'routes' | 'models'> | undefined,
+  connection: Pick<CustomModelConnection, 'endpoints' | 'keySaved' | 'harnessProtocols' | 'routes' | 'modelProtocols' | 'models'> | undefined,
   modelId: string | undefined,
   agent: { id: string; capabilities: Pick<AgentCapabilities, 'modelProtocols' | 'customModel'> } | undefined,
 ): boolean {
