@@ -17,7 +17,9 @@ import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSumma
 import { openLinkTarget } from '../../../../apps/desktop/src/lib/guguLinks'
 import { conversationLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { ToastContext } from '../../../../apps/desktop/src/components/toastContext'
-import { clickElement, createNode, createReactHarness, message, unread } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, message, unread, waitForCondition } from '../../../support/testHarness'
+import { notify } from '../../../../apps/desktop/src/lib/notices'
+import { i18n } from '../../../../apps/desktop/src/i18n/runtime'
 import { chatOnScreen } from '../../../../apps/desktop/src/lib/onScreenChat'
 import { askChat, takeChatAsk } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
@@ -44,6 +46,10 @@ const openNativeConversation = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', async original => ({
   ...await original<object>(), openTarget: openNativeConversation,
 }))
+vi.mock('../../../../apps/desktop/src/lib/notices', async original => {
+  const actual = await original<typeof import('../../../../apps/desktop/src/lib/notices')>()
+  return { ...actual, notify: vi.fn(actual.notify) }
+})
 const revealRoute = vi.hoisted(() => ({ asked: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/hooks/useSourceMessageReveal', async (original) => {
   const actual = await original<typeof import('../../../../apps/desktop/src/hooks/useSourceMessageReveal')>()
@@ -181,7 +187,7 @@ vi.mock('../../../../apps/desktop/src/components/ChatAreaPanel', async () => {
   const { useShellTab, useShellTabStore } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
   return {
     // The panel reads the shown tab from the shell tab store, not a prop.
-    ChatAreaPanel: ({ hidden = false, navigationTarget, onBack }: { hidden?: boolean; navigationTarget?: boolean; onBack?: () => void }) => {
+    ChatAreaPanel: ({ hidden = false, navigationTarget, onBack, onOpenUserChat }: { hidden?: boolean; navigationTarget?: boolean; onBack?: () => void; onOpenUserChat?: (target: object) => void }) => {
       const activeTab = useShellTab()
       shellTabs.store = useShellTabStore()
       const [bumps, setBumps] = React.useState(0)
@@ -189,6 +195,8 @@ vi.mock('../../../../apps/desktop/src/components/ChatAreaPanel', async () => {
       return React.createElement('div', { 'data-testid': 'mock-chat-area', 'data-bumps': String(bumps), 'data-active-tab': activeTab, 'data-hidden': String(hidden), 'data-navigation-target': String(navigationTarget) },
         React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-bump', onClick: () => setBumps((n) => n + 1) }, 'bump'),
         React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-back', onClick: onBack }, 'back'),
+        // What a member's card hands over for its 「发消息」.
+        React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-profile-chat', onClick: () => onOpenUserChat?.({ id: 'recipient', type: 'human', displayName: 'Recipient', avatar: null, email: null, bio: null, guguNumber: 100200 }) }, 'profile chat'),
         'chat-area-panel')
     },
   }
@@ -222,8 +230,8 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame'
 vi.mock('../../../../apps/desktop/src/components/ContactsPanel', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
-    ContactsPanel: ({ onOpenAgentCreateDraft, onSwitchToChat }: { onOpenAgentCreateDraft?: () => void; onSwitchToChat?: (target: { id: string; type: 'human'; display_name: string }, draft: string) => Promise<void> }) => (
-      React.createElement('div', { 'data-testid': 'mock-contacts-panel' },
+    ContactsPanel: ({ onOpenAgentCreateDraft, onSwitchToChat, scanSeed }: { onOpenAgentCreateDraft?: () => void; onSwitchToChat?: (target: { id: string; type: 'human'; display_name: string }, draft: string) => Promise<void>; scanSeed?: { route: object } | null }) => (
+      React.createElement('div', { 'data-testid': 'mock-contacts-panel', 'data-scan': JSON.stringify(scanSeed?.route ?? null) },
         React.createElement('button', { 'data-testid': 'mock-contact-draft', onClick: () => void onSwitchToChat?.({ id: 'recipient', type: 'human', display_name: 'Recipient' }, 'initial private draft') }, 'write to contact'),
         onOpenAgentCreateDraft
           ? React.createElement('button', { type: 'button', 'data-testid': 'mock-contacts-create-agent', onClick: onOpenAgentCreateDraft }, 'create agent')
@@ -1725,6 +1733,21 @@ describe('MainLayout: initial private-chat drafts', () => {
   })
 })
 
+
+describe('MainLayout: 「发消息」 to someone who is not a friend', () => {
+  it('gives the reason instead of blaming the network, and 添加好友 opens the search on that person', async () => {
+    platformMock.kind = 'web'
+    platformMock.capabilities.sessionHost = false
+    chatServiceMock.getOrCreateDM.mockRejectedValue(Object.assign(new Error('dm_friendship_required'), { code: 'dm_friendship_required' }))
+    const { toast } = await renderMainLayoutWithToast()
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="mock-chat-area-profile-chat"]')!)
+    expect(toast).not.toHaveBeenCalled()
+    const [notice] = vi.mocked(notify).mock.lastCall!
+    expect(notice).toMatchObject({ tier: 'error', title: i18n.t('session:humanDm.friendshipRequired'), action: { label: i18n.t('messaging:humanDm.addFriend') } })
+    await act(async () => { notice.action!.onClick() })
+    await waitForCondition(() => document.querySelector('[data-testid="mock-contacts-panel"]')?.getAttribute('data-scan') === JSON.stringify({ nav: 'add_friend', query: '100200' }), 'add-friend search not opened on the person')
+  })
+})
 
 describe('MainLayout: agent sender-name entry', () => {
   it.each(['owned', 'existing-external', 'new-external'] as const)('uses the contact chat action and its access rules for %s', async scenario => {

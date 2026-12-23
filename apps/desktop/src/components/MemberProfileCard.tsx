@@ -114,6 +114,8 @@ export type MemberProfileChatTarget = {
   email: string | null
   bio: string | null
   type: GroupMemberType
+  /** 咕咕号:不是好友、开不了私聊时,凭它带到「添加好友」。 */
+  guguNumber?: number | null
   /** 这个 agent 是某台机器上的一条会话:「发消息」打开的是它的会话页,❌ 另开一个空私聊。 */
   session?: AgentSession
 }
@@ -224,6 +226,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       email: member.email,
       bio: member.bio ?? null,
       type: member.type,
+      guguNumber: member.guguNumber,
       session,
     })
   }
