@@ -433,6 +433,6 @@ it('a decided friend request is read from the request event itself, nobody openi
     await act(async () => { await relay([{ revision: '51', event: 'friend_requests_changed', payload: {} }]) })
     await flushReact()
     // A notice is born once and never rewritten: the decision only reads it (shuxue's append-only rule).
-    expect(requestEntries()).toEqual([{ ...born, read: true }])
+    expect(requestEntries()).toEqual([{ ...born, read: true, outcome: '已添加' }])
   } finally { harness.cleanup() }
 })

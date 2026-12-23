@@ -477,6 +477,7 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  const openAgentSheet = useRef<(() => void) | null>(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
   const phoneTray = { scope: JSON.stringify([deviceId, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
@@ -639,14 +640,15 @@ function CreateOnMachine({
       {/* owner 12-18: the model stays in sight as words beside the place; while its catalogue is read it holds the unknown
           slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
           be read, has no read under way: no words and no slot. */}
-      {deviceId && online && !(optionsError && !options) && <span className="gg-phone-target-model" data-testid="phone-task-target-model">
+      {deviceId && online && !(optionsError && !options) && <ButtonPrimitive className="gg-phone-target-model" data-testid="phone-task-target-model"
+        aria-haspopup="dialog" disabled={targetBusy || readingModelDefault} onClick={() => openAgentSheet.current?.()}>
         {readingModelDefault ? <Unknown className="w-16" />
-          : [options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}
-      </span>}
+          : <span className="block truncate">{[options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}</span>}
+      </ButtonPrimitive>}
     </div>
   </>
   const creationControls = target(targetBusy, {
-      options, selection, models, modelsState,
+      options, selection, models, modelsState, openSheet: openAgentSheet,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)

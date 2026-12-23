@@ -31,6 +31,16 @@ function sendKey(page: WebContents, params: Record<string, unknown>): void {
   if (params.type !== 'keyUp' && typeof params.text === 'string') page.sendInputEvent({ type: 'char', keyCode: params.text });
 }
 
+// @@@key-before-text - sendInputEvent returns before the page has the key, and insertText reaches the page another way, so
+// text typed right after Enter or Backspace could land before it. A round trip through the page's main thread puts the key
+// ahead. The frame's, not the contents': that one waits out a page load. Bounded for a page that does not answer.
+async function keyTaken(page: WebContents): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([page.mainFrame.executeJavaScript('0'), new Promise<void>(resolve => { timer = setTimeout(resolve, 500); })])
+    .catch(() => {});
+  clearTimeout(timer);
+}
+
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
   readonly feedback: BrowserPageFeedback;
@@ -102,7 +112,11 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
     if (this.page.isDestroyed()) throw new Error('The task browser tab was closed');
     if (method === 'Input.insertText') { await this.page.insertText(String(params.text ?? '')); return; }
     if (method === 'Input.dispatchMouseEvent') { sendPointer(this.page, params); return; }
-    if (method === 'Input.dispatchKeyEvent') { sendKey(this.page, params); return; }
+    if (method === 'Input.dispatchKeyEvent') {
+      sendKey(this.page, params);
+      if (params.type !== 'keyUp') await keyTaken(this.page);
+      return;
+    }
     throw new Error('Unsupported page input');
   }
 

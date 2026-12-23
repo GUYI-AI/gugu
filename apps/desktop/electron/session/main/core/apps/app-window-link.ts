@@ -31,7 +31,8 @@ export const APP_WINDOW_ABSENT = Symbol('no matching App window');
 /** An account's process of this computer: its App background pages are run by the window (app-background.ts). */
 export const windowRunsBackgrounds = (): boolean => remote !== null;
 
-function absent(error: unknown): boolean {
+/** No window of this computer to ask, or one that shows another account. */
+export function absent(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return code === 'window_absent' || code === WINDOW_ACCOUNT_NOT_SHOWN;
 }

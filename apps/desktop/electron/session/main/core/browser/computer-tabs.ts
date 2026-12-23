@@ -167,8 +167,12 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
         ? 'That App did not come up here: its window may be minimized, or the App does not load'
         : 'That tab shows no page to work from here; all it can do is close()')) }
   }
-  return { closeTab, ...(pageWindow ? await borrowInWindow(pageWindow, tab as LocalTab) : borrow(tab as LocalTab, signal)) }
+  return { closeTab, ...(pageWindow ? await borrowInWindow(pageWindow, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
 }
+
+/** A session's own web page is what its people watch while the agent works. */
+const holdIfWatched = ({ address, kind, pane }: LocalTab, signal: AbortSignal) =>
+  address.kind === 'session' && kind === 'browser' ? holdTaskPage(address.id, signal, pane?.browserId) : undefined
 
 /** The page of a tab of this window, borrowed: worked by fixed commands, drawn while it is held. */
 function borrow(tab: LocalTab, signal: AbortSignal) {
@@ -194,7 +198,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')
-  const worked = tab.address.kind === 'session' && tab.kind === 'browser' ? holdTaskPage(tab.address.id, signal, pane?.browserId) : undefined
+  const worked = holdIfWatched(tab, signal)
   return {
     onClose(close: () => void) {
       page.once('destroyed', close)
@@ -227,9 +231,11 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
 }
 
 /** The same lease, held by the window of this computer: what is asked goes there, and the answer comes back. */
-async function borrowInWindow(window: PageWindow, tab: LocalTab) {
+async function borrowInWindow(window: PageWindow, tab: LocalTab, signal: AbortSignal) {
   const id = randomUUID()
   await window({ op: 'open', id, row: tab.pane!, pageKey: tab.pageKey! })
+  // The session's live window is listed by the process that holds the session (live-window-sources.ts).
+  const worked = holdIfWatched(tab, signal)
   return {
     onClose(close: () => void) {
       let listening = true
@@ -249,6 +255,7 @@ async function borrowInWindow(window: PageWindow, tab: LocalTab) {
       request.addEventListener('abort', () => {
         void window({ op: 'ended', id, call }).catch(error => log.warn('The window was not told a page call ended', { error: String(error) }))
       }, { once: true })
+      worked?.()
       return window({ op: 'act', id, call, action })
     },
   }

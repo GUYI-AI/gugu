@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, grantIfSignedOut, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
 const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
@@ -125,6 +125,20 @@ describe('the desktop account process control channel', () => {
     expect(reports).toHaveLength(1)
   })
 
+  // The window can be drawn differently at any time, also while this process waits (offline) for its grant.
+  it('takes what the window is drawn in wherever it comes, never as the grant or a command', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const taken: unknown[] = [], stop = vi.fn()
+    const dark = { locale: 'en-US', dark: true }, light = { locale: 'zh-CN', dark: false }
+    const control = takingAppearance(lines(JSON.stringify({ op: 'appearance', appearance: dark }), '{"op":"grant","grant":"device-code-0123456789"}',
+      JSON.stringify({ op: 'appearance', appearance: light })), appearance => taken.push(appearance))
+    await expect(grantIfSignedOut(control, dir, () => undefined)).resolves.toBe('device-code-0123456789')
+    expect(taken).toEqual([dark])
+    await followDesktopControl(control, stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {})
+    expect(taken).toEqual([dark, light])
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
   it('has nothing to sign in for when the window goes before the grant, and refuses another line in its place', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     await expect(grantIfSignedOut(lines(), dir, () => undefined)).resolves.toBeNull()
@@ -138,7 +152,7 @@ describe('the desktop account process control channel', () => {
 
   it('reads the window\'s first line: an account process, or a sign-out process with its generation', () => {
     const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toEqual({ account: 'acct-a', directory, signOut: null })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, appearance: { locale: 'en-US', dark: true } }))).toEqual({ account: 'acct-a', directory, signOut: null, appearance: { locale: 'en-US', dark: true } })
     expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, signOut: { generation: 'g1' } })
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toThrow('names its generation')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not the account\'s session directory')
