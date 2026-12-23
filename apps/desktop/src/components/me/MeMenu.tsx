@@ -334,6 +334,39 @@ function MeTrigger({ rail, open, face, name, dot }: { rail: boolean; open: boole
   )
 }
 
+/** The rows of my menu: my credits / where to go / feedback and settings, then my other spaces. */
+function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, managed, balance, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
+  billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; joinOptions: JoinOptions | null
+  switcher: boolean; others: boolean; close: () => void; onCreateOrJoin: () => void; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void
+}) {
+  const { t } = useTranslation('main')
+  const { user } = useAuth()
+  // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
+  const hotkeyText = useHotkeyText()
+  const showSessions = () => onTabChange('tasks')
+  return (<>
+    {billing && <><MeUsage signedIn={!!user} balance={balance} managed={managed}
+      onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />
+    <div className={menuSeparatorClassName} role="separator" /></>}
+    {managed && <MeRow icon={<Users size={22} />} label={managed.entry.label} onClick={() => { close(); managed.entry.open() }} />}
+    <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
+      testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
+    <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
+      testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
+    <MeApps showSessions={showSessions} close={close} />
+    {switcher && !others && joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} keyHint={<ChevronRight size={14} />} testId="me-space-create-or-join" onClick={onCreateOrJoin} />}
+    <div className={menuSeparatorClassName} role="separator" />
+    {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedback')}
+      onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
+    <MeRow icon={<Settings size={22} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
+      testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
+    {switcher && others && <>
+      <div className={menuSeparatorClassName} role="separator" />
+      <MeSpaces shownId={user?.id ?? null} onSwitch={onSwitch} onSignInAgain={onSignInAgain} onCreateOrJoin={onCreateOrJoin} />
+    </>}
+  </>)
+}
+
 /**
  * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — my
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
@@ -350,11 +383,8 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const spending = useSpendingPower(managed ? null : user)
   const balance = managed ? managed.balance : menuCredits(spending)
   const joinOptions = edition.me.useJoinOptions()
-  // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
-  const hotkeyText = useHotkeyText()
   const name = user?.nickname ?? ''
   const close = () => setMenuOpen(false)
-  const showSessions = () => onTabChange('tasks')
   const face = (size: number) => <Avatar name={name} avatarUrl={user?.avatarUrl} seed={user?.id} size={size} />
   // The plain switcher (accounts in their own processes only): my spaces, and the create-or-join row's second level in place.
   const switcher = spaces.available()
@@ -384,28 +414,10 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
             the menu's line — my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}
         <Popover.Popup className={cn(menuSurfaceClassName, 'w-[280px] max-w-[calc(100vw-16px)]')} data-testid="me-menu">
           {level === 'create-or-join' && joinOptions ? <MeCreateOrJoin options={joinOptions} onBack={() => setLevel('menu')}
-            onPick={kind => { close(); setDialog({ kind }) }} /> : <>
-          {billing && <><MeUsage signedIn={!!user} balance={balance} managed={managed}
-            onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />
-          <div className={menuSeparatorClassName} role="separator" /></>}
-          {managed && <MeRow icon={<Users size={22} />} label={managed.entry.label} onClick={() => { close(); managed.entry.open() }} />}
-          <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
-            testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
-          <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
-            testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
-          <MeApps showSessions={showSessions} close={close} />
-          {switcher && !others && joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} keyHint={<ChevronRight size={14} />} testId="me-space-create-or-join" onClick={createOrJoin} />}
-          <div className={menuSeparatorClassName} role="separator" />
-          {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedback')}
-            onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
-          <MeRow icon={<Settings size={22} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
-            testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
-          {switcher && others && <>
-            <div className={menuSeparatorClassName} role="separator" />
-            <MeSpaces shownId={user?.id ?? null} onSwitch={switchTo} onSignInAgain={space => { close(); setDialog({ kind: 'sign-in', space }) }}
-              onCreateOrJoin={createOrJoin} />
-          </>}
-          </>}
+            onPick={kind => { close(); setDialog({ kind }) }} />
+            : <MeMenuRows onTabChange={onTabChange} pendingContactsCount={pendingContactsCount} billing={billing} feedback={feedback}
+              managed={managed} balance={balance} joinOptions={joinOptions} switcher={switcher} others={others} close={close}
+              onCreateOrJoin={createOrJoin} onSwitch={switchTo} onSignInAgain={space => { close(); setDialog({ kind: 'sign-in', space }) }} />}
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
