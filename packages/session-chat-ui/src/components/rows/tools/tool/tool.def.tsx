@@ -101,6 +101,8 @@ type ToolVars = {
   rowH: number;
   /** Max visual lines a disclosed payload section shows before it scrolls. */
   panelMaxLines: number;
+  /** Padding around the disclosed payload (0: it sits bare under the row). */
+  panelPad?: number;
 };
 
 const TOOL_VARS: ToolVars = {
@@ -126,13 +128,16 @@ export function toolPayloadFor(
   ctx: MeasureCtx,
   vars: ToolVars = TOOL_VARS
 ): ToolPayloadGeometry | null {
-  const sections = layoutToolPayload(item, ctx.width, ctx.theme.fonts, ctx.expanded(item.id));
+  const sections = layoutToolPayload(item, ctx.width - 2 * (vars.panelPad ?? 0), ctx.theme.fonts, ctx.expanded(item.id));
   if (sections.length === 0) return null;
   return toolPayloadGeometry(sections, ctx.theme.fonts.code.lineHeight, vars);
 }
 
+const panelChromeH = (vars: ToolVars) => vars.panelPad ? 2 * vars.panelPad + 4 : 0;
+
 function toolUnitH(item: ChatToolCall, ctx: MeasureCtx, vars: ToolVars): number {
-  return vars.rowH + (toolPayloadFor(item, ctx, vars)?.panelH ?? 0);
+  const payload = toolPayloadFor(item, ctx, vars);
+  return vars.rowH + (payload ? payload.panelH + panelChromeH(vars) : 0);
 }
 
 function ToolUnitRender(props: { data: ChatToolCall; ctx: RenderCtx; vars: ToolVars }) {
@@ -149,7 +154,7 @@ function ToolUnitRender(props: { data: ChatToolCall; ctx: RenderCtx; vars: ToolV
   // Derived from the same memo the panel renders from, not from a second call to
   // toolUnitH: two independent computations of one height is exactly the desync
   // `toolRoot { overflow: hidden }` exists to survive.
-  const totalH = () => props.vars.rowH + (payload()?.panelH ?? 0);
+  const totalH = () => props.vars.rowH + (payload() ? payload()!.panelH + panelChromeH(props.vars) : 0);
   const codeLineH = () => mCtx()?.theme.fonts.code.lineHeight ?? 0;
 
   const styleVars = (): ToolStyleVars => ({ rowH: props.vars.rowH, height: totalH() });
@@ -165,6 +170,7 @@ function ToolUnitRender(props: { data: ChatToolCall; ctx: RenderCtx; vars: ToolV
         collapsible={hasToolPayload(props.data)}
         expanded={isExpanded()}
         payload={payload()}
+        panelPad={props.vars.panelPad}
         codeLineH={codeLineH()}
       />
     </div>

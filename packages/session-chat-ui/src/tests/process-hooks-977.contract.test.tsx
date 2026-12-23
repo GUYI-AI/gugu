@@ -153,7 +153,7 @@ describe('conversation hooks remain semantic process steps', () => {
     const runs = [...v.host.querySelectorAll<HTMLElement>('[data-slot="tool-run"]')];
     expect(runs).toHaveLength(2);
     expect(runs[0].textContent).toMatch(/1 command/i);
-    expect(runs[1].textContent).toMatch(/1 command · 1 hook/i);
+    expect(runs[1].textContent).toMatch(/1 command, 1 hook/i);
     expect(v.host.textContent).not.toContain('Stop says:');
     expect(v.host.textContent).not.toContain('Bash');
     expect(v.host.querySelector('[data-conversation-step]')).toBeNull();

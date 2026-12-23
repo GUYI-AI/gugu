@@ -37,12 +37,12 @@ describe('process review boundaries', () => {
       v.host.style.width = `${width}px`;
       await v.settle();
       const action = v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button > span:nth-of-type(2)')!;
-      expect(action.textContent).toBe('1 command');
+      expect(action.textContent).toBe('Ran');
       expect(action.scrollWidth).toBeLessThanOrEqual(action.clientWidth + 1);
     }
   });
 
-  it('draws a failed command as the shared tool row: its mark at the end, its error first, the command only when clipped', async () => {
+  it('draws a failed command as the shared tool row: its mark at the end, a clipped command above its error', async () => {
     const failed = (command: string) => ({ ...bash(command), status: 'error' as const, outputText: 'Exit code 1\ncat: no-such-file.txt: No such file or directory' });
     const long = `cat ${'no-such-directory/'.repeat(12)}no-such-file.txt`;
     for (const [command, clipped] of [['cat no-such-file.txt', false], [long, true]] as const) {
@@ -54,7 +54,7 @@ describe('process review boundaries', () => {
       await until('the failed command is a tool row', () => v.host.querySelector('[data-slot="tool-call"]') !== null);
       expect(v.host.querySelector('[data-conversation-step="work"]')).toBeNull();
       const trigger = v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
-      expect(trigger.textContent).toContain('1 command');
+      expect(trigger.textContent).toContain('Ran');
       expect(v.host.querySelector('[data-slot="tool-call-query"]')!.textContent).toBe(command);
       expect(trigger.lastElementChild!.getAttribute('data-slot')).toBe('tool-call-error-mark');
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -62,10 +62,28 @@ describe('process review boundaries', () => {
       await until('the error opens under the row', () => !!v.host.querySelector('[data-slot="tool-call-error"]'));
       const sections = [...v.host.querySelectorAll('[data-slot^="tool-call-"][data-slot$="error"], [data-slot="tool-call-request"]')]
         .map(section => section.getAttribute('data-slot'));
-      expect(v.host.querySelector('[data-slot="tool-call-error"]')!.textContent).toMatch(/^! Exit code 1/);
-      // The header already shows a short command whole; a clipped one follows the error in full.
-      expect(sections).toEqual(clipped ? ['tool-call-error', 'tool-call-request'] : ['tool-call-error']);
-      if (clipped) expect(v.host.querySelector('[data-slot="tool-call-request"]')!.textContent!.replace(/\s+/g, '')).toBe(`→${long}`.replace(/\s+/g, ''));
+      // A command's box reads as a terminal does: what came back carries no marker.
+      expect(v.host.querySelector('[data-slot="tool-call-error"]')!.textContent).toMatch(/^Exit code 1/);
+      // The header already shows a short command whole; a clipped one is written in full above the error.
+      expect(sections).toEqual(clipped ? ['tool-call-request', 'tool-call-error'] : ['tool-call-error']);
+      if (clipped) expect(v.host.querySelector('[data-slot="tool-call-request"]')!.textContent!.replace(/\s+/g, '')).toBe(`$${long}`.replace(/\s+/g, ''));
+    }
+  });
+
+  it('opens a finished command onto what it printed; one that printed nothing stays a plain step', async () => {
+    for (const [output, opens] of [['src\ntests', true], ['   ', false]] as const) {
+      const v = mount([{ ...bash('ls'), outputText: output }, reply()]);
+      v.state.viewState.setCollapsed('review:process', true);
+      await until('the summary appears', () => v.host.querySelector('[data-slot="tool-run"]') !== null);
+      v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
+      await until('the command appears', () => !!v.host.querySelector('[data-slot="tool-call-trigger"], [data-conversation-step="work"]'));
+      expect(!!v.host.querySelector('[data-slot="tool-call-trigger"]')).toBe(opens);
+      if (!opens) continue;
+      expect(v.host.textContent).not.toContain('tests');
+      v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!.click();
+      await until('the output opens under the row', () => !!v.host.querySelector('[data-slot="tool-call-result"]'));
+      expect(v.host.querySelector('[data-slot="tool-call-result"]')!.textContent).toContain('tests');
+      expect(v.host.querySelector('[data-slot="tool-call-error-mark"]')).toBeNull();
     }
   });
 

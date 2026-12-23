@@ -8,16 +8,17 @@ import { plainTextBlock } from '@session-chat/core/markdown/to-html';
 import type { ChatMessage } from '@session-chat/model';
 import { NARRATION_CODE_PAD_X, runLogType } from './conversation-body';
 import * as styles from './conversation-narration.css';
+import { PROCESS_TEXT_X, surfaceOf } from './conversation-body-theme';
 import { conversationTextTheme, narrationCanExpand, narrationPreview } from './conversation-text-overflow';
 
 export const conversationTextKey = (id: string) => `${id}:conversation-text`;
 
-type TextType = { size: number; lineHeight: number };
+type TextType = { size: number; lineHeight: number; inset?: number };
 
 /** The expanded text uses the existing block measure/render contract, at its row's type (14/20 unless given). */
 function textLayout(item: ChatMessage, ctx: MeasureCtx, type?: TextType) {
   const theme = type ? conversationTextTheme(ctx, type.size, type.lineHeight) : conversationTextTheme(ctx);
-  const layout = layoutBlockStack([plainTextBlock(`${item.id}:full-text`, item.text)], { ...ctx, theme, width: Math.max(1, ctx.width - 20) });
+  const layout = layoutBlockStack([plainTextBlock(`${item.id}:full-text`, item.text)], { ...ctx, theme, width: Math.max(1, ctx.width - (type?.inset ?? PROCESS_TEXT_X[surfaceOf(ctx)])) });
   return { theme, layout };
 }
 
@@ -38,7 +39,7 @@ export function ConversationTextBody(props: { data: ChatMessage; ctx: RenderCtx;
   });
   const expanded = () => (props.canExpand ?? (!!props.ctx.measureCtx && narrationCanExpand(props.data.text, props.ctx.measureCtx())))
     && props.ctx.viewState.isCollapsed(conversationTextKey(props.data.id));
-  return <Show when={expanded() && !!props.data.text.trim() && full()}>{value => <div class={styles.body} style={props.padBottom === undefined ? undefined : { 'padding-bottom': `${props.padBottom}px` }}>
+  return <Show when={expanded() && !!props.data.text.trim() && full()}>{value => <div class={styles.body} style={{ 'padding-bottom': props.padBottom === undefined ? undefined : `${props.padBottom}px`, 'padding-left': props.ctx.measureCtx ? `${props.type?.inset ?? PROCESS_TEXT_X[surfaceOf(props.ctx.measureCtx())]}px` : undefined }}>
     <ThemeContext.Provider value={() => value().theme}><BlockStackView node={value().layout} /></ThemeContext.Provider>
   </div>}</Show>;
 }
@@ -60,7 +61,7 @@ export function ConversationNarration(props: { data: ChatMessage; ctx: RenderCtx
     data-conversation-terminal-reason={props.data.conversationTerminalReason || undefined}
     style={{ height: `${height()}px`, 'font-size': `${type().narration.size}px`, 'line-height': `${type().narration.lineHeight}px` }}>
     <button type="button" class={styles.trigger}
-      style={{ height: canExpand() && expanded() ? undefined : `${height()}px`, 'padding-top': `${type().narrationPadY}px`, 'padding-bottom': canExpand() && expanded() ? '0' : `${type().narrationPadY}px` }} classList={{ [styles.expandedTrigger]: canExpand() && expanded() }} data-collapse-id={canExpand() ? conversationTextKey(props.data.id) : undefined}
+      style={{ 'padding-left': canExpand() && expanded() ? undefined : `${props.ctx.measureCtx ? PROCESS_TEXT_X[surfaceOf(props.ctx.measureCtx())] : 16}px`, height: canExpand() && expanded() ? undefined : `${height()}px`, 'padding-top': `${type().narrationPadY}px`, 'padding-bottom': canExpand() && expanded() ? '0' : `${type().narrationPadY}px` }} classList={{ [styles.expandedTrigger]: canExpand() && expanded() }} data-collapse-id={canExpand() ? conversationTextKey(props.data.id) : undefined}
       data-collapse-anchor={props.data.id} aria-expanded={canExpand() ? expanded() : undefined} disabled={!canExpand()} title={expanded() ? undefined : props.data.text}
       on:click={event => {
         // A pointer release after selecting the full text is not a request to fold it. Keyboard activation still is.
