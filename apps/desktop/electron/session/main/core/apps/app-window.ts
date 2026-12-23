@@ -1,7 +1,11 @@
+import { lstatSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { isAccountSessionDir } from '../../../../../shared/session-layout';
+import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
 import { isValidExtensionId } from '@shared/extensions/manifest';
-import { appsService, windowAppSelection } from './apps-root';
+import { appsRoot, appsService, windowAppSelection } from './apps-root';
 import {
   appSessionBytes, clearAppSessionData, clearAppStorage, configureAppSession, isAppSessionConfigured, releaseAppSession, reloadAppSurfaces,
 } from './app-session';
@@ -70,12 +74,25 @@ export function applyPageRequest({ kind, appId }: AppPageRequest): void | boolea
       if (isAppSessionConfigured(appId)) releaseAppSession(appId);
       return;
     case 'remove':
-      return (appsService().isInstalled(appId) ? clearAppStorage(appId) : clearAppSessionData(appId)).then(() => true);
+      if (stillInstalled(appId)) return true;
+      return clearAppSessionData(appId).then(() => true);
     case 'activate':
     case 'installed':
     case 'permissions': return configurePage(appId, kind);
     default: throw new Error('Unknown App page request');
   }
+}
+
+// The partition belongs to the device. Under its lock, check only for bundle entries, including an App
+// reinstalled by the caller while offline. A confirmed removal need not mean deleting a shared partition.
+function stillInstalled(appId: string): boolean {
+  const selection = windowAppSelection();
+  if (!selection) return appsService().isInstalled(appId);
+  const here = dirname(appsRoot());
+  if (!isAccountSessionDir(here, selection.accountId)) throw new Error('The App directory does not match this account');
+  const accounts = dirname(here);
+  return readdirSync(accounts, { withFileTypes: true }).some(entry =>
+    entry.isDirectory() && lstatSync(join(accounts, entry.name, APP_INSTALL_DIRECTORY, appId), { throwIfNoEntry: false }));
 }
 
 function untilClosed(appId: string): Promise<void> | void {

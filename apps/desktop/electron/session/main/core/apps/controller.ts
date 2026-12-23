@@ -966,10 +966,8 @@ export const appsController = createRPCController({
       refuseBuiltIn(args.extensionId);
       quitApp(installed.manifest.id);
       events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      await onAppWindow({ kind: 'clear', appId: args.extensionId }, async () => {
-        await retireAppPrograms(args.extensionId);
-        await removeAppData(appDataRoot(args.extensionId));
-      });
+      await onAppWindow({ kind: 'clear', appId: args.extensionId }, () => retireAppPrograms(args.extensionId));
+      await removeAppData(appDataRoot(args.extensionId));
       return { success: true as const, data: { bytes: 0 } };
     } catch (error) {
       log.error('Failed to clear an App\'s data:', error);
@@ -1179,7 +1177,7 @@ export const appsController = createRPCController({
       if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       syncAppBackgrounds();
       events.emit(appsInventoryChangedChannel, { extensionId: appId });
-      await onAppWindow({ kind: 'remove', appId }, async () => {
+      const removal = await onAppWindow({ kind: 'remove', appId }, async () => {
         try {
           await onAppWindow({ kind: 'unbind', appId });
         } finally {
@@ -1192,7 +1190,7 @@ export const appsController = createRPCController({
           }
         }
       });
-      return { success: true };
+      return { success: true, ...(removal === APP_WINDOW_ABSENT ? { storagePending: true } : {}) };
     } catch (error) {
       log.error('Failed to uninstall extension:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };

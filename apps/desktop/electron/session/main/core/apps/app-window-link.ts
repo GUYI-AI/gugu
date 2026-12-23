@@ -40,8 +40,8 @@ async function ifShown<T>(work: () => Promise<T>): Promise<T | typeof APP_WINDOW
   }
 }
 
-// @@@pending-app-storage - One empty directory per App, beside this account's installed bundles. Uninstalling the
-// bundle or removing its data cannot remove the request. A restart finds it without needing an installed manifest.
+// @@@pending-app-storage - Only an uninstall can leave a request to reclaim an orphan partition. An explicit
+// clear is for the device as it is now. Replaying it after an account switch could erase another person's edits.
 const storage = new KeyedMutex();
 const pendingRoot = () => join(dirname(appsRoot()), 'pending-app-storage');
 
@@ -50,10 +50,10 @@ function marker(appId: string): string {
   return join(pendingRoot(), appId);
 }
 
-async function drain(send: WindowCall, appId: string, kind: 'clear' | 'remove' = 'clear'): Promise<void> {
+async function drain(send: WindowCall, appId: string): Promise<void> {
   const path = marker(appId);
   if (!statSync(path, { throwIfNoEntry: false })) return;
-  if (await send({ kind, appId }) !== true) throw new Error('The window did not confirm clearing App storage');
+  if (await send({ kind: 'remove', appId }) !== true) throw new Error('The window did not confirm App removal');
   rmdirSync(path);
 }
 
@@ -73,11 +73,17 @@ export async function onAppWindow(request: AppPageRequest, beforeClear?: () => P
     return (await import('./app-window')).applyPageRequest(request);
   }
   const { appId, kind } = request;
-  if (kind === 'clear' || kind === 'remove') {
+  if (kind === 'clear') {
+    return storage.runExclusive(appId, async () => {
+      if (beforeClear) await beforeClear();
+      if (await send(request) !== true) throw new Error('The window did not confirm clearing App storage');
+    });
+  }
+  if (kind === 'remove') {
     return storage.runExclusive(appId, async () => {
       mkdirSync(marker(appId), { recursive: true, mode: 0o700 });
       if (beforeClear) await beforeClear();
-      return ifShown(() => drain(send, appId, kind));
+      return ifShown(() => drain(send, appId));
     });
   }
   if (kind === 'activate' || kind === 'installed' || kind === 'permissions') {

@@ -404,8 +404,8 @@ process.stdin.on('end', () => process.exit(0));
       expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
       expect((await appsController.setEnabled({ ...args, enabled: true })).success).toBe(true);
       expect(await appsController.appData(args)).toMatchObject({ success: true, data: { bytes: 4, storageUnavailable: true } });
-      expect((await appsController.clearAppData(args)).success).toBe(true);
-      expect(existsSync(folder)).toBe(false);
+      expect((await appsController.clearAppData(args)).success).toBe(false);
+      expect(existsSync(folder)).toBe(true);
       expect((await appsController.activate(args)).success).toBe(false);
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'later'), 'later');
@@ -419,7 +419,7 @@ process.stdin.on('end', () => process.exit(0));
         return null;
       });
       expect((await appsController.activate(args)).success).toBe(true);
-      expect(requests.filter(kind => kind !== 'inventory')).toEqual(['clear', 'activate']);
+      expect(requests.filter(kind => kind !== 'inventory')).toEqual(['remove', 'activate']);
     } finally {
       setAppWindowCall(null);
     }

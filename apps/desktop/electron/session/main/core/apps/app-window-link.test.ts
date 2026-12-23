@@ -8,6 +8,7 @@ vi.mock('./apps-root', () => ({ appsRoot: () => join(owner.root, 'apps') }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 const fresh = () => mkdtempSync(join(tmpdir(), 'app-owner-'));
 const clear = { kind: 'clear', appId: 'example' } as const;
+const remove = { kind: 'remove', appId: clear.appId } as const;
 const absent = () => Object.assign(new Error('not connected'), { code: 'window_absent' });
 beforeEach(() => { owner.root = fresh(); });
 afterEach(() => vi.resetModules());
@@ -16,7 +17,7 @@ it('keeps the request across a restart, scoped to the account, until the window 
   const first = await import('./app-window-link');
   const a = owner.root;
   first.setAppWindowCall(async () => { throw absent(); });
-  await first.onAppWindow(clear);
+  await first.onAppWindow(remove);
   vi.resetModules();
   const next = await import('./app-window-link');
   const send = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(true);
@@ -28,7 +29,7 @@ it('keeps the request across a restart, scoped to the account, until the window 
   await expect(next.flushPendingAppStorage()).rejects.toThrow('did not confirm');
   await next.flushPendingAppStorage();
   await next.flushPendingAppStorage();
-  expect(send.mock.calls).toEqual([[clear], [clear]]);
+  expect(send.mock.calls).toEqual([[remove], [remove]]);
 });
 
 it('holds activation behind an in-flight flush and never starts a second clear for the same request', async () => {
@@ -39,16 +40,16 @@ it('holds activation behind an in-flight flush and never starts a second clear f
   const send = vi.fn().mockReturnValueOnce(ack.promise).mockResolvedValue(null);
   link.setAppWindowCall(send);
   const flush = link.flushPendingAppStorage();
-  await vi.waitFor(() => expect(send).toHaveBeenCalledWith(clear));
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith(remove));
   const activate = link.onAppWindow({ ...clear, kind: 'activate' });
   await Promise.resolve();
   expect(send).toHaveBeenCalledTimes(1);
   ack.resolve(true);
   await Promise.all([flush, activate]);
-  expect(send.mock.calls).toEqual([[clear], [{ ...clear, kind: 'activate' }]]);
+  expect(send.mock.calls).toEqual([[remove], [{ ...clear, kind: 'activate' }]]);
 });
 
-it('keeps normal failures visible and leaves a failed clear pending', async () => {
+it('keeps normal failures visible without scheduling a failed clear for later', async () => {
   const link = await import('./app-window-link');
   const failure = Object.assign(new Error('window_absent'), { code: 'window_failed' });
   link.setAppWindowCall(async () => { throw failure; });
@@ -58,7 +59,7 @@ it('keeps normal failures visible and leaves a failed clear pending', async () =
   const send = vi.fn().mockResolvedValue(true);
   link.setAppWindowCall(send);
   await link.flushPendingAppStorage();
-  expect(send).toHaveBeenCalledExactlyOnceWith(clear);
+  expect(send).not.toHaveBeenCalled();
 });
 
 it('treats a disappearing window during the close subscription as the end of the page', async () => {
@@ -72,4 +73,28 @@ it('treats a disappearing window during the close subscription as the end of the
   expect(await link.appPageOpen('example', closed, failed)).toBe(true);
   await vi.waitFor(() => expect(closed).toHaveBeenCalledExactlyOnceWith('example'));
   expect(failed).not.toHaveBeenCalled();
+});
+
+it.each(['window_absent', 'account_not_shown'])('refuses a clear on %s and never erases later writes on reattach', async code => {
+  const link = await import('./app-window-link');
+  link.setAppWindowCall(async () => { throw Object.assign(new Error('not here'), { code }); });
+  await expect(link.onAppWindow(clear)).rejects.toThrow();
+  const send = vi.fn().mockResolvedValue(true);
+  link.setAppWindowCall(send);
+  await link.flushPendingAppStorage();
+  await link.onAppWindow({ kind: 'activate', appId: clear.appId });
+  expect(send.mock.calls).toEqual([[{ kind: 'activate', appId: clear.appId }]]);
+});
+
+it('never repeats an explicit clear when the window cleared but its acknowledgement was lost', async () => {
+  const link = await import('./app-window-link');
+  const partition = new Set(['old']);
+  link.setAppWindowCall(async () => { partition.clear(); throw absent(); });
+  await expect(link.onAppWindow(clear)).rejects.toThrow();
+  expect(partition.size).toBe(0);
+  partition.add('new in B');
+  link.setAppWindowCall(async request => { if (request.kind === 'clear') partition.clear(); return true; });
+  await link.flushPendingAppStorage();
+  await link.onAppWindow({ kind: 'activate', appId: clear.appId });
+  expect([...partition]).toEqual(['new in B']);
 });

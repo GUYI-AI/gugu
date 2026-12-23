@@ -1,20 +1,25 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { afterEach, expect, it, vi } from 'vitest';
 import { answerAppWindow } from './app-window';
 import { notifyAppWatchers, setAppWindowCall } from './app-window-link';
 
 const state = vi.hoisted(() => ({
-  configure: vi.fn(),
+  root: '', remove: vi.fn(), configure: vi.fn(),
   current: { accountId: 'A' } as { accountId: string } | null,
   files: vi.fn(), members: vi.fn(), mounts: vi.fn(), devices: vi.fn(), clear: vi.fn(), bytes: vi.fn(),
 }));
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => state.current,
+  appsRoot: () => join(sessionDataDirFor(state.root, state.current!.accountId), 'apps'),
   appsService: () => ({
     get: () => ({ manifest: { apiVersion: 1 }, rootDir: '/own/app' }),
-    isEnabled: () => true, grantedHosts: () => [],
+    isInstalled: () => false, isEnabled: () => true, grantedHosts: () => [],
   }),
 }));
-vi.mock('./app-session', () => ({ clearAppStorage: state.clear, configureAppSession: state.configure, appSessionBytes: state.bytes }));
+vi.mock('./app-session', () => ({ clearAppStorage: state.clear, clearAppSessionData: state.remove, configureAppSession: state.configure, appSessionBytes: state.bytes }));
 vi.mock('./app-bridge', () => ({
   notifyGroupWorkspaceChanged: state.files,
   groupMountsChanged: state.mounts,
@@ -82,4 +87,26 @@ it('cannot start a queued clear on a different selection or show a new page duri
   expect(state.clear).toHaveBeenCalledTimes(1);
   await expect(answerAppWindow(clear, 'A')).rejects.toMatchObject({ code: 'account_not_shown' });
   expect(state.clear).toHaveBeenCalledTimes(1);
+});
+
+it('only the final uninstall may remove device storage and a later reinstall survives a late request', async () => {
+  state.root = mkdtempSync(join(tmpdir(), 'partition-'));
+  const installation = (account: string) => join(sessionDataDirFor(state.root, account), 'apps', 'example');
+  const remove = { kind: 'remove', appId: 'example' };
+  const partition = new Set(['B data']);
+  state.remove.mockImplementation(async () => { partition.clear(); });
+  mkdirSync(installation('B'), { recursive: true });
+  await expect(answerAppWindow(remove, 'A')).resolves.toBe(true);
+  expect(state.remove).not.toHaveBeenCalled();
+  expect([...partition]).toEqual(['B data']);
+  state.current = { accountId: 'B' };
+  rmSync(installation('B'), { recursive: true });
+  await expect(answerAppWindow(remove, 'B')).resolves.toBe(true);
+  expect(state.remove).toHaveBeenCalledExactlyOnceWith('example');
+  expect(partition.size).toBe(0);
+  mkdirSync(installation('B'));
+  partition.add('B reinstalled');
+  await expect(answerAppWindow(remove, 'B')).resolves.toBe(true);
+  expect([...partition]).toEqual(['B reinstalled']);
+  expect(state.remove).toHaveBeenCalledOnce();
 });
