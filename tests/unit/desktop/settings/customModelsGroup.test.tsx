@@ -109,3 +109,15 @@ it('removes the connection on the selected device and refreshes the list', async
   expect(runtime.remove).toHaveBeenCalledExactlyOnceWith('remote-fixture', { connectionId: connection.id })
   await waitForCondition(() => !harness.container.querySelector(rowSelector), 'the refreshed list omits the removed connection')
 })
+
+it('says a listed model the address refuses is not offered, not that the connection works', async () => {
+  runtime.rows = [{ ...connection, models: [{ id: 'retired' }] }]
+  runtime.test.mockResolvedValue({ success: true, data: { kind: 'model-refused', reason: 'model-not-found', models: ['retired', 'in-plan'] } })
+  await render()
+  const rowSelector = `[data-custom-connection="${connection.id}"]`
+  await waitForCondition(() => !!harness.container.querySelector(rowSelector), 'the connection appears')
+  await clickElement([...harness.container.querySelectorAll<HTMLButtonElement>(`${rowSelector} button`)]
+    .find((button) => button.getAttribute('aria-label') === translateSessionMessage('customModels.test'))!)
+  expect(harness.container.querySelector('[data-testid="settings-custom-models"] [role="status"]')?.textContent)
+    .toBe(translateSessionMessage('customModels.modelNotServed', { model: 'retired' }))
+})
