@@ -417,6 +417,17 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'ended' });
   });
 
+  it('leaving 会话历史 takes 智能体历史 away without storing it as seen; going back brings it up again', async () => {
+    await render(<Chrome />);
+    await change(() => (state.view = 'session-history'));
+    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
+    await change(() => (state.view = 'home'));
+    expect(bubble()).toBeNull();
+    expect(state.update).not.toHaveBeenCalled();
+    await change(() => (state.view = 'session-history'));
+    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
+  });
+
   it('the tools are the import list\'s engines, as an English list in English', async () => {
     state.locale = 'en-US';
     state.view = 'session-history';
