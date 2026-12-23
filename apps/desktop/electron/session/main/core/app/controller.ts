@@ -2,6 +2,8 @@ import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
 import { homedir } from 'node:os';
 import { ensureWorkFolder } from './work-folder';
+import { prepareExample } from './example-folder';
+import type { ExampleId } from '@shared/core/app/first-screen';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
@@ -145,6 +147,8 @@ export const appController = createRPCController({
   getPlatform: () => process.platform,
   /** The folder an agent works in when the person chose none (`work-folder.ts`), made when it is not there yet. */
   ensureWorkFolder: () => ensureWorkFolder(homedir()),
+  /** A first-screen example's own folder under it, with its data (`example-folder.ts`). */
+  prepareExample: (id: ExampleId) => prepareExample(homedir(), id),
   // The task composer may be used before the user has opened a repository. Keep
   // its internal execution context in app-owned storage rather than mutating the
   // user's home directory or inventing a visible project selection.
