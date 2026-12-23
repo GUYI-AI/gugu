@@ -201,7 +201,7 @@ function useSidebarTips(expanded: boolean, historyShown: boolean) {
   const { ref: headRef, shown: onScreen } = useConversationVisibility(up.size > 0);
   const notificationsOpen = useSidebarNotificationsOpen();
   const touring = useTourOnScreen();
-  const tip = sidebarTipShown(stored, up, { expanded, onScreen, notificationsOpen, touring });
+  const tip = sidebarTipShown(stored, up, { expanded, historyShown, onScreen, notificationsOpen, touring });
   return { headRef, tip, end };
 }
 
