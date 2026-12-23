@@ -52,3 +52,30 @@ describe('a step that is still running when the person speaks', () => {
       .toEqual(['ask', ['draw'], 'steer', []]);
   });
 });
+
+describe('a turn that ends with nothing after the message', () => {
+  const ended = (kind: 'error' | 'cancelled', items: ChatItem[]) => planConversationSegments(
+    { id: 't', seq: 0, initiator: 'user', startedAt: 0, endedAt: 70, outcome: { kind }, items } as TranscriptTurn, false);
+  const shape = (blocks: ReturnType<typeof ended>) =>
+    blocks.map(block => block.kind === 'input' ? block.item.id : block.items.map(item => item.id));
+
+  it.each(['error', 'cancelled'] as const)('keeps the line that shows it was %s', kind => {
+    const blocks = ended(kind, [say('ask', 0), run('quick', 1, 2), say('steer', 10)]);
+    expect(shape(blocks)).toEqual(['ask', ['quick'], 'steer', []]);
+    expect(blocks.at(-1)).toMatchObject({ startedAt: 10, endedAt: 70 });
+  });
+
+  it.each(['error', 'cancelled'] as const)('keeps it when the turn was %s before its first step', kind => {
+    expect(shape(ended(kind, [say('ask', 0)]))).toEqual(['ask', []]);
+  });
+
+  it('gives that line the step that was still running', () => {
+    expect(shape(ended('cancelled', [say('ask', 0), run('slow', 1, 70), say('steer', 10)])))
+      .toEqual(['ask', 'steer', ['slow']]);
+  });
+});
+
+it('drops a line that every one of its steps left', () => {
+  expect(lines([say('ask', 0), run('slow', 1, 60), run('slower', 2, 65), say('steer', 10)], false, 70))
+    .toEqual(['ask', 'steer', ['slow', 'slower']]);
+});

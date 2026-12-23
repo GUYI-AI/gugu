@@ -154,14 +154,18 @@ function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active:
     return at === undefined ? [] : [{ block, id: block.item.id, at, moved: [] as ChatItem[] }];
   });
   if (!steers.length) return;
+  // Only the lines emptied here go: a turn that failed or was stopped keeps an empty line to say so.
+  const emptied = new Set<ConversationBlock>();
   for (const [index, block] of blocks.entries()) {
     if (block.kind !== 'segment') continue;
     const below = steers.filter(steer => blocks.indexOf(steer.block) > index);
+    const had = block.items.length;
     block.items = block.items.filter(item => {
       const steer = below.findLast(candidate => outlives(item, candidate.at, turn.id, active));
       steer?.moved.push(item);
       return !steer;
     });
+    if (had && !block.items.length) emptied.add(block);
   }
   for (const { block, id, at, moved } of steers) {
     if (!moved.length) continue;
@@ -180,7 +184,7 @@ function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active:
   // A line that held only such steps has nothing left to show.
   for (let index = blocks.length - 1; index >= 0; index--) {
     const block = blocks[index]!;
-    if (block.kind === 'segment' && !block.items.length && !block.live) blocks.splice(index, 1);
+    if (emptied.has(block) && block.kind === 'segment' && !block.items.length && !block.live) blocks.splice(index, 1);
   }
 }
 
