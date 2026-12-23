@@ -1,8 +1,9 @@
 // The macOS controls that background input has trouble with, one of each. Every effect is one line in the log.
-// Usage: open -g -n Controls.app --args <log file>
+// Usage: open -g -n Controls.app --args <log file> <folder the Open panel starts in>
 import AppKit
 
 let logPath = CommandLine.arguments[1]
+let folder = CommandLine.arguments[2]
 func record(_ line: String) {
   if !FileManager.default.fileExists(atPath: logPath) { FileManager.default.createFile(atPath: logPath, contents: nil) }
   let file = FileHandle(forWritingAtPath: logPath)!
@@ -58,6 +59,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
     _ = button("Drawn menu", #selector(showDrawnMenu), 16, 372)
     _ = button("System menu", #selector(showSystemMenu), 330, 372)
+    _ = button("Open file", #selector(openFile), 330, 300)
+    _ = button("Save file", #selector(saveFile), 330, 268)
+    _ = button("Delete note", #selector(ask), 330, 100)
     let choice = NSPopUpButton(frame: NSRect(x: 16, y: 40, width: 160, height: 28), pullsDown: false)
     choice.addItems(withTitles: ["Small", "Medium", "Large"]); choice.target = self; choice.action = #selector(picked); view.addSubview(choice)
     let context = NSMenu()
@@ -90,6 +94,26 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     for title in ["Rename", "Archive"] { menu.addItem(item(title)) }
     record("system-menu-open")
     DispatchQueue.main.async { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: sender); record("system-menu-closed") }
+  }
+  @objc func openFile() {
+    let panel = NSOpenPanel()
+    panel.directoryURL = URL(fileURLWithPath: folder)
+    panel.beginSheetModal(for: window) { record("open:\($0 == .OK ? panel.url!.lastPathComponent : "cancel")") }
+  }
+  @objc func saveFile() {
+    let panel = NSSavePanel()
+    panel.beginSheetModal(for: window) { record("save:\($0 == .OK ? "saved" : "cancel")") }
+  }
+  @objc func ask() {
+    let alert = NSAlert()
+    alert.messageText = "Delete this note?"
+    for title in ["Delete", "Keep"] { alert.addButton(withTitle: title) }
+    alert.beginSheetModal(for: window) { record("alert:\($0 == .alertFirstButtonReturn ? "Delete" : "Keep")") }
+    // Where "Keep" is in the sheet, in points from its top left, and how wide the sheet is.
+    DispatchQueue.main.async {
+      let keep = alert.buttons[1], middle = keep.convert(NSPoint(x: keep.bounds.midX, y: keep.bounds.midY), to: nil)
+      record("keep-at:\(Int(middle.x)),\(Int(alert.window.frame.height - middle.y)),\(Int(alert.window.frame.width))")
+    }
   }
   func controlTextDidChange(_ notification: Notification) {
     record("field:\(field.stringValue)")
