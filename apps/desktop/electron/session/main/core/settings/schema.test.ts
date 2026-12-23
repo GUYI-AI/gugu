@@ -19,7 +19,6 @@ describe('appSettingsSchema and APP_SETTINGS_SCHEMA_MAP', () => {
       'dataImport',
       'keyboard',
       'notifications',
-      'devicePreferences',
       'openIn',
       'interface',
       'terminal',

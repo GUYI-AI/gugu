@@ -4,6 +4,7 @@ import { followAppPresence } from './app-presence'
 import { hostCopy, hostLocaleInstalled } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { runWindowMenuCommand } from './window-menu-commands'
+import { DEVICE_PREFERENCES_READ_CHANNEL, DEVICE_PREFERENCES_WRITE_CHANNEL, WINDOW_SETTINGS_CHANNEL } from '../shared/device-preferences'
 import { FIRST_FRAME_CHANNEL, type FirstFrameAnswer, type FirstFrameRequest } from '../shared/first-frame'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { isWindowMenuCommand } from '../shared/window-menu-commands'
@@ -132,5 +133,12 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
     }
     event.returnValue = answer
   })
+  const bridge = (): EmdashBridgeModule => {
+    if (!state.emdashBridgeModule) throw new Error('The session page module did not load')
+    return state.emdashBridgeModule
+  }
+  ipcMain.handle(DEVICE_PREFERENCES_READ_CHANNEL, () => bridge().devicePreferencesNow())
+  ipcMain.handle(DEVICE_PREFERENCES_WRITE_CHANNEL, (_event, next: unknown) => bridge().writeDevicePreferences(next))
+  ipcMain.handle(WINDOW_SETTINGS_CHANNEL, (_event, settings: Parameters<EmdashBridgeModule['applyWindowSettings']>[0]) => bridge().applyWindowSettings(settings))
   return { appPresence }
 }
