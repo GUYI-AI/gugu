@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerPageLink, handPageCall, releasePageDocument, resumePageLinks, servePageCall, setPageLink, type PageCall } from './app-page-link';
+import { answerPageLink, handBackgroundCall, handPageCall, releasePageDocument, resumePageLinks, servePageCall, setPageLink, type PageCall } from './app-page-link';
 
 const h = vi.hoisted(() => ({
   bindings: new Map<number, SurfaceBinding>(), owner: { accountId: 'A' }, request: vi.fn(), answer: vi.fn(),
   stop: vi.fn(), hear: vi.fn(), broadcast: vi.fn(), refresh: vi.fn(),
   partitions: new Map<string, { bundle: { networkHosts: string[] } }>(),
-  installed: vi.fn(), enabled: vi.fn(), hosts: vi.fn(),
+  installed: vi.fn(), enabled: vi.fn(), hosts: vi.fn(), background: vi.fn(), backgroundId: vi.fn(),
 }));
 vi.mock('../app-pages/bindings', () => ({ bindings: h.bindings }));
-vi.mock('./app-bridge', () => ({ answerBoundPage: h.answer, stopPageWatches: h.stop, deliverWindowEvent: h.broadcast }));
+vi.mock('./app-bridge', () => ({ answerBoundPage: h.answer, answerBackgroundCall: h.background, stopPageWatches: h.stop, deliverWindowEvent: h.broadcast }));
 vi.mock('./app-workspace-account', () => ({ windowWorkspaceRequest: () => ({ page: h.request }) }));
 vi.mock('../app-pages/partitions', () => ({ configuredAppSessions: h.partitions }));
 vi.mock('./app-window', () => ({ answerAppWindow: h.refresh }));
@@ -17,6 +17,7 @@ vi.mock('./apps-root', () => ({
   windowAppSelection: () => h.owner,
   appsService: () => ({ isInstalled: h.installed, isEnabled: h.enabled, grantedHosts: h.hosts }),
 }));
+vi.mock('./app-background-registry', () => ({ appBackgroundWebContentsId: h.backgroundId }));
 vi.mock('./app-surface-events', () => ({ hearOn: () => h.hear }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 
@@ -111,4 +112,13 @@ it('retargeting the same document while a request is running does not cancel a c
   h.answer.mockResolvedValue({ ok: true, value: 1 });
   await expect(handPageCall(page, true, 'dispatch', {})).resolves.toEqual({ ok: true, value: 1 });
   expect(h.answer).toHaveBeenCalledOnce();
+});
+
+it('carries what the window’s background page asks to the account, and the account’s events back to it', async () => {
+  h.background.mockReturnValue({ ok: true, value: 'kept' });
+  await expect(handBackgroundCall('demo', 'writeData', { path: 'a' })).resolves.toEqual({ ok: true, value: 'kept' });
+  expect(h.background).toHaveBeenCalledExactlyOnceWith('demo', 'writeData', { path: 'a' });
+  h.backgroundId.mockReturnValue(40);
+  await answerPageLink({ kind: 'background', appId: 'demo', event: { type: 'from-view', message: 1 } }, 'A');
+  expect(h.hear).toHaveBeenCalledExactlyOnceWith({ type: 'from-view', message: 1 });
 });
