@@ -487,6 +487,10 @@ function rehypeHeadingIds() {
 
 const classesOf = (node: HastNode): unknown[] => (Array.isArray(node.properties?.className) ? (node.properties.className as unknown[]) : []);
 
+/** A document page marks source lines with a span around each formula and each run of text (to-html.ts): what it holds. */
+const unmarked = (node: HastNode): HastNode =>
+  node.tagName === 'span' && node.properties?.dataFileSourceStart !== undefined && node.children?.length === 1 ? node.children[0]! : node;
+
 /**
  * @@@no-mathml. Chromium's MathML stylesheet makes unrelated DOM insertions restyle later siblings.
  * Keep the TeX annotation as the accessible math name and as selectable text in the hidden span.
@@ -514,10 +518,12 @@ function rehypeMathWithoutMathml() {
       // A line may break after a formula's box, whatever follows: its closing punctuation would open the next line alone.
       node.children?.forEach((child, index, siblings) => {
         const next = siblings[index + 1];
-        const mark = next?.type === 'text' && classesOf(child).includes('katex') ? /^[,.;:!?)\]，。、；：！？）」』】》]+/.exec(next.value ?? '')?.[0] : undefined;
+        const text = next && unmarked(next);
+        const mark = text?.type === 'text' && classesOf(unmarked(child)).includes('katex') ? /^[,.;:!?)\]，。、；：！？）」』】》]+/.exec(text.value ?? '')?.[0] : undefined;
         if (!mark) return;
-        siblings[index] = { type: 'element', tagName: 'span', properties: { style: 'white-space:nowrap' }, children: [child, { type: 'text', value: mark }] };
-        next!.value = next!.value!.slice(mark.length);
+        const taken: HastNode = { type: 'text', value: mark };
+        siblings[index] = { type: 'element', tagName: 'span', properties: { style: 'white-space:nowrap' }, children: [child, text === next ? taken : { ...next, children: [taken] }] };
+        text!.value = text!.value!.slice(mark.length);
       });
     };
     visit(tree);
