@@ -38,6 +38,11 @@ describe('bell error groups (@@@bell-error-groups)', () => {
     const shown = [of('air', 'a4', T), of('air', 'a3', T - 40_000), of('air', 'a2', T - 80_000), of('air', 'a1', T - 110_000)]
     expect(shape(bellItems(shown, new Set()))).toEqual(['a4 x4'])
   })
+  it('one agent failing for different reasons is a line for each', () => {
+    const why = (entry: NotificationEntry, detail: string) => ({ ...entry, detail })
+    const shown = [why(of('air', 'a3', T), '网络断了'), why(of('air', 'a2', T - 3 * GROUP_WINDOW_MS), '登录失效了'), why(of('air', 'a1', T - 6 * GROUP_WINDOW_MS), '网络断了')]
+    expect(shape(bellItems(shown, new Set()))).toEqual(['a3 x2', 'a2'])
+  })
   it('a group counts agents, not errors, and draws one line per agent when open', () => {
     const shown = [of('air', 'a3', T), of('lead', 'l1', T - 10_000), of('air', 'a2', T - 20_000), of('air', 'a1', T - 30_000)]
     expect(shape(bellItems(shown, new Set(['group:a1'])))).toEqual(['group[a3,l1,a2,a1] 2 agents', '  a3 x3', '  l1'])

@@ -10,6 +10,7 @@ import type { NotificationEntry } from '@/lib/notification-center'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { AgentIcon } from '@renderer/lib/components/agent-icon'
 import { agentOperationNoticeKey } from '@renderer/lib/stores/use-agent-installation-statuses'
+import { statusWords } from './agentEventFeed'
 import { agentOf, type BellLine } from './bellGroups'
 import { Avatar } from '../Avatar'
 import { ListRow } from '../ui/ListRow'
@@ -151,6 +152,8 @@ export const NotificationGroupRow = observer(function NotificationGroupRow({ gro
   const unread = entries.some(entry => !entry.read)
   const size = faceSize(mobile)
   const newest = agents[0]!.entry
+  // What happened to all of them, when it is one thing; a plain failure otherwise.
+  const what = new Set(entries.map(entry => entry.detail)).size > 1 ? statusWords('error', null) : newest.detail
   const Chevron = open ? ChevronDown : ChevronRight
   return <ListRow
     data-notification-group={groupKey}
@@ -170,7 +173,7 @@ export const NotificationGroupRow = observer(function NotificationGroupRow({ gro
     </span>}
     title={t('settings.general.notificationsAgentGroup', { count: agents.length })}
     meta={timeOf(newest)}
-    subtitle={[newest.detail, agents.map(agent => agent.name).join(tm('shareIntake.listSeparator'))].filter(Boolean).join(t('settings.general.notificationsColon'))}
+    subtitle={[what, agents.map(agent => agent.name).join(tm('shareIntake.listSeparator'))].filter(Boolean).join(t('settings.general.notificationsColon'))}
     // The arrow lines up with the time; the downward one is drawn wider.
     trailing={<Chevron size={14} className={`text-[var(--muted-fg)] ${open ? '-me-[3px]' : '-me-1'}`} />}
   />
