@@ -57,6 +57,8 @@ describe('window host (accounts in their own processes)', () => {
     await expect(handled.get('app.openSelectDirectoryDialog')!({ sender }, options)).resolves.toBe('/picked/folder')
     expect(pickFolder).toHaveBeenCalledWith(options)
     expect(handled.has('extensions.list')).toBe(false)
+    expect(handled.has('app.openInMenu')).toBe(false)
+    expect(handled.has('app.rememberOpenIn')).toBe(false)
     expect(handled.has('app.getSessionHomeDir')).toBe(false)
     expect(handled.has('viewState.restoreNavigation')).toBe(false)
   })
