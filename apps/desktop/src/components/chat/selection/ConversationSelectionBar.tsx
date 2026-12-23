@@ -59,14 +59,17 @@ function useBarPlacement(listRef: RefObject<HTMLElement | null>) {
       frame.style.bottom = `${tops.length ? Math.round(window.innerHeight - Math.min(...tops)) + 8 : 24}px`
     }
     update()
-    const resizes = new ResizeObserver(update)
+    // One read per frame: a reply streaming under the bar changes the DOM many times within one.
+    let pending = 0
+    const schedule = () => { pending ||= requestAnimationFrame(() => { pending = 0; update() }) }
+    const resizes = new ResizeObserver(schedule)
     resizes.observe(document.body)
     if (listRef.current) resizes.observe(listRef.current)
-    window.addEventListener('resize', update)
+    window.addEventListener('resize', schedule)
     // The pane under the bar changes with the open conversation, which moves its composer without resizing anything watched.
-    const mutations = new MutationObserver(update)
+    const mutations = new MutationObserver(schedule)
     mutations.observe(document.body, { childList: true, subtree: true })
-    return () => { resizes.disconnect(); mutations.disconnect(); window.removeEventListener('resize', update) }
+    return () => { cancelAnimationFrame(pending); resizes.disconnect(); mutations.disconnect(); window.removeEventListener('resize', schedule) }
   }, [listRef])
   return frameRef
 }
@@ -84,7 +87,7 @@ export function ConversationSelectionBar({ batch, listRef, onSelectAll, onExit }
   const container = useUiPortalContainer()
   return createPortal(
     <div ref={frameRef} className="gg-batch-bar-frame">
-      <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-bar" data-testid="conversation-batch-bar">
+      <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-bar" data-testid="conversation-batch-bar" data-conversation-selection-bar="">
         <span className="gg-batch-selected">{t('chatList.selectedCount', { count: batch.selected })}</span>
         <Button variant="ghost" size="md" onClick={onSelectAll}>{t('chatList.selectAll')}</Button>
         <span className="gg-batch-divider" aria-hidden="true" />
@@ -110,7 +113,7 @@ export function PhoneConversationSelectionActions({ batch }: { batch: BatchConve
   const actions = useBarActions(batch, 20)
   const container = useUiPortalContainer()
   return createPortal(
-    <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-grid" data-testid="conversation-batch-bar">
+    <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-grid" data-testid="conversation-batch-bar" data-conversation-selection-bar="">
       {actions.map((action) => (
         <ActionButton key={action.id} action={action} batch={batch} button={
           <Button variant="ghost" className="gg-batch-cell" data-testid={`conversation-batch-${action.id}`} disabled={action.disabled} onClick={action.run}>
