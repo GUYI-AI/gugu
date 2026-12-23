@@ -3,9 +3,9 @@ import { addDays, type DayRange } from './derive'
 
 export type InputTokenBuckets = Pick<UsageDay, 'inputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>
 
-/** Only these existing local log readers report disjoint cache/input buckets. */
+/** Only these usage sources report disjoint cache/input buckets. */
 export function isInputCacheTracked(engine: string): boolean {
-  return engine === 'claude' || engine === 'codex'
+  return engine === 'claude' || engine === 'codex' || engine === 'antigravity' || engine === 'opencode'
 }
 
 /** Output tokens never belong in the denominator. No input is not a measured zero. */

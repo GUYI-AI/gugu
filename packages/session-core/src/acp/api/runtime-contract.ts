@@ -147,6 +147,18 @@ export const acpMcpStatusSchema = z.discriminatedUnion('kind', [
 ]);
 export type AcpMcpStatus = z.infer<typeof acpMcpStatusSchema>;
 
+const promptUsageSchema = z.object({
+  sessionId: z.string().min(1),
+  requestId: z.string().min(1),
+  at: z.number().int().positive(),
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  read: z.number().int().nonnegative(),
+  write: z.number().int().nonnegative(),
+});
+
+export type PromptUsageReceipt = z.infer<typeof promptUsageSchema>;
+
 /** Internal ACP process contract. The Electron renderer is exposed acpApiContract, never this one. */
 export const acpRuntimeApiContract = defineContract({
   ...acpApiContract,
@@ -182,6 +194,8 @@ export const acpRuntimeApiContract = defineContract({
     key: z.void(),
     event: z.object({ providerId: z.string().min(1), fork: z.boolean() }),
   }),
+  /** Reconciled counters from a completed, live OpenCode prompt. No request content. */
+  promptUsage: eventStream({ key: z.void(), event: promptUsageSchema }),
   /** Only actual admitted steering, never ordinary queued input. */
   promptSteered: eventStream({
     key: z.void(),

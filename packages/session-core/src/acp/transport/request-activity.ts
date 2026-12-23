@@ -29,6 +29,7 @@ function admit(session: ActivitySession | undefined) {
 export function createRequestActivity(
   agent: RequestActivityAgent, emit: AcpClient['sessionEvent'],
   normalizePromptError?: (cause: SerializedError) => SerializedError,
+  parsePromptUsage?: (usage: unknown) => Extract<NormalizedEvent, { kind: 'prompt_result' }>['usage'] | null,
 ) {
   const sessions = new Map<string, ActivitySession>();
   const observe = (sessionId: string) => admit(sessions.get(sessionId));
@@ -60,8 +61,14 @@ export function createRequestActivity(
     catch (error) { response = Promise.reject(error); }
     void response.then(result => {
       admit(sessions.get(sessionId));
+      // Some adapters attach usage to the completed request, independently of usage_update.
+      let usage;
+      if (parsePromptUsage && result.stopReason !== 'cancelled' && 'usage' in result) {
+        try { usage = parsePromptUsage(result.usage); }
+        catch { /* Local accounting must not interrupt delivery or log response contents. */ }
+      }
       const userMessageId = (result as { userMessageId?: unknown }).userMessageId;
-      send({ kind: 'prompt_result', requestId, ...('_meta' in result ? { _meta: result._meta } : {}),
+      send({ kind: 'prompt_result', requestId, ...(usage ? { usage } : {}), ...('_meta' in result ? { _meta: result._meta } : {}),
         ...(typeof userMessageId === 'string' && userMessageId ? { userMessageId } : {}) });
       finish({ kind: 'agent_state', source: 'request', state: 'idle', ...result });
     }, error => {

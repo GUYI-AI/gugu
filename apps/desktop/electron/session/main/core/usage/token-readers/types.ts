@@ -1,9 +1,9 @@
 /**
- * 各家 CLI 的 token 日志读取器。咕咕自己不记 token —— 引擎把每一次请求的用量写在它自己的会话日志里,
+ * 各家 CLI 的 token 日志读取器。引擎把请求用量写在自己的会话日志里时,
  * 这里按 `sessions.provider_session_id` 找到**属于咕咕会话**的那几份文件,逐行读出用量。
  *
  * 加一家 = 在 `token-readers/` 下加一个文件实现 {@link TokenLogReader},再登记进 `registry.ts`。
- * 没有读取器的引擎 token 记 0(契约允许,用量页照样显示它的会话数与时长)。
+ * OpenCode 单独使用咕咕的 ACP 请求回执,不打开引擎数据库。
  */
 
 /** 一次请求(或一段累计差)的用量。 */
@@ -42,6 +42,11 @@ export type TokenLogReader = {
   mayCarryUsage(line: string): boolean;
   /** 一行已解析的 JSON → 一条用量(或 null)。可以改写 state。纯函数,不碰磁盘。 */
   readLine(entry: Record<string, unknown>, state: ReaderState): TokenEntry | null;
+};
+
+// Rewritable snapshots share discovery and cache storage, never the append-only cursor.
+export type SnapshotReader = Pick<TokenLogReader, 'provider' | 'locate'> & {
+  readSnapshot(path: string, providerSessionId: string): Promise<import('../token-log-file').ParsedLogFile>;
 };
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

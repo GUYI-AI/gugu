@@ -7,8 +7,9 @@ import {
   unpackParsedLogFile,
   type ParsedLogFile,
 } from './token-log-file';
-import type { TokenEntry, TokenLogReader } from './token-readers/types';
+import type { SnapshotReader, TokenEntry, TokenLogReader } from './token-readers/types';
 import { recentTokenRefreshFrom, TOKEN_CACHE_VERSION } from './token-cache-version';
+import { antigravityForkOffsets } from './token-readers/antigravity';
 import { canonicalizeCodexForks } from './token-forks';
 import type { NativeHome } from '@gugu/session-core/agents/plugins';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
@@ -18,6 +19,12 @@ export type CachedLogFileRow = { path: string; size: number; mtimeMs: number; da
 
 /** 一份要写回 `usage_token_file_cache` 的行(解析发生在 worker 里,落库由主进程做)。 */
 export type CachedLogFileSave = CachedLogFileRow & { provider: string; providerSessionId: string };
+
+export type TokenSession = {
+  provider: string;
+  providerSessionId: string;
+  fork?: { parent: string | null; createdMs: number | null };
+};
 
 export type ProviderTokenEntry = TokenEntry & { provider: string; providerSessionId: string };
 
@@ -77,8 +84,8 @@ export function hydrateParsedFileMemory(memory: ParsedFileMemory, rows: readonly
  * 新解析的经 `onSave` 交出去落库。返回的条目**未去重**(去重是全局的,见 token-fold.ts)。
  */
 export async function collectTokenEntries(options: {
-  providerSessions: ReadonlyArray<{ provider: string; providerSessionId: string }>;
-  readers: readonly TokenLogReader[];
+  providerSessions: readonly TokenSession[];
+  readers: readonly (TokenLogReader | SnapshotReader)[];
   rootsByProvider: Readonly<Record<string, readonly string[]>>;
   memory: ParsedFileMemory;
   onSave: (row: CachedLogFileSave) => void;
@@ -109,7 +116,7 @@ export async function collectTokenEntries(options: {
       try {
         const info = await stat(path);
         const size = info.size;
-        const mtimeMs = Math.floor(info.mtimeMs);
+        const mtimeMs = 'readSnapshot' in reader ? info.mtimeMs : Math.floor(info.mtimeMs);
         const known = memory.files.get(path);
         const changed = !known || known.size !== size || known.mtimeMs !== mtimeMs;
         const upgrade = known?.parsed.v !== TOKEN_CACHE_VERSION
@@ -120,11 +127,13 @@ export async function collectTokenEntries(options: {
           stats.cacheHits += 1;
           parsed = known.parsed;
         } else {
-          const resume = !upgrade && known && known.parsed.offset <= size ? known.parsed : undefined;
+          const resume = !('readSnapshot' in reader) && !upgrade && known && known.parsed.offset <= size ? known.parsed : undefined;
           if (resume) stats.resumed += 1;
           else stats.fullParses += 1;
           stats.bytesRead += size - (resume?.offset ?? 0);
-          parsed = await parseLogFile(path, reader, resume, { providerSessionId, refreshSinceMs });
+          parsed = 'readSnapshot' in reader
+            ? await reader.readSnapshot(path, providerSessionId)
+            : await parseLogFile(path, reader, resume, { providerSessionId, refreshSinceMs });
           if (upgrade) {
             parsed.entries = [
               ...known.parsed.entries.filter((entry) => entry.ts < refreshSinceMs),
@@ -143,16 +152,24 @@ export async function collectTokenEntries(options: {
         }
         parsedFiles.set(path, parsed);
       } catch (error) {
+        // An in-flight rewrite cannot erase the last complete snapshot on the next device sync.
+        const previous = memory.files.get(path);
+        if ('readSnapshot' in reader && previous) parsedFiles.set(path, previous.parsed);
         // 一份文件读不了(刚被删 / 没权限)不该让整页用量打不开:这一份的 token 缺席,响亮记一笔。
         options.onFileError?.(path, error);
       }
     });
     const forkEntries = reader.provider === 'codex'
       ? canonicalizeCodexForks([...parsedFiles].map(([path, parsed]) => ({ path, parsed }))) : undefined;
+    const offsets = reader.provider === 'antigravity'
+      ? antigravityForkOffsets(options.providerSessions, files, parsedFiles) : undefined;
     for (const { path, providerSessionId } of files) {
       const parsed = parsedFiles.get(path);
       if (!parsed) continue;
-      for (const entry of forkEntries?.get(path) ?? parsed.entries) {
+      const start = offsets?.get(providerSessionId) ?? 0;
+      const items = forkEntries?.get(path) ?? parsed.entries;
+      for (let i = start; i < items.length; i++) {
+        const entry = items[i]!;
         entries.push({ ...entry, provider: reader.provider, providerSessionId });
       }
     }

@@ -1,6 +1,6 @@
 import type { SourceSpans } from './model-source';
 import type { TokenDayRow } from './token-fold';
-import type { CachedLogFileRow, CachedLogFileSave, TokenScanStats } from './token-scan';
+import type { CachedLogFileRow, CachedLogFileSave, TokenScanStats, TokenSession } from './token-scan';
 import type { FromWorker, ToWorker } from './token-scan-worker/protocol';
 
 /** worker 线程的最小外形(node 的 Worker 满足它;单测用进程内实现)。 */
@@ -24,7 +24,7 @@ export type TokenCachePager = {
 };
 
 type TokenScanRequest = {
-  providerSessions: Array<{ provider: string; providerSessionId: string }>;
+  providerSessions: TokenSession[];
   rootsByProvider: Record<string, string[]>;
   /** sessionId → 来源时间段(咕咕模型 / 自己账号)。 */
   sourcesByProviderSession: Record<string, SourceSpans>;

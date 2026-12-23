@@ -10,6 +10,7 @@ import {
   miseDependency,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { connectStdioAcp } from '../../helpers/acp-stdio';
+import { opencodePromptUsage } from './prompt-usage';
 import { opencodeAuthStatus, opencodeModelCredential } from './auth';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
 import { parseOpencodeHook } from './hooks';
@@ -270,7 +271,7 @@ export const provider = registerPluginBehavior(plugin, {
       };
     },
     connect: (io, toClient) => {
-      return connectStdioAcp(io, toClient);
+      return connectStdioAcp(io, toClient, { parsePromptUsage: opencodePromptUsage });
     },
   },
   prompt: {

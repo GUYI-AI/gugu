@@ -69,6 +69,27 @@ describe('#6334「活跃」页', () => {
     } finally { harness.cleanup() }
   })
 
+  it('uses the same six engine columns and weights cache across incoming device rows', async () => {
+    state.activity = activity({ usage: { status: 'ready', value: [
+      usageDay({ engine: 'antigravity', inputTokens: 80, cacheReadTokens: 20, outputTokens: 12,
+        models: { unknown: 112 }, byokModels: { unknown: 112 } }),
+      usageDay({ engine: 'antigravity', inputTokens: 20, cacheReadTokens: 5,
+        models: { unknown: 25 }, guguModels: { unknown: 25 } }),
+      usageDay({ engine: 'opencode', inputTokens: 10, cacheReadTokens: 10, outputTokens: 2,
+        models: { unknown: 22 }, byokModels: { unknown: 22 } }),
+    ] } })
+    const harness = await render(renderActivity)
+    try {
+      const cells = (engine: string) => Array.from(document.querySelectorAll('[data-testid="usage-engine-' + engine + '"] td'),
+        cell => cell.textContent)
+      expect(cells('antigravity')).toHaveLength(6)
+      expect(cells('antigravity').slice(2, 4)).toEqual(['25', '112'])
+      expect(cells('antigravity')[5]).toBe('20%')
+      expect(cells('opencode').slice(2, 4)).toEqual(['—', '22'])
+      expect(cells('opencode')[5]).toBe('50%')
+    } finally { harness.cleanup() }
+  })
+
   it('switches the existing model card to weighted cache average and restores its source filter on return', async () => {
     state.activity = activity({ usage: { status: 'ready', value: [
       usageDay({ engine: 'claude', inputTokens: 90, cacheReadTokens: 10 }),
