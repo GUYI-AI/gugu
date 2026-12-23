@@ -14,6 +14,20 @@ function lines(items: ChatItem[], active: boolean, endedAt?: number) {
   return planConversationSegments(turn, active).map(block => block.kind === 'input' ? block.item.id : block.items.map(item => item.id));
 }
 
+describe('an answered approval', () => {
+  it('stands on its own ahead of the call it answered, which stays in the work below', () => {
+    const asked = { ...run('write', 3, 4), approval: { title: 'write', answer: 'allow_once' } } as ChatItem;
+    expect(lines([say('ask', 0), run('read', 1, 2), asked], false, 5))
+      .toEqual(['ask', ['read'], 'write:approval', ['write']]);
+  });
+
+  it('ends the line above where the card was raised', () => {
+    const asked = { ...run('write', 7, 9), approval: { title: 'write', answer: 'allow_once' } } as ChatItem;
+    const turn = { id: 't', seq: 0, initiator: 'user', startedAt: 0, items: [say('ask', 0), run('read', 1, 2), asked], endedAt: 10 } as TranscriptTurn;
+    expect(planConversationSegments(turn, false)[1]).toMatchObject({ kind: 'segment', startedAt: 0, endedAt: 7 });
+  });
+});
+
 describe('a step that is still running when the person speaks', () => {
   it('moves under the message while running, and finished steps stay above', () => {
     expect(lines([say('ask', 0), run('quick', 1, 2), run('slow', 3), say('steer', 10)], true))

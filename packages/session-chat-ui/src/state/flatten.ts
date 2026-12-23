@@ -353,6 +353,10 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       let sentActivity: AgentActivityEvent | undefined;
       for (const block of blocks) {
         closeReply();
+        // The answered approval card is not something that reached the agent: what it was working for stays.
+        if (block.kind === 'input' && block.item.kind === 'approval-receipt') {
+          activityEvent = undefined; resultOwner = undefined; processItem(block.item); continue;
+        }
         if (block.kind === 'input') {
           inputActivity = block.item.kind === 'message' ? incomingActivity(block.item as ChatMessage, ctx) ?? undefined : undefined;
           sentActivity = undefined;

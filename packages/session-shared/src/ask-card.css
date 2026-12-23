@@ -88,9 +88,12 @@
 /* A file's change, closed until asked for. */
 .gg-ask-fold summary { display: flex; align-items: flex-start; gap: 16px; list-style: none; color: var(--muted-fg); cursor: pointer; }
 .gg-ask-fold summary::-webkit-details-marker { display: none; }
-.gg-ask-fold summary code { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: calc(12px * var(--text-scale, 1)); white-space: nowrap; text-overflow: ellipsis; }
-.gg-ask-fold[open] summary code { white-space: normal; overflow-wrap: anywhere; }
-.gg-ask-fold summary span { display: flex; flex: none; align-items: center; gap: 2px; }
+.gg-ask-fold summary code { flex: 1; min-width: 0; font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: calc(12px * var(--text-scale, 1)); }
+
+/* Paths: the card's quiet mono, wrapping only after a slash (a segment wider than the card breaks inside itself). */
+.gg-ask-path { color: var(--muted-fg); font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: calc(12px * var(--text-scale, 1)); }
+.gg-ask-fold summary code > span, .gg-ask-path > span { display: inline-block; max-width: 100%; vertical-align: top; overflow-wrap: anywhere; }
+.gg-ask-fold summary > span { display: flex; flex: none; align-items: center; gap: 2px; }
 .gg-ask-fold summary svg { width: 12px; height: 12px; transition: transform .12s; }
 .gg-ask-fold[open] summary svg { transform: rotate(90deg); }
 

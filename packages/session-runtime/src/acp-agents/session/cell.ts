@@ -34,6 +34,7 @@ import type {
   SessionUsage,
   SessionPromptReceipt,
   StopReason,
+  ToolApproval,
   ToolCallItem,
   TranscriptTurn,
   TranscriptTurnOutcome,
@@ -51,6 +52,7 @@ import {
   runningBackgroundCommands,
   withDeclaredCategories,
 } from '@gugu/session-core/acp';
+import { toolApproval } from '@gugu/session-core/session-record/live-requests';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand, isWithheldCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
@@ -848,6 +850,7 @@ export class SessionCell {
     if (event.kind === 'tool_call') {
       this.fillToolCall(this.machine.pendingPermissions.find((request) => request.toolCall?.toolCallId === event.toolCallId)?.toolCall ?? null);
     }
+    if (event.kind === 'tool_call' || event.kind === 'tool_update') this.stampApproval(event.toolCallId);
     if (event.kind === 'tool_call' || event.kind === 'tool_update') this.scheduleQueuedSteering();
   }
 
@@ -1223,8 +1226,12 @@ export class SessionCell {
     }
   }
 
-  resolvePermission(requestId: string, optionId: string): Result<void, InvalidStateError> {
-    if (!this.machine.pendingPermissions.some((p) => p.requestId === requestId)) {
+  /** Answers approvals whose call the stream has not named yet (see `stampApproval`), by tool call id. */
+  private readonly unstampedApprovals = new Map<string, ToolApproval>();
+
+  resolvePermission(requestId: string, optionId: string, note?: string): Result<void, InvalidStateError> {
+    const request = this.machine.pendingPermissions.find((p) => p.requestId === requestId);
+    if (!request) {
       return acpErr.invalidState(`No resolver for requestId '${requestId}'`);
     }
     const dispatchResult = this.dispatchFor<InvalidStateError>(
@@ -1238,6 +1245,12 @@ export class SessionCell {
       requestId,
       optionId,
     });
+    // Before the agent goes on, so the answered card stands ahead of what the answer led to.
+    const approval = permissionWaitKind(request) === 'approval' ? toolApproval(request, optionId, note) : undefined;
+    if (approval && request.toolCall) {
+      this.unstampedApprovals.set(request.toolCall.toolCallId, approval);
+      this.stampApproval(request.toolCall.toolCallId);
+    }
     this.permissions.settle(requestId, optionId);
     return ok();
   }
@@ -3108,6 +3121,18 @@ export class SessionCell {
     if (Object.keys(patch).length === 0) return;
     const { toolCallId } = source;
     this.push({ kind: 'tool_update', toolCallId, ...patch });
+  }
+
+  /**
+   * Keeps a person's answer on the call it was about (`ToolApproval`), so the transcript draws the answered card. Some
+   * agents name the call in the stream only once it is allowed: the answer waits for that line.
+   */
+  private stampApproval(toolCallId: string): void {
+    const approval = this.unstampedApprovals.get(toolCallId);
+    const turn = this.transcript.activeTurn;
+    if (!approval || !turn || !findToolCall(turn.items, makeToolId(turn.id, toolCallId), toolCallId)) return;
+    this.unstampedApprovals.delete(toolCallId);
+    this.push({ kind: 'tool_update', toolCallId, approval });
   }
 
   private buildPermissionToolCall(

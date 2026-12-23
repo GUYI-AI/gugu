@@ -1741,6 +1741,53 @@ describe('SessionCell permissions', () => {
   });
 
   it.each([
+    { optionId: 'allow', note: undefined, expected: { answer: 'allow_once' } },
+    { optionId: 'reject', note: 'wait for me', expected: { answer: 'reject_once', note: 'wait for me' } },
+  ])('keeps the answer to an approval on its call: $optionId', async ({ optionId, note, expected }) => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'list the files' });
+    await flushDrains();
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      toolCall: { toolCallId: 'tool-1', title: 'cd /work && ls', kind: 'execute', rawInput: { command: 'ls', description: 'List the files' } },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    }));
+    // The stream names the call only after the request here (#7139): the answer waits for that line.
+    cell.resolvePermission(cell.sessionState.pendingPermissions[0].requestId, optionId, note);
+    await response;
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'cd /work && ls', toolKind: 'execute', status: 'pending', locations: [], parentToolCallId: null });
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: { title: 'cd /work && ls', about: 'command', purpose: 'List the files', ...expected } });
+    cell.dispose();
+  });
+
+  it('keeps the lines of a refused change, which no record will hold', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'change the file' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'Edit /work/a.py', toolKind: 'edit', status: 'pending', locations: [], parentToolCallId: null });
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      toolCall: { toolCallId: 'tool-1', title: 'Edit /work/a.py', kind: 'edit',
+        content: [{ type: 'diff', path: '/work/a.py', oldText: 'print(1)\n', newText: 'print(2)\n' }] },
+      options: [{ optionId: 'reject', name: 'Reject', kind: 'reject_once' }],
+    }));
+    const [pending] = cell.sessionState.pendingPermissions;
+    cell.resolvePermission(pending!.requestId, 'reject');
+    await response;
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: { about: 'edit', files: ['/work/a.py'], answer: 'reject_once', diff: ['-print(1)', '+print(2)'] } });
+    cell.dispose();
+  });
+
+  it.each([
     { type: 'command', command: 'ls -la', cwd: '/work', toolCallId: 'call', terminalId: 'terminal', _meta: { vendor: { data: 1 } } },
     { type: 'future_subject', vendorField: { preserved: true } },
     null,

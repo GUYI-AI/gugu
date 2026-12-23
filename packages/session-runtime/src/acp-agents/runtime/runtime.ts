@@ -195,9 +195,10 @@ export class AcpRuntime {
   resolvePermission(
     sessionId: string,
     requestId: string,
-    optionId: string
+    optionId: string,
+    note?: string
   ): Result<void, AcpResolvePermissionError> {
-    return this.manager.resolvePermission(sessionId, requestId, optionId);
+    return this.manager.resolvePermission(sessionId, requestId, optionId, note);
   }
 
   setModeOption(

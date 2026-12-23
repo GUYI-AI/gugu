@@ -1,6 +1,7 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
 import { coveredBy, ownIds, ranFrom, recordCallId, turnAnchor } from './runtime-turn';
+import type { ToolApproval } from '../acp/models/turns/tool-calls';
 import { hasRefs, resolveJournalTurn, type TranscriptPlace } from './journal-v2';
 
 /**
@@ -154,7 +155,12 @@ function withRecordedCalls(items: readonly TranscriptItem[], parts: readonly Tra
   if (calls.size === 0) return items;
   const copied = (list: readonly TranscriptItem[]): TranscriptItem[] => list.map((item) => {
     if (item.kind === 'tool-group') return { ...item, children: copied(item.children as TranscriptItem[]) } as TranscriptItem;
-    if ('toolCallId' in item && typeof item.toolCallId === 'string') { const copy = calls.get(`${item.kind}:${item.toolCallId}`); return copy ? { ...copy, id: item.id, seq: item.seq } as TranscriptItem : item; }
+    if ('toolCallId' in item && typeof item.toolCallId === 'string') {
+      const copy = calls.get(`${item.kind}:${item.toolCallId}`);
+      // The answer a person gave on its approval card is the journal's alone (`ToolApproval`): the record's copy has none.
+      const { approval } = item as { approval?: ToolApproval };
+      return copy ? { ...copy, id: item.id, seq: item.seq, ...(approval ? { approval } : {}) } as TranscriptItem : item;
+    }
     return item;
   });
   return copied(items);

@@ -80,6 +80,16 @@ describe('a v2 journal turn drawn from the transcript', () => {
   });
 });
 
+describe('the answer a person gave on an approval card', () => {
+  it('is kept by the journal and stays on the call read back from the transcript', () => {
+    const approval = { title: 'ls', about: 'command', answer: 'reject_once', note: 'wait' };
+    const call = { kind: 'execute-tool-call', id: 'rec-4:tool:c', seq: 1, toolCallId: 'c', title: 'ls', command: 'ls', status: 'error' } as TranscriptItem;
+    const drawn = { ...call, id: 'live:tool:c', approval } as TranscriptItem;
+    const journal = decodeJournalTurn(encodeJournalTurn(record([drawn]), true))!;
+    expect(resolveJournalTurn(journal, [record([call])], true, PLACE).turn.items).toEqual([expect.objectContaining({ id: 'live:tool:c', command: 'ls', approval })]);
+  });
+});
+
 describe('background command completion after its launch turn ends', () => {
   const done = { kind: 'background-command-done-tool-call', id: `${T}:tool:command-done:launch`, seq: 2,
     toolCallId: 'command-done:launch', launchToolCallId: 'launch', name: 'run job', title: 'run job', status: 'done',

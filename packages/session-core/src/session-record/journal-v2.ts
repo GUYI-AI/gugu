@@ -1,5 +1,6 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { TranscriptSessionNotice } from '../acp/models/turns/session-notice';
+import type { ToolApproval } from '../acp/models/turns/tool-calls';
 import { ownMessageId } from '../acp/native-prompt';
 import { recordCallId } from './runtime-turn';
 import { parseJson } from './sources/shared';
@@ -506,10 +507,14 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
 /** The transcript's item for a reference; `short`: it holds fewer of a message's words (`had`) than were drawn (`len`). */
 type Found = { item: TranscriptItem; short?: true; had?: number };
 
-/** A call as the transcript holds it, under the id, place and title the journal drew it with. */
+/**
+ * A call as the transcript holds it, under the id, place and title the journal drew it with, and with the answer a person
+ * gave on its approval card, which only the journal has (`ToolApproval`).
+ */
 function callOf(shell: TranscriptItem, found: TranscriptItem | undefined): Found | undefined {
-  const title = (shell as { title?: unknown }).title;
-  return found ? { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}) } as TranscriptItem } : undefined;
+  if (!found) return undefined;
+  const { title, approval } = shell as { title?: unknown; approval?: ToolApproval };
+  return { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}), ...(approval ? { approval } : {}) } as TranscriptItem };
 }
 
 /**

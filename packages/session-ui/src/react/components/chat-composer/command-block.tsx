@@ -1,9 +1,7 @@
 import * as React from 'react';
+import { commandPieces } from '@gugu/session-shared/ask-card';
 import { ChevronRight } from '../../../icons';
 import { useMessages } from '../../localization/message-provider';
-
-// An option and its value wrap as one word; only a piece wider than the card breaks inside itself.
-const PIECES = /--?[^\s-]\S*(?:[ \t]+(?![-|&;><])\S+)?|\S+|\s+/g;
 
 /** A command on an ask card: three lines, the rest on request. The button shows only when something is cut off. */
 export function CommandBlock({ text, slot }: { text: string; slot?: string }) {
@@ -25,7 +23,7 @@ export function CommandBlock({ text, slot }: { text: string; slot?: string }) {
 
   return (
     <div className="gg-ask-code" data-slot={slot} data-open={open || undefined}>
-      <code ref={codeRef}>{(text.match(PIECES) ?? []).map((piece, index) => (piece.trim() ? <span key={index}>{piece}</span> : piece))}</code>
+      <code ref={codeRef}>{commandPieces(text).map((piece, index) => (piece.trim() ? <span key={index}>{piece}</span> : piece))}</code>
       <button type="button" className="gg-ask-more" hidden={!cut && !open} aria-expanded={open} onClick={() => setOpen(!open)}>
         {translate(open ? 'composer.approvalShowLess' : 'composer.approvalShowAll')}<ChevronRight aria-hidden />
       </button>

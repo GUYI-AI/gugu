@@ -202,8 +202,9 @@ export function createAcpProcedures(runtime: AcpRuntime) {
       sessionId: string;
       requestId: string;
       optionId: string;
+      note?: string;
     }): Result<void, AcpResolvePermissionError> {
-      return runtime.resolvePermission(input.sessionId, input.requestId, input.optionId);
+      return runtime.resolvePermission(input.sessionId, input.requestId, input.optionId, input.note);
     },
     exportACPTranscript(input: {
       sessionId: string;

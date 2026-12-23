@@ -175,6 +175,8 @@ export const setModeOptionCommandSchema = z.object({
 });
 export const resolvePermissionCommandSchema = permissionDecisionSchema.extend({
   sessionId: z.string(),
+  /** Words sent with a refusal, kept on the answered card. */
+  note: z.string().optional(),
 });
 export const setPromptDraftCommandSchema = z.object({
   sessionId: z.string(),
