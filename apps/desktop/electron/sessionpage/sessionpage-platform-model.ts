@@ -456,7 +456,11 @@ async function proxyPlatformRequest(
           const auth = await requireRuntimeAuth(held.authProvider, 'funded task refusal')
           await edition.funding.verify(auth, held.payer!, egress.fetch, withinCredentialDeadline)
           return retried ? refusal(null) : null
-        } catch (error) { return refusal(error) }
+        } catch (error) {
+          // Mid-turn (the cloud revoked the ticket): the running turn gets the reason before the harness gets its answer.
+          if (edition.funding.stop(error)) await tellCredentialRefusal(sessionId, new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error))
+          return refusal(error)
+        }
       },
       refusalError: refusal,
     } : {}),

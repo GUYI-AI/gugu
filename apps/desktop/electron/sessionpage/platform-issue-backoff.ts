@@ -14,8 +14,8 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'unreachable': 'unreachable',
   'service-unavailable': 'serviceUnavailable',
   // The edition that stopped the allowance says why (`funding.stop`); this is only what is left without it.
-  'allowance-reached': 'serviceUnavailable',
-  'shared-credits-exhausted': 'serviceUnavailable',
+  'team-monthly-cap-reached': 'serviceUnavailable',
+  'team-credits-exhausted': 'serviceUnavailable',
 }
 
 export class PlatformCredentialUnavailableError extends Error {

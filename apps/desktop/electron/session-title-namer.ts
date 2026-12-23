@@ -85,8 +85,8 @@ const GATEWAY_REFUSAL_CODES = new Set(['credits_exhausted', 'membership_required
 /** 签票被拒、但这是账号此刻的档位或额度,不是故障。 */
 const QUIET_TICKET_REASONS: ReadonlySet<ModelAccessFailureReason> = new Set<ModelAccessFailureReason>([
   'membership-required',
-  'allowance-reached',
-  'shared-credits-exhausted',
+  'team-monthly-cap-reached',
+  'team-credits-exhausted',
 ])
 
 class Timeout extends Error {}
