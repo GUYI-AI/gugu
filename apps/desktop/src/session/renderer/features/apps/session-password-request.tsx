@@ -37,7 +37,8 @@ export function SessionPasswordRequest({ sessionId, session, settlements, compos
   const ask = useSessionHostAsk(settlements || sessionWaitsOnApproval(session) ? sessionId : null, PASSWORD, false, settlements);
   const request = passwordAskOf(ask?.origin);
   if (!sessionId || !request || request.requestId === composerHolds) return null;
-  return <div className="px-2 pt-1" data-composer-top-band="password"><PasswordRequestDock key={request.requestId} request={request} /></div>;
+  // A run's card keeps the transcript's width in every state; other requests keep the band's inset.
+  return <div className={request.kind === 'run' ? 'pt-1' : 'px-2 pt-1'} data-composer-top-band="password"><PasswordRequestDock key={request.requestId} request={request} /></div>;
 }
 
 /** The card itself, for any surface that holds the Ask (the session page, the agent's private chat). */
@@ -46,5 +47,6 @@ export function PasswordRequestDock({ request }: { request: PasswordRequestView 
   // One card per request (the caller keys it): the payload does not change while it waits.
   useEffect(() => host.current ? mountPasswordRequestCard(host.current, request, initSharedChatContext()) : undefined,
     []);
-  return <div ref={host} data-testid="session-password-request" />;
+  // A run's card ends up in the transcript, whose scrollbar keeps 4px at the right where there is one (tokens.css).
+  return <div ref={host} data-testid="session-password-request" className={request.kind === 'run' ? '[@media(hover:hover)_and_(pointer:fine)]:pr-1' : undefined} />;
 }

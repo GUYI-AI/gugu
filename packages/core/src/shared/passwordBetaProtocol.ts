@@ -40,7 +40,9 @@ export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: st
   command: string; cwd: string; secrets: { env: string; credential: string }[] }
 export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
 /** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
-export interface PasswordRunResult { request: PasswordRunRequest; decision: PasswordRunDecision; note?: string }
+export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string }
+/** What the card draws of a run request. The Agent reads it too, so no id of ours is in it. */
+export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
 export function passwordRunResultOf(body: string): PasswordRunResult | null {
   if (!body.startsWith(PASSWORD_RUN_RESULT_PREFIX)) return null

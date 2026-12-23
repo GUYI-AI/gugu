@@ -1,0 +1,22 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { RunEnded } from '../../../apps/desktop/electron/password-vault/beta-run'
+import { deliverPasswordRunResult } from '../../../apps/desktop/electron/sessionpage/password-beta-delivery'
+import { readDeliveryEnvelope } from '../../../packages/core/src/local/agent/deliveryEnvelope'
+
+const sent = vi.hoisted(() => [] as { text: string }[])
+vi.mock('../../../apps/desktop/electron/session/main/core/sessions/sendMessage', () => ({ sendMessage: async (message: { text: string }) => { sent.push(message) } }))
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ endPasswordRequest: () => {} }))
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ archivedAt: null, runtime: 'acp', projectId: 'p' }) }) }) }) } }))
+
+const request: RunEnded['request'] = { kind: 'run', requestId: 'id-request', origin: 'https://api.example.test', agent: 'id-agent', agentName: 'Agent', sessionTitle: 'Task',
+  sessionId: 'id-session', deviceId: 'id-device', expiresAt: 0, command: 'echo "$KEY"', cwd: '/work', secrets: [{ env: 'KEY', credential: 'Example' }] }
+
+describe('how a password_run is told to the Agent', () => {
+  it.each(['allowed', 'rejected', 'expired', 'invalidated'] as const)('carries no id of ours (%s)', async (decision) => {
+    sent.length = 0
+    await deliverPasswordRunResult({ request, decision, note: 'use the other key' }, { exitCode: 0, signal: null, stdout: 'ok', stderr: '' })
+    const body = readDeliveryEnvelope(sent[0]!.text)!.segments[0]!.body
+    expect(body).toContain('echo')
+    expect(body).not.toMatch(/id-(request|agent|session|device)|requestId/)
+  })
+})

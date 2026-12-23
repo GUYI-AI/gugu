@@ -33,7 +33,8 @@ describe('password_run', () => {
   it('releases the value only after the person allows, and masks it in what comes back', async () => {
     const { value, release, delivered } = runs()
     const reply = await value.request(caller, [item], input)
-    expect(reply.status).toBe('pending')
+    // No request id: nothing the Agent can do with one.
+    expect(reply).toEqual({ status: 'pending' })
     expect(release).not.toHaveBeenCalled()
     expect(value.pending()[0]!.secrets).toEqual([{ env: 'KEY', credential: 'Example' }])
     value.decide(value.pending()[0]!.requestId, 'allow_once')

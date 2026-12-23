@@ -9,6 +9,8 @@ const PENDING_MS = 5 * 60_000
 
 export interface RunInput { command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
+/** How a request ended, with the request as this process holds it. */
+export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
 type Source = { env: string; reference: CredentialReference; key: string }
 type Run = { view: PasswordRunRequest; sources: Source[]; status: 'pending' | 'running' | 'ended'; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
 
@@ -20,7 +22,7 @@ export interface BetaRunHost {
   release(reference: CredentialReference, key: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string>
   execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal): Promise<RunOutput>
   /** Tells the Agent how the request ended, with the masked output of a run; ends the request's Ask. */
-  deliver(result: PasswordRunResult, output?: RunOutput | { error: string }): Promise<void>
+  deliver(result: RunEnded, output?: RunOutput | { error: string }): Promise<void>
 }
 
 /** Which of the credential's values `field` names: `password`, `account` or a field's id. */
@@ -54,7 +56,7 @@ export class BetaPasswordRuns {
   async request(caller: { agentId: string; sessionId: string }, items: readonly PasswordItem[], input: RunInput) {
     // One open request per session: a looping Agent cannot stack requests in front of the person.
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
-    if (open) return { status: 'busy' as const, retry: false, requestId: open.view.requestId, error: 'This session already has a run waiting; its result arrives as a delivery.' }
+    if (open) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
     if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
     if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return invalid('Each env name may appear once.')
     const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
@@ -78,7 +80,7 @@ export class BetaPasswordRuns {
     try { await openPasswordRequest(view, () => this.decide(requestId, 'reject')) }
     catch (error) { clearTimeout(run.timer); this.runs.delete(requestId); throw error }
     this.host.changed()
-    return { status: 'pending' as const, requestId }
+    return { status: 'pending' as const }
   }
 
   /** The person's answer on the card. `note`: what they wrote with a refusal, for the Agent. */

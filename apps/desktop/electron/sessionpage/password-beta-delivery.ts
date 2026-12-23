@@ -6,7 +6,7 @@ import { sessions } from '@main/db/schema'
 import { sendMessage } from '../session/main/core/sessions/sendMessage'
 import { endPasswordRequest } from '../password-vault/beta-messages'
 import { PASSWORD_RUN_RESULT_PREFIX, type PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol'
-import type { RunOutput } from '../password-vault/beta-run'
+import type { RunEnded, RunOutput } from '../password-vault/beta-run'
 
 const LOGIN_ENDED: Record<string, string> = { rejected: '被本人拒绝', expired: '已过期，本人没有处理', invalidated: '已失效', cancelled: '已取消' }
 /** Fixed native host only. The password authority passes metadata, never a capability or field value. */
@@ -58,24 +58,26 @@ export async function deliverPasswordBetaSaveResult(sessionId: string, requestId
     text: envelope(messageId, text, false) })
 }
 
-const RUN_ENDED = { rejected: '被本人拒绝', expired: '已过期，本人没有处理', invalidated: '已失效' }
+const RUN_ENDED = { rejected: '运行请求被拒绝了', expired: '运行请求过了 5 分钟没人处理，已过期', invalidated: '运行请求已失效' }
 /** Characters of each stream the Agent gets: its start and end, saying how much was left out between. */
 const STREAM_CHARS = 10_000
 const clipped = (text: string) => text.length <= STREAM_CHARS ? text
   : `${text.slice(0, STREAM_CHARS / 2)}\n…（中间省略 ${text.length - STREAM_CHARS} 个字符）…\n${text.slice(-STREAM_CHARS / 2)}`
-function runWords({ request, decision, note }: PasswordRunResult, output?: RunOutput | { error: string }): string {
-  if (decision !== 'allowed') return `你的运行请求${RUN_ENDED[decision]}（requestId ${request.requestId}）。命令没有运行。${note ? `本人说：${note}` : ''}`
-  if (!output || 'error' in output) return `本人已允许，但命令没有跑完（requestId ${request.requestId}）：${output?.error ?? '没有结果'}`
+function runWords({ decision, note }: PasswordRunResult, output?: RunOutput | { error: string }): string {
+  if (decision !== 'allowed') return `${RUN_ENDED[decision]}，命令没有运行。${note ? `拒绝时留的话：「${note}」` : ''}`
+  if (!output || 'error' in output) return `运行请求已获允许，但命令没有跑完：${output?.error ?? '没有结果'}`
   const streams = [['stdout', output.stdout], ['stderr', output.stderr]].filter(([, text]) => text).map(([name, text]) => `${name}:\n${clipped(text!)}`)
-  return [`本人已允许，命令跑完了（requestId ${request.requestId}，${output.signal ? `信号 ${output.signal}` : `退出码 ${output.exitCode}`}）。输出里的密钥值已替换为 ••••。`, ...streams].join('\n')
+  return [`运行请求已获允许，命令跑完了（${output.signal ? `信号 ${output.signal}` : `退出码 ${output.exitCode}`}）。输出里的密钥值已替换为 ••••。`, ...streams].join('\n')
 }
 /** How a password_run ended. The first lines are what the transcript draws as the card; the words after are the Agent's. */
-export async function deliverPasswordRunResult(result: PasswordRunResult, output?: RunOutput | { error: string }): Promise<void> {
+export async function deliverPasswordRunResult(result: RunEnded, output?: RunOutput | { error: string }): Promise<void> {
   const { sessionId, requestId } = result.request
   endPasswordRequest(requestId)
   const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()
   if (!row || row.archivedAt || row.runtime !== 'acp') throw new Error('password_delivery_unavailable')
   const messageId = decisionMessageId(requestId, `run:${result.decision}`)
+  const { kind, agentName, command, cwd, secrets } = result.request
+  const shown: PasswordRunResult = { ...result, request: { kind, agentName, command, cwd, secrets } }
   await sendMessage({ sessionId, projectId: row.projectId, clientMessageId: messageId, kind: 'session-direct',
-    text: envelope(messageId, `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}\n${runWords(result, output)}`, true) })
+    text: envelope(messageId, `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(shown)}\n${runWords(shown, output)}`, true) })
 }

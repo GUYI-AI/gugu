@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunRequest, type PasswordRunResult, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunResult, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
 import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, passwordQuietAction, passwordSplitPart, passwordTip } from './password-request-card.css'
@@ -54,7 +54,7 @@ const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
   : extrasOf(request.requestId).length * (INPUT_GAP + INPUT) + (request.kind === 'save' ? INPUT_GAP + ADD : 0)
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
-export function passwordCardHeight(request: PasswordRequestView): number {
+export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown): number {
   if (request.kind === 'run') return runCardHeight(request)
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
@@ -173,7 +173,7 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
 /** A run's card keeps one geometry from asking to answered: only the last row changes. A long command scrolls inside it. */
 const CODE_LINE = 18, CODE_PAD = 8, CODE_LINES = 6
 const codeHeight = (command: string) => Math.min(command.split('\n').length, CODE_LINES) * CODE_LINE + CODE_PAD * 2
-function runCardHeight(request: PasswordRunRequest): number {
+function runCardHeight(request: PasswordRunShown): number {
   return PAD * 2 + HEAD + GAP + request.secrets.length * NOTE + (request.secrets.length - 1) * NOTE_GAP + GAP + codeHeight(request.command) + GAP + FOOT
 }
 
@@ -181,7 +181,7 @@ function runCardHeight(request: PasswordRunRequest): number {
  * password_run: the command an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery
  * that ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
  */
-export function PasswordRunCard(props: { request: PasswordRunRequest; result?: PasswordRunResult }) {
+export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string }; result?: PasswordRunResult }) {
   const t = useChatTranslator()
   const [waiting, setWaiting] = createSignal(false)
   const [running, setRunning] = createSignal(false)
@@ -209,7 +209,7 @@ export function PasswordRunCard(props: { request: PasswordRunRequest; result?: P
     if (busy()) return
     setBusy(true); setFailed(false)
     try {
-      const reply = await ui()?.invoke({ type: 'decide', requestId: props.request.requestId, decision, ...(decision === 'reject' && note().trim() ? { note: note().trim() } : {}) })
+      const reply = await ui()?.invoke({ type: 'decide', requestId: props.request.requestId!, decision, ...(decision === 'reject' && note().trim() ? { note: note().trim() } : {}) })
       if (reply?.ok) await refresh()
       else setFailed(true)
     } catch { setFailed(true) }
