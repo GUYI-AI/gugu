@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { execFile, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess';
@@ -76,8 +76,11 @@ async function run(program: string, args: string[], options: { signal?: AbortSig
   const env = { ...(args[0] === 'install' ? await installerEnvironment(DOWNLOAD_ORIGIN, process.env) : process.env), ELECTRON_RUN_AS_NODE: '1' };
   options.signal?.throwIfAborted();
   options.beforeSpawn?.();
+  // The installer runs only when `argv[1]` equals its own module path, which Node has resolved through links: given
+  // a path with a link in it, it would exit 0 having done nothing.
+  const script = realpathSync(program);
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [program, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [script, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let last: InstallerLine | null = null;
     let stderr = '';
     let failure: Error | undefined;
