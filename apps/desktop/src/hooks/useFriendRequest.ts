@@ -17,28 +17,33 @@ export function useFriendRequest(peerId: string | null, currentUserId: string | 
   const asks = !team && !!currentUserId && !!peerId && peerId !== currentUserId
   const friends = useReplica(friendIds, asks ? [] : null)
   const reading = useReplicaFetching(friendIds, [])
-  // The send in progress is kept with whom it is for: another person on the same card is not "sending".
-  const subject = `${currentUserId}:${peerId}`
-  const [sendingFor, setSendingFor] = useState<string | null>(null)
-  const sending = sendingFor === subject
-  const inFlight = useRef<string | null>(null), mounted = useRef(true)
+  // Both cards are keyed by whom they show, so none of this carries over to another person.
+  const [writing, setWriting] = useState(false)
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const inFlight = useRef(false), mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const offered = asks && !reading && friends.state === 'value' && !friends.error && !friends.value.includes(peerId)
   const pending = sentRequests.some(request => request.receiver_id === peerId && request.status === 'pending')
-  const request = async () => {
-    if (!peerId || inFlight.current === subject || pending) return
-    inFlight.current = subject
-    setSendingFor(subject)
+  const open = () => { setNote(''); setError(null); setWriting(true) }
+  const cancel = () => { if (!inFlight.current) setWriting(false) }
+  const send = async () => {
+    if (!peerId || inFlight.current || pending) return
+    inFlight.current = true
+    setSending(true)
+    setError(null)
     try {
-      // Reuse the existing request API, with no greeting that could become a chat message.
-      await sendRequest(peerId)
-      if (mounted.current) toast(t('friendSearch.sentToast'), 'success')
-    } catch (error) {
-      if (mounted.current) toast(t('friendSearch.sendFailed', { detail: messageForUser(error) }), 'error')
+      await sendRequest(peerId, note)
+      if (mounted.current) setWriting(false)
+      toast(t('friendSearch.sentToast'), 'success')
+    } catch (failure) {
+      // The note stays, to be sent again.
+      if (mounted.current) setError(messageForUser(failure))
     } finally {
-      if (inFlight.current === subject) inFlight.current = null
-      if (mounted.current) setSendingFor(current => current === subject ? null : current)
+      inFlight.current = false
+      if (mounted.current) setSending(false)
     }
   }
-  return { offered, pending, sending, request }
+  return { offered, pending, sending, writing: writing && offered && !pending, note, error, setNote, open, cancel, send }
 }

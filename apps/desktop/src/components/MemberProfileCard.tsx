@@ -17,7 +17,7 @@ import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
 import { AgentCardActions } from './AgentCardActions'
-import { AddFriendAction } from './AddFriendAction'
+import { ContactActionRow } from './AddFriendAction'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
@@ -370,7 +370,7 @@ function profileActions(
   return (
     <div className={profileActionsClass}>
       {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : (
-        <div className="grid auto-cols-fr grid-flow-col gap-2 empty:hidden">
+        <ContactActionRow key={member.id} peerId={!bot && !member.removedAt ? member.id : null} currentUserId={userId ?? null}>
           {canOpenChat ? (
             <Button
               size="lg"
@@ -383,8 +383,7 @@ function profileActions(
               <span className="truncate">{t('common.sendMessage')}</span>
             </Button>
           ) : null}
-          {!bot && !member.removedAt ? <AddFriendAction key={member.id} peerId={member.id} currentUserId={userId ?? null} /> : null}
-        </div>
+        </ContactActionRow>
       )}
 
       <div className={profileSecondaryRowClass}>

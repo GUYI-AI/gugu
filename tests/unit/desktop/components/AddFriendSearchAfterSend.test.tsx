@@ -42,7 +42,8 @@ it('uses the same Add contact label in an English direct chat', async () => {
     const button = harness.container.querySelector('button')!
     expect(button.textContent).toBe('Add contact')
     await clickElement(button)
-    expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob')
+    await clickElement(harness.container.querySelector('[data-testid="friend-request-send"]')!)
+    expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob', '')
   } finally { await act(async () => { await i18n.changeLanguage(previous) }) }
 })
 
