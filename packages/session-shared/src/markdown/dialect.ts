@@ -511,6 +511,14 @@ function rehypeMathWithoutMathml() {
         return;
       }
       node.children?.forEach(visit);
+      // A line may break after a formula's box, whatever follows: its closing punctuation would open the next line alone.
+      node.children?.forEach((child, index, siblings) => {
+        const next = siblings[index + 1];
+        const mark = next?.type === 'text' && classesOf(child).includes('katex') ? /^[,.;:!?)\]，。、；：！？）」』】》]+/.exec(next.value ?? '')?.[0] : undefined;
+        if (!mark) return;
+        siblings[index] = { type: 'element', tagName: 'span', properties: { style: 'white-space:nowrap' }, children: [child, { type: 'text', value: mark }] };
+        next!.value = next!.value!.slice(mark.length);
+      });
     };
     visit(tree);
   };

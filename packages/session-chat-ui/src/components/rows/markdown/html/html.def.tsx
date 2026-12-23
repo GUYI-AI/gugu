@@ -177,7 +177,9 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
 
 export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
   kind: 'html',
-  margin: (block) => (block.figure ? { top: 8, bottom: 8 } : { top: 6, bottom: 6 }),
+  margin: (block) => (block.figure ? { top: 16, bottom: 16 }
+    // A formula or a figure ends the block before; a heading that opens the next one still opens a section.
+    : { top: /^<h[12]/.test(block.html) ? 24 : /^<h[3-6]/.test(block.html) ? 20 : 6, bottom: 6 }),
 
   measure(block: HtmlBlock, ctx: MeasureCtx): Measured<HtmlLeafLayout> {
     const width = Math.max(1, ctx.width);
