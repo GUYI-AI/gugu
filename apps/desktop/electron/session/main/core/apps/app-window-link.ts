@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { KeyedMutex } from '@gugu/session-core/lib';
@@ -11,7 +12,7 @@ export type AppRevision =
   | { kind: 'workspace'; changes: { chatId: string; itemIds: string[] }[] }
   | { kind: 'mounts' | 'devices' | 'skipped' | 'inventory' }
   | { kind: 'members'; changes: [string, MemberChange[]][]; renamed: string[] }
-  | { kind: 'backgrounds'; appIds: string[] };
+  | { kind: 'backgrounds'; appIds: string[]; from?: string };
 
 export type AppPageRequest = {
   kind: 'activate' | 'permissions' | 'installed' | 'disable' | 'unbind' | 'remove' | 'clear' | 'bytes' | 'isOpen' | 'untilClosed';
@@ -109,10 +110,13 @@ export async function notifyAppWatchers(change: AppRevision): Promise<void> {
   await Promise.all([applyRevision(change), send && ifShown(() => send(change))]);
 }
 
+// Tells the window that this account's process is not the one it heard from before.
+const thisProcess = randomUUID();
+
 /** Every one that should run now, not a change: a window that missed one is set right by the next. */
 export async function tellWindowBackgrounds(appIds: string[]): Promise<void> {
   const send = remote;
-  if (send) await ifShown(() => send({ kind: 'backgrounds', appIds }));
+  if (send) await ifShown(() => send({ kind: 'backgrounds', appIds, from: thisProcess }));
 }
 
 export function refreshAppLists(): void {
