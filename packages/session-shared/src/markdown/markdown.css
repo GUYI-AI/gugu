@@ -611,7 +611,7 @@
 .gg-md--transcript .gg-md-code > pre { padding: 4px 16px 12px; }
 .gg-md--transcript .gg-md-code-head { min-height: 32px; padding: 8px 8px 0 16px; }
 /* Wider than its column, a table, a code block or a formula fades on each side that has more. */
-.gg-md--transcript .gg-md-table-scroll, .gg-md--transcript .gg-md-code > pre { animation: gg-md-more-inline linear both; animation-timeline: scroll(self inline); }
+.gg-md--transcript .gg-md-table-scroll, .gg-md--transcript .gg-md-code > pre { animation: gg-md-more-inline linear; animation-timeline: scroll(self inline); }
 @keyframes gg-md-more-inline {
   from, 1% { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   1.01%, 98.99% { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent); }

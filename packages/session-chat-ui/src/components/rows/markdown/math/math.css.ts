@@ -28,7 +28,7 @@ export const mathBlock = style({
   // reflowed; KaTeX does not line-break. Mirrors the code block's containment.
   overflowX: 'auto',
   // The fade of a wide table (markdown.css): there is more on that side.
-  animation: 'gg-md-more-inline linear both',
+  animation: 'gg-md-more-inline linear',
   animationTimeline: 'scroll(self inline)',
   overflowY: 'hidden',
   lineHeight: 'normal',
