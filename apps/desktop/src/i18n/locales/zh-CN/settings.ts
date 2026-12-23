@@ -987,7 +987,6 @@ export default {
     "retry": "重试",
     "runsAsRoot": "以管理员身份运行",
     "runsAsRootHint": "以 root 运行，智能体能改动整台机器的文件。",
-    "save": "保存",
     "search": "搜索名称、系统或地址",
     "serverVersion": "咕咕 server {{version}}",
     "title": "设备",

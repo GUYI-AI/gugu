@@ -47,6 +47,7 @@ export function InlineNameInput({ name, onCommit, onClose, onFailed, label, plac
     data-testid={testId}
     aria-label={label}
     maxLength={maxLength}
+    readOnly={busy}
     value={draft}
     onChange={(event) => setDraft(event.target.value)}
     onFocus={(event) => event.currentTarget.select()}

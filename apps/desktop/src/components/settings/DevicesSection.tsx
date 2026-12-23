@@ -207,7 +207,8 @@ export function DevicesSection({
       editing={renamingId === device.device_id}
       onStartRename={() => setRenamingId(device.device_id)}
       onRename={(next) => rename(device.device_id, next)}
-      onEndRename={() => setRenamingId(null)}
+      // A save can answer after another device's rename has begun: it ends only its own.
+      onEndRename={() => setRenamingId(current => current === device.device_id ? null : current)}
       onCopyAddress={(address) => void copyAddress(address)}
       onRemove={() => openRemove(device)}
       onRemoveVersions={() => openVersions(device)}
@@ -579,7 +580,7 @@ function DeviceRow({
           <MenuItem
             data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
             icon={<Pencil size={16} />}
-            onClick={() => { renamingRef.current = true; onStartRename() }}
+            onClick={() => { renamingRef.current = true; setRenameFailed(''); onStartRename() }}
           >
             {t('devices.menu.rename')}
           </MenuItem>

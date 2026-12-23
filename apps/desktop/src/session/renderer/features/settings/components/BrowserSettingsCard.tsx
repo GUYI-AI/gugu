@@ -216,7 +216,7 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
                     name={profile.name}
                     label={translate('browserSettings.renameProfileLabel', { name: profile.name })}
                     onCommit={(name) => renameProfile(profile.id, name)}
-                    onClose={() => setEditingProfileId(null)}
+                    onClose={() => setEditingProfileId((current) => (current === profile.id ? null : current))}
                   />
                 ) : profile.name}
               </span>
