@@ -19,6 +19,7 @@ const f = vi.hoisted(() => ({
   windowsNames: false,
   token: vi.fn(async () => null as string | null),
 }));
+const selection = vi.hoisted(() => ({ accountId: 'account' }));
 const editor = vi.hoisted(() => ({ listBuffers: vi.fn(), clearBuffer: vi.fn(), saveBuffer: vi.fn() }));
 vi.mock('@main/core/editor/editor-buffer-service', () => ({ editorBufferService: editor }));
 // `windowsNames`: one case names saved files as Windows does (`:` saved as `_`) on this real disk. Only `entryPath`, the one
@@ -44,7 +45,7 @@ vi.mock('@main/lib/events', () => {
 });
 vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
 vi.mock('./app-bridge-relay', () => ({ invokeInEmbedder: f.embedder }));
-vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
+vi.mock('@main/core/apps/apps-root', () => ({ windowAppSelection: () => selection, appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
 vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), uploadAccountKeptFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/apps/app-icon', () => ({ renderAppIcon: vi.fn() }));
@@ -63,7 +64,8 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
 }));
 
 const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, appOpenInApps, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
-const { draftHere } = await import('./app-files');
+const { appFileDraft, draftHere } = await import('./app-files');
+const { setWindowWorkspaceRequest } = await import('./app-workspace-account');
 const { events } = await import('@main/lib/events');
 const { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
 const { releaseWorkingCopies } = await import('./working-copy-files');
@@ -558,6 +560,41 @@ describe('reveal and Open in, to a program of this computer', () => {
     expect(f.openIn).toHaveBeenLastCalledWith({ app: 'xcode', path: f.root });
     await expect(revealAppFile(page(), { ref: { workspace, id: '.' } })).rejects.toThrow(/No file/);
     expect(f.shown).toEqual([]);
+  });
+});
+
+describe('App drafts in the account window', () => {
+  beforeEach(() => {
+    vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+    vi.stubEnv('GUGU_SERVER_MODE', '0');
+  });
+  afterEach(() => { setWindowWorkspaceRequest(null); });
+
+  it('checks the grant before sending anything and distinguishes read, save and clear', async () => {
+    const send = vi.fn().mockResolvedValueOnce('saved');
+    setWindowWorkspaceRequest(send);
+    const ref = { workspace, id: 'a.txt' };
+    await expect(appFileDraft(page(), { ref })).rejects.toThrow(DENIED);
+    expect(send).not.toHaveBeenCalled();
+    f.capabilities.add('files:read');
+    await expect(appFileDraft(page(), { ref })).resolves.toBe('saved');
+    await appFileDraft(page(), { ref, text: 'new' });
+    await appFileDraft(page(), { ref, text: null });
+    const request = { accountId: 'account', kind: 'draft', ...ref };
+    expect(send.mock.calls).toEqual([[request], [{ ...request, text: 'new' }], [{ ...request, text: null }]]);
+  });
+
+  it('keeps a remote draft on its machine and requires all-machines access', async () => {
+    const send = vi.fn();
+    setWindowWorkspaceRequest(send);
+    f.capabilities.add('files:read');
+    f.machine.mockResolvedValue({ deviceId: 'away', projectId: 'there' });
+    const ref = { workspace, id: 'away.txt' };
+    await expect(appFileDraft(page(), { ref })).rejects.toThrow(DENIED);
+    f.capabilities.add('files:read:all-machines');
+    f.remote.mockResolvedValueOnce({ there: true, value: 'there' });
+    await expect(appFileDraft(page(), { ref })).resolves.toBe('there');
+    expect(send).not.toHaveBeenCalled();
   });
 });
 

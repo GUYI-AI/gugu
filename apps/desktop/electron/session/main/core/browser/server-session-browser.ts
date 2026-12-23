@@ -537,6 +537,9 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.emit('did-stop-loading', {});
     this.changed();
     void this.readTitle();
+    // @@@history-after-load - The read at the commit (onDocument) can be answered "Not attached to an active page" while
+    // Chrome is still handing the tab to the new page, and back / forward then stayed as on the page before.
+    void this.readHistory();
     if (this.standalone) void this.readFavicons();
   }
 

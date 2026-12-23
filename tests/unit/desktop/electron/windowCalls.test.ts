@@ -10,7 +10,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
 import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
-import { callWindow } from '../../../../apps/desktop/electron/server/window-calls'
+import { callAccountApp } from '../../../../apps/desktop/electron/server/account-app-calls'
+import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
 import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
 import type { DeviceRpcHandlers } from '../../../../packages/core/src/cloud/deviceRpcResponder'
@@ -25,10 +26,10 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 20))
 })
 
-async function accountProcess(handlers: DeviceRpcHandlers = {}) {
+async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp?: Parameters<typeof createDeviceLinkHost>[0]['answerApp']) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'window-calls-'))
   const socketPath = path.join(dir, 'a.sock')
-  const link = createDeviceLinkHost({ userId: () => 'owner', createHandlers: () => ({ handlers, dispose: () => undefined }) })
+  const link = createDeviceLinkHost({ ...(answerApp ? { answerApp } : {}), userId: () => 'owner', createHandlers: () => ({ handlers, dispose: () => undefined }) })
   const sockets = new Set<net.Socket>()
   const server = net.createServer((socket) => {
     sockets.add(socket)
@@ -59,6 +60,49 @@ function windowOf(socketPath: string, answerWindowCall?: (method: string, params
 }
 
 describe('the account process asks the window of this computer', () => {
+  it('answers App requests on the local socket without exposing calls or replies to the renderer', async () => {
+    const { socketPath } = await accountProcess({}, async input => input.kind)
+    const { links, forwarded } = windowOf(socketPath, undefined, () => true, () => 'owner')
+    expect(await links.open(DEVICE)).toEqual({ ok: true })
+    const home = { accountId: 'owner', deviceId: DEVICE, down: false }
+    await expect(callAccountApp(links, home, { accountId: 'owner', kind: 'roster' })).resolves.toBe('roster')
+    await expect(callAccountApp(links, home, { accountId: 'other', kind: 'roster' })).rejects.toThrow('No local')
+    await expect(callAccountApp(links, home, { accountId: 'owner', kind: 'folder', deviceId: 'other', path: os.tmpdir() })).rejects.toThrow('another computer')
+    expect(forwarded).toEqual([])
+  }, TIMEOUT)
+
+  it('fails an outstanding App request on disconnection without replaying it', async () => {
+    const waiting = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const { socketPath, dropLinks } = await accountProcess({}, async () => { started.resolve(); await waiting.promise })
+    const { links } = windowOf(socketPath, undefined, () => true, () => 'owner')
+    expect(await links.open(DEVICE)).toEqual({ ok: true })
+    const answer = callAccountApp(links, { accountId: 'owner', deviceId: DEVICE, down: false }, { accountId: 'owner', kind: 'roster' })
+    await started.promise
+    dropLinks()
+    await expect(answer).rejects.toThrow('disconnected')
+    waiting.resolve()
+  }, TIMEOUT)
+
+  it('sends pending partition cleanup only when the local window attaches', async () => {
+    const { socketPath } = await accountProcess()
+    const calls: unknown[] = []
+    const { links, forwarded } = windowOf(socketPath, async (method, params, account) => {
+      calls.push([method, params, account])
+      return true
+    })
+    const params = { kind: 'clear', appId: 'demo' }
+    const done = Promise.withResolvers<unknown>()
+    const off = onWindowAttached(() => { void callWindow('appPage', params).then(done.resolve, done.reject) })
+    try {
+      expect(calls).toEqual([])
+      expect(await links.open(DEVICE)).toEqual({ ok: true })
+      await expect(done.promise).resolves.toBe(true)
+      expect(calls).toEqual([['appPage', params, ACCOUNT]])
+      expect(forwarded).toEqual([])
+    } finally { off() }
+  }, TIMEOUT)
+
   it('reaches the window over its link and gets its answer; the call never reaches the page as a message', async () => {
     const { socketPath } = await accountProcess()
     const asked: unknown[] = []

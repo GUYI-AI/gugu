@@ -28,10 +28,11 @@ function isAdjacentSettingsTarget(target: EventTarget | null): boolean {
 
 /**
  * On the phone the card is a modal bottom sheet, outside the popover: the sheet owns its dismissal. A press in it, or in a
- * sheet stacked over it (Share, the poster, a confirm the card opened), is not a press outside the card.
+ * sheet stacked over it (Share, the poster, a confirm the card opened), is not a press outside the card. Nor is a press on
+ * a sheet's scrim: it closes that sheet alone.
  */
 function isInSheet(target: EventTarget | null): boolean {
-  return isDom(target, 'Element') && target.closest('.gg-sheet-content') !== null
+  return isDom(target, 'Element') && target.closest('.gg-sheet-content, .gg-sheet-backdrop') !== null
 }
 
 /**

@@ -6,6 +6,11 @@ import { registerRPCRouter } from '@shared/lib/ipc/rpc';
 import { NAMESPACE_ROUTES, windowChannels, type ChannelSide, type RoutedNamespace } from '@shared/lib/ipc/account-process-routes';
 import { setupPreviewProtocol } from './core/files/preview-protocol';
 import { createElectronHostIpc, setHostIpc } from './lib/host-ipc';
+import { registerAppBridge, unbindAppSurfaces } from './core/apps/app-bridge';
+import { installAppBridgeRelay } from './core/apps/app-bridge-relay';
+import { selectWindowApps } from './core/apps/apps-root';
+import { releaseAppSession } from './core/apps/app-session';
+import { configuredAppIds } from './core/app-pages/partitions';
 import { hostRpcRouter, type RpcRouter } from './rpc';
 
 type RouterTree = Record<string, Record<string, unknown>>;
@@ -29,10 +34,21 @@ export function windowRouter(router: object, channels: readonly string[]): Route
   return picked;
 }
 
+// A new account must activate its own installed bundle and grants before its first page can attach.
+export function setWindowAppAccount(accountId: string | null): void {
+  if (!selectWindowApps(accountId)) return;
+  for (const id of configuredAppIds()) {
+    unbindAppSurfaces(id);
+    releaseAppSession(id);
+  }
+}
+
 export function bootWindowHost(ipcMain: IpcMain): void {
   const hostIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain });
   setHostIpc(hostIpc);
   // files:read serves verified bytes to this window at a preview URL. There is no session boot here.
   setupPreviewProtocol();
+  installAppBridgeRelay();
+  registerAppBridge();
   registerRPCRouter(windowRouter(hostRpcRouter(), windowChannels(routesOfRouter)), hostIpc.ipcMain);
 }
