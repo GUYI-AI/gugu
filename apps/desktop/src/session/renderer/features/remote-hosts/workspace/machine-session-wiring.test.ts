@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   paneTabs: vi.fn(() => []),
   tab: { kind: 'text', args: { filePath: '/workspace/report.txt' } },
   onScreen: true,
+  tabWindow: false,
   kind: 'ready',
   openBeside: vi.fn(),
   showSession: vi.fn(),
@@ -35,7 +36,10 @@ vi.mock('@renderer/lib/machine-clients', () => ({ onMachineReconnected: vi.fn() 
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => 'remote-device' } }));
 vi.mock('@renderer/lib/remote-link-target', () => ({ setRemoteLinkTargetProvider: vi.fn() }));
 vi.mock('@renderer/lib/session-output-observers', () => ({ observeCommittedTurns: vi.fn(), observePtyOutput: vi.fn() }));
-vi.mock('@renderer/app/sessions-on-screen', () => ({ sessionPagesOnScreen: () => (fixture.onScreen ? [{ projectId: 'project', sessionId: 'task' }] : []) }));
+vi.mock('@renderer/app/sessions-on-screen', () => ({
+  sessionPageOnScreen: () => fixture.onScreen,
+  sessionPagesOnScreen: () => (fixture.onScreen || fixture.tabWindow ? [{ projectId: 'project', sessionId: 'task' }] : []),
+}));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ raiseWindowOf: vi.fn() }));
 vi.mock('@renderer/features/sidebar/sidebar-session-item', () => ({ openSidebarSession: fixture.showSession }));
 vi.mock('@renderer/features/sessions/session-pane-ready', () => ({ sessionPaneReady: () => () => true }));
@@ -85,6 +89,7 @@ describe('visible remote session pane requests', () => {
   describe('a page the person opens from a notice', () => {
     beforeEach(() => {
       fixture.onScreen = true;
+      fixture.tabWindow = false;
       fixture.kind = 'ready';
       fixture.openBeside.mockClear();
       fixture.showSession.mockClear();
@@ -101,6 +106,14 @@ describe('visible remote session pane requests', () => {
       expect(await target.showInBrowserTab('http://localhost:5173/')).toBe(true);
       expect(fixture.showSession).toHaveBeenCalledExactlyOnceWith('project', 'task');
       expect(fixture.openBeside).toHaveBeenCalledExactlyOnceWith('browser', { initialUrl: 'http://localhost:5173/' });
+    });
+
+    it('brings up a session of which only a tab is in its own window', async () => {
+      const target = await askedTarget();
+      fixture.onScreen = false;
+      fixture.tabWindow = true;
+      expect(await target.showInBrowserTab('http://localhost:5173/')).toBe(true);
+      expect(fixture.showSession).toHaveBeenCalledExactlyOnceWith('project', 'task');
     });
 
     it('leaves a session that is on screen where it is', async () => {
