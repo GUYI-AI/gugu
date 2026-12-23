@@ -984,6 +984,7 @@ export default {
     },
     "settings": "Settings",
     "shareSubtitle": "Agent, Gugu ID {{number}}",
+    "accountDataFailed": "Couldn't read this account's data on this computer.",
     "taskFrame": {
       "hostDisconnectedTitle": "Task host not connected",
       "hostNotConnected": "Task host is not connected",

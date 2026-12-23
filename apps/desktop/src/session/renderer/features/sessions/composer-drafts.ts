@@ -28,8 +28,8 @@ export type DraftContextSelection = { provider: AgentProviderId | null; choice: 
  */
 type ComposerHandoff = {
   hiddenContext: string;
-  /** What that box had picked, so this one opens with the same (its provider is remembered the usual way). */
-  picked: {
+  /** What that box had picked, so this one opens with the same (its provider is remembered the usual way). Absent: a press on this box's own page (a first-screen example). */
+  picked?: {
     provider: AgentProviderId;
     model: string | null;
     platformModel: string | null;
@@ -39,6 +39,8 @@ type ComposerHandoff = {
   };
   /** Send it as soon as this box can. Cleared on the first attempt and when the person edits the words. */
   sendWhenReady: boolean;
+  /** What a first-screen card put in the box: these words are not the person's typing. */
+  words?: string;
 };
 
 /** The unsubmitted input and the existing creation lifecycle follow the draft, not its page. */
@@ -75,6 +77,14 @@ export class ComposerDraft {
 
   get attachments() { return this.pending.map(({ chip }) => chip); }
 
+  /** Words or files the person put in the box. */
+  get hasOwnInput(): boolean {
+    return this.pending.length > 0 || (this.prompt.trim() !== '' && this.prompt !== this.handoff?.words);
+  }
+  /** The person is putting a file in: what a first-screen press has on its way is now theirs to send. */
+  holdCardSend(): void {
+    if (this.handoff && !this.handoff.picked) this.handoff = { ...this.handoff, sendWhenReady: false };
+  }
   setPrompt(text: string): void {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
@@ -91,6 +101,7 @@ export class ComposerDraft {
       this.failedCreationInput = null;
     }
     this.pending = pending;
+    if (pending.length) this.holdCardSend();
     this.deliveryError = null;
     this.clearEmptyRetry();
   }
