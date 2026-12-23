@@ -19,8 +19,9 @@ const NO_TRANSCRIPT: TranscriptPlace = { path: null, read: false };
  * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
  * drawn; what was drawn and in which order is the journal's to say, the host having seen it happen. The record gives:
  *
- * - the turns the journal does not cover (run before Gugu kept whole turns, or outside Gugu), each by when it started
- *   among the journal's (a record turn with no start stays where it is);
+ * - the turns the journal does not cover (run before Gugu kept whole turns, or outside Gugu), each by when it ran
+ *   (`ranFrom`) among the journal's: a message may wait long after it was sent, and a fork taken meanwhile writes the
+ *   history it copies with a later time (a record turn with no start stays where it is);
  * - for a journaled turn, what only the record holds, by id (`withRecord`).
  *
  * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
@@ -75,8 +76,9 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   };
   for (const row of own) {
     const turn = turns[row]!;
-    if (turn.startedAt !== undefined) {
-      while (next < journal.length && (journal[next]!.startedAt ?? -Infinity) < turn.startedAt) out.push(drawn(next++));
+    const began = ranFrom(turn);
+    if (began !== undefined) {
+      while (next < journal.length && (ranFrom(journal[next]!) ?? -Infinity) < began) out.push(drawn(next++));
     }
     out.push({ turn, rows: [row], line: null });
   }
