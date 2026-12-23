@@ -134,6 +134,22 @@ const HOST_CATALOG = {
      */
     sessionHost: {
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
+      /** 密码卡的结果,咕咕系统交给发起请求的 agent;会话里人也看得到。id 不进正文(放投递的上下文格)。 */
+      passwordRequest: {
+        filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
+        unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
+        approved: '你的代填请求已获本人批准。',
+        rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
+        expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
+        invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
+        cancelled: '你的代填请求已取消。这次请求已结束，不要继续使用；需要时重新发起。',
+      },
+      passwordSave: {
+        saved: '你的密码保存请求有结果了：本人已保存。以后用 password_credentials 里的这条 credentialId；保存的值不会返回给你。',
+        rejected: '你的密码保存请求有结果了：本人拒绝保存。不要再次请求，除非本人主动要求。',
+        expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
+        invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
+      },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -327,6 +343,21 @@ const HOST_CATALOG = {
     },
     sessionHost: {
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
+      passwordRequest: {
+        filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
+        unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
+        approved: 'Your fill request was approved.',
+        rejected: 'Your fill request was declined. It is closed; request again if needed.',
+        expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
+        invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
+        cancelled: 'Your fill request was cancelled. It is closed; request again if needed.',
+      },
+      passwordSave: {
+        saved: 'Your request to save a password was accepted: it is saved. Use its credentialId from password_credentials from now on; the saved values are not returned to you.',
+        rejected: 'Your request to save a password was declined. Do not ask again unless the person asks you to.',
+        expired: 'Your request to save a password expired without an answer. Request again if needed.',
+        invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
+      },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
