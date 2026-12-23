@@ -33,6 +33,7 @@ import {
   desktopPreloadEntry,
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
+import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -129,6 +130,7 @@ const changelogUrls = {
 }
 
 const workspaceAliases = {
+  ...editionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -721,6 +723,7 @@ export default defineConfig(({ command }) => ({
     ),
   },
   plugins: [
+    editionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

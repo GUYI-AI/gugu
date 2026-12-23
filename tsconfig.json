@@ -34,7 +34,10 @@
       "@session-types/*": ["./apps/desktop/src/session/types/*"],
       "@session-types": ["./apps/desktop/src/session/types"],
       "@session-ui/*": ["./packages/session-ui/src/*"],
-      "@session-chat/*": ["./packages/session-chat-ui/src/*"]
+      "@session-chat/*": ["./packages/session-chat-ui/src/*"],
+      "@gugu/edition-api": ["./apps/desktop/edition-api/index.ts"],
+      "@gugu/edition-api/*": ["./apps/desktop/edition-api/*"],
+      "@gugu/edition/*": ["./apps/desktop/edition-team/*"]
     }
   },
   "include": ["apps/desktop", "packages", "scripts", "tests", "playwright.config.mts", "vite.config.mts", "vitest.config.ts"],
