@@ -22,7 +22,7 @@ import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { setRemoteLinkTargetProvider } from '@renderer/lib/remote-link-target';
 import { observeCommittedTurns, observePtyOutput } from '@renderer/lib/session-output-observers';
-import { sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
+import { sessionPageOnScreen, sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
 import { appState } from '@renderer/lib/stores/app-state';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
@@ -84,8 +84,9 @@ function hasBrowserTab(projectId: string, sessionId: string): boolean {
   return !!view?.paneLayout.groups.some((group) => group.pane.resolvedTabs.some((tab) => tab.kind === 'browser'));
 }
 
-function onScreen({ projectId, sessionId }: ViewedMachineSession): boolean {
-  return sessionPagesOnScreen().some((page) => page.projectId === projectId && page.sessionId === sessionId);
+/** The page itself, not one of its tabs popped into a window: a tab added to a page nobody sees looks like nothing happened. */
+function onScreen({ sessionId }: ViewedMachineSession): boolean {
+  return sessionPageOnScreen(sessionId);
 }
 
 /** The person pressed Open for this session, which may have left the screen since: show it, then open the tab. */
