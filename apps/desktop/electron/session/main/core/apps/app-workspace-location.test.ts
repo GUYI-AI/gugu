@@ -2,7 +2,12 @@ import * as os from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalPath } from '@gugu/session-core/files';
 import { folderWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { localRootOf, setWindowFolderResolver } from './app-workspace-location';
+import { localRootOf } from './app-workspace-location';
+import { setWindowWorkspaceRequest } from './app-workspace-account';
+import { selectWindowApps } from './apps-root';
+
+vi.mock('electron', () => ({ app: { getPath: () => '/window' } }));
+vi.mock('./apps-service', () => ({ AppsService: class {} }));
 
 const hooks = vi.hoisted(() => ({
   isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
@@ -28,11 +33,14 @@ describe('a group folder named by an App', () => {
     const root = canonicalPath(os.tmpdir());
     const place = { workspace: folderWorkspace('d1', root) };
     const resolve = vi.fn().mockResolvedValue({ projectId: 'p', workspaceId: 'w' });
-    setWindowFolderResolver(resolve);
+    vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+    vi.stubEnv('GUGU_SERVER_MODE', '0');
+    selectWindowApps('a');
+    setWindowWorkspaceRequest(resolve);
     try {
       hooks.isThisDevice.mockResolvedValue(true);
       await expect(localRootOf(place)).resolves.toEqual({ workspaceRoot: root, projectId: 'p', workspaceId: 'w' });
-      expect(resolve).toHaveBeenCalledWith('d1', root);
+      expect(resolve).toHaveBeenCalledWith({ kind: 'folder', accountId: 'a', deviceId: 'd1', path: root });
       resolve.mockRejectedValueOnce(new Error('account changed'));
       await expect(localRootOf(place)).rejects.toThrow('account changed');
       hooks.isThisDevice.mockResolvedValue(false);
@@ -40,7 +48,9 @@ describe('a group folder named by an App', () => {
       expect(resolve).toHaveBeenCalledTimes(2);
       expect(hooks.resolve).not.toHaveBeenCalled();
     } finally {
-      setWindowFolderResolver(null);
+      setWindowWorkspaceRequest(null);
+      selectWindowApps(null);
+      vi.unstubAllEnvs();
     }
   });
 

@@ -36,7 +36,6 @@ import {
   APP_CHOOSE_CREDENTIAL_METHOD,
   APP_APPROVE_SCRIPTS_METHOD,
   APP_CHOOSE_DEVICE_METHOD,
-  APP_RESOLVE_FOLDER_METHOD,
   APP_ACCOUNT_WORKSPACE_METHOD,
   type AppApproveScriptsAsk,
   type AppChooseDeviceAsk,
@@ -269,16 +268,6 @@ export const appHostActionHandlers: RendererRpcHandlers = {
   [APP_ACCOUNT_WORKSPACE_METHOD]: async (params: unknown) => {
     const { accountWorkspace } = await import('./account-workspace');
     return accountWorkspace(params);
-  },
-  [APP_RESOLVE_FOLDER_METHOD]: async (params: unknown) => {
-    const { deviceId, path } = (params ?? {}) as { deviceId?: unknown; path?: unknown };
-    const [{ thisDeviceId }, { rpcOn }] = await Promise.all([import('@/store/thisDevice'), import('@renderer/lib/ipc')]);
-    if (typeof path !== 'string' || typeof deviceId !== 'string' || await thisDeviceId.fetch() !== deviceId) {
-      throw new Error('This folder is not on the active account’s computer');
-    }
-    const workspace = await rpcOn(null).sessionTimeline.resolveFolderWorkspace(path);
-    if (await thisDeviceId.fetch() !== deviceId) throw new Error('The account changed while opening the folder');
-    return workspace;
   },
   [APP_FOLDER_TERMINAL_OFFER_METHOD]: async (params: unknown) => {
     const deviceId = (params as { deviceId?: unknown } | null)?.deviceId;

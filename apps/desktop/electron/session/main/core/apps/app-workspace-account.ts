@@ -28,6 +28,8 @@ export function windowWorkspaceRequest() {
     return result;
   };
   return {
+    folder: (deviceId: string, path: string) =>
+      ask({ kind: 'folder', accountId, deviceId, path }) as Promise<{ projectId: string; workspaceId: string }>,
     session: (sessionId: string, includeAgent: boolean) =>
       ask({ kind: 'session', accountId, sessionId, includeAgent }) as Promise<AgentSessionContext | null>,
     draft: (workspace: string, id: string, text: unknown) =>

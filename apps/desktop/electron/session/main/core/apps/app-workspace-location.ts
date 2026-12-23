@@ -6,18 +6,9 @@ import { workspaceTarget, type WorkspacePlace } from '@shared/extensions/app-run
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel } from '@shared/events/appEvents';
 import * as sessionServices from '../session-extension-services';
+import { windowWorkspaceRequest } from './app-workspace-account';
 
-type FolderIds = { projectId: string; workspaceId: string };
-type AccountFolderResolver = (deviceId: string, path: string) => Promise<FolderIds>;
-let accountFolder: AccountFolderResolver | null = null;
-
-// Only a window with a separate account host delegates registration. File checks and watches stay here.
-export function setWindowFolderResolver(resolve: AccountFolderResolver | null): void {
-  accountFolder = resolve;
-}
-
-async function registerFolder(deviceId: string, root: CanonicalPath): Promise<FolderIds> {
-  if (accountFolder) return accountFolder(deviceId, root);
+async function registerFolder(root: CanonicalPath) {
   const { resolveFolderWorkspace } = await import('@main/core/session-timeline/folder-workspace');
   return resolveFolderWorkspace(root);
 }
@@ -36,10 +27,12 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
   };
   const target = workspaceTarget(place);
   if ('folder' in target) {
+    const window = windowWorkspaceRequest();
     const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
     const root = await there(canonicalPath(target.folder.path));
-    const { projectId, workspaceId } = await registerFolder(target.folder.deviceId, root).catch((error: unknown) => {
+    const registration = window ? window.folder(target.folder.deviceId, root) : registerFolder(root);
+    const { projectId, workspaceId } = await registration.catch((error: unknown) => {
       throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
     });
     return { workspaceRoot: root, projectId, workspaceId };

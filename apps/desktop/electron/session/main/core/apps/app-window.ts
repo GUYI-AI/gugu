@@ -47,13 +47,7 @@ export function applyPageRequest({ kind, appId }: AppPageRequest): void | boolea
   if (typeof appId !== 'string' || !isValidExtensionId(appId)) throw new Error('Invalid App id');
   switch (kind) {
     case 'isOpen': return hasOpenPage(appId);
-    case 'untilClosed':
-      if (!hasOpenPage(appId)) return;
-      return new Promise<void>((resolve) => {
-        const stop = onLastPageClosed((id) => {
-          if (id === appId) { stop(); resolve(); }
-        });
-      });
+    case 'untilClosed': return untilClosed(appId);
     case 'bytes': return appSessionBytes(appId);
     case 'clear': return clearAppStorage(appId);
     case 'unbind':
@@ -66,21 +60,33 @@ export function applyPageRequest({ kind, appId }: AppPageRequest): void | boolea
       return;
     case 'activate':
     case 'installed':
-    case 'permissions': {
-      if (kind === 'installed' && !isAppSessionConfigured(appId)) return;
-      const service = appsService();
-      const installed = service.get(appId);
-      if (kind === 'activate' && !service.isEnabled(appId)) throw new Error(`Extension is switched off: ${appId}`);
-      configureAppSession({
-        extensionId: appId,
-        apiVersion: installed.manifest.apiVersion,
-        rootDir: installed.rootDir,
-        networkHosts: service.grantedHosts(appId),
-        declaredHosts: installed.manifest.permissions?.network ?? [],
-      });
-      if (kind !== 'activate') reloadAppSurfaces(appId);
-      return;
-    }
+    case 'permissions': return configurePage(appId, kind);
     default: throw new Error('Unknown App page request');
   }
+}
+
+function untilClosed(appId: string): Promise<void> | void {
+  if (!hasOpenPage(appId)) return;
+  return new Promise<void>((resolve) => {
+    const stop = onLastPageClosed((id) => {
+      if (id !== appId) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
+function configurePage(appId: string, kind: 'activate' | 'installed' | 'permissions'): void {
+  if (kind === 'installed' && !isAppSessionConfigured(appId)) return;
+  const service = appsService();
+  const installed = service.get(appId);
+  if (kind === 'activate' && !service.isEnabled(appId)) throw new Error(`Extension is switched off: ${appId}`);
+  configureAppSession({
+    extensionId: appId,
+    apiVersion: installed.manifest.apiVersion,
+    rootDir: installed.rootDir,
+    networkHosts: service.grantedHosts(appId),
+    declaredHosts: installed.manifest.permissions?.network ?? [],
+  });
+  if (kind !== 'activate') reloadAppSurfaces(appId);
 }

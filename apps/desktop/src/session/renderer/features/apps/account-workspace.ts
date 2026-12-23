@@ -10,8 +10,14 @@ export async function accountWorkspace(params: unknown) {
   if (!home || !request || home.accountId !== request.accountId || getRendererSession()?.user.id !== home.accountId) {
     throw new Error('This workspace is not on the active account');
   }
-  const result = await rpcOn(null).sessionTimeline.accountAppWorkspace(request);
-  if (accountProcessHome.home() !== home || getRendererSession()?.user.id !== home.accountId) {
+  if (request.kind === 'folder' && (!home.deviceId || request.deviceId !== home.deviceId || typeof request.path !== 'string')) {
+    throw new Error('This folder is not on the active account’s computer');
+  }
+  const timeline = rpcOn(null).sessionTimeline;
+  const result = request.kind === 'folder'
+    ? await timeline.resolveFolderWorkspace(request.path)
+    : await timeline.accountAppWorkspace(request);
+  if (accountProcessHome.home() !== home || getRendererSession()?.user.id !== request.accountId) {
     throw new Error('The account changed while opening the workspace');
   }
   return result;

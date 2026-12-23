@@ -18,7 +18,6 @@ import { deviceKind } from '../shared/device-kind'
 import { callWindow } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
-  APP_RESOLVE_FOLDER_METHOD,
   APP_ACCOUNT_WORKSPACE_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
   APP_INSTALL_CONSENT_METHOD,
@@ -179,11 +178,6 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         const win = mainWindow()
         if (!win || win.isDestroyed()) throw new Error('Renderer not ready')
         return invokeRendererApps(APP_ACCOUNT_WORKSPACE_METHOD, request, win.webContents.id)
-      })
-      emdashBridge.setWindowFolderResolver(async (deviceId, path) => {
-        const win = mainWindow()
-        if (!win || win.isDestroyed()) throw new Error('Renderer not ready')
-        return await invokeRendererApps(APP_RESOLVE_FOLDER_METHOD, { deviceId, path }, win.webContents.id) as { projectId: string; workspaceId: string }
       })
     }
     // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts 有模块级状态 lastLoginShellPath,

@@ -3,7 +3,7 @@ import { fileRefOf, isWorkspace } from '@shared/extensions/app-runtime-protocol'
 import type { AppWorkspaceRequest } from '@shared/extensions/host-actions';
 
 /** The account owns the row and editor buffers. Never accept a path to the working directory from the page. */
-export async function accountAppWorkspace(input: AppWorkspaceRequest) {
+export async function accountAppWorkspace(input: Exclude<AppWorkspaceRequest, { kind: 'folder' }>) {
   if (!input?.accountId || input.accountId !== sessionDataAccountId()) throw new Error('Wrong account for this workspace');
   if (input.kind === 'session' && typeof input.sessionId === 'string' && input.sessionId) {
     const { agentSessionContext } = await import('../apps/app-agent-context');

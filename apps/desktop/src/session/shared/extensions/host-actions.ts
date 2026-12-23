@@ -145,11 +145,10 @@ export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
 /** The window already checked the App and its grant. Only its current account can answer these local reads and edits. */
 export const APP_ACCOUNT_WORKSPACE_METHOD = 'extensions.accountWorkspace';
 export type AppWorkspaceRequest =
+  | { kind: 'folder'; accountId: string; deviceId: string; path: string }
   | { kind: 'session'; accountId: string; sessionId: string; includeAgent: boolean }
   | { kind: 'draft'; accountId: string; workspace: string; id: string; text?: string | null };
 
-/** Resolve a local mount through the active account's project registry. */
-export const APP_RESOLVE_FOLDER_METHOD = 'extensions.resolveFolderWorkspace';
 export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
 /** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
 export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';
