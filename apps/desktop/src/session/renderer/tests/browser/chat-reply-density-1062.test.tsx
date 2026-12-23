@@ -78,7 +78,7 @@ it.each([false, true])('a long Markdown source is one plain line cut with an ell
   const v = await mount(group, false, 'question', false, source)
   const words = v.quote!.querySelector<HTMLElement>('.gg-one-line-quote-words')!
   expect(v.quote!.querySelector('table, strong')).toBeNull()
-  expect(words.textContent, 'one plain line, not cut at a count of characters').toContain('| A | B |')
+  expect(words.textContent, 'all table cells and the final word on one line').toBe('Key Value ' + 'A B '.repeat(30) + 'TAIL_MARKER')
   expect(words.scrollWidth, 'cut where the bubble ends').toBeGreaterThan(words.clientWidth)
   expect(getComputedStyle(words).textOverflow).toBe('ellipsis')
   expect(v.quote!.getBoundingClientRect().height, 'one line').toBeLessThanOrEqual(parseFloat(getComputedStyle(v.quote!).lineHeight) + 6 + 0.5)
