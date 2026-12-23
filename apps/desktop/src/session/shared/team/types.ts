@@ -95,6 +95,7 @@ export interface TeamMemberUsage {
   scope: TeamMonthScope
 }
 export interface RankedTeamMember extends TeamMemberUsage {
+  identity_id: string
   rank: number
   name: string
   avatar: string | null

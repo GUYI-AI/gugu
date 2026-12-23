@@ -58,7 +58,9 @@ function TeamCreditsPage({ phone, onDrawerChange }: { phone: boolean; onDrawerCh
   return <div className="gg-team-page" data-testid="team-page" data-section="credits">
     <section className="gg-team-credit-summary">
       <div className="gg-team-balance"><div><span>{t('teamCredits')}</span>
-        {summary ? <Button variant="ghost" aria-label={t('recharge')} onClick={() => setTopup(true)}><strong>{formatCredits(summary.team_balance_credits)}</strong></Button>
+        {summary ? <Button variant="ghost" aria-label={t('recharge')} className="gg-team-recharge" onClick={() => setTopup(true)}>
+          <strong>{formatCredits(summary.team_balance_credits)}</strong><span>{t('recharge')}</span>
+        </Button>
           : <TeamReadingState reading={poolReading} />}
       </div></div>
       <section className="gg-team-recent-topups"><header><h3>{t('recentTopups')}</h3><Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button></header>
@@ -90,7 +92,7 @@ function TeamCreditsPage({ phone, onDrawerChange }: { phone: boolean; onDrawerCh
             event.preventDefault(); event.currentTarget.click()
           } }}>
           <td>{value.rank}</td>
-          <td><div className="gg-team-person"><Avatar name={value.name} avatarUrl={value.avatar} seed={value.member_id} isAgent={false} size="sm" />
+          <td><div className="gg-team-person"><Avatar name={value.name} avatarUrl={value.avatar} seed={value.identity_id} isAgent={false} size="sm" />
             <div><strong title={value.name}>{value.name}</strong>
               {phone && tree && <MemberDepartmentSummary member={value} nodes={tree.nodes} />}</div></div></td>
           <td>{!phone && tree && <MemberDepartmentSummary member={value} nodes={tree.nodes} />}</td>
@@ -117,7 +119,7 @@ function CreditDrawer({ member, onClose, onSaved }: {
   const { seat, reading } = useSeat(context, { id: member.member_id, query: member.name })
   return <aside className="gg-team-drawer" aria-label={member.name}>
     <header><h3>{member.name}</h3><ModalClose label={t('close')} onClose={onClose} /></header>
-    <div className="gg-team-person"><Avatar name={member.name} avatarUrl={member.avatar} seed={seat?.identity_id ?? member.member_id} isAgent={false} size="lg" />
+    <div className="gg-team-person"><Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="lg" />
       <div><strong>{member.name}</strong>{seat && <span>{teamRoleLabel(seat.role, t)}</span>}</div></div>
     <TeamReadFailed reading={reading} />
     {seat?.email && <div className="gg-team-value-row">{seat.email}</div>}

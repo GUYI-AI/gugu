@@ -174,7 +174,7 @@ export function usageMemberPage(value: unknown, page: number): TeamUsageRanking 
     if (entry.rank !== rank || seen.has(member_id) || creditUnits(used_credits) < 0n || (cap_credits !== null && creditUnits(cap_credits) < 0n)
       || (entry.active_agent_count !== undefined && entry.agent_count_bucket !== undefined)) throw new TeamResponseError('ranked member')
     seen.add(member_id)
-    return { rank, member_id, scope, name: text(entry.name, 'name'), avatar: nullableText(entry.avatar, 'avatar'),
+    return { rank, member_id, identity_id: text(entry.identity_id, 'identity_id'), scope, name: text(entry.name, 'name'), avatar: nullableText(entry.avatar, 'avatar'),
       agents: entry.agent_count_bucket === undefined ? revision(entry.active_agent_count, 'active_agent_count') : agentBucket(entry.agent_count_bucket),
       unit_ids: unitIds(entry.unit_ids), used_credits, cap_credits, cap_revision: revision(entry.cap_revision, 'cap_revision') }
   })

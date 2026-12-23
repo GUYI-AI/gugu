@@ -39,6 +39,21 @@ async function menu(name: string, item: string) {
   await userEvent.hover(card(name)); await userEvent.click(page.getByRole('button', { name: `管理${name}`, exact: true }))
   await userEvent.click(page.getByRole('menuitem', { name: item, exact: true }))
 }
+it('opens at the fitted position without animating the tree from the origin', async () => {
+  await mount(mockTeamApi('superadmin'))
+  const transitions: string[] = []
+  const record = (event: TransitionEvent) => {
+    if ((event.target as Element).matches('.gg-team-canvas-world')) transitions.push(event.propertyName)
+  }
+  document.addEventListener('transitionrun', record)
+  try {
+    await userEvent.click(page.getByRole('tab', { name: '组织树', exact: true }))
+    await until('the tree has a measured root', () => Boolean(document.querySelector('.gg-team-canvas-world [data-kind=root]')))
+    await settled()
+    expect(transitions).not.toContain('transform')
+  } finally { document.removeEventListener('transitionrun', record) }
+})
+
 function spied(role: 'superadmin' | 'admin' | 'member' = 'superadmin') {
   const base = mockTeamApi(role)
   return { ...base, changeDepartment: vi.fn(base.changeDepartment), assignMembers: vi.fn(base.assignMembers), roster: vi.fn(base.roster) }
