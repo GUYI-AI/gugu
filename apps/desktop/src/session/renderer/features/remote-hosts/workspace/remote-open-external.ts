@@ -1,11 +1,11 @@
 // #6264 那台机器上会话里的程序要「打开网页」($BROWSER,如 `gh auth login --web`、`vite --open`、codex 的登录页):
-// 照 VS Code 远端的 openExternal,在人这一侧打开。落在哪:
+// 照 VS Code 远端的 openExternal,在人这一侧打开。网页不自己弹:先给一条带按钮的提示,人点了才开(点的时候才决定落在哪):
 //  · 网址本身是那台机器的 localhost ⇒ 这条会话的浏览器格(页签自己经 SSH 转端口);只经云端连着的机器开不了,如实说;
 //  · 别的网址 ⇒ 这条会话的工作区里开着浏览器页签就开在那里,否则这台电脑的系统浏览器(人平时的登录都在那儿);
 //  · 网址里带着「登录完跳回 localhost:端口」⇒ 那个端口顺手转过来、同号(VS Code 1.88「Port forwarding in query」),
 //    登录页跳回来时才落得到那台机器上。转发留一段时间(够人登录完)再放手。
 import type { SessionpagePaneOpenRequest } from '@gugu/session-core/session-record/contract';
-import { toast } from '@renderer/lib/hooks/use-toast';
+import { dismissNotice, toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
@@ -31,6 +31,8 @@ type ExternalOpenDeps = {
   forward: (input: { deviceId: string; sessionId: string; remotePort: number; holder: string }) => Promise<'ok' | 'busy' | 'failed'>;
   release: (input: { deviceId: string; remotePort: number; holder: string }, afterMs: number) => void;
   tell: (message: string) => void;
+  /** A notice that stays until the person opens or dismisses it. */
+  ask: (input: { key: string; title: () => string; open: () => void }) => void;
   deviceLabel: (deviceId: string) => string;
 };
 
@@ -50,6 +52,20 @@ const defaultDeps: ExternalOpenDeps = {
     setTimeout(() => void rpc.remotePorts.release(input).catch(() => undefined), afterMs);
   },
   tell: (message) => toast({ title: message, tier: 'warning' }),
+  ask: ({ key, title, open }) =>
+    void toast({
+      key,
+      ongoing: true,
+      tier: 'info',
+      title,
+      action: {
+        label: () => translateSessionMessage('remotePorts.openPage'),
+        onClick: () => {
+          dismissNotice(key);
+          open();
+        },
+      },
+    }),
   deviceLabel: (deviceId) => remoteHostsStore.device(deviceId)?.label ?? deviceId,
 };
 
@@ -59,14 +75,28 @@ export function openExternalFromMachine(
   deps: ExternalOpenDeps = defaultDeps
 ): PaneOpenResult {
   const device = deps.deviceLabel(target.deviceId);
-  if (remoteLoopbackPort(input.url) !== null) {
-    if (!input.browser) {
-      deps.tell(translateSessionMessage('remotePorts.tunnelLoopback', { device }));
-      return { ok: false, failure: 'no_browser' };
-    }
-    target.openInBrowserTab(input.url);
-    return { ok: true };
+  const loopback = remoteLoopbackPort(input.url) !== null;
+  if (loopback && !input.browser) {
+    deps.tell(translateSessionMessage('remotePorts.tunnelLoopback', { device }));
+    return { ok: false, failure: 'no_browser' };
   }
+  deps.ask({
+    key: `remote-open:${input.requestId}`,
+    title: () => translateSessionMessage('remotePorts.openRequest', { device, host: new URL(input.url).host }),
+    open: () => {
+      if (loopback) target.openInBrowserTab(input.url);
+      else openWebPage(target, input, device, deps);
+    },
+  });
+  return { ok: true };
+}
+
+function openWebPage(
+  target: ExternalOpenTarget,
+  input: { url: string; requestId: SessionpagePaneOpenRequest['requestId']; browser: boolean },
+  device: string,
+  deps: ExternalOpenDeps
+): void {
   const callbacks = loginCallbackPorts(input.url);
   if (callbacks.length > 0) {
     if (input.browser) {
@@ -85,5 +115,4 @@ export function openExternalFromMachine(
   }
   if (input.browser && target.hasBrowserTab()) target.openInBrowserTab(input.url);
   else deps.openSystemBrowser(input.url);
-  return { ok: true };
 }

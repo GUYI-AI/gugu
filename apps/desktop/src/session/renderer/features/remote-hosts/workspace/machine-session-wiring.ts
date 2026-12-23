@@ -121,7 +121,10 @@ function openRequested(session: ViewedMachineSession, request: SessionpagePaneOp
       {
         deviceId: session.deviceId,
         sessionId: session.sessionId,
-        hasBrowserTab: () => hasBrowserTab(session.projectId, session.sessionId),
+        // Asked at the click: a tab of a page that has since left the screen would open unseen.
+        hasBrowserTab: () =>
+          sessionPagesOnScreen().some((page) => page.projectId === session.projectId && page.sessionId === session.sessionId) &&
+          hasBrowserTab(session.projectId, session.sessionId),
         openInBrowserTab: (url) => void openInBrowserTab(session.projectId, session.sessionId, url),
       },
       { url: target.url, requestId: request.requestId, browser }
