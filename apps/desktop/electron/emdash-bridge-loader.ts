@@ -14,6 +14,7 @@ import {
   onHostWindowFocusChange,
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
+import { createLogger } from './lib/logger'
 import { deviceKind } from '../shared/device-kind'
 import { callWindow, onWindowAttached } from './server/window-calls'
 import {
@@ -96,7 +97,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       emdashBridge.setPageLink(request => callWindow('appBridge', request))
       onWindowAttached(() => {
         void emdashBridge.flushPendingAppStorage().catch((error: unknown) => {
-          console.error('[apps] Failed to clear pending App storage', error)
+          createLogger('apps').error({ err: error }, 'Failed to clear pending App storage')
         })
       })
     }
