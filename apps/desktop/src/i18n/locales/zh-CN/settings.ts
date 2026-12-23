@@ -1380,9 +1380,9 @@ export default {
     "recoverBody": "恢复后，此设备可使用你的密码。当前恢复码随即失效，并生成新的恢复码。",
     "unlock": "解锁",
     "recover": "恢复",
-    "notifySave": "请求保存密码",
-    "notifyUse": "请求使用密码",
-    "notifyDevice": "「{{name}}」请求使用你的密码",
+    "bellSave": "请求保存 {{site}} 的密码",
+    "bellUse": "请求使用 {{site}} 的密码",
+    "bellDevice": "请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",
       "cannotUnlock": "本人验证未通过。",

@@ -162,6 +162,13 @@
   padding-inline: 8px;
   border-radius: 12px;
 }
+/* 文字从 68 起,和它替换的消息列表同一条线(16 + 40 的脸 + 12),切过去不跳。 */
+[data-phone-shell] [data-phone-root-list='chats'] [data-notification-scroll] .gg-list-row[data-mobile] > .gg-list-row-leading {
+  width: 40px;
+  height: 40px;
+}
+/* 点开的那组:缩进一个脸加间距(52),脸对齐上一层的文字。 */
+[data-phone-shell] [data-phone-root-list='chats'] [data-notification-scroll] .gg-list-row[data-group-member][data-mobile] { padding-inline-start: 60px; }
 [data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-title {
   font-weight: 500;
   font-size: var(--phone-name);
@@ -199,7 +206,7 @@
   top: 0;
   box-shadow: 0 0 0 1px var(--bg);
 }
-[data-phone-shell] [data-phone-notification-controls] { padding: 0 12px; gap: 8px; }
+[data-phone-shell] [data-phone-notification-controls] { padding: 0 16px; gap: 8px; }
 [data-phone-shell] [data-phone-notification-pill] {
   position: relative;
   isolation: isolate;
@@ -244,7 +251,9 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-phone-shell] :is(.gg-phone-filters button, .gg-phone-nav-item, [data-phone-root-list] .gg-pane-actions button):active { transform: scale(.96); }
 }
-[data-phone-shell] [data-notification-scroll] [data-read] .gg-list-row-title { color: var(--muted-fg); }
+/* 没看过和看过只差粗细,和电脑上一样(上面名字的 500 是消息列表的)。 */
+[data-phone-shell] [data-phone-root-list] [data-notification-scroll] .gg-list-row[data-mobile][data-emphasis] .gg-list-row-title { font-weight: var(--font-weight-semibold); }
+[data-phone-shell] [data-phone-root-list] [data-notification-scroll] .gg-list-row[data-mobile][data-read] .gg-list-row-title { font-weight: var(--font-weight-regular); }
 [data-phone-shell] [data-notification-original-list] [data-chat-row].gg-list-row > .gg-list-row-leading {
   width: 40px;
   height: 40px;

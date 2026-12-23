@@ -13,6 +13,7 @@ type Props = Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'defau
 export function PhoneThinkingOptions({ effortOptions, selectedEffort, defaultEffort, onEffortChange,
   fastMode, onFastModeChange, fastModePending, disabled, onOpenEffort }: Props) {
   const { t } = useTranslation('mobileCreateControls')
+  const { t: tm } = useTranslation('main')
   const items = Object.entries(effortOptions ?? {}).filter(([id]) => id.toLowerCase() !== 'default')
   const effective = items.some(([id]) => id === selectedEffort) ? selectedEffort
     : items.some(([id]) => id === defaultEffort) ? defaultEffort : undefined
@@ -22,7 +23,7 @@ export function PhoneThinkingOptions({ effortOptions, selectedEffort, defaultEff
     {items.length > 0 && onOpenEffort ? <Button variant="ghost" className="gg-phone-composer-choice"
       data-testid="agent-watch-create-options-drill" data-dimension="effort" disabled={disabled} onClick={onOpenEffort}>
       <span>{t('effort')}</span><span className="gg-phone-composer-choice-description gg-phone-composer-summary-value">
-        {effective ? effortOptions?.[effective]?.name : undefined}
+        {effective ? effortOptions?.[effective]?.name : tm('agentWatch.create.modelDefault')}
       </span><ChevronRight />
     </Button> : items.length > 0 && <div role="radiogroup" aria-label={t('effort')} className="gg-phone-thinking-levels">
       {items.map(([id, option]) => <Button key={id} variant="ghost" size="option" role="radio" aria-checked={id === effective}
