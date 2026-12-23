@@ -507,6 +507,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
     const window = state.mainWindow
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_UNREAD_CHANNEL, Object.fromEntries(accountUnread))
   },
+  appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 // Each signed-in account's unread badge as its process counts it (server/account-unread.ts, design §3): for the switcher.
@@ -587,6 +588,7 @@ const {
   trayHost,
   refreshApplicationMenu,
 })
+if (accountProcessHost) hostPresentationListeners.add(() => accountProcessHost.appearanceChanged())
 
 const selfGuguNumber = createSelfGuguNumber({
   userId: accountId,

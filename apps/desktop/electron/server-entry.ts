@@ -28,9 +28,10 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
 import { accountAuth, accountServing, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
+import { takeWindowAppearance } from './foundation/window-appearance'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -276,12 +277,13 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 /**
  * @@@desktop-account - The desktop window runs each signed-in account's sessions in a process of the server's shape:
  * this command, started by the window. Its stdin is the window's control channel and stays open:
- * - the first line is `{ account, directory, key }` (never argv or the environment). `directory` is the
+ * - the first line is `{ account, directory, appearance }` (never argv or the environment). `directory` is the
  *   account's own directory, `<desktop userData>/accounts/<id>`: this process's data directory, the one only it writes.
- *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain.
+ *   `appearance` is what the window is drawn in; `{ op: 'appearance', appearance }` follows on every change
+ *   (foundation/window-appearance.ts).
  * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
- * - one command follows: `{ op: 'page-sign-in', id }`, a fresh sign-in for the window's page of this account, answered
+ * - one other command follows: `{ op: 'page-sign-in', id }`, a fresh sign-in for the window's page of this account, answered
  *   on the report channel (desktop-account-control.ts followDesktopControl); any other line is an error.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
  *   `{ account, directory, signOut: true, generation }` (no key), which, holding the account's lock, removes the sign-in
@@ -305,8 +307,8 @@ async function reportRegisteredDevice(account: string): Promise<void> {
 
 async function runDesktopAccount(): Promise<void> {
   const { redeemDesktopGrant, mintPageSignIn } = await import('./server/server-login')
-  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
-  const first = await lines.next()
+  const control = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
+  const first = await control.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
   if (input.signOut) {
@@ -314,6 +316,8 @@ async function runDesktopAccount(): Promise<void> {
     signOutAlone(input.directory, input.signOut.generation, new AccountInstanceLock())
     return process.exit(0)
   }
+  takeWindowAppearance(input.appearance)
+  const lines = takingAppearance(control, takeWindowAppearance)
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   // The window made the account's directory before it started this process (session-data-dir.ts makeAccountDirectory).
   requirePrivateDir(input.directory)

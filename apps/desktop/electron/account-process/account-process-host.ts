@@ -10,6 +10,7 @@ import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory,
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
+import type { WindowAppearance } from '../foundation/window-appearance'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -193,6 +194,8 @@ export function createAccountProcessHost(
     pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
     /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */
     localAccount: (deviceId: string): string | null => processes.accountOfDevice(deviceId),
+    /** What the window is drawn in changed: the accounts' processes are told. */
+    appearanceChanged: () => processes.appearanceChanged(),
     stopAll: () => {
       for (const account of [...running.keys()]) forget(account)
       stopComingUp()
@@ -265,6 +268,8 @@ export function createDesktopAccountProcessHost(options: {
   homeChanged: (home: AccountProcessHome | null) => void
   /** An account's unread badge from its process (null once that process ended). */
   unreadReported: (accountId: string, count: number | null) => void
+  /** What the window is drawn in now (foundation/window-appearance.ts). */
+  appearance: () => WindowAppearance
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
@@ -288,6 +293,7 @@ export function createDesktopAccountProcessHost(options: {
       options.deviceReported()
     },
     unreadReported: options.unreadReported,
+    appearance: options.appearance,
     exited: (account) => {
       log.info({ accountId: account }, 'account process ended by itself; starting it again')
       host.exited(account)
