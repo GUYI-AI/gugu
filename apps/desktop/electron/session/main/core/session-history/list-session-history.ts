@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+import { canonicalPathAsync, placeUnder } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
 import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
@@ -179,6 +181,15 @@ type Collected = {
   groupOf: (row: SessionHistoryRow) => { key: string | null; projectName: string | null };
 };
 
+/** The section keys that are `folder` or a folder inside it. The disk is asked once a section, ❌ once a session. */
+async function keysUnder(folder: string, keys: ReadonlySet<string | null>): Promise<Set<string | null>> {
+  const root = await canonicalPathAsync(folder);
+  const inside = await Promise.all(
+    [...keys].map(async (key) => key !== null && isAbsolute(key) && placeUnder(root, await canonicalPathAsync(key)) !== null)
+  );
+  return new Set([...keys].filter((_, index) => inside[index]));
+}
+
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
 async function collect(params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, localProjects, localPage] = await Promise.all([
@@ -266,10 +277,12 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     // 全部列出(项目下拉可搜索,❌ 只给条数最多的前 N 个 —— 剩下的就再也选不到)。
     .sort((a, b) => b.count - a.count || (a.directory ?? '').localeCompare(b.directory ?? ''));
 
+  const sectionsWithin = params.within === undefined ? null : await keysUnder(params.within, new Set(all.map((row) => groupOf(row).key)));
   const matching = all.filter(
     (row) =>
       matchesSessionHistoryFilters(row, params) &&
-      (params.directory === undefined ? true : groupOf(row).key === params.directory)
+      (params.directory === undefined ? true : groupOf(row).key === params.directory) &&
+      (sectionsWithin === null || sectionsWithin.has(groupOf(row).key))
   );
 
   return {

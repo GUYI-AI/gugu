@@ -47,6 +47,11 @@ export type SessionHistoryParams = {
    * `null` = 只看**没有**目录的会话(读不出 cwd 的原件)—— 它们在目录视图里拢成一节。
    */
   directory?: string | null;
+  /**
+   * Only sessions of this folder: the section of the folder itself, and the sections of folders inside it (a subfolder a
+   * project was registered at is a section of its own). `directory` is one section, exactly.
+   */
+  within?: string;
   /** 只看这个时刻(epoch ms)之后更新过的。 */
   since?: number;
   /**
@@ -259,3 +264,22 @@ export function matchesSessionHistoryFilters(
     .filter((term) => term.length > 0)
     .every((term) => haystack.includes(term));
 }
+
+/** One folder this computer's Claude Code / Codex worked in, with the session to go on with (`resume-projects.ts`). */
+export type ResumeProject = {
+  /** The folder: the repository's root, or the session's own folder outside one. */
+  directory: string;
+  name: string;
+  updatedAt: number;
+  /** The person's last words in that session; its title when the bounded read holds none. */
+  lastPrompt: string;
+  /** Sessions of this folder not imported yet, the one below included. */
+  sessionCount: number;
+  session: LocalSessionRow;
+};
+
+export type ResumeProjectsPage = {
+  projects: ResumeProject[];
+  /** Transcripts found but not read yet: ask again for the rest (`mode: 'fresh'`). */
+  pending: number;
+};
