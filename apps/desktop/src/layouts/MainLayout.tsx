@@ -1,4 +1,4 @@
-import { messageForUser } from '@/lib/userFacingError';
+import { messageForUser, serverDenial } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
 import { PAGE_MODAL_FRAME, Sheet } from '../components/ui/Sheet'
@@ -104,7 +104,8 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
-import { chatShowingFile, folderChatOf, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { chatShowingFile, folderChatOf, followLink, openLink, openLinkTarget, openWithPlace } from '../lib/guguLinks'
+import { notify } from '../lib/notices';
 import { privateChatFolderChat } from '../lib/sessionConversation'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
@@ -414,6 +415,15 @@ function useShellNotificationsAndGroupCreation({
   }, [mobile, openChatBlock, readChats, t])
 }
 
+/** The reason as the notice's title; with the person's number, 「添加好友」 opens the add-friend search on them. */
+function sayFriendshipRequired(error: unknown, guguNumber: number | null | undefined, t: TranslateShell) {
+  notify({ tier: 'error', title: messageForUser(error), ...(guguNumber ? { action: {
+    label: t('humanDm.addFriend', { ns: 'messaging' }),
+    onClick: () => void openLinkTarget({ kind: 'share', route: { nav: 'add_friend', query: String(guguNumber) } })
+      .catch((failure: unknown) => notify({ tier: 'error', title: messageForUser(failure) })),
+  } } : {}) })
+}
+
 function useSwitchToChat({
   readChats, openOwnedAgent, openChatBlock, writeDraft,
   setActiveChatId, enterChat, focusComposerForUserEntry, user, t,
@@ -471,7 +481,9 @@ function useSwitchToChat({
     } catch (err) {
       // 点了「发消息」却开不了会话(断网、库拒绝…):❌ 留一个没人接的 rejection 让按钮看着像坏了(#6832)。
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
-      toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
+      // Refused for not being friends is no network fault: say the reason, with the way to ask.
+      if (serverDenial(err) === 'dm_friendship_required') sayFriendshipRequired(err, target.gugu_number, t)
+      else toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
     } finally {
       switchingRef.current = false
     }
@@ -499,6 +511,7 @@ function useShellContactChatHandlers({
       avatar: target.avatar,
       email: target.email,
       type: target.type,
+      gugu_number: target.guguNumber,
     }, undefined, undefined, true)
   }
 

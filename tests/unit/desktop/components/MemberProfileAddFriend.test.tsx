@@ -23,6 +23,15 @@ it('asks a group member who is not a friend, beside 发消息', async () => {
   expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob')
 })
 
+it('hands the 咕咕号 to 发消息, so a refused direct message can offer 添加好友', async () => {
+  const onOpenChat = vi.fn()
+  await renderWithAppProviders(harness, <MemberProfileCard member={person('bob', { guguNumber: 100200 })} onOpenChat={onOpenChat} />, {
+    contacts: { contacts: [], sentRequests: [] },
+  })
+  await clickElement(message() as HTMLElement)
+  expect(onOpenChat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'bob', guguNumber: 100200 }))
+})
+
 it('shows a request that is still waiting as sent', async () => {
   const sendRequest = vi.fn(async () => {})
   await renderWithAppProviders(harness, <MemberProfileCard member={person('bob')} />, {
