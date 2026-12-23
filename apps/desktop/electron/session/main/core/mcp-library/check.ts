@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { suppressBrowserLaunch } from '@gugu/session-core/agents/browser-launch';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -49,7 +50,8 @@ export async function checkLibraryMcp(server: LibraryMcpServer): Promise<Library
         command: server.command ?? '',
         args: server.args ?? [],
         cwd: server.cwd ?? homedir(),
-        env: server.env ?? {},
+        // A check is not a sign-in: a server that opens a web page when it starts finds no browser to open it with.
+        env: suppressBrowserLaunch(server.env ?? {}),
       }))
     : null;
   const transport: Transport = stdio ?? new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
