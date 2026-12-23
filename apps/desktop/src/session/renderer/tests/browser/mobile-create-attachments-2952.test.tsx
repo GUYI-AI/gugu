@@ -220,6 +220,10 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   await page.elementLocator(work).click()
   await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
+  // The words that name the agent and model are tappable too, and open the same sheet.
+  await page.elementLocator(model).click()
+  await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
   const starter = hero.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   await page.elementLocator(starter).click()
   await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
