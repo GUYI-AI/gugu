@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -468,12 +468,9 @@ export function inspect(root: string = repoRoot) {
   const assistantUiFiles = sourceFiles(absoluteRendererRoot).filter((file) =>
     under(file, absoluteAssistantUiRoot)
   )
-  // The edition's pages are part of the main renderer's look; they only live beside it.
-  const editionRoot = path.join(root, 'apps/desktop/edition-team')
-  const editionFiles = existsSync(editionRoot) ? sourceFiles(editionRoot).filter((file) => !under(file, path.join(editionRoot, 'tests'))) : []
-  const mainFiles = [...sourceFiles(absoluteRendererRoot).filter(
+  const mainFiles = sourceFiles(absoluteRendererRoot).filter(
     (file) => !under(file, absoluteSessionRoot) && !under(file, absoluteAssistantUiRoot)
-  ), ...editionFiles]
+  )
   return {
     counts: {
       sessionRenderer: countMatches(sessionFiles, HALF_STEP_SPACING_PATTERN),
@@ -497,7 +494,6 @@ export function inspect(root: string = repoRoot) {
     mobileShellReferences: mobileShellReferences(sessionFiles),
     handRotatedSpinners: handRotatedSpinners([
       ...sourceFiles(absoluteRendererRoot),
-      ...editionFiles,
       ...sessionUiFiles,
       ...sessionChatUiFiles,
     ]),

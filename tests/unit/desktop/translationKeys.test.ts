@@ -9,7 +9,6 @@ import '@/components/session-watch/session-flow-catalog'
 import '@/components/session-watch/create-controls-catalog'
 import '@/mobile/chat/room-composer-catalog'
 import '@/session/renderer/features/live-window/desktop-labels'
-import '../../../apps/desktop/edition-team/ui/catalog'
 import { registerSessionLocaleResources } from '@/session/renderer/localization/locale-store'
 
 // Use the shipped resources, not a generated key manifest. Disable fallback: either locale can be missing a leaf.

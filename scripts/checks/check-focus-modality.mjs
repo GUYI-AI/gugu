@@ -19,7 +19,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const ROOTS = ['apps/desktop/src', 'apps/desktop/edition-team', 'packages']
+const ROOTS = ['apps/desktop/src', 'packages']
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules', 'dist', 'dist-electron', 'build', 'coverage', 'out', 'tests'])
 const SKIPPED_PATH_FRAGMENTS = ['/session/app-runtime/ui/', '/preinstalled-apps/']
 

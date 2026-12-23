@@ -17,11 +17,6 @@ vi.mock('@/lib/googleLogin', () => {
   const idle = { phase: 'idle', busy: false }
   return { googleLogin: { available: false, getSnapshot: () => idle, subscribe: () => () => undefined } }
 })
-vi.mock('../../../../apps/desktop/edition-team/ui/TeamAuthPane', () => ({ TeamAuthPane: () => null }))
-vi.mock('../../../../apps/desktop/edition-team/ui/invitation', () => {
-  const idle = { pending: false, invalid: false }
-  return { teamInvitation: { getSnapshot: () => idle, subscribe: () => () => undefined } }
-})
 vi.mock('@/pages/login/AuthBrandMotion', () => ({ AuthBrandMotion: () => null }))
 vi.mock('@/pages/login/signupConsentRuntime', () => ({ signupConsentAdapter: { enabled: false } }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))

@@ -86,25 +86,3 @@ it('opens a group invite or contact link of this app where a scan of its code go
     expect(extensionsOpenLink).not.toHaveBeenCalled()
   } finally { window.removeEventListener('gugu:open-link-target', take) }
 })
-
-it('hands a team invitation of this app to the invitation inbox, and leaves another site\'s page to the browser', () => {
-  const asked: unknown[] = []
-  const take = (event: Event) => {
-    const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
-    event.preventDefault()
-    asked.push(detail.target)
-    detail.resolve()
-  }
-  window.addEventListener('gugu:open-link-target', take)
-  try {
-    const page = `https://gugu.nextmind.space/team/invite?region=cn#invitation_token=${'d'.repeat(64)}`
-    expect(followMessageLink(page)).toBe(true)
-    expect(followMessageLink('gugu-dev://team/invite?region=cn#invitation_token=short')).toBe(true)
-    expect(followMessageLink(`https://example.com/team/invite?region=cn#invitation_token=${'d'.repeat(64)}`)).toBe(false)
-    expect(asked).toEqual([
-      { kind: 'account-link', link: page },
-      { kind: 'account-link', link: 'gugu-dev://team/invite?region=cn#invitation_token=short' },
-    ])
-    expect(extensionsOpenLink).not.toHaveBeenCalled()
-  } finally { window.removeEventListener('gugu:open-link-target', take) }
-})
