@@ -33,6 +33,9 @@
 .gugu-auth-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
 .gugu-auth-legal { margin: 24px 0 0; text-align: center; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gugu-auth-legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* 「帮助改进咕咕」勾选(owner 11-09 方案 B):小字,跟在表单后面、条款上面。 */
+.gugu-auth-improve { display: flex; align-items: flex-start; justify-content: center; gap: 8px; margin-top: 16px; text-align: left; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); cursor: pointer; }
+.gugu-auth-improve input { margin: 2px 0 0; }
 @media (hover: hover) { .gugu-auth-page .gugu-auth-google:hover:not([data-disabled]) { background: color-mix(in oklab, var(--muted), var(--fg) 4%); } }
 @media (max-width: 900px) { .gugu-auth-shell { grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); } .gugu-auth-brand { padding: 24px; } .gugu-auth-pane { padding: 32px 20px; } }
 /* Native iPad uses the same phone shell at every width; desktop keeps its existing two columns. */

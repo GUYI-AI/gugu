@@ -108,7 +108,7 @@ type SessionProviderSelection = {
  * 都不成立时才是「还没选」,那是一个合法的空态,❌ 不是错误。
  *
  * 顺序:这一次的显式选择 → 上次真的启动过的那家 → 设置里的默认 → 可用的 Codex → 可用的
- * Claude → 任意一个可用候选 → 空。
+ * Claude → 任意一个可用候选 → 建会话时能当场装上的那一家(`installOnCreateProviderIds`)→ 空。
  *
  * ⚠️ 2026-09-20 之前末两档是「本机**唯一**装了的那家 → 空」,即装了两家以上就留空,理由是
  * 「替他猜等于替他决定」。owner 2026-09-20(#5973)推翻了这一条,2026-09-21 第三次复述:
@@ -207,10 +207,12 @@ export function resolveSessionProviderSelection({
 
   // 没有可沿用的:选一个真的能用的。先按上面那条偏好(Codex → Claude)挑,两家都不在就取本机
   // 可用清单的第一条(顺序 = agent 目录顺序,同一台机器上稳定,❌ 不随渲染次序漂)。
+  // 一家能用的都没有时,挑偏好里建会话时能当场装上的那一家:新账号第一次发送就能发出去,不用先去装。
   const selectableHere = [...new Set(sessionpageProviderIds.filter(isSelectable))];
   const fallback =
     PREFERRED_SESSION_PROVIDERS.find((id) => selectableHere.includes(id)) ??
     selectableHere.at(0) ??
+    PREFERRED_SESSION_PROVIDERS.find((id) => isKnown(id) && hasSessionpageLegHere(id) && installOnCreateProviderIds.includes(id)) ??
     null;
   // chosenByUser=false:这是我方猜的,❌ 不许被记成「用户上次用过的」。
   if (fallback) {

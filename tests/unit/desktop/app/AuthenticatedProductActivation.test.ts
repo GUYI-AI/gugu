@@ -66,10 +66,8 @@ vi.mock('../../../../apps/desktop/src/rpc-renderer/rendererRpc', () => ({
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => ({
   firstRunDoneHere: vi.fn(() => false),
   rememberFirstRunDone: vi.fn(),
-  readFirstRunProgress: vi.fn(async () => ({ stage: 'done', occupation: null })),
+  enterFirstRun: vi.fn(async () => false),
   writeOccupation: vi.fn(),
-  finishFirstRun: vi.fn(),
-  readOccupation: vi.fn(async () => null),
 }))
 
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/agent-config/runtime-client', () => ({

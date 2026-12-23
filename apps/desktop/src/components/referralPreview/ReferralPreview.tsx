@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useCapability } from '@/lib/installationCapabilities'
 import { InvitationPanel } from './InvitationPanel'
-import { ReferralClaimField, type ClaimOnContinue } from './ReferralClaimField'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
 import { SharePosterDialog, type SharePosterDialogProps } from '../SharePosterDialog'
@@ -126,9 +125,4 @@ function ReferralAccountEntry() {
     </SettingsGroup>
     {open && <ReferralSharePreview zIndex="var(--z-settings-modal)" onClose={() => setOpen(false)} />}
   </>
-}
-
-export function ReferralCodePreview({ userId, claimOnContinue }: { userId: string; claimOnContinue: ClaimOnContinue }) {
-  if (!useReferralEnabled()) return null
-  return <ReferralClaimField key={userId} userId={userId} claimOnContinue={claimOnContinue} />
 }
