@@ -1,5 +1,7 @@
+import type { AgentFailureReason } from '@gugu/core/shared/agentQuotaReason'
 import { parseAgentStatusView } from '@gugu/core/shared/agentStatus'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
+import { i18n } from '@/i18n'
 import { agentStatusText } from '@/lib/agentStatusText'
 import { rendererLogger } from '@/lib/log'
 import { addEntry, batchEntries, journalCursor, setJournalCursor } from '@/lib/notification-center'
@@ -10,9 +12,27 @@ const bellLog = rendererLogger('needs-you/agent-events')
 /** Reads a host's journal after `after` (null: this bell has not met it): `sessions.attentionEvents` on that device. */
 type ReadJournal = (after: number | null) => Promise<AttentionPage>
 
-/** The words of the event itself: the status it was, not what the session is now. */
+/** The reasons a host tells apart, in the bell's words; any other failure is just a failure. */
+const REASON_WORDS: Partial<Record<AgentFailureReason, () => string>> = {
+  fiveHourQuota: () => i18n.t('settings.general.notificationsReasonFiveHourQuota', { ns: 'main' }),
+  weeklyQuota: () => i18n.t('settings.general.notificationsReasonWeeklyQuota', { ns: 'main' }),
+  monthlyQuota: () => i18n.t('settings.general.notificationsReasonMonthlyQuota', { ns: 'main' }),
+  quota: () => i18n.t('settings.general.notificationsReasonQuota', { ns: 'main' }),
+  creditsQuota: () => i18n.t('settings.general.notificationsReasonCredits', { ns: 'main' }),
+  rateLimited: () => i18n.t('settings.general.notificationsReasonRateLimited', { ns: 'main' }),
+  modelUnavailable: () => i18n.t('settings.general.notificationsReasonModel', { ns: 'main' }),
+  authentication: () => i18n.t('settings.general.notificationsReasonAuthentication', { ns: 'main' }),
+  network: () => i18n.t('settings.general.notificationsReasonNetwork', { ns: 'main' }),
+  timeout: () => i18n.t('settings.general.notificationsReasonTimeout', { ns: 'main' }),
+}
+
+/** A status in words, as everywhere else it is drawn. */
+export const statusWords = (status: AttentionEvent['status'], detail: string | null) =>
+  agentStatusText(presentAgentStatus({ reading: parseAgentStatusView({ status, detail }), unseen: true }).label)
+
+/** The words of the event itself: why it failed when the host says, else the status it was, not what the session is now. */
 const wordsOf = (event: AttentionEvent) =>
-  agentStatusText(presentAgentStatus({ reading: parseAgentStatusView({ status: event.status, detail: event.detail }), unseen: true }).label)
+  (event.reason ? REASON_WORDS[event.reason]?.() : undefined) ?? statusWords(event.status, event.detail)
 
 /**
  * One notification per failure or wait the host recorded, at its own time. What happened before this bell met the host,

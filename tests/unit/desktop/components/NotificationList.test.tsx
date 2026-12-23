@@ -214,6 +214,15 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   expect(rows().map(line => line.dataset.sessionLine)).toEqual(['error-a', 'approval'])
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
 })
+it('says why a session failed when its host tells, and only that it failed when it does not', async () => {
+  state.sessions = [sessionRow('lead', 'error')]
+  journal.recorded.add('lead/error/0')
+  const failed = (seq: number, hours: number, reason?: AttentionEvent['reason']): AttentionEvent => ({ event_id: `e${seq}`, seq, at: Date.parse(hoursAgo(hours)),
+    session_id: 'lead', status: 'error', detail: null, unseen: true, title: 'lead', agentUserId: 'lead', reason })
+  journal.events.push(failed(1, 2), failed(2, 1, 'fiveHourQuota'))
+  await mount(); await open()
+  expect(rows().map(line => line.querySelector('.gg-list-row-subtitle')?.textContent)).toEqual(['5 小时额度用完了', '出错了'])
+})
 // shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own entry and a read one stays read; the
 // list draws one agent's failures as one line (yangchichi 12-23), unread while any of them is.
 it('a failure marked read stays read when the same agent fails again: one line that says twice, unread for the new one only', async () => {

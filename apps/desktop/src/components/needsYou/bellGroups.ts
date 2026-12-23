@@ -29,7 +29,7 @@ export const agentOf = ({ agent, key }: NotificationEntry) => agent?.userId ?? (
 
 function lineKey(entry: NotificationEntry): string {
   if (entry.kind === 'agent' && entry.agent) {
-    return entry.tone === 'error' ? `error:${agentOf(entry)}` : `wait:${entry.agent.deviceId}/${entry.agent.sessionId}`
+    return entry.tone === 'error' ? `error:${agentOf(entry)}:${entry.detail ?? ''}` : `wait:${entry.agent.deviceId}/${entry.agent.sessionId}`
   }
   if (entry.chatId) return `undelivered:${entry.chatId}`
   if (entry.kind === 'card') {
