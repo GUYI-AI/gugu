@@ -17,15 +17,18 @@ export function useFriendRequest(peerId: string | null, currentUserId: string | 
   const asks = !team && !!currentUserId && !!peerId && peerId !== currentUserId
   const friends = useReplica(friendIds, asks ? [] : null)
   const reading = useReplicaFetching(friendIds, [])
-  const [sending, setSending] = useState(false)
-  const inFlight = useRef(false), mounted = useRef(true)
+  // The send in progress is kept with whom it is for: another person on the same card is not "sending".
+  const subject = `${currentUserId}:${peerId}`
+  const [sendingFor, setSendingFor] = useState<string | null>(null)
+  const sending = sendingFor === subject
+  const inFlight = useRef<string | null>(null), mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const offered = asks && !reading && friends.state === 'value' && !friends.error && !friends.value.includes(peerId)
   const pending = sentRequests.some(request => request.receiver_id === peerId && request.status === 'pending')
   const request = async () => {
-    if (!peerId || inFlight.current || pending) return
-    inFlight.current = true
-    setSending(true)
+    if (!peerId || inFlight.current === subject || pending) return
+    inFlight.current = subject
+    setSendingFor(subject)
     try {
       // Reuse the existing request API, with no greeting that could become a chat message.
       await sendRequest(peerId)
@@ -33,8 +36,8 @@ export function useFriendRequest(peerId: string | null, currentUserId: string | 
     } catch (error) {
       if (mounted.current) toast(t('friendSearch.sendFailed', { detail: messageForUser(error) }), 'error')
     } finally {
-      inFlight.current = false
-      if (mounted.current) setSending(false)
+      if (inFlight.current === subject) inFlight.current = null
+      if (mounted.current) setSendingFor(current => current === subject ? null : current)
     }
   }
   return { offered, pending, sending, request }
