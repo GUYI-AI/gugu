@@ -2,30 +2,17 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { nativeImage } from 'electron';
 import { resolvesInside } from '@shared/extensions/path-containment';
-import { ICON_PIXELS, iconSizeRefusal, iconTypeRefusal } from '@shared/extensions/app-icon';
+import { APP_ICON_PIXELS, ICON_PIXELS, MAX_ICON_BYTES, iconSizeRefusal, iconTypeRefusal } from '@shared/extensions/app-icon';
 
-/**
- * Turns an extension's declared icon file into pixels the host produced itself.
- *
- * The hard part was never reading the field. Host chrome — the tab strip, the
- * 「+」menu, settings — renders in gugu's own privileged renderer, which has no
- * `gugu-ext://` handler (that scheme is registered per extension session) and
- * must not be pointed at extension-supplied bytes. So the bytes never travel:
- * main decodes the file with Electron's own decoder and **re-encodes** it, and
- * what the renderer receives is a PNG this process wrote. A crafted file that
- * happens to be a polyglot, or is not an image at all, does not survive a
- * decode/encode round trip — it fails to decode and the extension keeps the
- * generic mark.
- *
- * What may be an icon, how large, and at what size it is drawn are shared with the
- * phone, which re-encodes the same way in its gugu page (app-icon.ts). Refs #2374.
- *
- * A gugu server is this code without Electron: its nativeImage decodes nothing (headless electron-shim.ts), so there
- * the decode/encode round trip is sharp's, as the server's image previews are (core local/files/nodeImagePreview).
- */
+// The account owns the bundle and checks the path. Only the window has nativeImage
+// on desktop. The privileged renderer only ever sees the host's re-encoded PNG.
+type AppIconHost = 'server' | 'window' | ((request: { base64: string; pixels: number }) => Promise<unknown>);
+type AppIconResult = { dataUrl: string } | { reason: string; transient?: true };
 
-interface AppIconFailure {
-  reason: string;
+let host: AppIconHost = 'server';
+
+export function setAppIconHost(value: AppIconHost): void {
+  host = value;
 }
 
 /**
@@ -37,7 +24,7 @@ export async function renderAppIcon(
   rootDir: string,
   iconRelativePath: string,
   pixels = ICON_PIXELS
-): Promise<{ dataUrl: string } | AppIconFailure> {
+): Promise<AppIconResult> {
   const wrongType = iconTypeRefusal(iconRelativePath);
   if (wrongType) return { reason: wrongType };
 
@@ -58,7 +45,32 @@ export async function renderAppIcon(
     return { reason: 'icon file is missing or unreadable' };
   }
 
-  const reencoded = await (process.versions.electron ? electronPng : nodePng)(bytes, pixels);
+  const tooLarge = iconSizeRefusal(bytes.length);
+  if (tooLarge) return { reason: tooLarge };
+  try {
+    if (typeof host !== 'function') return await encodeIcon(bytes, pixels, host);
+    const reply = await host({ base64: bytes.toString('base64'), pixels }) as Partial<{ dataUrl: string; reason: string }> | null;
+    if (typeof reply?.dataUrl === 'string' && reply.dataUrl.startsWith('data:image/png;base64,')) return { dataUrl: reply.dataUrl };
+    if (typeof reply?.reason === 'string') return { reason: reply.reason };
+    throw new Error('invalid window reply');
+  } catch (error) {
+    return { reason: `icon encoder unavailable: ${error instanceof Error ? error.message : String(error)}`, transient: true };
+  }
+}
+
+/** Only the local account link can ask. No path or renderer operation is accepted. */
+export async function answerAppIconCall(params: unknown): Promise<AppIconResult> {
+  const { base64, pixels } = (params ?? {}) as { base64?: unknown; pixels?: unknown };
+  if (typeof base64 !== 'string' || !base64 || base64.length > 4 * Math.ceil(MAX_ICON_BYTES / 3)
+    || (pixels !== ICON_PIXELS && pixels !== APP_ICON_PIXELS)) return { reason: 'invalid icon request' };
+  const bytes = Buffer.from(base64, 'base64');
+  const tooLarge = iconSizeRefusal(bytes.length);
+  if (tooLarge) return { reason: tooLarge };
+  return encodeIcon(bytes, pixels, 'window');
+}
+
+async function encodeIcon(bytes: Buffer, pixels: number, local: 'window' | 'server'): Promise<AppIconResult> {
+  const reencoded = await (local === 'window' ? electronPng : nodePng)(bytes, pixels);
   if (!reencoded) return { reason: 'icon is not an image the host can decode' };
   if (reencoded.length === 0) return { reason: 'icon could not be re-encoded' };
   return { dataUrl: `data:image/png;base64,${reencoded.toString('base64')}` };

@@ -15,7 +15,7 @@ const f = vi.hoisted(() => ({
   cancelSave: false,
   saveAskedAt: undefined as string | undefined,
   openIn: vi.fn(async () => undefined),
-  rememberOpenIn: vi.fn(async () => undefined),
+  embedder: vi.fn<(id: number, method: string, params: unknown) => Promise<unknown>>(async () => undefined),
   windowsNames: false,
   token: vi.fn(async () => null as string | null),
 }));
@@ -42,7 +42,8 @@ vi.mock('@main/lib/events', () => {
     emit: (channel: unknown, data: unknown) => { for (const handler of listeners.get(channel) ?? []) handler(data); },
   } };
 });
-vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn, rememberOpenIn: f.rememberOpenIn } }));
+vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
+vi.mock('./app-bridge-relay', () => ({ invokeInEmbedder: f.embedder }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
 vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), uploadAccountKeptFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
@@ -61,7 +62,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
   },
 }));
 
-const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
+const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, appOpenInApps, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
 const { draftHere } = await import('./app-files');
 const { events } = await import('@main/lib/events');
 const { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
@@ -73,7 +74,7 @@ const { privatePasswordVaultDirectory } = await import('@gugu/core/local/state/p
  * says `needs: null` leaves the gate to these. Each refusal is asserted by what it says, so a crash on the way cannot pass as one.
  */
 const workspace = 'session:11111111-1111-4111-8111-111111111111';
-const page = () => ({ pageId: 7, extensionId: 'reader', handed: null }) as never;
+const page = () => ({ pageId: 7, embedderId: 8, extensionId: 'reader', handed: null }) as never;
 const PRIVATE = /protected private storage/;
 const DENIED = /Not permitted/;
 let outside = '';
@@ -84,7 +85,7 @@ beforeEach(async () => {
   f.capabilities.clear();
   f.shown.length = 0;
   f.openIn.mockClear();
-  f.rememberOpenIn.mockClear();
+  f.embedder.mockClear();
   f.machine.mockResolvedValue(null);
   f.root = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'gates-root-')));
   outside = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'gates-out-')));
@@ -486,7 +487,7 @@ describe('reveal and Open in, to a program of this computer', () => {
     await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, app: 'vscode' })).rejects.toThrow(DENIED);
     expect(f.shown).toEqual([]);
     expect(f.openIn).not.toHaveBeenCalled();
-    expect(f.rememberOpenIn).not.toHaveBeenCalled();
+    expect(f.embedder).not.toHaveBeenCalled();
   });
 
   it('an absolute path is the one handed to the page, or refused', async () => {
@@ -535,18 +536,24 @@ describe('reveal and Open in, to a program of this computer', () => {
     await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, app: 'nope' })).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  it('asks the page owner for the menu without handing it the file', async () => {
+    f.embedder.mockResolvedValueOnce([{ id: 'finder', label: 'Finder' }]);
+    expect(await appOpenInApps(page())).toEqual([{ id: 'finder', label: 'Finder' }]);
+    expect(f.embedder).toHaveBeenCalledExactlyOnceWith(8, 'extensions.openInMenu', {});
+  });
+
   it("Open in takes `.` as the working copy's own folder; there is no folder above to reveal it in", async () => {
     f.capabilities.add('files:read');
     await openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'vscode' });
     expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: f.root });
-    expect(f.rememberOpenIn).toHaveBeenCalledWith('vscode');
+    expect(f.embedder).toHaveBeenCalledExactlyOnceWith(8, 'extensions.rememberOpenIn', 'vscode');
     // A program that fails to open is not remembered.
-    f.rememberOpenIn.mockClear();
+    f.embedder.mockClear();
     f.openIn.mockRejectedValueOnce(new Error('no such program'));
     await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).rejects.toMatchObject({ code: 'failed' });
-    expect(f.rememberOpenIn).not.toHaveBeenCalled();
+    expect(f.embedder).not.toHaveBeenCalled();
     // Opened, but not remembered: still opened (no second launch offered), the miss only logged.
-    f.rememberOpenIn.mockRejectedValueOnce(new Error('settings store unavailable'));
+    f.embedder.mockRejectedValueOnce(new Error('settings store unavailable'));
     await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).resolves.toBeUndefined();
     expect(f.openIn).toHaveBeenLastCalledWith({ app: 'xcode', path: f.root });
     await expect(revealAppFile(page(), { ref: { workspace, id: '.' } })).rejects.toThrow(/No file/);

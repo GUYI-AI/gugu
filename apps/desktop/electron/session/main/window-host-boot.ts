@@ -4,6 +4,7 @@
 import { BrowserWindow, MessageChannelMain, type IpcMain } from 'electron';
 import { registerRPCRouter } from '@shared/lib/ipc/rpc';
 import { NAMESPACE_ROUTES, windowChannels, type ChannelSide, type RoutedNamespace } from '@shared/lib/ipc/account-process-routes';
+import { setupPreviewProtocol } from './core/files/preview-protocol';
 import { createElectronHostIpc, setHostIpc } from './lib/host-ipc';
 import { hostRpcRouter, type RpcRouter } from './rpc';
 
@@ -31,5 +32,7 @@ export function windowRouter(router: object, channels: readonly string[]): Route
 export function bootWindowHost(ipcMain: IpcMain): void {
   const hostIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain });
   setHostIpc(hostIpc);
+  // files:read serves verified bytes to this window at a preview URL. There is no session boot here.
+  setupPreviewProtocol();
   registerRPCRouter(windowRouter(hostRpcRouter(), windowChannels(routesOfRouter)), hostIpc.ipcMain);
 }

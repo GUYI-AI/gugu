@@ -6,7 +6,7 @@ import { prepareExample } from './example-folder';
 import type { ExampleId } from '@shared/core/app/first-screen';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import type { OpenInAppId } from '@shared/openInApps';
+import { isValidOpenInAppId, type OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
 import { fileHandlers, openFileWith } from './file-handlers';
 import { appService, PathNotOnThisComputer } from './service';
@@ -111,6 +111,10 @@ export const appController = createRPCController({
   },
   checkInstalledApps: () => appService.checkInstalledApps(),
   openInMenu: () => appService.openInMenu(),
+  rememberOpenIn: async (app: OpenInAppId) => {
+    if (!isValidOpenInAppId(app)) throw new Error('Unknown Open in program');
+    await appService.rememberOpenIn(app);
+  },
   listInstalledFonts: async (args?: { refresh?: boolean }) => {
     const { fonts, cached, error } = await appService.listInstalledFonts(args?.refresh);
     return { success: !error, fonts, cached, ...(error ? { error } : {}) };

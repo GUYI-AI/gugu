@@ -22,13 +22,15 @@ export const NAMESPACE_ROUTES = {
   app: {
     openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
     clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
-    checkInstalledApps: W, openInMenu: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
+    checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
     minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
     getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
     ensureWorkFolder: A,
     prepareExample: A,
+    // The menu uses the account's terminal setting and last choice. Launching the program stays in the window.
+    openInMenu: A, rememberOpenIn: A,
   },
   browser: {
     agentState: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W, watchBrowserPage: W,
