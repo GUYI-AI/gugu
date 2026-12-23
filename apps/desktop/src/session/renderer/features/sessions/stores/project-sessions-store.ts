@@ -613,6 +613,12 @@ export class ProjectSessionsStore {
     await session.setPinned(isPinned);
   }
 
+  /** Every session store goes, with what the registries hold for it, and this project stops listening to its host. */
+  forgetSessions(): void {
+    for (const sessionId of [...this.sessions.keys()]) this._removeSessionLocally(sessionId);
+    this.dispose();
+  }
+
   dispose(): void {
     for (const off of this._offs.splice(0)) off();
     this._disposeRepositoryReaction?.();

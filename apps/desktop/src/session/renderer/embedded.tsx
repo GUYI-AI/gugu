@@ -84,6 +84,9 @@ import { wireGroupParticipantAccount } from './features/chats/group-participant-
 import { openSidebarPin, unpinSessionFromSidebar } from './features/sidebar/sidebar-pin-actions';
 import { installSessionTabViews, prewarmSessionTabViews } from './features/sessions/session-tab-views';
 import { appState } from './lib/stores/app-state';
+import { disposeAcpChatResources } from './features/sessions/acp/acp-chat-resource-manager';
+import { composerDrafts } from './features/sessions/composer-drafts';
+import { expertChoices } from './features/sessions/expert-choice';
 import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
 import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
@@ -325,10 +328,17 @@ async function mountSessionPage(): Promise<void> {
 // 它落地后自己广播一次重测,见 terminal-font-ready.ts。
 watchTerminalFontReady();
 
-/** The account's product went away: drop its tree. The next `mountSessionPage` starts from a fresh root. */
+/**
+ * The account's product went away: drop its tree, and what its stores hold (they are module singletons and would outlive
+ * the tree). The next `mountSessionPage` starts from a fresh root and reads that account's own.
+ */
 function unmountSessionPage(): void {
   const container = window.__EMDASH_MOUNT__ ?? document.getElementById('root');
   if (container) unmountEntryRoot(container);
+  appState.projects.forgetAccount();
+  disposeAcpChatResources();
+  composerDrafts.discardAll();
+  expertChoices.clear();
 }
 
 let commandsReady = false;
