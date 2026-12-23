@@ -1,5 +1,5 @@
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
-import { drawnWith, insertTurn, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
+import { drawnWith, insertTurn, placeInsert, saidIn, withInserts, withoutRanInserts, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -958,12 +958,21 @@ class RecordTimeline implements SessionTimeline {
     const heldCount = live.length - (this.runtimeTurn ? 1 : 0);
     // An insert that came while nothing ran is a turn of its own until the agent's turn that took it has it. It stands
     // after the turns that had ended by then, before the turn that runs now. It is nobody's copy, and nothing is its.
-    const own = this.standalone.filter(input => !this.echoes.has(input.id)).map(input => this.ownInsertTurn(input));
+    // One sent after the message that opened the running turn (both while the session started) goes below that message: last
+    // in the turn, as one that arrives mid-turn does.
+    const opened = this.runtimeTurn?.startedAt ?? Infinity;
+    const alone = this.standalone.filter(input => !this.echoes.has(input.id));
+    const later = alone.filter(input => input.sentAt !== undefined && input.sentAt > opened);
+    const own = alone.filter(input => !later.includes(input)).map(input => this.ownInsertTurn(input));
     // An undelivered message is nobody's copy: the runtime's turns replace their copies among the others only.
     const pending = this.undeliveredTurns;
     const others = pending.size ? tail.filter((turn) => !pending.has(turn.id)) : tail;
     const drawn = withDrawnTurns(others, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn)) })));
     const running = drawn.splice(drawn.length - live.length);
+    if (later.length > 0) {
+      const turn = running.pop()!;
+      running.push(withInserts(turn, later.map((input) => placeInsert(input, turn)), []));
+    }
     const placed = others === tail ? drawn : byPlace(drawn, tail.filter((turn) => pending.has(turn.id)));
     const shown = [...placed, ...running.slice(0, heldCount), ...own, ...running.slice(heldCount)];
     // The runtime's turns come numbered by the runtime: each takes the place after the turn before it.

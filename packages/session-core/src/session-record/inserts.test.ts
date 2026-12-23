@@ -128,6 +128,27 @@ describe('the timeline draws the inserts its host holds', () => {
     } finally { timeline.dispose(); }
   });
 
+  it('keeps two sent one after another while nothing ran in that order, from the turn the first opens to the one after it', async () => {
+    const timeline = await createSessionTimeline(source, { sessionId: 'session' });
+    try {
+      const hold = host(timeline);
+      const first = { ...sent('a'), sentAt: 4000 }, second = { ...sent('b'), sentAt: 4100 };
+      hold([first, second], null);
+      expect((await shown(timeline))).toEqual([['pending:a:turn', 'a'], ['pending:b:turn', 'b']]);
+      // The turn the first opens starts at its send; before its own copy of the message, the message stands above it.
+      const opened = (items: TranscriptItem[]) => ({ ...turn(items), startedAt: 4000 });
+      timeline.syncActiveTurn(opened([]));
+      expect((await shown(timeline))).toEqual([['pending:a:turn', 'a'], ['running', 'b']]);
+      timeline.syncActiveTurn(opened([echo('native-a', envelope('a'))]));
+      expect((await shown(timeline))).toEqual([['running', 'native-a', 'b']]);
+      // The agent has not taken the second yet: it stays below what the first gets.
+      timeline.syncActiveTurn(opened([echo('native-a', envelope('a')), tool('work')]));
+      expect((await shown(timeline))).toEqual([['running', 'native-a', 'work', 'b']]);
+      timeline.syncActiveTurn({ ...turn([echo('native-b', envelope('b'))]), id: 'next', startedAt: 4100 });
+      expect((await shown(timeline))).toEqual([['running', 'native-a', 'work'], ['next', 'native-b']]);
+    } finally { timeline.dispose(); }
+  });
+
   it('drops one the host lets go of that was not on its way: nobody took it (a queued row is let go of only when discarded)', async () => {
     const timeline = await createSessionTimeline(source, { sessionId: 'session' });
     try {
