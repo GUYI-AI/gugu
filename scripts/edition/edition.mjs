@@ -9,7 +9,7 @@ import ts from 'typescript'
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 export const PERSONAL_EDITION_DIR = resolve(ROOT, 'apps/desktop/edition')
-export const DEFAULT_EDITION_DIR = resolve(ROOT, 'apps/desktop/edition-team')
+export const DEFAULT_EDITION_DIR = PERSONAL_EDITION_DIR
 
 export function editionDir(env = process.env) {
   const dir = env.GUGU_EDITION_DIR ? resolve(ROOT, env.GUGU_EDITION_DIR) : DEFAULT_EDITION_DIR
