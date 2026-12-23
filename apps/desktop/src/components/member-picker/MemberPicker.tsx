@@ -95,6 +95,8 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const currentUserId = useAuth().user?.id ?? null
   const colleagues = useTeamColleagues()
   const contacts = useMemo(() => withColleagues(addressBook, colleagues.people), [addressBook, colleagues.people])
+  // A teammate is marked wherever they are listed, one of my friends included.
+  const teammates = useMemo(() => new Set(colleagues.people.map((person) => person.id)), [colleagues.people])
   const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
@@ -255,7 +257,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const id = row.entry.contact.id
         return (
           <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
-            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
+            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} teammate={teammates.has(id)} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />
@@ -356,7 +358,7 @@ function pickerOptionLines(mobile: boolean, bot: boolean, marks: ReactNode, fain
 }
 
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
-function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, bot, onToggle, onKeyDown }: {
+function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, teammate, bot, onToggle, onKeyDown }: {
   row: Row
   index: number
   mobile: boolean
@@ -366,6 +368,8 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   locked: boolean
   where: string | null
   note?: ReactNode
+  /** Listed in my team's directory. */
+  teammate: boolean
   /** A group bot coming back (外部接入): 「name · where it runs」 and its 机器人 tag. */
   bot: { origin: string | null } | null
   onToggle: () => void
@@ -390,7 +394,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
       <AgentHarnessIcon agentId={contact.id} size={14} />
       <AgentContactStatusMark tone={tone} />
     </span>
-  ) : null
+  ) : teammate ? <Chip appearance="filled" className="shrink-0" data-team-tag="">{t('panel.teamSectionTitle')}</Chip> : null
   const lines = pickerOptionLines(mobile, !!bot, marks, faint, where)
   return (
     <ListRow

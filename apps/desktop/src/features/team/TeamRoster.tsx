@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
-import { Field } from '@/components/ui/Field'
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { SearchField } from '@/components/ui/SearchField'
@@ -272,9 +271,8 @@ function RosterInvitationRow({ colCount, dialogs }: { colCount: number; dialogs:
   const { t } = useTranslation('team'), { inviteEmail, setInviteEmail, startsInvitation } = dialogs
   return <tr className="gg-team-invite-row"><td colSpan={colCount}><form onSubmit={event => {
     event.preventDefault(); startsInvitation(inviteEmail)
-  }}><span className="gg-team-mail-icon"><UserPlus size={16} /></span>
-    <Field.Root><Field.Input type="email" required autoComplete="off" aria-label={t('memberEmail')}
-      placeholder={t('inviteInline')} value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} /></Field.Root>
+  }}><SearchField type="email" required autoComplete="off" aria-label={t('memberEmail')} icon={<UserPlus aria-hidden="true" className="size-[15px] shrink-0" />}
+      placeholder={t('inviteInline')} value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} />
     {inviteEmail.trim() && <Button size="sm" variant="ghost" type="submit">{t('inviteEnter')}</Button>}
   </form></td></tr>
 }
