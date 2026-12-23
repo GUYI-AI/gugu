@@ -1,11 +1,11 @@
 import { lstat, open, realpath } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
-import { readJsonlLines } from '@gugu/core/local/jsonl.mjs';
+import { JsonlFramer } from '@gugu/core/local/jsonl.mjs';
 import { isLocalDay } from '../local-day';
 import { TOKEN_CACHE_VERSION } from '../token-cache-version';
 import type { ParsedLogFile } from '../token-log-file';
 import type { TokenSession } from '../token-scan';
-import type { SnapshotReader, TokenEntry } from './types';
+import type { LocatedLog, SnapshotReader, TokenEntry } from './types';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -26,16 +26,13 @@ function step(id: string, index: number, row: Record<string, unknown>): TokenEnt
   return { key: id + ':' + index, ts, model: 'unknown', input, output, cacheRead, cacheWrite };
 }
 
-// Only an exact Gugu-managed UUID path is eligible. Reject junctions, symlinks, hard links and
-// ambiguous legacy/current duplicates. Never enumerate sibling conversations or open a native DB.
-async function locate(root: string, id: string) {
-  if (!uuid.test(id)) return null;
+// 配置根可能经过系统别名或目录联接。只信任根,不跟随其下的重定向,也不枚举其他会话。
+async function locate(paths: readonly string[]): Promise<string | undefined> {
   let found: string | undefined;
-  for (const product of ['antigravity-cli', 'antigravity-acp']) {
-    const path = join(root, product, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl');
+  for (const path of paths) {
     try {
       const info = await lstat(path);
-      if (found || !info.isFile() || info.nlink !== 1 || relative(resolve(path), await realpath(path))) return null;
+      if (found || !info.isFile() || info.nlink !== 1 || relative(path, await realpath(path))) return;
       found = path;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -44,34 +41,67 @@ async function locate(root: string, id: string) {
   return found;
 }
 
+// 限制单行的内存占用。多轮会话的完整导出可以远大于一行。
+async function* transcriptLines(stream: AsyncIterable<Buffer>) {
+  const frames = new JsonlFramer();
+  let pending = 0;
+  for await (const chunk of stream) {
+    const first = chunk.indexOf(0x0a);
+    if (pending + (first < 0 ? chunk.length : first) > 32 * 1024 ** 2) {
+      throw new Error('Transcript line limit exceeded');
+    }
+    pending = first < 0 ? pending + chunk.length : chunk.length - chunk.lastIndexOf(0x0a) - 1;
+    for (const line of frames.write(chunk)) yield { line, tail: false };
+  }
+  for (const line of frames.end()) yield { line, tail: true };
+}
+
+async function readSteps(stream: AsyncIterable<Buffer>, id: string) {
+  const latest = new Map<number, TokenEntry | null>();
+  let partial = false;
+  for await (const { line, tail } of transcriptLines(stream)) {
+    if (!line.trim()) continue;
+    let row: Record<string, unknown>;
+    try { row = JSON.parse(line); }
+    catch {
+      if (!tail) throw new Error('Invalid transcript record');
+      // 首扫也能保留末尾半行之前的完整步骤。已有快照则优先保留原值。
+      partial = true;
+      break;
+    }
+    if (!row || !counter(row.step_index)) continue;
+    const index = row.step_index;
+    if (row.type !== 'PLANNER_RESPONSE') latest.delete(index);
+    else latest.set(index, row.status === 'DONE' ? step(id, index, row) : null);
+    if (latest.size > 100_000) throw new Error('Transcript snapshot limit exceeded');
+  }
+  if (!latest.size) throw new Error('No transcript usage steps');
+  const entries: TokenEntry[] = [];
+  const missing: number[] = [];
+  for (const index of [...latest.keys()].sort((a, b) => a - b)) {
+    const entry = latest.get(index);
+    if (entry) entries.push(entry);
+    else missing.push(index);
+  }
+  return { entries, missing, partial };
+}
+
 async function readSnapshot(file: string, id: string): Promise<ParsedLogFile> {
   const handle = await open(file, 'r');
   try {
     const before = await handle.stat();
-    if (!before.isFile() || before.nlink !== 1 || !before.size || before.size > 32 * 1024 ** 2
-      || relative(resolve(file), await realpath(file))) throw new Error('Unusable transcript snapshot');
-    const latest = new Map<number, TokenEntry | null>();
+    if (!before.isFile() || before.nlink !== 1 || !before.size || relative(file, await realpath(file))) {
+      throw new Error('Unusable transcript snapshot');
+    }
     const stream = handle.createReadStream({ autoClose: false, end: before.size - 1 });
-    for await (const line of readJsonlLines(stream)) {
-      if (!line.trim()) continue;
-      let row: Record<string, unknown>;
-      try { row = JSON.parse(line); }
-      catch { throw new Error('Incomplete transcript snapshot'); }
-      if (!row || !counter(row.step_index)) continue;
-      const index = row.step_index;
-      latest.delete(index);
-      if (row.type !== 'PLANNER_RESPONSE' || row.status !== 'DONE') continue;
-      latest.set(index, step(id, index, row));
-      if (latest.size > 100_000) throw new Error('Transcript snapshot limit exceeded');
-    }
+    const { entries, missing, partial } = await readSteps(stream, id);
     const after = await handle.stat();
-    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('Transcript changed during scan');
-    const entries: TokenEntry[] = [];
-    for (const index of [...latest.keys()].sort((a, b) => a - b)) {
-      const entry = latest.get(index);
-      if (entry) entries.push(entry);
+    const current = await lstat(file);
+    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs
+      || current.dev !== after.dev || current.ino !== after.ino || current.nlink !== 1 || relative(file, await realpath(file))) {
+      throw new Error('Transcript changed during scan');
     }
-    return { v: TOKEN_CACHE_VERSION, offset: before.size, state: { incomplete: latest.size !== entries.length }, entries };
+    return { v: TOKEN_CACHE_VERSION, offset: before.size, state: { missing, partial, ctimeMs: after.ctimeMs }, entries };
   } finally {
     await handle.close();
   }
@@ -79,39 +109,61 @@ async function readSnapshot(file: string, id: string): Promise<ParsedLogFile> {
 
 export const antigravityTokenReader: SnapshotReader = {
   provider: 'antigravity',
-  async locate([root], ids) {
-    const paths = new Map<string, string[]>();
-    if (root) for (const id of ids) {
-      const file = await locate(root, id).catch(() => null);
-      if (file) paths.set(id, [file]);
+  async locateSnapshots([root], ids, cached) {
+    const files: LocatedLog[] = [];
+    if (!root) return files;
+    const canonical = await realpath(root).catch(() => null);
+    for (const id of ids) {
+      if (!uuid.test(id)) continue;
+      const paths = ['antigravity-cli', 'antigravity-acp'].map(product =>
+        join(canonical ?? resolve(root), product, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'));
+      const path = canonical && await locate(paths).catch(() => undefined);
+      if (path) {
+        files.push({ path, providerSessionId: id });
+      } else {
+        // 文件暂缺或新旧目录冲突时只复用上一次的计数,不打开任何候选文件。
+        const previous = paths.find(cached);
+        if (previous) files.push({ path: previous, providerSessionId: id, cacheOnly: true });
+      }
     }
-    return paths;
+    return files;
   },
   readSnapshot,
 };
 
-function same(a: TokenEntry, b: TokenEntry) {
-  return a.key.split(':')[1] === b.key.split(':')[1] && a.ts === b.ts && a.input === b.input && a.output === b.output
-    && a.cacheRead === b.cacheRead && a.cacheWrite === b.cacheWrite;
+function stepIndex(entry: TokenEntry): number {
+  return Number(entry.key.slice(entry.key.lastIndexOf(':') + 1));
 }
 
-/** Exclude only a proven copied prefix. Skip ambiguous forks instead of billing a parent twice. */
-export function antigravityForkOffsets(sessions: readonly TokenSession[],
-  files: Array<{ path: string; providerSessionId: string }>, parsed: Map<string, ParsedLogFile>) {
-  const logs = new Map(files.map(f => [f.providerSessionId, parsed.get(f.path)]));
-  const offsets = new Map<string, number>();
+/** 分叉复制旧步骤。只核对同一血缘的步骤号和时间,某一步缺计数不影响后续步骤。 */
+export function antigravityForkEntries(
+  sessions: readonly TokenSession[], files: readonly LocatedLog[], parsed: Map<string, ParsedLogFile>
+): Map<string, readonly TokenEntry[]> {
+  const paths = new Map(files.map(f => [f.providerSessionId.toLowerCase(), f.path]));
+  const result = new Map<string, readonly TokenEntry[]>();
   for (const { provider, providerSessionId: id, fork } of sessions) {
     if (provider !== 'antigravity' || !fork) continue;
-    const child = logs.get(id);
+    const path = paths.get(id.toLowerCase());
+    if (!path) continue;
+    const child = parsed.get(path);
     if (!child) continue;
-    const parent = fork.parent ? logs.get(fork.parent) : null;
-    offsets.set(id, child.entries.length);
-    if (!parent || parent === child || parent.state?.incomplete || child.state?.incomplete || fork.createdMs === null) continue;
-    let start = 0;
-    while (start < parent.entries.length && start < child.entries.length
-      && same(parent.entries[start]!, child.entries[start]!)) start++;
+    const parentPath = fork.parent && paths.get(fork.parent.trim().toLowerCase());
+    const parent = parentPath ? parsed.get(parentPath) : undefined;
     const created = fork.createdMs;
-    if (start && child.entries.slice(start).every(e => e.ts > created)) offsets.set(id, start);
+    if (created === null || parent === child) {
+      result.set(path, []);
+      continue;
+    }
+    const inherited = new Map(parent?.entries.map(entry => [stepIndex(entry), entry.ts]));
+    const missing = parent?.state?.missing;
+    const unknown = new Set(Array.isArray(missing) ? missing : []);
+    result.set(path, child.entries.filter(entry => {
+      if (entry.ts < created) return false;
+      const index = stepIndex(entry);
+      if (inherited.get(index) === entry.ts) return false;
+      // 父记录缺失时只计严格晚于分叉的步骤。同刻需要父记录证明该步是新增。
+      return entry.ts > created || (!!parent && !unknown.has(index) && !inherited.has(index));
+    }));
   }
-  return offsets;
+  return result;
 }

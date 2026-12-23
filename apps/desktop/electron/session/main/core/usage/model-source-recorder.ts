@@ -45,8 +45,11 @@ const PLATFORM_MODEL_KEY_PREFIX = 'sessionpage-platform-model:';
  */
 export function readSourceSpansByProviderSession(): Map<string, SourceSpans> {
   const providerSessionBySession = new Map<string, string>();
-  for (const row of db.select({ id: sessions.id, providerSessionId: sessions.providerSessionId }).from(sessions).all()) {
-    const providerSessionId = row.providerSessionId?.trim();
+  for (const row of db.select({
+    id: sessions.id, provider: sessions.provider, providerSessionId: sessions.providerSessionId,
+  }).from(sessions).all()) {
+    // OpenCode 回执按咕咕会话落库。即便引擎会话已解绑,来源仍能对上。
+    const providerSessionId = row.provider === 'opencode' ? row.id : row.providerSessionId?.trim();
     if (providerSessionId) providerSessionBySession.set(row.id, providerSessionId);
   }
   const out = new Map<string, SourceSpans>();

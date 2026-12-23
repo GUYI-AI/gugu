@@ -61,9 +61,9 @@ export function createRequestActivity(
     catch (error) { response = Promise.reject(error); }
     void response.then(result => {
       admit(sessions.get(sessionId));
-      // Some adapters attach usage to the completed request, independently of usage_update.
+      // Even a cancelled prompt can report usage for steps already completed.
       let usage;
-      if (parsePromptUsage && result.stopReason !== 'cancelled' && 'usage' in result) {
+      if (parsePromptUsage && 'usage' in result) {
         try { usage = parsePromptUsage(result.usage); }
         catch { /* Local accounting must not interrupt delivery or log response contents. */ }
       }

@@ -30,11 +30,11 @@ export function recordOpenCodeUsage({ sessionId, requestId, at, input, output, r
 export async function openCodeUsageDays(start: number, end: number,
   sources: Readonly<Record<string, SourceSpans>>): Promise<TokenDayRow[]> {
   const rows: TokenDayRow[] = [];
-  const scope = db.select({ id: sessions.id, native: sessions.providerSessionId })
+  const scope = db.select({ id: sessions.id })
     .from(sessions).where(eq(sessions.provider, 'opencode')).all();
   const limit = 256;
   let queries = 0;
-  for (const { id, native } of scope) {
+  for (const { id } of scope) {
     let cursor = '';
     for (;;) {
       if (++queries % 32 === 0) await yieldToMain();
@@ -48,7 +48,7 @@ export async function openCodeUsageDays(start: number, end: number,
           const { at, input, output, read, write } = JSON.parse(value);
           if (at < start || at >= end || ![at, input, output, read, write].every(n => Number.isSafeInteger(n) && n >= 0)) continue;
           entries.push({
-            provider: 'opencode', providerSessionId: native?.trim() || id, key,
+            provider: 'opencode', providerSessionId: id, key,
             ts: at, model: 'unknown', input, output, cacheRead: read, cacheWrite: write,
           });
         } catch {

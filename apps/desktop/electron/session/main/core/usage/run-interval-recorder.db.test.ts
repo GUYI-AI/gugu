@@ -319,6 +319,10 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
       input_tokens: 10, cache_read_tokens: 10, output_tokens: 2, gugu_models: { unknown: 22 }, byok_models: {},
     });
     expect(JSON.stringify(daily)).not.toMatch(/must stay private|request-private|ses_mine|07bc3557|transcript_full/);
+    // A producer may briefly remove its export while replacing it. Sync must not clear the day.
+    rmSync(join(dir, 'transcript_full.jsonl'));
+    // A detached provider session still owns its already recorded usage.
+    fixture.sqlite.exec("UPDATE sessions SET provider_session_id = NULL WHERE id = 'two'");
     const reopened = openPhysicalDatabase(fixture.sqlite.name);
     try {
       mocks.db = drizzle(reopened, { schema });
@@ -347,7 +351,8 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
       reopened.close();
     }
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE kind='opencode-usage'").get()).toEqual({ n: 2 });
-    fixture.sqlite.exec("DELETE FROM sessions WHERE id = 'two'");
+    fixture.sqlite.exec("DELETE FROM sessions WHERE id IN ('one', 'two')");
+    expect(snapshotToRows(await usageController.localDaily(range), 'u', 'd')).toEqual([]);
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE kind='opencode-usage'").get()).toEqual({ n: 0 });
   });
 

@@ -76,12 +76,14 @@ function addManagedTranscripts(providerSessions: TokenSession[], rootsByProvider
     parent: sql<string | null>`CASE WHEN json_valid(${sessions.config}) THEN json_extract(${sessions.config}, '$.forkedFrom.sessionId') END`,
     source: sql<string | null>`CASE WHEN json_valid(${sessions.config}) THEN json_extract(${sessions.config}, '$.forkFromProviderSessionId') END`,
   }).from(sessions).where(eq(sessions.provider, 'antigravity')).all();
-  const ids = new Map(refs.map(row => [row.id, row.native]));
+  const ids = new Map(refs.map(row => [row.id, row.native?.trim()]));
   for (const row of refs) {
-    if (!row.native) continue;
-    const parent = row.source ?? (row.parent ? ids.get(row.parent) : null);
+    const providerSessionId = row.native?.trim();
+    if (!providerSessionId) continue;
+    const source = typeof row.source === 'string' ? row.source.trim() : '';
+    const parent = source || (row.parent ? ids.get(row.parent) : null);
     providerSessions.push({
-      provider: 'antigravity', providerSessionId: row.native,
+      provider: 'antigravity', providerSessionId,
       ...((row.parent || row.source) ? { fork: { parent: parent ?? null, createdMs: sqliteTextToMs(row.created) } } : {}),
     });
   }
