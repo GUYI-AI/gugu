@@ -1,4 +1,6 @@
+import type { TFunction } from 'i18next'
 import { currentGroupAdmin } from '../groupAdmin'
+import { messageForUser } from '../userFacingError'
 
 export interface GroupInvitation {
   id: string
@@ -26,3 +28,7 @@ export async function listGroupInvitations(): Promise<GroupInvitation[]> {
 export async function decideGroupInvitation(invitationId: string, accept: boolean): Promise<void> {
   await (await currentGroupAdmin()).decideInvitation(invitationId, accept)
 }
+
+/** Why a decision did not go through, in the words both places that offer it say. */
+export const invitationFailure = (cause: unknown, t: TFunction<'contacts'>) =>
+  cause instanceof Error && ['Group member limit reached', 'member_limit_reached'].includes(cause.message) ? t('groupInvitations.full') : messageForUser(cause)

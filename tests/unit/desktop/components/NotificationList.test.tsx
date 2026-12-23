@@ -25,6 +25,12 @@ vi.mock('@/lib/sidebarChatsBridge', async original => {
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }
 })
 const followLink = vi.hoisted(() => vi.fn())
+// The session's timeline as the bell's opened line follows it (useTimelineSession).
+const asked = vi.hoisted(() => ({ settlements: {} as Record<string, unknown>, respond: vi.fn() }))
+vi.mock('@/components/session-watch/use-timeline-session', async original => ({ ...await original<object>(),
+  useTimelineSession: () => ({ timeline: { settlements: asked.settlements }, link: 'live', respondingItemId: null, respond: asked.respond }) }))
+const decideInvitation = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/groupInvitations', async original => ({ ...await original<object>(), decideGroupInvitation: decideInvitation }))
 const markSeen = vi.hoisted(() => vi.fn(async (_id: string) => { if (state.readError) throw state.readError }))
 vi.mock('@/lib/guguLinks', () => ({ followLink }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => state.mobile, readMobileShell: () => state.mobile }))
@@ -91,6 +97,7 @@ function sessionRow(id: string, status: 'error' | 'needs_user' = 'needs_user', u
 }
 beforeEach(() => {
   vi.clearAllMocks(); state.mobile = false; state.readError = null; state.capabilities = { attention_events: 1 }
+  asked.settlements = {}
   // The notification centre lives on globalThis (one per window): each test is a new window.
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]; localStorage.clear()
   // This bell already reads the host (from its first entry): what the host records from now on is new.
@@ -474,5 +481,96 @@ it('a deck card closed with ✕ is in the bell as read and not counted; one put 
     expect(card('later-card')?.hasAttribute('data-read')).toBe(false)
   } finally {
     dismissNotice('closed-card'); dismissNotice('later-card')
+  }
+})
+
+const permission = (itemId: string, source: 'harness-permission' | 'app-install' = 'harness-permission') => ({
+  itemId, kind: 'permission', state: 'pending', origin: { source }, title: 'rm -rf build', tool: 'Bash', detail: 'rm -rf build',
+  options: [{ optionId: 'once', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }],
+})
+const button = (id: string) => list()!.querySelector<HTMLButtonElement>(`[data-testid="notification-${id}"]`)
+
+it.each([false, true])('a permission opens under its line and is answered there with one of two choices (phone=%s)', async mobile => {
+  state.sessions = [sessionRow('agent-a')]
+  asked.settlements = { p1: permission('p1') }
+  asked.respond.mockImplementation(async (input: { optionId: string }) => ({ accepted: true, settlement: { ...permission('p1'), state: 'resolved', optionId: input.optionId } }))
+  await mount(mobile); await open()
+  expect(row('agent-a').getAttribute('aria-expanded')).toBe('false')
+  await act(async () => row('agent-a').click())
+  expect(row('agent-a').getAttribute('aria-expanded')).toBe('true')
+  expect(list()!.querySelector('pre')?.textContent).toBe('rm -rf build')
+  expect(followLink).not.toHaveBeenCalled()
+  // Read by opening it; the wait's mark stays until it is answered.
+  expect(row('agent-a').hasAttribute('data-read')).toBe(true)
+  expect([button('allow_once'), button('reject_once'), button('allow_always')].map(Boolean)).toEqual([true, true, false])
+  await act(async () => button('allow_once')!.click())
+  expect(asked.respond).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ itemId: 'p1', kind: 'permission', optionId: 'once' }))
+  expect(button('allow_once')).toBeNull()
+  expect(list()!.querySelector('[data-bell-done]')).not.toBeNull()
+  expect(list()!.querySelector('pre')?.textContent).toBe('rm -rf build')
+})
+
+it('an ask of the host, not of the agent, is not answered from the bell: its line opens the session', async () => {
+  state.sessions = [sessionRow('agent-a')]
+  asked.settlements = { p1: permission('p1', 'app-install') }
+  await mount(); await open()
+  expect(row('agent-a').hasAttribute('aria-expanded')).toBe(false)
+  await act(async () => row('agent-a').click())
+  expect(followLink).toHaveBeenCalledOnce()
+})
+
+it('a request is answered on its line, which stays open; once decided it says so in place of the buttons', async () => {
+  const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  state.sessions = []
+  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room' }))
+  const refreshRequests = vi.fn(async () => {})
+  const toast = vi.fn()
+  decideInvitation.mockRejectedValue(new Error('member_limit_reached'))
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { acceptRequest, refreshRequests } as never, toast })
+  state.mobile = false
+  await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+  const requests = [
+    { key: 'friend-request:r1', at: Date.now(), title: 'Ann', detail: 'Friend request', from: { id: 'ann', isAgent: false }, outcome: null },
+    { key: 'group-invitation:i1', at: Date.now() - 1000, title: 'Bo', detail: 'Invites you', from: { id: 'bo', isAgent: false }, outcome: null },
+  ]
+  await act(async () => setRequestNotifications('user-1', requests))
+  await open()
+  const line = (key: string) => list()!.querySelector<HTMLElement>(`[data-notification="${key}"]`)!
+  await act(async () => line('friend-request:r1').querySelector<HTMLButtonElement>('[data-testid="notification-accept"]')!.click())
+  expect(acceptRequest).toHaveBeenCalledExactlyOnceWith('r1')
+  expect(list(), 'the list stays').not.toBeNull()
+  expect(followLink).not.toHaveBeenCalled()
+
+  await act(async () => line('group-invitation:i1').querySelector<HTMLButtonElement>('[data-testid="notification-reject"]')!.click())
+  expect(decideInvitation).toHaveBeenCalledExactlyOnceWith('i1', false)
+  expect(toast).toHaveBeenCalledOnce()
+  expect(line('group-invitation:i1').querySelector<HTMLButtonElement>('[data-testid="notification-reject"]')!.disabled).toBe(false)
+
+  await act(async () => setRequestNotifications('user-1', [{ ...requests[0]!, outcome: 'Added' }, requests[1]!]))
+  expect(line('friend-request:r1').querySelector('[data-testid="notification-accept"]')).toBeNull()
+  expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
+})
+
+it('a program update is started from its line, which says where it got to', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  const { agentOperationNoticeKey } = await import('@renderer/lib/stores/use-agent-installation-statuses')
+  state.sessions = []
+  const key = agentOperationNoticeKey('codex')
+  const update = vi.fn(() => { notify({ key, ongoing: true, waiting: true, title: 'Updating', bell: { name: 'Codex', what: 'Updating to 2' } }) })
+  notify({ key, ongoing: true, title: 'Codex 2 is out', action: { label: 'Update', onClick: update }, bell: { name: 'Codex', what: 'New version 2' } })
+  persistentNotices.close(key)
+  try {
+    await mount(); await open()
+    await act(async () => button('update')!.click())
+    expect(update).toHaveBeenCalledOnce()
+    expect(button('update')).toBeNull()
+    const said = () => list()!.querySelector('[data-bell-done]')?.textContent
+    const updating = said()
+    expect(updating).toBeTruthy()
+    await act(async () => dismissNotice(key))
+    expect(said()).toBeTruthy()
+    expect(said()).not.toBe(updating)
+  } finally {
+    dismissNotice(key)
   }
 })

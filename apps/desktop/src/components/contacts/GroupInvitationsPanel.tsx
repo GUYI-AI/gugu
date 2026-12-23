@@ -3,9 +3,8 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContactsStore } from '../../store/contactsContext'
 import { isGroupInvitationNote } from '@gugu/core/cloud/groupChat'
-import { decideGroupInvitation, type GroupInvitation } from '../../lib/groupInvitations'
+import { decideGroupInvitation, invitationFailure, type GroupInvitation } from '../../lib/groupInvitations'
 import { rendererLogger } from '../../lib/log'
-import { messageForUser } from '../../lib/userFacingError'
 import { DetailFooter, RequestRow } from '../requests/RequestRow'
 import { RequestDetailSheet } from '../requests/RequestDetailSheet'
 
@@ -30,9 +29,7 @@ export function GroupInvitationRow({ invitation, phone }: { invitation: GroupInv
       await refreshRequests()
     } catch (cause) {
       invitationLog.error({ invitationId: invitation.id, error: String(cause) }, 'group invitation decision failed')
-      setError(cause instanceof Error && ['Group member limit reached', 'member_limit_reached'].includes(cause.message)
-        ? t('groupInvitations.full')
-        : messageForUser(cause))
+      setError(invitationFailure(cause, t))
     } finally {
       busyRef.current = false
       setBusy(false)

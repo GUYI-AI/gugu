@@ -25,7 +25,7 @@ export function managedJoinNotification(
     title: identityName(row.requester_user_id) ?? row.requester_name ?? t('groupJoinRequests.title'),
     from: { id: row.requester_user_id, isAgent: row.requester_type === 'agent' },
     detail: context,
-    outcome: decided === null ? null : [decided, group].filter(Boolean).join(' · '),
+    outcome: decided,
   }
 }
 
@@ -63,6 +63,6 @@ export function groupInvitationNotification(invitation: GroupInvitation, groupAl
     title: invitation.inviter_name,
     from: { id: invitation.inviter_user_id, isAgent: invitation.inviter_type === 'agent' },
     detail: invited,
-    outcome: decided === null ? null : [decided, group].filter(Boolean).join(' · '),
+    outcome: decided,
   }
 }

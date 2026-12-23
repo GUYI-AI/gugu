@@ -36,6 +36,8 @@ export interface NotificationEntry {
   agent?: { userId?: string; deviceId: string; sessionId: string }
   /** Who a request of 「新的请求」 is from: its row's face. Never stored, like the rest of a request's content. */
   from?: { id: string; isAgent: boolean }
+  /** A request already decided: the word of it, in place of its buttons. Never stored either. */
+  outcome?: string
 }
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
@@ -162,7 +164,7 @@ export function setRequestNotifications(account: string, source: readonly Reques
     if (keys.has(key) || !keeps(item.at, now)) continue
     keys.add(key)
     const mark = state.requestReadMarks.get(key)
-    rows.push({ key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail, from: item.from,
+    rows.push({ key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail, from: item.from, outcome: item.outcome ?? undefined,
       read: item.outcome !== null || (mark?.at === item.at && mark.read) })
   }
   let discarded = false

@@ -9,8 +9,8 @@ import { ChevronDown, ChevronRight, KeyRound } from '@/lib/icons'
 import type { NotificationEntry } from '@/lib/notification-center'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { AgentIcon } from '@renderer/lib/components/agent-icon'
-import { agentOperationNoticeKey } from '@renderer/lib/stores/use-agent-installation-statuses'
 import { statusWords } from './agentEventFeed'
+import { programOf } from './bellAnswers'
 import { agentOf, type BellLine } from './bellGroups'
 import { Avatar } from '../Avatar'
 import { ListRow } from '../ui/ListRow'
@@ -24,12 +24,7 @@ const timeOf = ({ at }: NotificationEntry) => at > 0 ? formatCalendarDay(new Dat
 const messagesOf = (entries: readonly NotificationEntry[]) =>
   new Set(entries.map(entry => entry.key.slice(0, entry.key.lastIndexOf('#')))).size
 
-/** The card an agent program's update is offered on (HarnessUpdateNotices), as its bell entry's key begins. */
-const PROGRAM_CARD = `card:${agentOperationNoticeKey('')}`
-
-/** The program whose update a card entry offers, and the new device a password entry is about. */
-const programOf = ({ kind, key, detail }: NotificationEntry) =>
-  kind === 'card' && detail && key.startsWith(PROGRAM_CARD) ? key.slice(PROGRAM_CARD.length, key.lastIndexOf('@')) : undefined
+/** The new device a password entry is about. */
 const isDevice = ({ kind, key, detail }: NotificationEntry) => kind === 'password' && !!detail && key.startsWith('password-device:')
 
 /** Whose line an entry is, told from what the entry already holds. */
@@ -52,7 +47,7 @@ function useSender(entry: NotificationEntry) {
 
 type Sender = ReturnType<typeof useSender>
 
-function lineFace(entry: NotificationEntry, sender: Sender, name: string, unread: boolean, mobile: boolean) {
+function lineFace(entry: NotificationEntry, sender: Sender, name: string, marked: boolean, mobile: boolean) {
   const { userId, identity, group, chatId, program, device, own, isAgent } = sender
   const size = faceSize(mobile)
   const mark = (child: React.ReactNode, gugu?: boolean) =>
@@ -61,13 +56,16 @@ function lineFace(entry: NotificationEntry, sender: Sender, name: string, unread
   if (program) return mark(<AgentIcon id={program} size={Math.round(size * 0.58)} />)
   if (device) return mark(<KeyRound size={mobile ? 20 : 14} />)
   if (group) return <Avatar variant="group" name={name} avatarUrl={group.avatar ?? null} seed={group.id} size={size} />
-  const tone = entry.kind === 'agent' && unread && (entry.tone === 'error' || entry.tone === 'needs_user') ? entry.tone : undefined
+  const tone = entry.kind === 'agent' && marked && (entry.tone === 'error' || entry.tone === 'needs_user') ? entry.tone : undefined
   return <Avatar name={name} avatarUrl={identity?.avatar ?? null} seed={userId ?? chatId}
     size={size} isAgent={isAgent} agentStatus={tone ? displayStatusOf(tone) : undefined} />
 }
 
+/** A permission answered from this line: its word, and whether the line is still open over it. */
+type Answered = { word: string; open: boolean }
+
 /** What a line says: who it is, its face, and what happened. */
-function useLine({ entry, folded }: BellLine, mobile: boolean) {
+function useLine({ entry, folded }: BellLine, mobile: boolean, waiting?: boolean, answered?: Answered) {
   const { t } = useTranslation('main')
   const sender = useSender(entry)
   const { identity, group, own, isAgent } = sender
@@ -78,9 +76,16 @@ function useLine({ entry, folded }: BellLine, mobile: boolean) {
   // An agent still being named shows that it is being named, as everywhere else its name is drawn.
   const createdAt = isAgent ? identity?.created_at ?? undefined : undefined
   const [name, task] = useShownAgentName([{ name: known, createdAt }, { name: entry.title, createdAt }])
-  const what = own ? entry.title : whatHappened({ entry, folded }, { name, task }, t)
-  return { name, what: what || undefined, face: () => lineFace(entry, sender, name, unread, mobile), unread }
+  const what = own ? entry.title : answered ? answeredWords(answered, name, task, t) : whatHappened({ entry, folded }, { name, task }, t)
+  // A failure's mark goes once seen; a wait's stays until the wait is over, when that is known.
+  // An answered line can have nothing left to say while open; it keeps its second line, so it does not change shape.
+  return { name, what: what || (answered ? '\u00a0' : undefined), face: () => lineFace(entry, sender, name, waiting ?? unread, mobile), unread }
 }
+
+/** Once answered the line no longer says it waits: the task, after the answer's word when the line is closed over it. */
+const answeredWords = ({ word, open }: Answered, name: string, task: string | undefined, t: TFunction<'main'>) =>
+  [open ? undefined : word, task && !name.includes(task) ? task : undefined]
+    .filter(Boolean).join(t('settings.general.notificationsClauseSeparator'))
 
 /** The second line of a line that is not Gugu's own (a card of its own says its title there). */
 function whatHappened({ entry, folded }: BellLine, { name, task }: { name: string; task?: string }, t: TFunction<'main'>) {
@@ -99,15 +104,22 @@ function whatHappened({ entry, folded }: BellLine, { name, task }: { name: strin
  * One line of the bell, the same for every kind: whose it is (face and name), when, and in the second line what happened.
  * Unread: the name in bold, with an agent's status mark. The whole line opens it.
  */
-export const NotificationRow = observer(function NotificationRow({ entry, folded = [], mobile, onOpen, member }: Omit<BellLine, 'folded'> & {
+export const NotificationRow = observer(function NotificationRow({ entry, folded = [], mobile, onOpen, member, waiting, answered, expanded, trailing }: Omit<BellLine, 'folded'> & {
   /** The older entries this line also says (@@@bell-lines). */
   folded?: NotificationEntry[]
   mobile: boolean
   onOpen: () => void
   /** Drawn inside an open group (@@@bell-error-groups): set in under the group's line. */
   member?: boolean
+  /** A wait its host still holds (false: over); undefined: not known. */
+  waiting?: boolean
+  answered?: Answered
+  /** A line that opens in place: whether it is open. */
+  expanded?: boolean
+  /** What the line can be answered with, at the end of its second line (@@@bell-actions). */
+  trailing?: React.ReactNode
 }) {
-  const { name, what, face, unread } = useLine({ entry, folded }, mobile)
+  const { name, what, face, unread } = useLine({ entry, folded }, mobile, waiting, answered)
   return <ListRow
     data-notification={entry.key}
     data-session-line={entry.kind === 'agent' ? entry.agent?.sessionId : undefined}
@@ -117,13 +129,16 @@ export const NotificationRow = observer(function NotificationRow({ entry, folded
     tabIndex={0}
     role="option"
     aria-selected={false}
+    aria-expanded={expanded}
     emphasis={unread}
     onClick={onOpen}
-    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen() } }}
+    // A key pressed on a button of the line is the button's.
+    onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen() } }}
     leading={face()}
     title={name}
     meta={timeOf(entry)}
     subtitle={what}
+    trailing={trailing}
   />
 })
 
