@@ -88,7 +88,7 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
 /** 气泡右下角的时间。inline = 和最后一行正文同一行(正文末尾由 .gg-md-tail-room 留出位子);否则单独占气泡最后一行。 */
 export function BubbleTime({ iso, isMine, inline, hideTime, star, phoneTail }: { iso: string; isMine: boolean; inline: boolean; hideTime?: boolean; star?: ReactNode; phoneTail?: boolean }) {
   return <>
-    {(!hideTime || star) && <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{!hideTime && fmtMsgTime(iso)}{star}</span>}
+    {(!hideTime || star) && <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{star}{!hideTime && fmtMsgTime(iso)}</span>}
     {phoneTail && <svg className="phone-bubble-tail" viewBox="0 0 6 10" aria-hidden="true"><path d="M6 0C6 5 4.2 8.5 0 10h6Z" /></svg>}
   </>
 }

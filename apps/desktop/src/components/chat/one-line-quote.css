@@ -60,7 +60,7 @@ button.gg-one-line-quote-open { cursor: pointer; }
    as the reply, not the quote. The box around the line counts for at most min(15rem, half the list) when the bubble
    fits its content: its 100% min-width is cyclic then and counts as nothing. Laid out, that min-width fills the
    bubble, so a long quote is cut where the reply ends, and a one-word reply under it keeps a readable line. */
-.gg-bubble-quote { width: fit-content; max-width: min(15rem, 50cqw); min-width: 100%; margin-block-end: 2px; }
+.gg-bubble-quote { width: fit-content; max-width: min(15rem, 50cqw); min-width: 100%; margin-block: 4px; }
 .gg-bubble-quote > .gg-one-line-quote[data-variant='inline'] { width: fit-content; max-width: 100%; margin-block-end: 0; }
 /* The quote's words take the bubble's time colour: quieter ink on the reader's own bubble, the phone's one grey on every bubble. */
 .gg-one-line-quote[data-variant='inline'][data-mine] { background: color-mix(in oklab, var(--fg) 7%, transparent); color: var(--text-on-bubble-muted); }
