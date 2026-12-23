@@ -74,7 +74,7 @@ type ToolProps = {
 /** A capped section fades at the edge that hides lines. */
 function edges(el: HTMLElement) {
   const top = el.scrollTop > 1, bottom = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
-  el.style.maskImage = top || bottom ? `linear-gradient(to bottom, ${top ? 'transparent, #000 24px' : '#000'}, ${bottom ? '#000 calc(100% - 24px), transparent' : '#000'})` : '';
+  el.style.maskImage = top || bottom ? `linear-gradient(to bottom, ${top ? 'transparent, black 24px' : 'black'}, ${bottom ? 'black calc(100% - 24px), transparent' : 'black'})` : '';
 }
 
 export function ToolPayloadPanel(props: { payload: ToolPayloadGeometry; codeLineH: number }) {
