@@ -36,7 +36,7 @@ export { isScreenView };
 let syncing = false;
 
 /**
- * 这屏怎么摆在这个账号的工作区里(lib/workspace 的 `shell.screen`,首帧就在):重启之后几块并排照旧。以前存在 localStorage
+ * 这屏怎么摆在这个账号的工作区里(lib/workspace 的 `shell.screen`,画出账号之前就读好了):重启之后几块并排照旧。以前存在 localStorage
  * 里、不分账号,搬一次进这时的账号(上次登录的那个)。
  */
 const LEGACY_KEY = 'gugu.screen-layout.v1';

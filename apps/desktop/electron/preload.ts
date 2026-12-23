@@ -234,7 +234,7 @@ contextBridge.exposeInMainWorld('guguHostLocale', {
   readSystemLanguages: readHostSystemLanguages,
 })
 
-// @@@first-frame — view state and device preferences are in the first frame: one synchronous read, taken once. It carries
+// @@@first-frame — device preferences are in the first frame: one synchronous read, taken once. It carries
 // what the old preference keys still hold (the one-time move, @@@device-preferences); the keys main settled are deleted.
 function takeFirstFrame(): FirstFrameGlobal {
   // A document without storage of its own (an error page's opaque origin) has no old keys to move.

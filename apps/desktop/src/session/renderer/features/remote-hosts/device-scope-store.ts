@@ -7,7 +7,8 @@
 // 「新建配置没有上次使用的记忆,经常选错」)。工作区是这台电脑上这个账号的,另一台电脑各看各的。选着的那台离线:照旧列着、
 // 页上是它的只读缓存;不在名下了(被移除 / 换了账号)就回落本机,❌ 停在一台不存在的机器上。机器列表还没读到时不知道它在不在:
 // 那段时间这一格是「未知」,❌ 先回落本机(重启后第一眼、第一下就落在本机上),模块也不做事。
-import { makeAutoObservable } from 'mobx';
+import { makeAutoObservable, runInAction } from 'mobx';
+import { onViewStateAccount } from '@/lib/viewStateTable';
 import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import { localMachineChoice, machineChoiceFromHost, type MachineChoice } from './machine-choice';
 import type { HostConnectionState } from '@renderer/features/remote-hosts/connection-status';
@@ -34,8 +35,11 @@ export class DeviceScopeStore {
   cachedViews = 0;
 
   constructor(private readonly storageKey: string) {
-    this.selected = readWorkspace<string>('modules', storageKey) || LOCAL_DEVICE_SCOPE;
+    const saved = () => readWorkspace<string>('modules', storageKey) || LOCAL_DEVICE_SCOPE;
+    this.selected = saved();
     makeAutoObservable<DeviceScopeStore, 'storageKey'>(this, { storageKey: false });
+    // The account's workspace is here (this module may load before it), or another account's.
+    onViewStateAccount(() => runInAction(() => { this.selected = saved(); }));
   }
 
   select(deviceId: string): void {

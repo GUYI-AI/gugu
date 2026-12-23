@@ -564,3 +564,57 @@
 .gg-md-tail-room [data-annotation-only]:has([data-message-annotation]:last-child > [data-citation-frame]:only-child),
 .gg-md-tail-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)),
 .gg-md.gg-md-tail-room:has(> :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--gg-md-tail-line, var(--lh-caption)); }
+
+/* ── transcript rhythm: a long reply is scanned before it is read ──
+   Steps of 4, the same on a phone (`--text-scale` is its system font size): list items 4, a heading and its text 8,
+   paragraphs 12, a code block or a quote 16 clear, a section 24 above its heading. What belongs together is always
+   closer than what does not. */
+.gg-md--transcript {
+  --md-step: calc(4px * var(--text-scale, 1));
+  --md-gap: calc(3 * var(--md-step));
+  --md-li-gap: var(--md-step);
+  --md-indent: calc(7 * var(--md-step));
+}
+/* Numbers and bullets share one text edge; 28 holds `12.` whole. */
+.gg-md--transcript ol { padding-left: var(--md-indent); }
+.gg-md--transcript :is(h1, h2) { margin: calc(6 * var(--md-step)) 0 calc(2 * var(--md-step)); }
+.gg-md--transcript :is(h3, h4, h5, h6) { margin: calc(5 * var(--md-step)) 0 var(--md-step); }
+.gg-md--transcript > hr { margin: calc(4 * var(--md-step)) 0; }
+.gg-md--transcript > :is(.gg-md-code, blockquote) { margin-block: calc(4 * var(--md-step)); }
+/* A table's cells bring 8 of their own above its first line and under its last: 16 to the eye. */
+.gg-md--transcript > .gg-md-table-scroll { margin-block: calc(2 * var(--md-step)); }
+.gg-md--transcript li > :is(.gg-md-code, blockquote) { margin-block: calc(2 * var(--md-step)) calc(3 * var(--md-step)); }
+.gg-md--transcript li > .gg-md-table-scroll { margin-block: 0 var(--md-step); }
+.gg-md--transcript > :is(h1, h2, h3, h4, h5, h6):where([id]) + * { margin-top: 0; }
+/* Its first line's own 8 is the gap a heading keeps: 8 to the eye, like a paragraph's. */
+/* `[id]`, weightless: a sibling rule keyed on tags alone re-matches on every insertion in the document. */
+.gg-md--transcript > :is(h1, h2):where([id]) + .gg-md-table-scroll { margin-top: calc(-2 * var(--md-step)); }
+.gg-md--transcript > :is(h3, h4, h5, h6):where([id]) + .gg-md-table-scroll { margin-top: calc(-1 * var(--md-step)); }
+.gg-md--transcript > :is(h3, h4, h5, h6):where([id]) + :is(.gg-md-code, blockquote) { margin-top: calc(2 * var(--md-step)); }
+.gg-md--transcript > :first-child { margin-top: 0; }
+.gg-md--transcript > :last-child { margin-bottom: 0; }
+/* A table is read along its rows: a rule between them, none between columns, no frame; its text starts on the prose's
+   own edge. Digits line up. */
+.gg-md--transcript .gg-md-table-scroll { border: 0; border-radius: 0; }
+.gg-md--transcript .gg-md-table-scroll > table { font-variant-numeric: tabular-nums; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td) { min-width: 4em; padding: 8px 12px; }
+:where(:root[data-phone-root]) .gg-md--transcript .gg-md-table-scroll :is(th, td) { padding-inline: 8px; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td):first-child { padding-left: 0; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td):last-child { padding-right: 0; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 0; }
+.gg-md--transcript .gg-md-table-scroll th { background: transparent; border-bottom-color: var(--md-rule); }
+/* A quote is often the very text asked for (a message to send, a line for the report): full ink, the bar says it is
+   one. Its text and a code block's stand on the same edge, 16. */
+.gg-md--transcript blockquote { padding-left: 13px; border-left: 3px solid color-mix(in oklab, currentColor 32%, transparent); color: inherit; }
+/* Code is read character by character: `>=` stays two characters, as it will be when copied. */
+.gg-md--transcript :is(pre, code) { font-variant-ligatures: none; }
+.gg-md--transcript .gg-md-code > pre { padding: 4px 16px 12px; }
+.gg-md--transcript .gg-md-code-head { min-height: 32px; padding: 8px 8px 0 16px; }
+/* Wider than its column, a table, a code block or a formula fades on each side that has more. */
+.gg-md--transcript .gg-md-table-scroll, .gg-md--transcript .gg-md-code > pre { animation: gg-md-more-inline linear; animation-timeline: scroll(self inline); }
+@keyframes gg-md-more-inline {
+  from, 1% { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  1.01%, 98.99% { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent); }
+  99%, to { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
+}
+.gg-md--transcript a.gg-md-image { font-size: 0.875em; line-height: 1.3; }

@@ -754,17 +754,22 @@ describe('the window following its sign-in', () => {
     const { createAccountProcessHost } = await hostModule()
     let host: ReturnType<typeof createAccountProcessHost> | null = null
     const failures: unknown[] = []
+    const homes: unknown[] = []
     const following = createAccountProcesses({ ...deps, deviceReported: () => host?.deviceReported(), exited: account => host?.exited(account) })
-    host = createAccountProcessHost(following, () => A, () => mint, (_account, error) => failures.push(error), undefined, undefined, [20])
+    host = createAccountProcessHost(following, () => A, () => mint, (_account, error) => failures.push(error), (home) => homes.push(home), undefined, [20])
     try {
       await host.accountChanged()
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
       const before = host.home()!.deviceId
+      const told = homes.length
       process.kill((await following.ready(A)!).pid, 'SIGKILL')
-      // Home no more at once, and coming: the page's requests wait for it.
-      await vi.waitFor(() => expect(host!.home()).toEqual({ accountId: A, deviceId: null, down: false }))
-      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
-      expect(host.home()!.deviceId).not.toBe(before)
+      await vi.waitFor(() => {
+        expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/)
+        expect(host!.home()?.deviceId).not.toBe(before)
+      })
+      // In between it was home no more, and coming: the page's requests wait for it. Read from what the window was
+      // told, since the new process can report its device before a poll of the home gets to look.
+      expect(homes[told]).toEqual({ accountId: A, deviceId: null, down: false })
       expect(starts(A)).toHaveLength(2)
       expect(failures).toEqual([])
     } finally {

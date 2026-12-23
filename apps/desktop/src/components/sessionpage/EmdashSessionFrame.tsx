@@ -17,6 +17,7 @@ import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { useTheme, type Theme } from '@/store/theme'
 import { sessionSkinClassName } from './sessionSkin'
+import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
@@ -350,6 +351,7 @@ export function EmdashSessionFrame() {
     // gugu-skin 皮肤 + 跟随 gugu 当前主题的会话页主题类。
     mount.className = sessionSkinClassName(themeRef.current)
     mountRef.current = mount
+    const unmarkModal = markModalFrame(mount)
 
     // 会话页 React 真挂上内容(mount 出现子节点)→ 收起 loading 态。慢不算失败:等多久都只是加载态。
     const mountWatch = new MutationObserver(() => {
@@ -380,6 +382,7 @@ export function EmdashSessionFrame() {
     return () => {
       live = false
       mountWatch.disconnect()
+      unmarkModal()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
   }, [])

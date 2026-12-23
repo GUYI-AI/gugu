@@ -111,7 +111,7 @@ export function useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab
       frame.style.visibility = peek ? 'hidden' : 'visible'
       // A view shown as a modal (@@@page-modal: App 市场, an App's page) is above the whole shell as Settings is, notices
       // included: the frame it is drawn in rises to that layer while it is open.
-      frame.style.zIndex = peek ? 'calc(var(--z-float) + 1)' : shown && pageModalOpen.get() ? 'var(--z-settings)' : '5'
+      frame.style.zIndex = peek ? 'calc(var(--z-float) + 1)' : shown && pageModalOpen.get() ? 'var(--z-settings)' : ''
     }
     syncRect()
     const ro = new ResizeObserver(syncRect)
