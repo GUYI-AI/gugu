@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Session } from '@supabase/supabase-js'
 import { authBoundedFetch } from './authBoundedFetch'
 import { withoutLibraryRetry } from './account/withoutLibraryRetry'
-import { withTeamPublish } from '../../shared/team-realtime'
+import { edition } from '@gugu/edition/shared'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
 import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
 export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
@@ -164,26 +164,26 @@ const authClient = createGuguSupabaseClient({
 })
 export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
-const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
+const editionFetch: typeof fetch = (input, init) => fetch(input, init)
 
 /** The socket and every realtime channel are this client's, and only `lib/connection` uses them. */
-export const dataClient = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+export const dataClient = edition.wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
   accessToken: mainAccessToken,
   // The library's own reconnect is off (it has no switch: the longest timer there is). `lib/connection` reconnects.
   realtime: { reconnectAfterMs: () => 2 ** 31 - 1 },
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, teamPublishFetch)
+})), mainAccessToken, editionFetch)
 
-export const chatDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+export const chatDb = edition.wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'chat',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, teamPublishFetch)
-export const identityDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+})), mainAccessToken, editionFetch)
+export const identityDb = edition.wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'identity',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, teamPublishFetch)
+})), mainAccessToken, editionFetch)
 
 export async function getCurrentAuthUserId(): Promise<string> {
   const userId = getRendererSession()?.user.id

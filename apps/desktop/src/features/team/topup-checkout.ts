@@ -1,4 +1,4 @@
-import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../shared/team-topup'
+import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../edition-team/wire/team-topup'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
 export type OpenTeamPayment = (intent: TeamCheckoutIntent, action?: 'replace' | 'settled') => Promise<{ ok: true; order?: TeamTopupOrder } | { ok: false; error: { code: string } }>
@@ -61,7 +61,7 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
     retry() { const intent = read(); if (!intent) throw new TeamCheckoutError('not_found'); return perform(intent) },
   }
 }
-/** The payment page opens in a window the desktop app owns (electron/team-payment-host.ts): phones and web have none. */
+/** The payment page opens in a window the desktop app owns (edition-team/main/payment-host.ts): phones and web have none. */
 export const canOpenTeamPayment = () => Boolean(window.electronAPI?.invoke)
 
 export const openTeamPayment: OpenTeamPayment = async (intent, action) => {

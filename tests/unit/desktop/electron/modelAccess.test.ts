@@ -23,6 +23,7 @@ vi.mock('@gugu/core/cloud/config', () => ({
 
 import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess, renewPlatformModelAccess, revokePlatformModelAccess, checkpointPlatformModelAccess, modelAccessFailureReason } from '../../../../apps/desktop/electron/model-access'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
+import type { TeamTaskIdentity } from '../../../../apps/desktop/edition-team/main/funding'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { parsePlatformReasoningEfforts } from '../../../../apps/desktop/src/session/shared/core/agents/platform-model'
 
@@ -485,7 +486,7 @@ describe('fixed team model funding', () => {
     expect(calls[0].idempotency_key).toMatch(/^[0-9a-f-]{36}$/)
     expect(calls[1].idempotency_key).not.toBe(calls[0].idempotency_key)
     expect(calls[2]).toEqual({ action: 'renew', session_id: next.accessSessionId })
-    expect(next.teamTask).toEqual(first.teamTask)
+    expect(next.payer).toEqual(first.payer)
   })
   it('refuses reissue under a switched personal actor before making another request', async () => {
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => new Response(JSON.stringify(String(url).includes('team-billing') ? { ok: true, data: context } : issueReply('team-access-a'))))
@@ -572,7 +573,7 @@ describe('fixed team model funding', () => {
     await expect(issuePlatformModelAccess(utility)).rejects.toThrow()
     const issued = await issuePlatformModelAccess(utility)
     expect(calls[1]).toEqual(calls[0])
-    expect(issued.teamTask?.funding.task_id).toBe(calls[0].task_id)
+    expect((issued.payer as TeamTaskIdentity).funding.task_id).toBe(calls[0].task_id)
   })
   it('does not use a pending issue receipt to bypass a currently disabled membership', async () => {
     let issueCalls = 0
@@ -600,8 +601,8 @@ describe('fixed team model funding', () => {
     await revokePlatformModelAccess(request.authProvider, first.accessSessionId)
     expect(calls.slice(1).map(call => call.action)).toEqual(['checkpoint', 'revoke'])
     const restarted = await issuePlatformModelAccess(request)
-    expect(restarted.teamTask?.authSessionId).toBe('auth-session-b')
-    expect(restarted.teamTask?.funding).toEqual(first.teamTask?.funding)
+    expect((restarted.payer as TeamTaskIdentity).authSessionId).toBe('auth-session-b')
+    expect((restarted.payer as TeamTaskIdentity).funding).toEqual((first.payer as TeamTaskIdentity).funding)
     expect(calls.at(-1)?.idempotency_key).not.toBe(calls[0].idempotency_key)
   })
   it('retains an unacknowledged intent and refuses automatic replay under a new login session', async () => {

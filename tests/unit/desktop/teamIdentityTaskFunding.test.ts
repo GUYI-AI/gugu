@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { identityFundingTaskId } from '../../../apps/desktop/electron/team-model-funding'
+import { identityFundingTaskId } from '../../../apps/desktop/electron/identity-task-id'
 const auth = (generation?: unknown, owner = 'same-human') => ({ userId: owner,
   accessToken: 'x.'+Buffer.from(JSON.stringify({ sub: owner, app_metadata: generation === undefined ? {} : { gugu_identity_generation: generation } })).toString('base64url')+'.x' })
 it('keeps ordinary personal/team task IDs unchanged', () => {

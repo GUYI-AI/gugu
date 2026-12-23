@@ -78,7 +78,8 @@ import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
   type ClaudeReviewRunContext,
 } from '../session/main/core/agents/claude-reviewer'
-import { assertTeamTaskSession, readTeamModelContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from '../team-model-funding'
+import { edition } from '@gugu/edition/main'
+import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
@@ -87,7 +88,7 @@ const log = createLogger('sessionpage/platform-model')
 
 /** Sessions holding a platform token, so the token is released when the session ends. */
 const activeAccessSessions = new Map<string, {
-  teamTask?: TeamTaskIdentity
+  payer?: TicketPayer
   accessSessionId: string
   authProvider: RuntimeAuthProvider
   desktopAuthKnown?: Promise<void>
@@ -150,7 +151,7 @@ export function clearPlatformClosureProofsForTest(): void { platformClosureRelea
  * 没配置(测试、没有数据目录)时一切照旧。
  */
 type PersistedRelaySession = {
-  teamTask?: TeamTaskIdentity
+  payer?: TicketPayer
   /** conversation id */
   key: string
   accessSessionId: string
@@ -210,7 +211,7 @@ function persistRelaySession(sessionId: string): void {
   relayPersistence.sessions.put({
     key: sessionId,
     accessSessionId: held.accessSessionId,
-    ...(held.teamTask ? { teamTask: held.teamTask } : {}),
+    ...(held.payer ? { payer: held.payer } : {}),
     credentialRoute: held.credentialRoute,
     ...(held.settingsPath ? { settingsPath: held.settingsPath } : {}),
     ...(held.credentialConfigPath ? { credentialConfigPath: held.credentialConfigPath } : {}),
@@ -308,7 +309,7 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
     platformClosureReleaseProofs.open(record.key, record.accessSessionId)
     credentialRoutes.set(record.credentialRoute, record.key)
     activeAccessSessions.set(record.key, {
-      ...(record.teamTask ? { teamTask: record.teamTask } : {}),
+      ...(edition.funding.stored(record) ? { payer: edition.funding.stored(record) } : {}),
       accessSessionId: record.accessSessionId,
       authProvider: input.authProvider,
       desktopAuthKnown: input.desktopAuthKnown,
@@ -423,11 +424,7 @@ async function proxyPlatformRequest(
       throw new PlatformCredentialUnavailableError('service-unavailable', error)
     }
   }
-  const teamRefusal = (error: unknown) => {
-    const reason = teamModelStopReason(error)
-    return { code: reason ? 'credits_exhausted' : 'team_access_denied', ...(reason ? { reason_code: reason } : {}),
-      message: reason ? hostCopy().sessionPlatform.credentialUnavailable[reason === 'team_credits_exhausted' ? 'teamCredits' : 'teamMonthlyCap'] : hostCopy().sessionPlatform.credentialUnavailable.serviceUnavailable }
-  }
+  const refusal = (error: unknown) => edition.funding.refusal(error)
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
@@ -452,24 +449,20 @@ async function proxyPlatformRequest(
       }
       return next
     },
-    ...(held.teamTask ? {
+    ...(held.payer ? {
       refreshForbidden: true,
       refusal: async (_status: number, retried: boolean) => {
         try {
-          const auth = await requireRuntimeAuth(held.authProvider, 'team task refusal')
-          assertTeamTaskSession(auth, held.teamTask)
-          const context = await withinCredentialDeadline(readTeamModelContext(auth, egress.fetch))
-          if (context.teamId !== held.teamTask!.funding.team_id || context.memberId !== held.teamTask!.funding.member_id
-            || context.memberIdentityId !== held.teamTask!.memberIdentityId) throw new TeamFundingError('team_identity_required')
-          if (context.stopReason) {
-            const error = new TeamFundingError('credits_exhausted', context.stopReason)
-            await tellCredentialRefusal(sessionId, new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error))
-            return teamRefusal(error)
-          }
-          return retried ? teamRefusal(null) : null
-        } catch (error) { return teamRefusal(error) }
+          const auth = await requireRuntimeAuth(held.authProvider, 'funded task refusal')
+          await edition.funding.verify(auth, held.payer!, egress.fetch, withinCredentialDeadline)
+          return retried ? refusal(null) : null
+        } catch (error) {
+          // Mid-turn (the cloud revoked the ticket): the running turn gets the reason before the harness gets its answer.
+          if (edition.funding.stop(error)) await tellCredentialRefusal(sessionId, new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error))
+          return refusal(error)
+        }
       },
-      refusalError: teamRefusal,
+      refusalError: refusal,
     } : {}),
     warn: event => log.warn({ sessionId, path: suffix, ...event, error: event.code }, event.kind === 'stream'
       ? '平台中转:网关中途掐断了回答,给 harness 的那条也当场断开'
@@ -524,7 +517,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
         if (unavailable && !response.headersSent) {
           await tellCredentialRefusal(sessionId, error)
           response.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-          const reason = teamModelStopReason(error)
+          const reason = edition.funding.stop(error)?.reasonCode
           response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', code: reason ? 'credits_exhausted' : 'gugu_credential_unavailable',
             ...(reason ? { reason_code: reason } : {}), message: unavailable } }))
           return
@@ -794,8 +787,8 @@ async function credentialForHelperRequest(sessionId: string): Promise<{ access_t
 
 /** 给 agent 界面看的那一句;认不出的失败(会话已结束之类)返回 null,由调用方按内部错误处理。 */
 function credentialUnavailableMessage(error: unknown): string | null {
-  const team = teamModelStopReason(error)
-  if (team) return hostCopy().sessionPlatform.credentialUnavailable[team === 'team_credits_exhausted' ? 'teamCredits' : 'teamMonthlyCap']
+  const stop = edition.funding.stop(error)
+  if (stop) return stop.message()
   return error instanceof PlatformCredentialUnavailableError ? hostCopy().sessionPlatform.credentialUnavailable[error.kind] : null
 }
 
@@ -842,9 +835,9 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   if (!held?.credentialRoute) throw new Error('platform runtime credential session is not active')
 
   if (held.rotationPromise) await held.rotationPromise
-  // A still-valid gateway ticket cannot outlive the login session that authorized its team task.
-  if (held.teamTask) {
-    try { assertTeamTaskSession(await requireRuntimeAuth(held.authProvider, 'team task request'), held.teamTask) }
+  // A still-valid gateway ticket cannot outlive the login session that authorized its funded task.
+  if (held.payer) {
+    try { edition.funding.assertSession(await requireRuntimeAuth(held.authProvider, 'funded task request'), held.payer) }
     catch (cause) { throw new PlatformCredentialUnavailableError(modelAccessFailureReason(cause), cause) }
   }
 
@@ -855,7 +848,7 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
     const backoff = activeIssueBackoff(sessionId, held.agentUserId, held.modelId ?? null)
     if (backoff) {
       // 退避窗口内:还有没过期的令牌就先用着,没有就当场给出同一个原因 —— ❌ 不打控制面。
-      if (!hasUsableRuntimeCredential(held) || held.teamTask) throw backoff.error
+      if (!hasUsableRuntimeCredential(held) || held.payer) throw backoff.error
     } else {
       try {
         if (!await rotatePlatformLease(sessionId)) {
@@ -872,8 +865,8 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   const current = activeAccessSessions.get(sessionId)
   const token = current?.token
   if (!token) throw new Error('platform runtime credential is unavailable')
-  if (current.teamTask) {
-    try { assertTeamTaskSession(await requireRuntimeAuth(current.authProvider, 'team task credential'), current.teamTask) }
+  if (current.payer) {
+    try { edition.funding.assertSession(await requireRuntimeAuth(current.authProvider, 'funded task credential'), current.payer) }
     catch (cause) { throw new PlatformCredentialUnavailableError(modelAccessFailureReason(cause), cause) }
   }
   return token
@@ -909,7 +902,7 @@ function handleRequestCredentialRotationFailure(sessionId: string, held: ActiveR
     { sessionId, kind: unavailable.kind, attempts, retryAt: new Date(retryAt).toISOString(), err: error },
     hasUsableRuntimeCredential(held) ? '平台运行时令牌重新签发失败，暂继续使用当前未过期令牌' : '平台运行时令牌重新签发失败，退避后再试',
   )
-  if (!hasUsableRuntimeCredential(held) || held.teamTask) throw unavailable
+  if (!hasUsableRuntimeCredential(held) || held.payer) throw unavailable
 }
 
 /** Check a plugin-declared user model allowlist before minting platform quota. */
@@ -1123,7 +1116,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     // The harness holds a route (relay URL + host secret, or the helper command), never the ticket: its provider is unchanged.
     const platformProvider = held.launch.platformProvider
     held.accessSessionId = replacement.accessSessionId
-    held.teamTask = replacement.teamTask
+    held.payer = replacement.payer
     held.token = replacement.token
     held.relayUrl = replacement.relayUrl
     noteMembershipLocked(sessionId, held, replacement.membershipLocked)
@@ -1947,7 +1940,7 @@ async function activatePlatformLaunch(
   platformClosureReleaseProofs.open(input.sessionId, launch.access.accessSessionId)
   credentialRoutes.set(credentialRoute, input.sessionId)
   activeAccessSessions.set(input.sessionId, {
-    ...(launch.access.teamTask ? { teamTask: launch.access.teamTask } : {}),
+    ...(launch.access.payer ? { payer: launch.access.payer } : {}),
     accessSessionId: launch.access.accessSessionId,
     authProvider: input.authProvider,
     token: launch.access.token,

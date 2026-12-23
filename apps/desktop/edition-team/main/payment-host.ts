@@ -1,10 +1,7 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import type { RuntimeAuthProvider } from '@gugu/core'
-import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { egress } from '@gugu/core/shared/egress'
-import { createLogger } from './lib/logger'
-import { createTeamPaymentCheckout } from './team-payment-checkout'
-import { openTeamPaymentWindow } from './team-payment-window'
+import { createLogger, egress, getSupabaseAnonKey, getSupabaseUrl, type RuntimeAuthProvider } from '@gugu/edition-api/main'
+import { createTeamPaymentCheckout } from './payment-checkout'
+import { openTeamPaymentWindow } from './payment-window'
 
 export function registerTeamPaymentHost({ auth, getWindow, title }: {
   auth: RuntimeAuthProvider['getAuth']

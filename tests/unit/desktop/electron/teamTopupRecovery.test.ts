@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { createTeamTopupCheckout, type OpenTeamPayment } from '../../../../apps/desktop/src/features/team/topup-checkout'
-import type { TeamCheckoutIntent } from '../../../../apps/desktop/shared/team-topup'
+import type { TeamCheckoutIntent } from '../../../../apps/desktop/edition-team/wire/team-topup'
 
 function fixture() {
   const intent: TeamCheckoutIntent = { version: 1, actorId: 'actor', teamId: 'team', key: 'original-key', orderId: 'gtt-original', payType: 'alipay',

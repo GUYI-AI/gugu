@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Reading } from '../../../../apps/desktop/src/lib/replica'
 import {
   TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupOrder, type TeamTopupQuote,
-} from '../../../../apps/desktop/shared/team-topup'
+} from '../../../../apps/desktop/edition-team/wire/team-topup'
 import type { OpenTeamPayment } from '../../../../apps/desktop/src/features/team/topup-checkout'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'

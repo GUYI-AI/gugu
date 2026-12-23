@@ -1,4 +1,4 @@
-import { TeamCheckoutError, teamCnyCents } from '../../../shared/team-topup'
+import { TeamCheckoutError, teamCnyCents } from '../../../edition-team/wire/team-topup'
 import type { TFunction } from 'i18next'
 import { TeamApiError, TeamResponseError } from '../../session/shared/team/errors'
 import type { AgentBucket, BirthGroup } from '../../session/shared/team/organization'

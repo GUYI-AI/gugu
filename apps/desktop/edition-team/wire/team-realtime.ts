@@ -1,6 +1,4 @@
-import type { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
-import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
+import { capabilityOffered, getSupabaseAnonKey, getSupabaseUrl, type createGuguSupabaseClient } from '@gugu/edition-api/shared'
 import { TEAM_RPC_SCHEMA } from './team-rpc'
 import { teamAccountTokenHint } from './team-account-claims'
 
