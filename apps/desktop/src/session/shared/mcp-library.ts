@@ -74,6 +74,8 @@ export const libraryMcpServersSchema = z.array(libraryMcpServerSchema);
 /** Where an install under way is: fetching the program it runs on, or starting it for the first time. */
 export type LibraryMcpInstallProgress =
   | { step: 'runtime'; receivedBytes?: number; totalBytes?: number }
+  /** Downloaded; it is being unpacked and run for the first time. */
+  | { step: 'setup' }
   | { step: 'connect' };
 
 /** How installing a connector from the directory ended. Only `ok` adds it to the list. */

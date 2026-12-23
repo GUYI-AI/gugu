@@ -32,15 +32,16 @@ function ConnectorInstallProgress({ hostKey, server }: { hostKey: string; server
   const reading = useReplica(installProgress, [hostKey, server]);
   const progress = reading.state === 'value' && !reading.error ? reading.value : null;
   const download = progress?.step === 'runtime' && progress.totalBytes ? progress : null;
-  const label = progress?.step === 'runtime'
+  // No step yet: it is still looking for the person's own program, and neither line would be true.
+  const label = !progress ? '' : progress.step === 'runtime'
     ? [translate('apps.directory.downloadingRuntime'),
       download && translate('apps.directory.downloadedBytes', { received: mb(download.receivedBytes ?? 0), total: mb(download.totalBytes!) })]
       .filter(Boolean).join(' · ')
-    : translate('apps.directory.starting');
+    : translate(progress.step === 'setup' ? 'apps.directory.settingUpRuntime' : 'apps.directory.starting');
   return (
     <div className="grid gap-2 text-sm leading-6 text-foreground-muted" role="status" data-testid="directory-install-progress">
-      <Progress label={label} value={download ? Math.min((download.receivedBytes ?? 0) / download.totalBytes! * 100, 100) : null} />
-      <span>{label}</span>
+      <Progress label={label || translate('apps.directory.connecting')} value={download ? Math.min((download.receivedBytes ?? 0) / download.totalBytes! * 100, 100) : null} />
+      <span>{label || '\u00a0'}</span>
     </div>
   );
 }

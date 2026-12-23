@@ -17,12 +17,15 @@ import { bundledMisePath, miseEnvironment } from '../dependencies/mise-installer
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { miseProgress, runMiseProcess } from '../../../../foundation/mise-process';
+import type { LibraryMcpInstallProgress } from '@shared/mcp-library';
 
 export type ConnectorRuntime = 'node' | 'uv';
 
 /** Older Node cannot run today's MCP servers (the official SDK asks for 18). */
 const OLDEST_NODE_MAJOR = 18;
 const PROBE_MS = 20_000;
+/** A program just unpacked: an antivirus reads every file of it before the first run answers (minutes on Windows). */
+const FIRST_RUN_MS = 3 * 60_000;
 const DOWNLOAD_MS = 10 * 60_000;
 const SAMPLE_MS = 5_000;
 
@@ -141,7 +144,7 @@ async function rankSources(runtime: ConnectorRuntime, env: NodeJS.ProcessEnv): P
 const miseRoot = () => path.join(managedAgentPrefix(), 'mise');
 export const connectorBinDir = () => path.join(managedAgentPrefix(), 'connector-bin');
 
-type Report = (receivedBytes: number, totalBytes: number) => void;
+type Report = (progress: LibraryMcpInstallProgress) => void;
 
 /** Downloads with the bundled mise (the one that installs agents, so Node is shared with them). Answers the folder. */
 async function download(runtime: ConnectorRuntime, source: Source, baseEnv: NodeJS.ProcessEnv, report: Report): Promise<string> {
@@ -170,7 +173,8 @@ async function download(runtime: ConnectorRuntime, source: Source, baseEnv: Node
     cwd: work, env, signal: AbortSignal.timeout(DOWNLOAD_MS),
     onOutput: (line) => {
       const read = miseProgress(line, 0);
-      if (read?.bytesTotal) report(read.bytesDone ?? 0, read.bytesTotal);
+      if (read?.phase === 'installing') report({ step: 'setup' });
+      else if (read?.bytesTotal) report({ step: 'runtime', receivedBytes: read.bytesDone ?? 0, totalBytes: read.bytesTotal });
     },
   });
   await run(['install', tool]);
@@ -231,8 +235,9 @@ async function install(runtime: ConnectorRuntime, report: Report): Promise<strin
       const { program, bin } = programIn(runtime, await download(runtime, source, env, report));
       if (process.platform !== 'win32') await chmod(program, 0o755);
       // It has to answer from this computer before a connector is pointed at it.
+      report({ step: 'setup' });
       await execInProcessGroup(program, ['--version'], {
-        cwd: homedir(), env: { ...ownedStdioEnv(), PATH: bin + path.delimiter + ownedStdioEnv().PATH }, timeout: PROBE_MS,
+        cwd: homedir(), env: { ...ownedStdioEnv(), PATH: bin + path.delimiter + ownedStdioEnv().PATH }, timeout: FIRST_RUN_MS,
       });
       await mkdir(connectorBinDir(), { recursive: true });
       const written = launcher + '.tmp';
@@ -256,7 +261,7 @@ export function installRuntime(runtime: ConnectorRuntime, report: Report = () =>
   let pending = installing.get(runtime);
   if (!pending) {
     const listeners = new Set<Report>();
-    const done = install(runtime, (received, total) => listeners.forEach((listener) => listener(received, total)))
+    const done = install(runtime, (progress) => listeners.forEach((listener) => listener(progress)))
       .finally(() => installing.delete(runtime));
     pending = { done, listeners };
     installing.set(runtime, pending);

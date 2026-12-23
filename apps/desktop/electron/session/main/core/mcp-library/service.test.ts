@@ -79,9 +79,9 @@ describe('McpLibraryService', () => {
   it('安装:中途问得到走到哪一步,装完就没有了', async () => {
     runtime.hasOwnRuntime.mockResolvedValue(false);
     const seen: unknown[] = [];
-    runtime.installRuntime.mockImplementation(async (_kind: string, report: (received: number, total: number) => void) => {
+    runtime.installRuntime.mockImplementation(async (_kind: string, report: (progress: unknown) => void) => {
       seen.push(service.installProgress('docs'));
-      report(1, 2);
+      report({ step: 'runtime', receivedBytes: 1, totalBytes: 2 });
       seen.push(service.installProgress('docs'));
       return '/bin/npx';
     });

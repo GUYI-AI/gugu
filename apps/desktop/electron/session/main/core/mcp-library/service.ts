@@ -115,7 +115,6 @@ export class McpLibraryService {
   private async installNew(entry: LibraryMcpServer): Promise<LibraryMcpInstall> {
     const step = (progress: LibraryMcpInstallProgress) => this.installing.set(entry.name, progress);
     let ready = entry;
-    step({ step: 'connect' });
     if (entry.transport === 'stdio') {
       if (entry.command === 'docker') {
         const docker = await dockerState();
@@ -125,15 +124,15 @@ export class McpLibraryService {
       if (runtime && !(await hasOwnRuntime(runtime))) {
         step({ step: 'runtime' });
         try {
-          ready = { ...entry, command: await installRuntime(runtime, (receivedBytes, totalBytes) => step({ step: 'runtime', receivedBytes, totalBytes })) };
+          ready = { ...entry, command: await installRuntime(runtime, step) };
         } catch (error) {
           const why = error instanceof Error ? error.message : String(error);
           log.warn('connector runtime install failed', { server: entry.name, runtime, error: why });
           return { status: 'runtime-failed', runtime, error: why };
         }
-        step({ step: 'connect' });
       }
     }
+    step({ step: 'connect' });
     const check = await checkLibraryMcp(ready, undefined, FIRST_START_MS);
     if (check.status === 'needs-login') return { status: 'rejected' };
     if (check.status === 'failed') return { status: 'failed', failure: check.failure };

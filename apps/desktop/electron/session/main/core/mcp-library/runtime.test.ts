@@ -12,7 +12,7 @@ afterAll(() => rmSync(home, { recursive: true, force: true }));
 const exec = vi.fn();
 vi.mock('@gugu/session-core/exec', () => ({ execInProcessGroup: (...args: unknown[]) => exec(...args) }));
 const mise = vi.fn();
-vi.mock('../../../../foundation/mise-process', () => ({ runMiseProcess: (...args: unknown[]) => mise(...args) }));
+vi.mock('../../../../foundation/mise-process', async (original) => ({ ...await original<object>(), runMiseProcess: (...args: unknown[]) => mise(...args) }));
 const sample = vi.fn();
 vi.mock('../dependencies/install-source-race', () => ({ sampleInstallArchive: (...args: unknown[]) => sample(...args) }));
 vi.mock('../dependencies/install-source-transport', () => ({ createInstallTransport: () => ({ fetch: vi.fn() }) }));
@@ -92,6 +92,20 @@ describe.runIf(posix)('installing Node', () => {
     expect(registry(launcher)).toBe('https://registry.npmmirror.com -y a b');
     expect(execFileSync(launcher, [], { env: { npm_config_registry: 'https://own.example' } }).toString().trim())
       .toBe('https://own.example');
+  });
+
+  it('says it is setting up once the download is over', async () => {
+    faster('nodejs.org');
+    const directory = downloaded();
+    mise.mockImplementation(async (_bin: string, args: string[], options: { onOutput: (line: string) => void }) => {
+      if (args[0] === 'where') return directory;
+      options.onOutput('node@24.0.0  downloading  1.0s  1.0/2.0 MB');
+      options.onOutput('node@24.0.0  extracting node.tar.gz');
+      return '';
+    });
+    const seen: unknown[] = [];
+    await installRuntime('node', (progress) => seen.push(progress.step));
+    expect(seen).toEqual(['runtime', 'setup', 'setup']);
   });
 
   it('says why when neither source works', async () => {
