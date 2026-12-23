@@ -1,6 +1,8 @@
 /** @jsxImportSource solid-js */
-import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunResult, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { DEFAULT_CONFIG } from '@session-chat/core/config'
+import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
 import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, passwordQuietAction, passwordSplitPart, passwordTip } from './password-request-card.css'
@@ -54,8 +56,8 @@ const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
   : extrasOf(request.requestId).length * (INPUT_GAP + INPUT) + (request.kind === 'save' ? INPUT_GAP + ADD : 0)
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
-export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown): number {
-  if (request.kind === 'run') return runCardHeight(request)
+export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator): number {
+  if (request.kind === 'run') return runLayout(request, width, t).height
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
     return PAD * 2 + HEAD + GAP + descriptionHeight(request) + GAP + inputs * (LABEL + LABEL_GAP + INPUT) + (inputs - 1) * INPUT_GAP + extrasHeight(request) + GAP + FOOT
@@ -171,18 +173,44 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
 }
 
 /** A run's card keeps one geometry from asking to answered: only the last row changes. A long command scrolls inside it. */
-const CODE_LINE = 18, CODE_PAD = 8, CODE_LINES = 6
-const codeHeight = (command: string) => Math.min(command.split('\n').length, CODE_LINES) * CODE_LINE + CODE_PAD * 2
-function runCardHeight(request: PasswordRunShown): number {
-  return PAD * 2 + HEAD + GAP + request.secrets.length * NOTE + (request.secrets.length - 1) * NOTE_GAP + GAP + codeHeight(request.command) + GAP + FOOT
+// A run's card shows all of what is allowed, wrapped, so its height depends on how wide it is drawn: the transcript
+// measures and the card renders with the same fonts and breaks. A command past `CODE_LINES` scrolls in its box.
+const CODE_LINE = 18, CODE_PAD = 8, CODE_LINES = 10, ABOUT_LINE = 20, RUN_WIDTH = 600
+const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
+const ABOUT_FONT = `13px ${SANS}`, WHERE_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
+function wrapped(value: string, width: number, font: string) {
+  const { softWrapOffsets, visualLineCount } = measureSoftWrap(value, width, font)
+  return { value: applySoftWraps(value, softWrapOffsets), lines: visualLineCount }
+}
+function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator) {
+  const inner = width - PAD * 2 - 2
+  const about = wrapped(request.description, inner, ABOUT_FONT)
+  const where = wrapped(t('transcript.password.runCwd', { cwd: request.cwd }), inner, WHERE_FONT)
+  // 32: the box's own padding, the scrollbar a long command gets, and slack for measured against drawn widths.
+  const code = wrapped(request.command, inner - 32, CODE_FONT)
+  const codeBox = Math.min(code.lines, CODE_LINES) * CODE_LINE + CODE_PAD * 2
+  const facts = request.secrets.length * (NOTE + NOTE_GAP) + where.lines * NOTE
+  return { about, where, code, codeBox, height: PAD * 2 + HEAD + GAP + about.lines * ABOUT_LINE + GAP + facts + GAP + codeBox + GAP + FOOT }
 }
 
 /**
  * password_run: the command an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery
  * that ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
  */
-export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string }; result?: PasswordRunResult }) {
+export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string; deviceId?: string }; result?: PasswordRunResult }) {
   const t = useChatTranslator()
+  let section!: HTMLElement
+  const [width, setWidth] = createSignal(RUN_WIDTH)
+  const layout = createMemo(() => runLayout(props.request, width(), t))
+  const [elsewhere, setElsewhere] = createSignal(false)
+  onMount(() => {
+    const seen = () => { if (section.offsetWidth) setWidth(section.offsetWidth) }
+    seen()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(seen)
+    observer.observe(section)
+    onCleanup(() => observer.disconnect())
+  })
   const [waiting, setWaiting] = createSignal(false)
   const [running, setRunning] = createSignal(false)
   const [read, setRead] = createSignal(false)
@@ -194,6 +222,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     try {
       const reply = await ui()?.invoke({ type: 'snapshot' })
       if (!reply?.ok) return
+      setElsewhere(!!reply.snapshot.deviceId && !!props.request.deviceId && reply.snapshot.deviceId !== props.request.deviceId)
       setWaiting(!!reply.snapshot.runs?.some(value => value.requestId === props.request.requestId))
       setRunning(!!reply.snapshot.outcomes?.some(value => value.requestId === props.request.requestId))
       setRead(true)
@@ -224,23 +253,27 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
       return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
     }
     if (running()) return t('transcript.password.runAllowed')
+    if (elsewhere()) return t('transcript.password.runElsewhere')
     return read() ? t('transcript.password.ended') : ''
   }
-  return <section data-password-request={props.request.requestId} data-password-run style={{ height: `${runCardHeight(props.request)}px`, width: '100%',
+  return <section ref={section} data-password-request={props.request.requestId} data-password-run style={{ height: `${layout().height}px`, width: '100%',
     padding: `${PAD}px`, 'box-sizing': 'border-box', border: `1px solid ${tint(10)}`, 'border-radius': '20px', background: vars.bg, overflow: 'hidden',
     display: 'flex', 'flex-direction': 'column', gap: `${GAP}px`, 'font-family': vars.fontSans, color: vars.fg }}>
     <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', height: `${HEAD}px`, 'flex-shrink': 0 }}>
       <span style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: '28px', height: '28px', 'border-radius': '8px', background: tint(5), color: vars.fgMuted, 'flex-shrink': 0 }}><IconKey /></span>
       <div style={{ display: 'flex', 'flex-direction': 'column', 'min-width': 0 }}>
-        <span style={{ ...clip, 'font-size': '13.5px', 'line-height': '20px', 'font-weight': 500 }}>{t('transcript.password.runTitle', { agent: agent() })}</span>
+        <span title={props.request.name} style={{ ...clip, 'font-size': '13.5px', 'line-height': '20px', 'font-weight': 500 }}>{props.request.name}</span>
+        <span style={{ ...clip, 'font-size': '12px', 'line-height': '16px', color: vars.fgMuted }}>{t('transcript.password.runTitle', { agent: agent() })}</span>
       </div>
     </div>
-    <div style={{ display: 'flex', 'flex-direction': 'column', gap: `${NOTE_GAP}px`, 'flex-shrink': 0 }}>
-      {props.request.secrets.map(secret => <span style={{ ...clip, height: `${NOTE}px`, 'font-size': '12px', 'line-height': `${NOTE}px`, color: tint(60) }}>
+    <div style={{ height: `${layout().about.lines * ABOUT_LINE}px`, overflow: 'hidden', 'flex-shrink': 0, font: ABOUT_FONT, 'line-height': `${ABOUT_LINE}px`, 'white-space': 'pre' }}>{layout().about.value}</div>
+    <div style={{ display: 'flex', 'flex-direction': 'column', gap: `${NOTE_GAP}px`, 'flex-shrink': 0, color: tint(60) }}>
+      {props.request.secrets.map(secret => <span style={{ ...clip, height: `${NOTE}px`, 'font-size': '12px', 'line-height': `${NOTE}px` }}>
         {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</span>)}
+      <span style={{ height: `${layout().where.lines * NOTE}px`, overflow: 'hidden', font: WHERE_FONT, 'line-height': `${NOTE}px`, 'white-space': 'pre' }}>{layout().where.value}</span>
     </div>
-    <pre title={props.request.cwd} style={{ margin: 0, height: `${codeHeight(props.request.command)}px`, padding: `${CODE_PAD}px 10px`, 'box-sizing': 'border-box', overflow: 'auto', 'flex-shrink': 0,
-      'border-radius': '8px', background: tint(4), 'font-family': vars.fontMono, 'font-size': '12px', 'line-height': `${CODE_LINE}px`, 'white-space': 'pre' }}>{props.request.command}</pre>
+    <pre style={{ margin: 0, height: `${layout().codeBox}px`, padding: `${CODE_PAD}px 10px`, 'box-sizing': 'border-box', 'overflow-x': 'hidden', 'overflow-y': 'auto', 'flex-shrink': 0,
+      'border-radius': '8px', background: tint(4), font: CODE_FONT, 'line-height': `${CODE_LINE}px`, 'white-space': 'pre' }}>{layout().code.value}</pre>
     <div style={{ height: `${FOOT}px`, display: 'flex', 'align-items': 'center', gap: '8px', 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span role="status" title={status()} style={{ ...clip, 'font-size': '12px', 'line-height': '16px', color: vars.fgMuted }}>{status()}</span>}>
         <input type="text" class={passwordInput} style={{ ...input, height: `${FOOT}px`, flex: '1 1 0', 'min-width': 0 }} disabled={busy()} value={note()}

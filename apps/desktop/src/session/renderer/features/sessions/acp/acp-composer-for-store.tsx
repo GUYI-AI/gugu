@@ -293,6 +293,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
+  // A tool approval is answered first; a run's card takes the composer once none is waiting.
+  const heldRun = permissionRequest ? null : run;
   const handleResolvePermission = useCallback(
     (optionId: string, note?: string) => {
       if (resolveHostAsk) return resolveHostAsk(optionId, note);
@@ -1160,7 +1162,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
-      <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={run?.requestId} />
+      <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
       {promptEditor.preview}
       <ChatComposer
         beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
@@ -1184,7 +1186,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
         onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
-        takeover={run ? <PasswordRequestDock key={run.requestId} request={run} /> : undefined}
+        takeover={heldRun ? <PasswordRequestDock key={heldRun.requestId} request={heldRun} /> : undefined}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
         agentName={agents?.find((agent) => agent.id === providerId)?.name ?? undefined}

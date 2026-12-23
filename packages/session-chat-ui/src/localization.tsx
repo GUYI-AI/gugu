@@ -415,6 +415,8 @@ const fallbackMessages = {
   'transcript.password.expired': "Expired. Start the request again",
   'transcript.password.fillFailed': "Could not fill in. The page may have changed",
   'transcript.password.ended': "This request has ended",
+  'transcript.password.runCwd': "Runs in {cwd}",
+  'transcript.password.runElsewhere': "Answer on the computer that runs it",
   'transcript.password.unreadable': "Cannot read this request right now",
   'transcript.password.waitingFill': "Waiting for you to fill in",
   'transcript.password.waitingApproval': "Waiting for your approval",

@@ -37,18 +37,21 @@ interface PasswordSaveInput { key: string; name: string; secret: boolean }
 /** An Agent asking to run one command with saved values in its environment (password_run). Metadata only: the values go
  * into that process and nowhere else. `secrets`: which credential (its name) each variable comes from. */
 export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: string; agent: string; agentName: string; sessionTitle: string; sessionId: string; deviceId: string; expiresAt: number
+  /** The Agent's plain words for the person: what this run is for, and what it does. */
+  name: string; description: string
   command: string; cwd: string; secrets: { env: string; credential: string }[] }
 export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
 /** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
 export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string }
 /** What the card draws of a run request. The Agent reads it too, so no id of ours is in it. */
-export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'command' | 'cwd' | 'secrets'>
+export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
 export function passwordRunResultOf(body: string): PasswordRunResult | null {
   if (!body.startsWith(PASSWORD_RUN_RESULT_PREFIX)) return null
   try {
     const value = JSON.parse(body.slice(PASSWORD_RUN_RESULT_PREFIX.length).split('\n', 1)[0]!) as PasswordRunResult
-    return value.request?.kind === 'run' && typeof value.request.command === 'string' && Array.isArray(value.request.secrets) ? value : null
+    const shown = value.request
+    return shown?.kind === 'run' && [shown.name, shown.description, shown.command, shown.cwd].every(text => typeof text === 'string') && Array.isArray(shown.secrets) ? value : null
   } catch { return null }
 }
 export type PasswordRequestView = PasswordApproval | PasswordSaveRequest | PasswordRunRequest
@@ -81,7 +84,7 @@ export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: str
  */
 export interface PasswordFillOutcome { requestId: string; result: string; keep?: 'waiting' | 'kept' | 'dropped' }
 export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; candidates: PasswordGrantCandidate[]; sync?: PasswordSyncView
-  outcomes?: PasswordFillOutcome[]; runs?: PasswordRunRequest[] }
+  outcomes?: PasswordFillOutcome[]; runs?: PasswordRunRequest[]; /** The computer this vault is on. */ deviceId?: string }
 /** A value the person added on a card under a name of theirs, to keep with the credential. */
 export interface PasswordExtraValue { name: string; value: string; secret: boolean }
 export type PasswordUiCommand =

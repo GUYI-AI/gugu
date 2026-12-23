@@ -1382,6 +1382,7 @@ export default {
     "recover": "恢复",
     "notifySave": "请求保存密码",
     "notifyUse": "请求使用密码",
+    "notifyRun": "请求用密钥运行命令",
     "notifyDevice": "「{{name}}」请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",

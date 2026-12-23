@@ -122,7 +122,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     sync: { publish: change => port.sync ? port.sync.publish(change) : Promise.resolve() },
     assertLocalPerson: assertPerson, assertOwnedLocalAgent: assertPerson,
     assertPrivateStorageReady: protection, keys,
-    invalidate: async () => { login.invalidate(); remote.invalidate(); runs.invalidate() },
+    invalidate: async event => { login.invalidate(); remote.invalidate(); runs.invalidate(event.credentialId) },
   }, login.sink, async (operation, signal) => {
     if (await host.account() !== ownerId) throw unavailable()
     const result = await access.acquireFeatureGuard(operation, signal)
@@ -133,7 +133,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const sync = port.sync = new VaultSync({ root: syncDirectory(privatePasswordVaultDirectory(), ownerId), ownerId, deviceId, keys, changed,
     rpc: async (name, args) => { assertCurrent(); const currentOwner = await host.account(); assertCurrent(); if (currentOwner !== ownerId) throw unavailable(); return host.rpc(name, args) },
     vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
-  return { ownerId, vault, login, saves, remote, runs, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
+  return { ownerId, deviceId, vault, login, saves, remote, runs, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
     presence: () => host.presence(), notify: (title, body) => host.notify(title, body), changes: changed => host.changes(ownerId, changed),
     atMachine: listener => host.atMachine(listener),
   }, controller.signal) }
@@ -145,7 +145,7 @@ export function closePasswordVaultForAccountClosure(ownerId: string): Promise<vo
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
   let candidates: PasswordSnapshot['candidates'] = []
   try { candidates = passwordGrantCandidates(value.ownerId) } catch { candidates = [] }
-  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), candidates, sync: value.sync.view() }
+  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes(), ...value.runs.outcomes()], saves: value.saves.pending(), runs: value.runs.pending(), deviceId: value.deviceId, candidates, sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {

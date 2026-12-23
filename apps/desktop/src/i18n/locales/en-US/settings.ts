@@ -1382,6 +1382,7 @@ export default {
     "recover": "Restore",
     "notifySave": "Request to save a password",
     "notifyUse": "Request to use a password",
+    "notifyRun": "Request to run a command with your secrets",
     "notifyDevice": "\"{{name}}\" requests access to your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",

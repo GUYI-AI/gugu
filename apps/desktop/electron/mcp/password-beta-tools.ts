@@ -24,7 +24,7 @@ const saveArguments = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status'), requestId: z.string().uuid() }).strict(),
 ])
 
-const runArguments = z.object({ command: z.string().trim().min(1).max(4000), cwd: z.string().min(1).max(4096),
+const runArguments = z.object({ name: z.string().trim().min(1).max(40), description: z.string().trim().min(1).max(120), command: z.string().trim().min(1).max(4000), cwd: z.string().min(1).max(4096),
   secrets: z.array(z.object({ env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/), credentialId: z.string().uuid(), field: z.string().trim().max(200).optional() }).strict()).min(1).max(8) }).strict()
 
 /** Why a password tool could not run, as the Agent reads it: the account not shown on this computer is said as such. */
@@ -71,7 +71,7 @@ export function registerPasswordBetaTools(server: McpServer, context: () => Gugu
         return result(await passwordBetaAgentPort().save(context(), proposal))
       } catch (error) { return result(error instanceof PasswordAccountNotShownError ? passwordToolFailure(error) : passwordSaveFailure(error)) }
     }, track)
-  registerGuguTool(server, { name: 'password_run', description: 'Run a bash command that needs a saved secret (an API key, a token, a password) without ever seeing it: give each secret an environment variable name in secrets [{env, credentialId, field?}] and write "$NAME" in the command, e.g. curl --oauth2-bearer "$OPENAI_API_KEY" https://api.openai.com/v1/models. credentialId comes from password_credentials; field names which value when the credential has several. cwd: the absolute directory to run in. The person approves every run on a card above the composer, so this returns pending: end your turn or continue other work, and the exit code and output arrive later as a delivery, with the secret values shown as ••••. The values exist only as variables of that one command. Not on Windows or a Gugu server.',
+  registerGuguTool(server, { name: 'password_run', description: 'Run a bash command that needs a saved secret (an API key, a token, a password) without ever seeing it: give each secret an environment variable name in secrets [{env, credentialId, field?}] and write "$NAME" in the command, e.g. curl --oauth2-bearer "$OPENAI_API_KEY" https://api.openai.com/v1/models. name and description are required and are what the person reads on the card, who may not read commands: write both in their language, in plain words without jargon. name: what this run is for, a few words. description: one or two sentences on what the command does with the secret and where it goes. credentialId comes from password_credentials; field names which value when the credential has several. cwd: the absolute directory to run in. The person approves every run on a card above the composer, so this returns pending: end your turn or continue other work, and the exit code and output arrive later as a delivery, with the secret values shown as ••••. The values exist only as variables of that one command. Not on Windows or a Gugu server.',
     schema: runArguments }, async args => {
       try { return result(await passwordBetaAgentPort().run(context(), runArguments.parse(args))) }
       catch (error) { return result({ retry: false, ...passwordToolFailure(error) }) }

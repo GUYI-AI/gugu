@@ -92,7 +92,8 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
     const now = Date.now()
     for (const request of passwords) {
       addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now,
-        title: t(request.kind === 'save' ? 'passwords.notifySave' : 'passwords.notifyUse'), detail: request.origin })
+        title: t(request.kind === 'save' ? 'passwords.notifySave' : request.kind === 'run' ? 'passwords.notifyRun' : 'passwords.notifyUse'),
+        detail: request.kind === 'run' ? request.name : request.origin })
     }
     for (const device of devices) {
       addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })

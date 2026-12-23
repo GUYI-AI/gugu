@@ -5,20 +5,32 @@ import { createChatCaches } from '@session-chat/core/caches';
 import { DEFAULT_CONFIG, buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { messageUnitDef, normalizeMessage } from './message.def';
 import { passwordCardHeight } from './PasswordRequestCard';
 
-const result: PasswordRunResult = { decision: 'rejected', request: { kind: 'run', agentName: 'Agent', command: 'echo "$KEY"', cwd: '/work',
+const result: PasswordRunResult = { decision: 'rejected', request: { kind: 'run', agentName: 'Agent', name: 'Check the key', description: 'Says whether the key is there.', command: 'echo "$KEY"', cwd: '/work',
   secrets: [{ env: 'KEY', credential: 'Example' }] } };
 // The message as the transcript holds it: a system task delivery, not a chat message.
 const delivered = normalizeMessage({ kind: 'message', id: 'm', role: 'user', text: buildSystemTaskEnvelope({ messageId: '11111111-1111-4111-8111-111111111111', at: formatDeliveryTimestamp("2026-01-01T00:00:00Z"),
   content: `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}\nThe command did not run.` }) } as ChatMessage);
 
+// jsdom draws no text: every character is 7px wide.
+beforeEach(() => vi.stubGlobal('OffscreenCanvas', class { getContext() { return { font: '', measureText: (text: string) => ({ width: text.length * 7 }) }; } }));
+afterEach(() => vi.unstubAllGlobals());
+
+it('wraps a long command into view, and scrolls only past ten lines', () => {
+  const height = (command: string, width = 480) => passwordCardHeight({ ...result.request, command }, width);
+  const long = 'curl https://example.test/a '.repeat(8).trim();
+  expect(height(long)).toBeGreaterThan(height('curl'));
+  expect(height(long, 300)).toBeGreaterThan(height(long));
+  expect(height('x\n'.repeat(40))).toBe(height('x\n'.repeat(9) + 'x'));
+});
+
 it.each([true, false])('draws how a password_run ended as its card (conversation layout: %s)', (agentConversation) => {
   const ctx: MeasureCtx = { theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 72, agentConversation }),
     caches: createChatCaches(), width: 480, isCollapsed: () => false, expanded: () => false };
-  const card = passwordCardHeight(result.request);
+  const card = passwordCardHeight(result.request, ctx.width);
   expect(messageUnitDef.measure(delivered, ctx, messageUnitDef.vars!)).toBe(card);
   expect(messageUnitDef.estimate!(delivered, ctx, messageUnitDef.vars!)).toBe(card);
 });

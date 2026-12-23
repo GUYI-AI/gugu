@@ -5,12 +5,17 @@ import type { RunOutput } from '../password-vault/beta-run'
 
 const RUN_MS = 5 * 60_000
 const OUTPUT_BYTES = 4 * 1024 * 1024
+const STOPPED = 'The command was stopped: the vault was locked, the account changed or its credential was edited.'
 
 /** One approved command in bash, with the person's own shell environment and the released values on top. */
 export function runPasswordCommand(command: string, cwd: string, secrets: Record<string, string>, signal: AbortSignal): Promise<RunOutput> {
   if (process.platform === 'win32') return Promise.reject(new Error('password_run is not available on Windows yet.'))
+  // Locked while the values were being released: nothing starts.
+  if (signal.aborted) return Promise.reject(new Error(STOPPED))
   return new Promise((resolve, reject) => {
-    const child = spawn('/bin/bash', ['-c', command], { cwd, env: { ...buildUserShellBaseEnv({ loginShellEnv: loginShellEnv() }), ...secrets },
+    const child = spawn('/bin/bash', ['-c', command], { cwd, 
+      // The base env leaves PATH to its caller; this process's own already holds the login shell's.
+      env: { ...buildUserShellBaseEnv({ loginShellEnv: loginShellEnv() }), PATH: process.env.PATH ?? '', ...secrets },
       detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const stdout: Buffer[] = [], stderr: Buffer[] = []
     let size = 0, failure: string | undefined
@@ -26,7 +31,7 @@ export function runPasswordCommand(command: string, cwd: string, secrets: Record
     child.stdout.on('data', take(stdout))
     child.stderr.on('data', take(stderr))
     const timer = setTimeout(() => stop('The command ran longer than 5 minutes and was stopped.'), RUN_MS)
-    const aborted = () => stop('The command was stopped: the vault was locked or the account changed.')
+    const aborted = () => stop(STOPPED)
     signal.addEventListener('abort', aborted, { once: true })
     const done = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted) }
     child.on('error', error => { done(); reject(error) })

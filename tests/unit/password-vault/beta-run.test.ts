@@ -18,7 +18,7 @@ const caller = { agentId: 'agent-1', sessionId: 'session-1' }
 const keyField = '33333333-3333-4333-8333-333333333333'
 const item: PasswordItem = { reference: { id: '22222222-2222-4222-8222-222222222222', version: 1, epoch: 'e' }, origin: 'https://api.example.test', name: 'Example',
   maskedAccount: '', accountSecret: false, hasPassword: false, fields: [{ id: keyField, name: 'API Key', secret: true }], grants: [], sites: [] }
-const input = { command: 'use "$KEY"', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }
+const input = { name: 'Check the key', description: 'Reads the key and says whether it is there.', command: 'use "$KEY"', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }
 
 function runs(execute: BetaRunHost['execute'] = async (_command, _cwd, env) => ({ exitCode: 0, signal: null, stdout: `got ${env.KEY}`, stderr: env.KEY! })) {
   const delivered: Parameters<BetaRunHost['deliver']>[] = []
@@ -69,6 +69,29 @@ describe('password_run', () => {
     await expect(value.request(caller, [item], { ...input, cwd: 'relative' })).resolves.toMatchObject({ status: 'invalid_request' })
     expect(value.pending()).toEqual([])
   })
+  it.each(['BASH_ENV', 'PATH', 'LD_PRELOAD', 'NODE_OPTIONS'])('takes no value under %s, which would run it unseen', async (env) => {
+    const { value } = runs()
+    await expect(value.request(caller, [item], { ...input, secrets: [{ env, credentialId: item.reference.id }] })).resolves.toMatchObject({ status: 'invalid_request' })
+    expect(value.pending()).toEqual([])
+  })
+  it('ends only the requests that use the edited credential, and all of them when the vault closes', async () => {
+    const { value, delivered } = runs()
+    await value.request(caller, [item], input)
+    value.invalidate(randomUUID())
+    expect(value.pending()).toHaveLength(1)
+    value.invalidate(item.reference.id)
+    expect(delivered[0]![0].decision).toBe('invalidated')
+    await value.request(caller, [item], input)
+    value.invalidate()
+    expect(value.pending()).toEqual([])
+  })
+  it('starts nothing when the vault closed while the values were released', async () => {
+    const abort = new AbortController(); abort.abort()
+    await expect(runPasswordCommand('true', tmpdir(), {}, abort.signal)).rejects.toThrow('stopped')
+  })
+  it('gives the command the PATH the app has', async () => {
+    await expect(runPasswordCommand('printf %s "$PATH"', tmpdir(), {}, new AbortController().signal)).resolves.toMatchObject({ stdout: process.env.PATH })
+  })
   it('runs the command in bash with the value as an environment variable', async () => {
     await expect(runPasswordCommand('printf %s "$KEY"; exit 3', tmpdir(), { KEY: 'a b$c' }, new AbortController().signal))
       .resolves.toMatchObject({ exitCode: 3, stdout: 'a b$c' })
@@ -79,6 +102,9 @@ describe('password_run', () => {
     const result: PasswordRunResult = { request: value.pending()[0]!, decision: 'rejected', note: 'no\nplease' }
     const text = buildSystemTaskEnvelope({ messageId: randomUUID(), at: '2026-12-23 10:00', content: `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}\nwords for the agent` })
     expect(passwordRunResult({ id: 'm', role: 'user', text } as never)).toEqual(result)
+    // A body missing what the card draws stays words.
+    const { description: _, ...short } = result.request
+    expect(passwordRunResult({ id: 'm', role: 'user', text: buildSystemTaskEnvelope({ messageId: randomUUID(), at: '2026-12-23 10:00', content: PASSWORD_RUN_RESULT_PREFIX + JSON.stringify({ ...result, request: short }) }) } as never)).toBeNull()
     // Words that only quote the marker are not a card.
     expect(passwordRunResult({ id: 'm', role: 'user', text: `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(result)}` } as never)).toBeNull()
   })

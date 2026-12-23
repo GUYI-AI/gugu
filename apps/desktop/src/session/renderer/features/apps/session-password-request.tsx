@@ -16,8 +16,8 @@ const PASSWORD: readonly AskSource[] = [PASSWORD_ASK_SOURCE];
 export function useRunAwaitingAnswer(sessionId: string | null, settlements?: Readonly<Record<string, Settlement>> | null): PasswordRunRequest | null {
   const request = passwordAskOf(useSessionHostAsk(sessionId, PASSWORD, false, settlements)?.origin);
   const { snapshot } = usePasswordVault();
-  // An allowed run stays asked while its command runs: the vault says it was answered.
-  return request?.kind === 'run' && !snapshot?.outcomes?.some((value) => value.requestId === request.requestId) ? request : null;
+  // Only where it can be answered: the computer holding it, until it is (an allowed run stays asked while it runs).
+  return request?.kind === 'run' && snapshot?.runs?.some((value) => value.requestId === request.requestId) ? request : null;
 }
 
 /**

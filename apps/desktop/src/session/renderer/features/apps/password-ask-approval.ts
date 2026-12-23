@@ -11,7 +11,8 @@ export function passwordAskWords(
 ): { title: string; description: string; label: (optionId: string) => string | undefined } {
   const site = (() => { try { return new URL(view.origin).host; } catch { return view.origin; } })();
   return {
-    title: translate(view.kind === 'save' ? 'password.askSaveBand' : 'password.askFillBand', { agent: view.agentName, site }),
+    title: view.kind === 'run' ? translate('password.askRunBand', { agent: view.agentName, name: view.name })
+      : translate(view.kind === 'save' ? 'password.askSaveBand' : 'password.askFillBand', { agent: view.agentName, site }),
     description: translate('password.askOnComputer'),
     label: (optionId) => optionId === PASSWORD_ASK_REJECT ? translate('composer.rejectOnce') : undefined,
   };

@@ -6,8 +6,10 @@ import type { CredentialReference } from './contracts'
 import { openPasswordRequest } from './beta-messages'
 
 const PENDING_MS = 5 * 60_000
+/** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
+const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|GIT_(SSH|SSH_COMMAND|EXEC_PATH|EXTERNAL_DIFF|CONFIG.*))$/
 
-export interface RunInput { command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
+export interface RunInput { name: string; description: string; command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
 /** How a request ended, with the request as this process holds it. */
 export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
@@ -57,6 +59,9 @@ export class BetaPasswordRuns {
     // One open request per session: a looping Agent cannot stack requests in front of the person.
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
     if (open) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
+    if (process.platform === 'win32') return { status: 'not_available' as const, retry: false, error: 'password_run is not available on Windows yet.' }
+    const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
+    if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
     if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
     if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return invalid('Each env name may appear once.')
     const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
@@ -72,7 +77,7 @@ export class BetaPasswordRuns {
     }
     const requestId = randomUUID()
     const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, ...this.host.describe(caller.agentId, caller.sessionId),
-      sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, command: input.command, cwd: input.cwd, secrets }
+      sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, name: input.name, description: input.description, command: input.command, cwd: input.cwd, secrets }
     const run: Run = { view, sources, status: 'pending', abort: new AbortController() }
     run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
     run.timer.unref?.()
@@ -94,8 +99,10 @@ export class BetaPasswordRuns {
     void this.execute(run)
   }
 
-  invalidate(): void {
+  /** `credentialId`: that credential was edited or deleted, so only the runs using it end; absent: the vault closed. */
+  invalidate(credentialId?: string): void {
     for (const run of this.runs.values()) {
+      if (credentialId && !run.sources.some(source => source.reference.id === credentialId)) continue
       if (run.status === 'pending') this.end(run, 'invalidated')
       else if (run.status === 'running') run.abort.abort()
     }
