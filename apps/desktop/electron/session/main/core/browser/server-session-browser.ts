@@ -10,13 +10,9 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
-import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument, type ScreencastFrame } from './server-session-app-page-capture';
+import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
-import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
-import { PageWindows } from './standalone-browser-window-targets';
-import { windowPauser, type WindowClaim } from './session-window-pause';
 import { isExternalHttpUrl } from './browser-window-open';
-import { standaloneBrowserLaunchFlags, type StandaloneBrowserLaunchPolicy } from './standalone-browser-launch-policy';
 
 /**
  * #1607 node 4b — a Gugu server's task pages (owner decision 11-08): one headless Chromium ("new" headless) per
@@ -37,26 +33,6 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
 export interface SessionAppPageContents {
-  /** Host-owned connection, independent of the restricted Agent debugger lease. Never exposed as an RPC. */
-  hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown>;
-  /**
-   * A page in a headless Chrome stays blocked by alert / confirm until the host answers. Events 'javascript-dialog' (type, message) and
-   * 'javascript-dialog-closed', 'screening' (watched or not), 'agent-detached' tell the host; these answer and report.
-   */
-  answerJavaScriptDialog?(accept: boolean): Promise<void>;
-  /** Someone is watching this page's picture right now. */
-  isScreening?(): boolean;
-  /** An agent holds the page with Page events on, so it receives dialogs and may answer them. */
-  agentListening?(): boolean;
-  /** Close an announced target the host did not adopt. */
-  closeWindow?(popup: string): Promise<void>;
-  /** This page is a window another page opened, shown in a tab: it was adopted, not loaded by Gugu. */
-  readonly adoptedWindow?: boolean;
-  /** Chrome hands file choosers over: 'file-chooser' (multiple, backendNodeId) is reported, `setFileInputFiles` fills the input. */
-  interceptFileChoosers?(): Promise<void>;
-  setFileInputFiles?(backendNodeId: number, files: string[]): Promise<void>;
-  /** Reports the page's icons now ('page-favicon-updated'), also for a page that loaded before anyone listened. */
-  announceFavicons?(): Promise<void>;
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;
@@ -80,7 +56,6 @@ type PendingReply = {
   method: string;
   sessionId?: string;
   targetId?: string;
-  stopWaiting?(): void;
   resolve(value: unknown): void;
   reject(error: Error): void;
 };
@@ -128,7 +103,6 @@ export class PipeConnection extends EventEmitter {
       const waiter = this.pending.get(message.id);
       if (!waiter) return;
       this.pending.delete(message.id);
-      this.settleReply(waiter);
       if (message.error) {
         waiter.reject(new Error(message.error.message));
       } else {
@@ -179,19 +153,11 @@ export class PipeConnection extends EventEmitter {
     for (const [id, waiter] of this.pending) {
       if (!matches(waiter)) continue;
       this.pending.delete(id);
-      this.settleReply(waiter);
       waiter.reject(error);
     }
   }
 
-  private settleReply(waiter: PendingReply) {
-    waiter.stopWaiting?.();
-  }
-
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string,
-    wait?: { signal: AbortSignal; timeoutMs?: number; onTimeout?(error: CaptureReplyTimeout): void },
-  ): Promise<unknown> {
-    if (wait?.signal.aborted) return Promise.reject(wait.signal.reason);
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
     if (this.closed) return Promise.reject(this.closed);
     if (sessionId && this.recentlyDetached.has(sessionId)) return Promise.reject(new Error('Session with given id not found'));
     const targetId = method.startsWith('Target.') && typeof params.targetId === 'string' ? params.targetId : this.targetForSession(sessionId);
@@ -200,31 +166,10 @@ export class PipeConnection extends EventEmitter {
     return new Promise((resolve, reject) => {
       const waiter: PendingReply = { method, sessionId, targetId, resolve, reject };
       this.pending.set(id, waiter);
-      if (wait) {
-        const abandon = (error: Error) => {
-          if (!this.pending.delete(id)) return;
-          this.settleReply(waiter);
-          reject(error);
-        };
-        const abort = () => abandon(wait.signal.reason);
-        const timeoutMs = wait.timeoutMs;
-        const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
-          const error = new CaptureReplyTimeout(method, id, timeoutMs);
-          abandon(error);
-          wait.onTimeout?.(error);
-        }, timeoutMs);
-        timer?.unref?.();
-        wait.signal.addEventListener('abort', abort, { once: true });
-        waiter.stopWaiting = () => {
-          clearTimeout(timer);
-          wait.signal.removeEventListener('abort', abort);
-        };
-      }
       try {
         this.write.write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
       } catch (error) {
         this.pending.delete(id);
-        this.settleReply(waiter);
         reject(error);
       }
     });
@@ -241,53 +186,11 @@ export class PipeConnection extends EventEmitter {
   }
 }
 
-const REQUEST_TARGET_AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
-/** How long a frame or worker of another process may wait on one command before it is let run regardless. */
-const REQUEST_TARGET_COMMAND_TIMEOUT_MS = 10_000;
-type SharedWorkerClaim = { page: PageTarget; sessionId: string };
-/** Per browser connection: each service or shared worker → the tabs' sessions attached to it; the first one prepares it. */
-const sharedWorkers = new WeakMap<PipeConnection, Map<string, SharedWorkerClaim[]>>();
-function sharedWorkerClaims(connection: PipeConnection, targetId: string): SharedWorkerClaim[] {
-  let byTarget = sharedWorkers.get(connection);
-  if (!byTarget) sharedWorkers.set(connection, byTarget = new Map());
-  let claims = byTarget.get(targetId);
-  if (!claims) byTarget.set(targetId, claims = []);
-  return claims;
-}
-
-
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
 /** @internal exported for tests */
 export class PageTarget extends EventEmitter implements SessionAppPageContents {
-  async hostCommand(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    // Reset commands use a fresh temporary page but do not depend on viewport setup.
-    if (signal) {
-      if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
-      return this.connection.send(method, params, this.watchSession, { signal });
-    }
-    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
-    return this.connection.send(method, params, this.watchSession);
-  }
   get id() { return this.targetId; }
-  get documentId() { return this.captureDocument.id; }
 
-  /** Host operations must stay in the same document across both protocol round trips. */
-  async evaluateIsolated(world: string, expression: string) {
-    const document = this.captureDocument;
-    if (!this.mainFrame || this.destroyed) throw new Error('The page is unavailable');
-    const { executionContextId } = await this.hostCommand('Page.createIsolatedWorld',
-      { frameId: this.mainFrame, worldName: world }, document.controller.signal) as { executionContextId: number };
-    const reply = await this.hostCommand('Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true },
-      document.controller.signal) as { result?: { value?: unknown }; exceptionDetails?: unknown };
-    if (reply.exceptionDetails || document !== this.captureDocument) throw new Error('The page changed during the operation');
-    return reply.result?.value;
-  }
-
-  async discardPopup(id: string) {
-    await this.connection.send('Target.closeTarget', { targetId: id });
-  }
-
-  private captureDocument: CaptureDocument = { id: 'uncommitted', controller: new AbortController() };
   private captureCommand(method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
@@ -298,15 +201,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   private readonly children = new Set<string>();
   private readonly native = new EventEmitter();
   private destroyed = false;
-  private screening = false;
-  /** The agent's session asked for Page events: Chrome tells it about dialogs too. */
-  private agentPage = false;
-  /** The agent's session took the file chooser over, so the person is not asked as well. */
-  private agentIntercept = false;
-  private readonly windows: PageWindows;
-  /** Set when a tab adopted this page as the window another page opened for it. */
-  adoptedWindow = false;
-  private favicons: string[] = [];
   /** The host's own session: navigation and loading state for the shared navigation guard, never lent. */
   private watchSession: string | null = null;
   private mainFrame: string | null = null;
@@ -315,20 +209,17 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   title = '';
   url = 'about:blank';
   private readonly capture = new SessionAppPageCapture(
-    (method, params) => this.captureCommand(method, params),
-    () => this.captureDocument, this.feedback,
+    (method, params) => this.captureCommand(method, params), this.feedback,
     () => !this.destroyed && !!this.watchSession, error => this.emit('screen-error', error),
   );
 
   constructor(private readonly connection: PipeConnection, readonly targetId: string) {
     super();
-    this.windows = new PageWindows(connection, targetId, event => this.emit('window-open', event), error => this.emit('screen-error', error));
     connection.on('event', this.onEvent);
   }
 
   private readonly onEvent = (message: CdpMessage) => {
     if (this.onTarget(message)) return;
-    if (message.sessionId && this.requestSessions.has(message.sessionId)) return this.onRequestSession(message.sessionId, message);
     if (this.watchSession && message.sessionId === this.watchSession) return this.onWatch(message);
     if (!this.session || !message.sessionId) return;
     if (message.sessionId !== this.session && !this.children.has(message.sessionId)) return;
@@ -354,7 +245,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
         if (message.params?.sessionId !== this.session) return false;
         this.session = null;
         this.children.clear();
-        this.agentLetGo();
         this.native.emit('detach', {}, 'target closed');
         return true;
       default: return false;
@@ -380,7 +270,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       const session = this.session;
       this.session = null;
       this.children.clear();
-      this.agentLetGo();
       if (session && session !== 'attaching') void this.connection.send('Target.detachFromTarget', { sessionId: session }).catch(() => {});
     },
     isAttached: (): boolean => this.session !== null,
@@ -388,8 +277,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       await this.attaching;
       if (!this.session || this.session === 'attaching') throw new Error('the task page debugger is not attached');
       if (sessionId && !this.children.has(sessionId)) throw new Error('unknown session');
-      if (!sessionId && method === 'Page.enable') this.agentPage = true;
-      if (!sessionId && method === 'Page.disable') this.agentPage = false;
       return this.connection.send(method, params, sessionId || this.session);
     },
     on: (event: 'message' | 'detach', listener: (...args: never[]) => void) => this.native.on(event, listener as (...args: unknown[]) => void),
@@ -404,7 +291,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   private onWatch(message: CdpMessage) {
     const params = message.params ?? {};
     if (message.method === 'Page.screencastFrame') { this.capture.frame(params as ScreencastFrame); return; }
-    if (this.onRequestTarget(message.method, params)) return;
     if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
     this.onFrameEvent(message.method, params);
   }
@@ -445,195 +331,23 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     void this.readHistory();
   }
 
-  private agentLetGo() {
-    if (!this.agentPage) return;
-    this.agentPage = false;
-    this.emit('agent-detached');
-  }
-
-  keepWindow(popup: string, login: boolean): Promise<WindowClaim> { return this.windows.keep(popup, login); }
-
-  windowHandedOff(popup: string): void { this.windows.windowHandedOff(popup); }
-
-  closeWindow(popup: string): Promise<void> { return this.windows.close(popup); }
-
-  /** Reports the icons the page declares now, though they were reported before: for a tab that started listening after the page loaded. */
-  async announceFavicons(): Promise<void> {
-    this.favicons = [];
-    await this.readFavicons();
-  }
-
-  /** The icons the page declares now; reported when they differ from what was last reported for this document. */
-  private async readFavicons() {
-    if (!this.watchSession || this.destroyed) return;
-    const document = this.captureDocument;
-    const read = await this.captureCommand('Runtime.evaluate', { expression: READ_FAVICONS_SCRIPT, returnByValue: true })
-      .catch(() => null) as { result?: { value?: unknown } } | null;
-    if (this.destroyed || this.captureDocument !== document) return;
-    const value = read?.result?.value;
-    const favicons = Array.isArray(value) ? value.filter((icon): icon is string => typeof icon === 'string') : [];
-    if (!favicons.length || (favicons.length === this.favicons.length && favicons.every((icon, index) => icon === this.favicons[index]))) return;
-    this.favicons = favicons;
-    this.emit('page-favicon-updated', { favicons });
-  }
-
-  /**
-   * A window the page opened, taken over by a tab: what it shows now (the page may be loading already, or have moved past the address
-   * it was opened with). Everything after is the same as for a page Gugu created.
-   */
-  async adopted(): Promise<void> {
-    const info = await this.connection.send('Target.getTargetInfo', { targetId: this.targetId }).catch(() => null) as { targetInfo?: { url?: string; title?: string } } | null;
-    if (this.destroyed) return;
-    if (info?.targetInfo?.url) this.url = info.targetInfo.url;
-    this.title = info?.targetInfo?.title ?? '';
-    const ready = await this.connection.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, this.watchSession ?? undefined).catch(() => null) as { result?: { value?: unknown } } | null;
-    this.loading = ready?.result?.value === 'loading';
-    await this.readHistory();
-    void this.readFavicons();
-  }
-
-  async interceptFileChoosers(): Promise<void> {
-    if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
-    await this.connection.send('Page.setInterceptFileChooserDialog', { enabled: true }, this.watchSession);
-  }
-
-  async setFileInputFiles(backendNodeId: number, files: string[]): Promise<void> {
-    if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
-    await this.connection.send('DOM.setFileInputFiles', { files, backendNodeId }, this.watchSession);
-  }
-
-  /** Answers the dialog Chrome is showing, whoever it was meant for; nothing to answer is not an error. */
-  async answerJavaScriptDialog(accept: boolean): Promise<void> {
-    if (!this.watchSession || this.destroyed) return;
-    await this.connection.send('Page.handleJavaScriptDialog', { accept }, this.watchSession).catch(() => undefined);
-  }
-
-  isScreening() { return this.screening; }
-  agentListening() { return this.agentPage && this.session !== null; }
-
   /**
    * The page as the person sees it, here or on another computer (#1607 node 5): JPEG frames whenever Chrome paints it,
    * in its CSS pixel space (@@@page-frames). On the host's own session.
    */
   async startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
-    // Watched from now on, before the first picture: a dialog may be what keeps the picture from coming.
-    this.watching(true);
-    try { await this.capture.start(onFrame); } catch (error) { this.watching(false); throw error; }
+    await this.capture.start(onFrame);
   }
 
   async stopScreen(): Promise<void> {
     this.capture.stop();
-    this.watching(false);
-  }
-
-  private watching(on: boolean) {
-    if (this.screening === on) return;
-    this.screening = on;
-    this.emit('screening');
   }
 
   /** The person's own input on this page: they act on it directly, as on a page in their own window. */
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown> {
     if (!this.watchSession || this.destroyed) return Promise.reject(new Error('the task page was closed'));
     return this.connection.send(method, params, this.watchSession);
-  }
-
-  /**
-   * @@@request-targets - `Fetch` on the page's session only sees requests from the page's own process: a frame of another
-   * site (an OOPIF) and the page's service workers send theirs past it (measured on Chrome 155). Each of them is attached
-   * here paused, gets `prepare` (the same `Fetch.enable`), then runs; its paused requests come out as `request-paused` with
-   * its `sessionId`, answered through `requestCommand`.
-   * - A dedicated worker has no `Fetch` of its own: its requests already pause on its frame's session (measured), so it is
-   *   only attached for its own workers and let run.
-   * - A service or shared worker serves every tab of its site, and each tab's session attaches it. Only one tab prepares
-   *   it (`sharedWorkerClaims`), so a request is answered once; when that tab lets go, the next one prepares it.
-   * - Every command here has a deadline: a target never stays paused on a reply that does not come.
-   */
-  async interceptRequestTargets(prepare: (command: (method: string, params: Record<string, unknown>) => Promise<unknown>) => Promise<void>, signal: AbortSignal): Promise<void> {
-    this.prepareRequestTarget = prepare;
-    await this.hostCommand('Target.setAutoAttach', REQUEST_TARGET_AUTO_ATTACH, signal);
-  }
-
-  /** A command on the session a paused request came from: the page's, or that of a frame or worker attached above. */
-  requestCommand(sessionId: string | undefined, method: string, params: Record<string, unknown>): Promise<unknown> {
-    if (!sessionId) return this.hostCommand(method, params);
-    if (!this.requestSessions.has(sessionId)) return Promise.reject(new Error('The frame or worker that sent the request is gone'));
-    return this.connection.send(method, params, sessionId, this.requestDeadline());
-  }
-
-  /** Attached sessions of this page's other processes → the target each belongs to. */
-  private readonly requestSessions = new Map<string, string>();
-  private readonly requestTargetsLifetime = new AbortController();
-  private prepareRequestTarget?: (command: (method: string, params: Record<string, unknown>) => Promise<unknown>) => Promise<void>;
-
-  private requestDeadline() {
-    return { signal: this.requestTargetsLifetime.signal, timeoutMs: REQUEST_TARGET_COMMAND_TIMEOUT_MS };
-  }
-
-  private onRequestTarget(method: string | undefined, params: Record<string, unknown>): boolean {
-    if (method === 'Target.attachedToTarget' && typeof params.sessionId === 'string') {
-      const info = params.targetInfo as { targetId?: string; type?: string } | undefined;
-      this.adoptRequestTarget(params.sessionId, String(info?.targetId ?? ''), info?.type);
-      return true;
-    }
-    if (method === 'Target.detachedFromTarget' && typeof params.sessionId === 'string' && this.requestSessions.has(params.sessionId)) {
-      this.releaseRequestTarget(params.sessionId);
-      return true;
-    }
-    return false;
-  }
-
-  private onRequestSession(sessionId: string, message: CdpMessage) {
-    const params = message.params ?? {};
-    if (this.onRequestTarget(message.method, params)) return;
-    if (message.method === 'Fetch.requestPaused') this.emit('request-paused', { ...params, sessionId });
-  }
-
-  private adoptRequestTarget(sessionId: string, targetId: string, type: string | undefined) {
-    this.requestSessions.set(sessionId, targetId);
-    const shared = type === 'service_worker' || type === 'shared_worker';
-    let prepares = type !== 'worker';
-    if (shared) {
-      const claims = sharedWorkerClaims(this.connection, targetId);
-      claims.push({ page: this, sessionId });
-      prepares = claims.length === 1;
-    }
-    const send = (method: string, params: Record<string, unknown> = {}) => this.connection.send(method, params, sessionId, this.requestDeadline());
-    void (async () => {
-      try {
-        if (prepares) await this.prepareRequestTarget?.(send);
-        // Its own frames and workers in further processes, the same way.
-        await send('Target.setAutoAttach', REQUEST_TARGET_AUTO_ATTACH);
-      } finally {
-        await send('Runtime.runIfWaitingForDebugger');
-      }
-    })().catch(error => this.requestTargetFailed(sessionId, error));
-  }
-
-  /** A shared worker's preparing tab let go of it: the next tab still attached to it prepares it. */
-  private releaseRequestTarget(sessionId: string) {
-    const targetId = this.requestSessions.get(sessionId);
-    this.requestSessions.delete(sessionId);
-    const byTarget = sharedWorkers.get(this.connection);
-    const claims = targetId ? byTarget?.get(targetId) : undefined;
-    if (!claims) return;
-    const index = claims.findIndex(claim => claim.page === this && claim.sessionId === sessionId);
-    if (index < 0) return;
-    claims.splice(index, 1);
-    if (!claims.length) { byTarget!.delete(targetId!); return; }
-    if (index === 0) claims[0]!.page.prepareTakenOver(claims[0]!.sessionId);
-  }
-
-  private prepareTakenOver(sessionId: string) {
-    if (!this.requestSessions.has(sessionId)) return;
-    const send = (method: string, params: Record<string, unknown> = {}) => this.connection.send(method, params, sessionId, this.requestDeadline());
-    void (this.prepareRequestTarget?.(send) ?? Promise.resolve()).catch(error => this.requestTargetFailed(sessionId, error));
-  }
-
-  private requestTargetFailed(sessionId: string, error: unknown) {
-    // Gone while it was being prepared: nothing of it is left to serve.
-    if (this.requestSessions.has(sessionId) && !this.destroyed) this.emit('request-target-error', error);
   }
 
   /** Watch from creation, before any lease can miss a navigation. */
@@ -651,15 +365,13 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.watchSession = sessionId;
     await this.connection.send('Page.enable', {}, sessionId);
     if (this.destroyed) throw new Error('the task page was closed');
-    const tree = await this.connection.send('Page.getFrameTree', {}, sessionId) as { frameTree: { frame: { id: string; loaderId?: string; url: string } } };
+    const tree = await this.connection.send('Page.getFrameTree', {}, sessionId) as { frameTree: { frame: { id: string; url: string } } };
     const frame = tree.frameTree.frame;
     this.mainFrame = frame.id;
-    this.captureDocument.id = frame.loaderId || 'uncommitted';
     await this.readHistory();
     // @@@load-before-frame-tree - Chrome can finish the first load between Page.enable and this frame tree: its
     // frameStoppedLoading then arrives while the main frame is still unknown and is dropped, and the title stays the
-    // address read before the page had one. So read the title now. (The icons need no such read: a tab asks for them
-    // with announceFavicons when it starts listening.)
+    // address read before the page had one. So read the title now.
     void this.readTitle();
   }
 
@@ -756,12 +468,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.requestTargetsLifetime.abort(new Error('The page closed'));
-    for (const sessionId of [...this.requestSessions.keys()]) this.releaseRequestTarget(sessionId);
-    this.windows.dispose();
     this.capture.stop();
-    this.screening = false;
-    this.captureDocument.controller.abort(new Error('The page closed'));
     this.connection.off('event', this.onEvent);
     this.emit('destroyed');
   }
@@ -775,11 +482,11 @@ export function sessionBrowserUserAgent(versionOutput: string, platform: NodeJS.
   return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
-export function sessionBrowserArguments(profile: string, userAgent: string, root: boolean, policy?: StandaloneBrowserLaunchPolicy): string[] {
+export function sessionBrowserArguments(profile: string, userAgent: string, root: boolean): string[] {
   return [
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, `--user-agent=${userAgent}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync',
-    ...standaloneBrowserLaunchFlags(policy),
+    '--password-store=basic', '--use-mock-keychain',
     ...(root ? ['--no-sandbox'] : []),
     'about:blank',
   ];
@@ -787,7 +494,6 @@ export function sessionBrowserArguments(profile: string, userAgent: string, root
 
 /** A task page as another computer watches and drives it. */
 export interface SessionAppPageScreenTarget {
-  hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown>;
   feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
   startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
@@ -801,11 +507,8 @@ export interface SessionAppPageScreenTarget {
 }
 
 export interface ServerSessionBrowser {
-  /**
-   * This task's page (opened at `url` the first time), as the shared page protocol's contents. A tab opened for a window a page
-   * opened passes that window's id (`popup`, from 'window-open') to adopt it without issuing a second navigation.
-   */
-  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal, popup?: string): Promise<SessionAppPageContents>;
+  /** This task's page (opened at `url` the first time), as the shared page protocol's contents. */
+  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<SessionAppPageContents>;
   /** The task's page if it has one already; watching never opens one. */
   existingPage(sessionId: string): Promise<SessionAppPageScreenTarget | null>;
   /** The task ended: close its page. */
@@ -922,17 +625,15 @@ export function createServerSessionBrowser(options: {
     }
   }
 
-  async function open(sessionId: string, url: string | undefined, popup: string | undefined, current: () => boolean): Promise<PageTarget> {
+  async function open(sessionId: string, url: string | undefined, current: () => boolean): Promise<PageTarget> {
     const { connection } = await browser();
     const address = url ?? 'about:blank';
-    const { targetId } = popup ? { targetId: popup }
-      : await connection.send('Target.createTarget', { url: address }) as { targetId: string };
+    const { targetId } = await connection.send('Target.createTarget', { url: address }) as { targetId: string };
     const target = new PageTarget(connection, targetId);
     target.url = address;
     target.on('screen-error', error => options.log.warn('Could not capture the task browser page', { error: String(error) }));
     try {
       await target.watch();
-      if (popup) { await target.adopted(); target.adoptedWindow = windowPauser(connection, options.log).takeLoginPopup(popup); }
     } catch (error) {
       target.destroy();
       throw error;
@@ -942,11 +643,11 @@ export function createServerSessionBrowser(options: {
   }
 
   return {
-    async pageFor(sessionId, url, signal, popup) {
+    async pageFor(sessionId, url, signal) {
       signal.throwIfAborted();
       let page = pages.get(sessionId);
       if (!page) {
-        const ready: Promise<PageTarget> = open(sessionId, url, popup, () => pages.get(sessionId) === ready);
+        const ready: Promise<PageTarget> = open(sessionId, url, () => pages.get(sessionId) === ready);
         page = ready;
         pages.set(sessionId, ready);
         void ready.catch(() => { if (pages.get(sessionId) === ready) pages.delete(sessionId); });
@@ -955,8 +656,7 @@ export function createServerSessionBrowser(options: {
       signal.throwIfAborted();
       if (target.isDestroyed()) {
         if (pages.get(sessionId) === page) pages.delete(sessionId);
-        if (popup) throw new Error('The browser popup closed before it could be opened');
-        return this.pageFor(sessionId, url, signal, popup);
+        return this.pageFor(sessionId, url, signal);
       }
       return target;
     },

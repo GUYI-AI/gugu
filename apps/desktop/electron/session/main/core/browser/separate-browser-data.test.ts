@@ -13,12 +13,14 @@ afterEach(async () => { await rm(electron.userData, { recursive: true, force: tr
 it('removes the separate Chrome and its profiles and nothing else', async () => {
   await mkdir(path.join(electron.userData, 'Partitions'));
   expect(await hasSeparateBrowserData()).toBe(false);
+  // What a cancelled download leaves.
+  await mkdir(path.join(electron.userData, 'BrowserKernels'));
+  expect(await hasSeparateBrowserData()).toBe(false);
 
   const profile = path.join(electron.userData, 'StandaloneBrowserProfiles', 'default');
   await mkdir(profile, { recursive: true });
   await writeFile(path.join(profile, 'Cookies'), 'login');
   expect(await hasSeparateBrowserData()).toBe(true);
-  await mkdir(path.join(electron.userData, 'BrowserKernels'));
 
   await removeSeparateBrowserData();
   expect(await hasSeparateBrowserData()).toBe(false);

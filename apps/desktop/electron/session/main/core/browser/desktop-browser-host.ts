@@ -3,7 +3,7 @@ import type { browserDesktopController } from './browser-desktop-controller';
 /**
  * @@@desktop-browser-host - Where the desktop's browser procedures (browser-desktop-controller.ts) come from. The window's
  * entry (window-entry.ts) hands over a loader (desktop-browser-provider.ts) before it loads main; the server's entry does not, so nothing the server
- * loads imports that controller, and the server package carries neither it nor the native LevelDB reader under it.
+ * loads imports that controller, and the server package does not carry it.
  * rpc.ts `hostRpcRouter` is the one place a host's router takes them.
  */
 export type BrowserDesktopProcedures = typeof browserDesktopController;

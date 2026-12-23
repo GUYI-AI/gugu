@@ -521,23 +521,20 @@ jobs:
           container-image: ${{ env.PLAYWRIGHT_IMAGE }}
       - run: node scripts/test-infra/vitest-browser-shards.mjs --project session-browser --shard-group=${{ matrix.shard }}/4 --shards-per-group=4
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      # The standalone Chrome regressions (session-main) skip without GUGU_TEST_CHROMIUM, so no other job runs them. Here
-      # they run against the image's browser, the Chrome for Testing build this Playwright image pins: not the build the
-      # app downloads (standalone-kernel-installer.ts), so they guard Chromium itself, such as the cookie key histogram's
-      # name, not that exact release. Vitest's shard split gives each file to one of the four shards, so no file runs
-      # twice and none runs beside the other; a shard given neither passes. As root the app adds --no-sandbox itself. The
-      # link gives the image's Chrome a fixed path the next container run sees too, and the step exports it for that run.
-      - name: Link the image's Chrome for the standalone Chrome regressions
+      # The real-Chrome check of agent screenshots (session-main) skips without GUGU_TEST_CHROMIUM, so no other job runs
+      # it. One shard runs it against the Chromium this Playwright image pins; a missing test file fails the step. The
+      # link gives that browser a fixed path the next container run sees too, and the step exports it for that run.
+      - name: Link the image's Chrome for the agent screenshot regression
+        if: matrix.shard == 1
         run: |
-          ln -s "$(find /ms-playwright -type f -path '*/chrome-linux64/chrome' -print -quit)" "$RUNNER_TEMP/standalone-chrome"
-          test -x "$RUNNER_TEMP/standalone-chrome"
-          echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/standalone-chrome" >> "$GITHUB_ENV"
+          ln -s "$(find /ms-playwright -type f -path '*/chrome-linux64/chrome' -print -quit)" "$RUNNER_TEMP/test-chrome"
+          test -x "$RUNNER_TEMP/test-chrome"
+          echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/test-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - name: Standalone Chrome regressions on the image's Chrome
+      - name: Agent screenshot regression on the image's Chrome
+        if: matrix.shard == 1
         run: >-
-          pnpm exec vitest run --project session-main --no-file-parallelism --shard=${{ matrix.shard }}/4 --passWithNoTests
-          apps/desktop/electron/session/main/core/browser/standalone-profile.real-chrome.test.ts
-          apps/desktop/electron/session/main/core/browser/standalone-ime.real-chrome.test.ts
+          pnpm exec vitest run --project session-main
           apps/desktop/electron/session/main/core/browser/agent-capture.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot

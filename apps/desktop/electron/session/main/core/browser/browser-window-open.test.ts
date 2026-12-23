@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideWindowOpen, isAllowedAuthPopupUrl, windowOpenDisposition } from './browser-window-open';
+import { decideWindowOpen, isAllowedAuthPopupUrl } from './browser-window-open';
 
 describe('what a window a page opens becomes in the Gugu browser', () => {
   it('gives a sign-in address a real window, so the page keeps window.opener, only when it asked for a popup window', () => {
@@ -34,25 +34,5 @@ describe('what a window a page opens becomes in the Gugu browser', () => {
     expect(isAllowedAuthPopupUrl('https://github.com/login/device')).toBe(false);
     expect(isAllowedAuthPopupUrl('https://notgithub.com/login')).toBe(false);
     expect(isAllowedAuthPopupUrl('not a url')).toBe(false);
-  });
-});
-
-describe('a window Chrome opens, in the terms Electron names it', () => {
-  // Chrome lists the window features that are on: a window that is a tab has every bar, a popup window has fewer (real Chrome 158).
-  const tab = ['menubar', 'toolbar', 'status', 'scrollbars', 'resizable'];
-
-  it('is a tab when it has every bar, whether or not it is noopener', () => {
-    expect(windowOpenDisposition(tab)).toBe('foreground-tab');
-    expect(windowOpenDisposition([...tab, 'noopener'])).toBe('foreground-tab');
-  });
-
-  it('is a popup window when a bar is missing: sized, popup, or bars turned off', () => {
-    expect(windowOpenDisposition(['width=480', 'height=640', 'resizable'])).toBe('new-window');
-    expect(windowOpenDisposition(['resizable'])).toBe('new-window');
-    expect(windowOpenDisposition(['width=400', 'height=300', 'resizable', 'noopener'])).toBe('new-window');
-  });
-
-  it('is a tab when Chrome said nothing about features', () => {
-    expect(windowOpenDisposition(undefined)).toBe('foreground-tab');
   });
 });

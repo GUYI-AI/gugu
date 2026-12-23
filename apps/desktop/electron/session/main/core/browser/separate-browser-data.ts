@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { rm, stat } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -9,7 +9,8 @@ import path from 'node:path';
 const directories = () => ['BrowserKernels', 'StandaloneBrowserProfiles'].map(name => path.join(app.getPath('userData'), name));
 
 export async function hasSeparateBrowserData(): Promise<boolean> {
-  const found = await Promise.all(directories().map(directory => stat(directory).then(() => true, (error: NodeJS.ErrnoException) => {
+  // A cancelled download can leave its folder behind with nothing in it: that is nothing to remove.
+  const found = await Promise.all(directories().map(directory => readdir(directory).then(entries => entries.length > 0, (error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return false;
     throw error;
   })));
