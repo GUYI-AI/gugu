@@ -199,7 +199,7 @@ describe('the js tool’s session', () => {
     popups = []
     use.mockClear()
     // A point read off the popup is not a point of the window.
-    expect((await js('await app.click([60, 49])')).error).toMatch(/popup has closed; nothing was sent/)
+    expect((await js('await app.click([60, 49])')).error).toMatch(/popup has closed or changed; nothing was sent/)
     expect(said(await js('await app.getAXState()'))).toBe('part of 3')
     await js('await app.click([60, 49])')
     expect(sent()).toEqual([['get_window_state', 3, undefined], ['click', 3, 60]])
@@ -219,12 +219,29 @@ describe('the js tool’s session', () => {
     expect(use.mock.calls.at(-1)!.slice(0, 2)).toEqual(['click', { element_token: 's4:7' }])
   })
 
+  it('keeps keys and text on the window while a menu or list is open, and gives them to a modal panel', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const over = { window_id: 9, pid: 44, title: '', z_index: 1, is_on_screen: true, bounds: { x: 216, y: 480, width: 202, height: 132 } }
+    let layer = 101
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool }], structuredContent: { windows: 'pid' in args ? [main, { ...over, layer }] : [main] } }))
+    const { js } = session(undefined, use)
+    const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id])
+    const keys = 'await app.pressKey(null, "Escape"); await app.typeText(null, "te"); await app.pressKey(null, "Meta+A")'
+    await js(`var app = await cua.getApp("Notes"); ${keys}`)
+    expect(sent()).toEqual([['press_key', 3], ['type_text', 3], ['hotkey', 3]])
+    layer = 8
+    use.mockClear()
+    await js(keys)
+    expect(sent()).toEqual([['press_key', 9], ['type_text', 9], ['hotkey', 9]])
+  })
+
   it('takes a point under an app’s own dropdown to the dropdown', async () => {
     const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click' && args.window_id === 3
       ? { isError: true, content: [{ type: 'text', text: 'Background pointer press refused' }], structuredContent: { code: 'target_occluded', covering_window: 9, covering_bounds: { x: 199, y: 125, width: 738, height: 218 }, screen_point: [384, 205] } }
       : { content: [{ type: 'text', text: `${tool} ${args.window_id}` }], structuredContent: tool === 'get_window_state' ? { screenshot_width: 1476 } : { windows: [{ window_id: 3, pid: 44, title: 'A page', is_on_screen: true }] } })
     const { js } = session(undefined, use)
-    expect(said(await js('var page = await cua.getApp("Google Chrome"); await page.click([284, 105])'))).toContain('click 9')
+    expect(said(await js('var page = await cua.getApp("Google Chrome"); await page.click([284, 105])'))).toMatch(/popup of this app was open over that point[\s\S]*click 9/)
     expect(use.mock.calls.filter(([tool]) => tool === 'get_window_state' || tool === 'click').map(([tool, args]) => [tool, args.window_id, args.x, args.y])).toEqual([
       ['click', 3, 284, 105], ['get_window_state', 9, undefined, undefined], ['click', 9, 370, 160],
     ])

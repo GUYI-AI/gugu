@@ -92,8 +92,8 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
   let snapshot: { id: string; window: number } | undefined
   /** The window of the last read: the window itself, or the popup over it. An [x, y] is a place in that picture. */
   let seen = target.window_id
-  const current = async (signal: AbortSignal) =>
-    popupOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)?.window_id ?? target.window_id
+  const popup = async (signal: AbortSignal) => popupOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)
+  const current = async (signal: AbortSignal) => (await popup(signal))?.window_id ?? target.window_id
 
   async function outline(full: boolean, signal: AbortSignal) {
     seen = await current(signal)
@@ -117,12 +117,14 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     const at = { pid: target.pid, window_id: covering_window }
     const read = await said(use('get_window_state', { ...at, include_accessibility_tree: false }, signal))
     const scale = ((read.structuredContent as { screenshot_width?: number } | undefined)?.screenshot_width ?? frame.width) / frame.width
-    return use(tool, { ...args, ...at, x: (point[0] - frame.x) * scale, y: (point[1] - frame.y) * scale }, signal)
+    const result = await use(tool, { ...args, ...at, x: (point[0] - frame.x) * scale, y: (point[1] - frame.y) * scale }, signal)
+    // The picture the point was read off does not show what is over it: say where the input went.
+    return result.isError ? result : { ...result, content: [{ type: 'text' as const, text: 'A popup of this app was open over that point; the input went to the popup.' }, ...result.content] }
   }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     const shown = async () => {
-      if (seen !== target.window_id && await current(signal) !== seen) throw new Error('That popup has closed; nothing was sent. Look again with getScreenshot().')
+      if (seen !== target.window_id && await current(signal) !== seen) throw new Error('That popup has closed or changed; nothing was sent. Look again with getScreenshot().')
       return { pid: target.pid, window_id: seen }
     }
     const at = async (place: number | [number, number]) => {
@@ -130,7 +132,12 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       if (!snapshot) throw new Error('Read getAXState() before using a number')
       return { element_token: `${snapshot.id}:${place}` }
     }
-    const cursor = async () => ({ pid: target.pid, window_id: await current(signal) })
+    // Input with no place goes where the focus is. A menu or list takes none: the driver refuses keys sent to it, and
+    // the window under it hears them (Escape closes the menu, typing goes on in the field). A modal panel takes it.
+    const cursor = async () => {
+      const over = await popup(signal)
+      return { pid: target.pid, window_id: over?.layer === 8 ? over.window_id : target.window_id }
+    }
     const on = async (index: number | [number, number] | null) => index === null ? cursor() : at(index)
     const key = (said: string) => {
       const parts = said === '+' ? ['+'] : said.toLowerCase().split('+').map(part => part.trim())
