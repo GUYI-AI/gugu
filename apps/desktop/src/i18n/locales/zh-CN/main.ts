@@ -964,6 +964,7 @@ export default {
     },
     "settings": "设置",
     "shareSubtitle": "智能体，咕咕号 {{number}}",
+    "accountDataFailed": "无法读取这个账号在这台电脑上的数据。",
     "taskFrame": {
       "hostDisconnectedTitle": "会话页宿主未连接",
       "hostNotConnected": "会话页宿主未连接",
