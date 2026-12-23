@@ -53,7 +53,6 @@ import {
   readPhoneDeviceSettings,
   pausePhoneDeviceForAccountClosure,
   setPhoneAgentHostEnabled,
-  setPhoneDeviceEnabled,
   subscribePhoneDeviceSettings,
   thisPhoneDeviceId,
 } from './phoneDeviceSettings'
@@ -479,24 +478,7 @@ export function ensurePhoneAgentHostStopped(userId: string): Promise<void> {
   if (!phoneAgentAvailable()) return Promise.resolve()
   const stopping = withPhoneHostAuthHandoff(() => nativeAgent.stopHost({ ownerId: userId, clearCredentials: true }))
   previousSessionDrain = Promise.all([previousSessionDrain, stopping]).then(() => undefined)
-  void previousSessionDrain.catch(() => undefined) // this call's caller reports it; a later boot still waits on it
   return stopping
-}
-
-/**
- * The root's stop when this phone is to run nothing. Switches an earlier version left on (phones ran agents then) go off
- * once the native host is down and the device row says so; a failure leaves them, so the next start tries again.
- */
-export async function retirePhoneAgentHost(userId: string): Promise<void> {
-  await ensurePhoneAgentHostStopped(userId)
-  const { enabled, hostEnabled } = readPhoneDeviceSettings(userId)
-  if (!enabled && !hostEnabled) return
-  if (phoneAgentAvailable()) await nativePhoneActions.setNotificationCollecting({ on: false })
-  const deviceId = thisPhoneDeviceId(userId)
-  const capabilities = deviceId ? await phoneRowCapabilities(userId, deviceId) : null
-  if (deviceId && capabilities) await publishPhoneHostOffline(userId, deviceId, capabilities)
-  setPhoneDeviceEnabled(userId, false)
-  setPhoneAgentHostEnabled(userId, false)
 }
 
 /** 设置页「去授权」回来后:立刻重读系统、重新登记。 */
@@ -541,30 +523,19 @@ async function retainPhoneAgentDevice(userId: string, deviceId: string): Promise
   if (host.ownerId !== userId || host.deviceId !== deviceId || thisPhoneDeviceId(userId) !== deviceId || getRendererSession()?.user.id !== userId) {
     throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
   }
-  const capabilities = await phoneRowCapabilities(userId, deviceId)
-  if (!capabilities) return false
-  // A newer user action may already have enabled either endpoint again.
-  const settings = readPhoneDeviceSettings(userId)
-  if (settings.enabled || settings.hostEnabled) return true
-  await publishPhoneHostOffline(userId, deviceId, capabilities)
-  return true
-}
-
-/** This phone's registered capabilities; null when it has no device row. */
-async function phoneRowCapabilities(userId: string, deviceId: string): Promise<object | null> {
   const reply = await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
   const { data, error }: PostgrestSingleResponse<{ capabilities: unknown } | null> = reply
   if (error) throw new Error(error.message)
-  if (!data) return null
+  if (!data) return false
   const capabilities = data.capabilities
   if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities) || !('host_kind' in capabilities) || capabilities.host_kind !== 'phone') throw new Error(mobileWorkspaceText('phoneDevice.registrationMismatch'))
-  return capabilities
-}
-
-async function publishPhoneHostOffline(userId: string, deviceId: string, capabilities: object): Promise<void> {
+  // A newer user action may already have enabled either endpoint again.
+  const settings = readPhoneDeviceSettings(userId)
+  if (settings.enabled || settings.hostEnabled) return true
   if (getRendererSession()?.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
   const updated = await identityDb.from('gugu_devices').update({ status: 'offline', updated_at: new Date().toISOString(), capabilities: { ...capabilities, runtimes: [] } }).eq('user_id', userId).eq('device_id', deviceId)
   if (updated.error) throw new Error(updated.error.message)
+  return true
 }
 
 export async function restartPhoneAgentHost(userId: string): Promise<void> {
