@@ -8,6 +8,7 @@ import { createServerSessionBrowser, PageTarget, PipeConnection } from './server
 import { wireStandalonePageDialogs } from './standalone-page-dialogs';
 import { wireStandalonePageFeatures, type FeatureHost } from './standalone-page-features';
 import { StandaloneBrowserPool } from './standalone-browser-pool';
+import { setSessionHostLocale } from '../host-locale';
 import { connectSessionAppPageScreen } from './session-app-page-screen';
 
 vi.mock('@gugu/core/local/state/agentFileBoundary', () => ({ requireAgentFileTreeAccess: async () => {} }));
@@ -170,6 +171,20 @@ describe('Standalone page projection over the real pipe adapter', () => {
     }
   });
 
+  it.each([
+    [true, 'Working in the page'],
+    [false, '正在操作网页'],
+  ])('captions an agent call for a standalone=%s page in the app\'s language or the default', (standalone, caption) => {
+    setSessionHostLocale('en-US');
+    const chrome = fakeChrome(() => false);
+    const page = new PageTarget(chrome.connection, 'captioned', standalone);
+    const call = new AbortController();
+    page.feedback.followCall(call.signal);
+    expect(page.feedback.snapshot().action?.label).toBe(caption);
+    call.abort();
+    chrome.exit();
+  });
+
   it('paints the page again after a navigation, and the previous screencast\'s frames stay unpublished', async () => {
     let holdStop = false;
     let heldStop: Command | undefined;
@@ -199,6 +214,33 @@ describe('Standalone page projection over the real pipe adapter', () => {
       f.paint('bmV3');
       await turn();
       expect(f.frames.map(packet => packet.frame.data)).toEqual(['b2xk', 'bmV3']);
+    } finally {
+      f.chrome.exit();
+      await f.viewer.close();
+    }
+  });
+
+  it('asks again when a navigation is still handing the tab to the new page', async () => {
+    let held: Command | undefined;
+    let navigated = false;
+    const f = await projected(command => {
+      if (!navigated || held || command.method !== 'Page.startScreencast') return false;
+      held = command;
+      return true;
+    });
+    try {
+      await turn();
+      navigated = true;
+      f.chrome.deliver({ method: 'Page.frameNavigated', sessionId: 'watch-projected', params: {
+        frame: { id: 'main', loaderId: 'second', url: 'https://fixture.test/next' },
+      } });
+      await turn();
+      f.chrome.deliver({ id: held!.id, sessionId: 'watch-projected', error: { message: 'Not attached to an active page' } });
+      await vi.waitFor(() => expect(f.sent('Page.startScreencast')).toHaveLength(3));
+      await turn();
+      f.paint('bmV3');
+      await turn();
+      expect(f.frames.map(packet => packet.frame.data)).toEqual(['bmV3']);
     } finally {
       f.chrome.exit();
       await f.viewer.close();

@@ -24,6 +24,13 @@ export type ScreencastFrame = {
 const SCREENCAST_MAX_SIDE = 1600;
 
 /**
+ * What Chrome answers a screencast request while a navigation is handing the tab from one page to the next
+ * (`PageHandler::AssureTopLevelActiveFrame`); it takes the same request a moment later.
+ */
+const BETWEEN_PAGES = 'Not attached to an active page';
+const BETWEEN_PAGES_RETRY_MS = 50;
+
+/**
  * @@@page-frames - The page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the next
  * one once this one is acknowledged, and nothing while the page stands still. Scrolling and typing are seen as Chrome
  * draws them. (Requesting a screenshot every 250 ms instead showed ~4 pictures a second, and none while the page was
@@ -77,6 +84,11 @@ export class SessionAppPageCapture {
       if (!live()) return;
       // The expired request was logged and removed from the pipe's pending replies: ask again.
       if (error instanceof CaptureReplyTimeout) { void this.start(publish); return; }
+      // The restart a navigation causes lands here. Given up on, the picture stays on the page before (@@@page-frames).
+      if (error instanceof Error && error.message === BETWEEN_PAGES) {
+        setTimeout(() => { if (live()) void this.start(publish); }, BETWEEN_PAGES_RETRY_MS);
+        return;
+      }
       // A navigation aborts the document's commands; its invalidated feedback restarts the screencast on the new one.
       if (!document.controller.signal.aborted) { this.receive = undefined; this.failed(error); }
     }
