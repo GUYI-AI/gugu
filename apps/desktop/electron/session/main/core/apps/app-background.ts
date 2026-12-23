@@ -8,7 +8,9 @@ import { configureAppSession } from './app-session';
 import { appsService } from './apps-root';
 import { resolveAppBridgePreload } from '../app-pages/webview';
 import type { AppBundle } from '../app-pages/partitions';
-import { backgrounds } from './app-background-registry';
+import { backgrounds, type BackgroundRuntime } from './app-background-registry';
+import { postToWindow } from './app-page-link';
+import { tellWindowBackgrounds, windowRunsBackgrounds } from './app-window-link';
 
 export type { BackgroundRuntime } from './app-background-registry';
 export { appBackgroundWebContentsId, runningAppBackgrounds } from './app-background-registry';
@@ -39,12 +41,65 @@ export { appBackgroundWebContentsId, runningAppBackgrounds } from './app-backgro
  */
 const quitUntilOpened = new Set<string>();
 
+/**
+ * @@@window-backgrounds — an account's process of this computer has no window to run a background page in. It still says
+ * which Apps have one (enabled, declared, not quit) and tells the window, which runs them as it does with no account
+ * process (`showWindowBackgrounds`). What such a page asks goes back over the page link (app-page-link.ts), and events
+ * for it go the same way. Its ids are negative: no page of the window has one.
+ */
+let standIns = 0;
+function standInFor(appId: string): BackgroundRuntime {
+  const id = -++standIns;
+  let destroyed = false;
+  return {
+    id,
+    isDestroyed: () => destroyed,
+    send: (event) => postToWindow({ kind: 'background', appId, event }),
+    destroy: () => {
+      destroyed = true;
+      void import('./app-bridge').then(({ stopPageWatches }) => stopPageWatches(id));
+    },
+  };
+}
+
+function tellWindow(): void {
+  void tellWindowBackgrounds([...backgrounds.keys()]).catch((error: unknown) =>
+    log.warn('The window was not told which App backgrounds run', { error }));
+}
+
+/** In the window: what each account it has shown last named. A switch back starts them without asking again. */
+const named = new Map<string, string[]>();
+
+/** The window runs the background pages of the account it shows, and no other. */
+export function showWindowBackgrounds(accountId: string, appIds?: string[]): void {
+  if (appIds) named.set(accountId, appIds);
+  const wanted = new Set(named.get(accountId));
+  for (const appId of [...backgrounds.keys()]) if (!wanted.has(appId)) stopAppBackground(appId);
+  const service = appsService();
+  for (const appId of wanted) {
+    if (!service.isInstalled(appId) || !service.isEnabled(appId)) continue;
+    const { manifest, rootDir } = service.get(appId);
+    startAppBackground(manifest, {
+      extensionId: appId,
+      apiVersion: manifest.apiVersion,
+      rootDir,
+      networkHosts: service.grantedHosts(appId),
+      declaredHosts: manifest.permissions?.network ?? [],
+    });
+  }
+}
+
 function startAppBackground(manifest: ExtensionManifest, bundle: AppBundle): void {
   const backgroundEntry = manifest.background?.entry;
   if (!backgroundEntry) return;
 
   const existing = backgrounds.get(manifest.id);
   if (existing && !existing.isDestroyed()) return;
+
+  if (windowRunsBackgrounds()) {
+    backgrounds.set(manifest.id, standInFor(manifest.id));
+    return;
+  }
 
   if (process.env.GUGU_SERVER_MODE === '1') {
     backgrounds.set(manifest.id, serverAppBackground(bundle, backgroundEntry));
@@ -115,6 +170,7 @@ export function stopAppBackground(appId: string): void {
   if (!win || win.isDestroyed()) return;
   log.info('Extension background stopped', { extensionId: appId });
   win.destroy();
+  if (windowRunsBackgrounds()) tellWindow();
 }
 
 /** 「退出」:后台停下,并且对账时不再拉起,直到它再被打开。 */
@@ -182,6 +238,7 @@ export function syncAppBackgrounds(): void {
   for (const appId of [...backgrounds.keys()]) {
     if (!shouldRun.has(appId)) stopAppBackground(appId);
   }
+  if (windowRunsBackgrounds()) tellWindow();
 
   // 对完账说一句「该有几个」。「一个都不该有」和「该有却没起来」在日志里必须分得开 ——
   // 两种情况的现象都是「没有后台在跑」,而只有前者是正常的。
