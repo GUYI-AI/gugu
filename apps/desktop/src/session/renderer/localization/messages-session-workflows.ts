@@ -149,7 +149,7 @@ export const enUSSessionWorkflowMessages = {
   'firstScreen.sales.prompt': 'Look at {file}: from July to December, which products are rising, which are falling, and which one should be dealt with first? Post the conclusion here with a bar chart of the changes, then make a dashboard that can be filtered by region and open it on the right.',
   'firstScreen.homepage.name': 'Make a personal page',
   'firstScreen.homepage.prompt': 'Make a personal home page, filled with sample content for now, without external images or fonts, and open it on the right when done. Then tell me which three things to give you to make it mine.',
-  'firstScreen.vacuums.name': 'Compare three robot vacuums',
+  'firstScreen.vacuums.name': 'Compare robot vacuums',
   'firstScreen.vacuums.prompt': 'Compare the three robot vacuums in {file}, tell me plainly which home should buy which, then make a one-page comparison report and open it on the right.',
   'session.lastUsed': 'Last used',
   'session.homeProjectUnavailable':
