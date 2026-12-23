@@ -11,14 +11,12 @@
   height: 100%;
 }
 
-/* @@@session-frame-layer — the session page's popups are drawn inside the frame's stacking context, so no z-index of
- * theirs passes the notice stack (--z-notice, which sits under every dialog). While one of them is modal (its backdrop is
- * a child of its portal in the mount) the whole frame rises to the modal layer, as it does for a view shown as a modal. */
+/* @@@session-frame-layer — marked while one of the session page's popups is modal (markModalFrame.ts). */
 [data-emdash-slot] {
   z-index: 5;
 }
 
-[data-emdash-slot]:has(> .gg-session-frame > .gg-session-frame-host > .gugu-skin > [data-base-ui-portal] > :is(.gg-sheet-backdrop, .gg-dialog-backdrop, [data-slot='sheet-overlay'], [data-slot='dialog-overlay'])) {
+[data-emdash-slot][data-page-dialog] {
   z-index: var(--z-modal);
 }
 
