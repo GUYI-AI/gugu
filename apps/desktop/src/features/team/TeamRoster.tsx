@@ -60,7 +60,7 @@ function RosterContent({ context, phone = false, onDrawerChange, initialMember, 
   const refreshRoster = async () => { await refreshTeam(); selection.clear() }
   return <div className="gg-team-page gg-team-roster" data-testid="team-page" data-section="members" data-phone={phone || undefined}>
     <RosterToolbar view={view} query={query} filter={filter} changeTab={next => { setTab(next); resetList() }}
-      changeSearch={next => { setQuery(next); resetList() }} changeFilter={next => { setFilter(next); resetList() }} />
+      changeSearch={next => { setQuery(next); resetList() }} changeFilter={next => { setFilter(next); resetList() }} opensInvitation={dialogs.opensInvitation} />
     {!phone && <RosterBulkBar view={view} selection={selection} dialogs={dialogs} />}
     <RosterFeedback view={view} selection={selection} dialogs={dialogs} />
     <RosterTable view={view} selection={selection} dialogs={dialogs} drawer={drawer} filter={filter} search={search}
@@ -144,8 +144,10 @@ function useRosterDialogs() {
     setError('')
     if (email.trim()) setInviting(email.trim())
   }
+  /** The empty invitation dialog, where the address is typed. */
+  const opensInvitation = () => { setError(''); setInviting('') }
   return { editingFiltered, setEditingFiltered, editing, setEditing, command, setCommand,
-    inviteEmail, setInviteEmail, inviting, setInviting, error, setError, status, setStatus, startsInvitation }
+    inviteEmail, setInviteEmail, inviting, setInviting, error, setError, status, setStatus, startsInvitation, opensInvitation }
 }
 type RosterDialogState = ReturnType<typeof useRosterDialogs>
 
@@ -166,9 +168,9 @@ function useRosterDrawer(context: CurrentTeamContext, activeRows: ActiveSeat[], 
 }
 type RosterDrawerState = ReturnType<typeof useRosterDrawer>
 
-function RosterToolbar({ view, query, filter, changeTab, changeSearch, changeFilter }: {
+function RosterToolbar({ view, query, filter, changeTab, changeSearch, changeFilter, opensInvitation }: {
   view: RosterReads; query: string; filter: RosterFilter; changeTab: (next: RosterTab) => void
-  changeSearch: (next: string) => void; changeFilter: (next: RosterFilter) => void
+  changeSearch: (next: string) => void; changeFilter: (next: RosterFilter) => void; opensInvitation: () => void
 }) {
   const { t, i18n } = useTranslation('team')
   const { admin, tab, currentCounts, nodes, phone, tree } = view
@@ -176,10 +178,11 @@ function RosterToolbar({ view, query, filter, changeTab, changeSearch, changeFil
   return <div className="gg-team-toolbar gg-team-roster-toolbar" data-no-tabs={!admin}>
     {admin && <SegmentedTabs value={tab} onChange={changeTab} ariaLabel={t('memberList')}
       items={TABS.map(value => ({ value, label: `${t(value === 'pending' ? 'invited' : value)} ${currentCounts?.[value] === undefined ? '…' : fmt.format(currentCounts[value]!)}` }))} />}
-    {tab === 'active' && <div className="gg-team-roster-filters">
+    {tab === 'active' && <div className="gg-team-roster-filters" data-invite={admin || undefined}>
       <SearchField maxLength={254} placeholder={t(admin ? 'searchNameNumberOrEmail' : 'searchNameOrNumber')} value={query} onChange={event => changeSearch(event.target.value)} />
       <RosterFilterControl kind="department" filter={filter} nodes={nodes} onChange={changeFilter} phone={phone} disabled={!tree} />
       <RosterFilterControl kind="role" filter={filter} onChange={changeFilter} phone={phone} />
+      {admin && <Button size="sm" className="gg-team-roster-invite" onClick={opensInvitation}><UserPlus size={15} aria-hidden="true" /><span className={phone ? 'sr-only' : undefined}>{t('addMember')}</span></Button>}
     </div>}
   </div>
 }
@@ -364,7 +367,7 @@ function RosterDialogs({ view, dialogs, refreshRoster }: { view: RosterReads; di
   const { command, editing, editingFiltered, inviting, setError, setStatus } = dialogs
   if (!admin) return null
   return <>
-    {inviting && <TeamInviteDialog initialEmail={inviting} onClose={() => dialogs.setInviting(null)}
+    {inviting !== null && <TeamInviteDialog initialEmail={inviting || undefined} onClose={() => dialogs.setInviting(null)}
       onSaved={async () => { dialogs.setInviteEmail(''); await refreshRoster() }} />}
     {command && <TeamMemberCommandDialog member={command.member} action={command.action}
       onClose={() => dialogs.setCommand(null)} onChanged={refreshRoster} />}

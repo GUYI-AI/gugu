@@ -92,6 +92,9 @@
 .gg-team-roster[data-phone] .gg-team-roster-toolbar:not(:has(.gg-team-roster-filters)) { padding-bottom: 8px; }
 .gg-team-roster[data-phone] .gg-team-roster-filters { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-start; gap: 0; }
 .gg-team-roster[data-phone] .gg-team-roster-filters > [data-slot=search-field] { flex: 1 0 calc(100% - 32px); width: auto; margin: 0 16px; }
+/* An administrator's 添加成员 shares the search box's line: order puts it there, ahead of the filter triggers. */
+.gg-team-roster[data-phone] .gg-team-roster-filters[data-invite] > [data-slot=search-field] { order: -1; flex-basis: calc(100% - 40px - var(--control-h-touch)); margin-right: 0; }
+.gg-team-roster[data-phone] .gg-team-roster-filters > .gg-team-roster-invite { order: -1; width: var(--control-h-touch); min-height: var(--control-h-touch); padding: 0; margin: 0 16px 0 8px; }
 .gg-team-roster[data-phone] .gg-team-filter-trigger { flex: 0 1 auto; max-width: calc(50% - 40px); height: auto; min-height: 32px; margin: 16px 8px 14px 32px; padding: 0 10px 0 12px; gap: 4px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--muted); font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--font-weight-regular); }
 .gg-team-roster[data-phone] .gg-team-filter-trigger > svg { flex: none; color: var(--team-secondary); }
 .gg-team-roster[data-phone] .gg-team-table-scroll { flex: 0 1 auto; }

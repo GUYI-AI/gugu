@@ -215,6 +215,7 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-roster-filters { display: flex; flex: 1; justify-content: flex-end; min-width: 0; gap: 8px; }
 .gg-team-roster-filters [data-slot=search-field] { min-width: 0; width: 100%; max-width: 280px; background: var(--muted); border-color: transparent; }
 .gg-team-roster-filters [data-slot=search-field]:focus-within { border-color: var(--border-strong); }
+.gg-team-roster-filters > .gg-team-roster-invite { flex-shrink: 0; align-self: center; white-space: nowrap; }
 .gg-team-roster-toolbar[data-no-tabs=true] .gg-team-roster-filters { justify-content: flex-start; }
 .gg-team-filter-trigger { flex: 0 0 auto; min-width: 0; max-width: 146px; height: var(--control-h-lg); }
 .gg-team-filter-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

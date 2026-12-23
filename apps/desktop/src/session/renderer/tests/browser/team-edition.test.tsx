@@ -221,6 +221,18 @@ it('keeps one page of usage records on screen and walks the cursor both ways', a
   await click('上一页'); await until('back one page', shows(50, 50))
 })
 
+it('invites a new member from the Active tab', async () => {
+  const api = mockTeamApi('superadmin'), invite = vi.fn(api.invite)
+  await mountTeam('superadmin', { ...api, invite })
+  await until('the members load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+  await click('添加成员')
+  await userEvent.fill(page.getByRole('textbox', { name: '成员邮箱' }), 'new@example.test')
+  expect(invite).not.toHaveBeenCalled()
+  await click('发送邀请')
+  await until('the invitation is sent', () => invite.mock.calls.length === 1)
+  expect(invite.mock.calls[0][0]).toBe('new@example.test')
+})
+
 it('sets an optional cap for a selected batch with one command', async () => {
   const api = mockTeamApi('superadmin'), setCaps = vi.fn(api.setCaps)
   await mountTeam('superadmin', { ...api, setCaps })
