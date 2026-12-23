@@ -10,6 +10,7 @@
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -58,7 +59,7 @@ describe.skipIf(!driver || process.platform !== 'darwin')('working real software
   }
 
   beforeAll(async () => {
-    dir = mkdtempSync('/tmp/gugu-cua-')
+    dir = mkdtempSync(path.join(tmpdir(), 'gugu-cua-'))
     log = path.join(dir, 'controls.log')
     const bundle = path.join(dir, 'Controls.app/Contents')
     mkdirSync(path.join(bundle, 'MacOS'), { recursive: true })
