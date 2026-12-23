@@ -411,7 +411,7 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
     const v2 = { ...v1, version: '2.0.0' };
     inspectDirectory.mockReturnValue({ manifest: v2, manifestDigest: 'digest-2' });
     installFromDirectory.mockReturnValue({ manifest: v2, rootDir: '/tmp/notes' });
-    const run = (notifyInstalledChanged: () => Promise<void>, afterInstall: () => void = vi.fn()) =>
+    const run = (notifyInstalledChanged: () => Promise<void>, afterInstall: () => boolean | void = vi.fn()) =>
       runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall }) as Promise<{
         installed: boolean; next?: string;
       }>;

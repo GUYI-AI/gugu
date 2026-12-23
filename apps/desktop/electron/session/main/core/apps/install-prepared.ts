@@ -38,7 +38,8 @@ interface PreparedInstall {
 export interface InstallDependencies {
   requestInstallConsent?: (request: AppInstallConsentRequest) => Promise<AppInstallConsentResult>;
   notifyInstalledChanged?: () => Promise<void>;
-  afterInstall?: (installed: InstalledApp) => void;
+  /** False means the bundle is installed but open pages could not refresh. */
+  afterInstall?: (installed: InstalledApp) => boolean | void | Promise<boolean | void>;
 }
 
 type PreparedOutcome =
