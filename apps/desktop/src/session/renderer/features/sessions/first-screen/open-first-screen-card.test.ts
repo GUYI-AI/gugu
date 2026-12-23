@@ -18,7 +18,7 @@ const { composerDrafts } = await import('../composer-drafts');
 const { FIRST_SCREEN_EXAMPLES } = await import('./examples');
 
 const card = { example: FIRST_SCREEN_EXAMPLES[0]! };
-const open = (draftKey: string) => openFirstScreenCard(card, { draftKey, deviceId: 'd', translate: () => 'example words' });
+const open = (draftKey: string) => openFirstScreenCard(card, { draftKey, deviceId: 'd', locale: 'zh-CN', translate: () => 'example words' });
 const note = [{ chip: { id: 'a', name: 'private.txt' }, file: {} }] as never;
 
 beforeEach(() => prepare.mockReset().mockResolvedValue({ folder: '/Gugu/sample-sales', file: 'sales.csv' }));
