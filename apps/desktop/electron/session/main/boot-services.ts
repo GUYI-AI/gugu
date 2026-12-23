@@ -20,7 +20,6 @@ import { appService } from '@main/core/app/service'
 import { appSettingsService } from '@main/core/settings/settings-service'
 import { settleTerminalEnabled } from '@main/core/settings/terminal-visibility'
 import { upgradeProjectPinsToSidebarOnce } from '@main/core/sessions/sidebar-pin-upgrade'
-import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
 import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
@@ -67,7 +66,6 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   } catch (e) {
     log.error('sidebar pin upgrade failed; it runs again on the next start', { error: e })
   }
-  applyKeyboardSettings(await appSettingsService.get('keyboard'))
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
 }

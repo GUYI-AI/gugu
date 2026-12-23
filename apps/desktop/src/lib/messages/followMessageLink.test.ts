@@ -11,6 +11,8 @@ const { openIn, notify, extensionsOpenLink } = vi.hoisted(() => ({ openIn: vi.fn
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openIn, openPath: vi.fn(), showItemInFolder: vi.fn() }, extensions: { openLink: extensionsOpenLink } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 
+// Loaded before the clicks: imports of a mocked module that overlap its first load are handed the real one.
+await import('@renderer/lib/ipc')
 const { followLink } = await import('../guguLinks')
 const { followMessageLink } = await import('./followMessageLink')
 

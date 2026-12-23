@@ -170,7 +170,6 @@ import '@main/core/app/service' // load order only: used by ./boot-services
 import '@main/core/settings/settings-service' // load order only: used by ./boot-services
 import '@main/core/settings/terminal-visibility' // load order only: used by ./boot-services
 import '@main/core/sessions/sidebar-pin-upgrade' // load order only: used by ./boot-services
-import '@main/core/settings/keyboard-settings' // load order only: used by ./boot-services
 import '@main/core/browser/browser-profile-session' // load order only: used by ./boot-services
 import '@main/core/prompt-library/service' // load order only: used by ./boot-services
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
