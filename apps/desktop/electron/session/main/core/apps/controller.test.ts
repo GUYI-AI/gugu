@@ -402,7 +402,8 @@ process.stdin.on('end', () => process.exit(0));
       expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
       expect(hardened.has(APP_ID)).toBe(false);
       expect((await appsController.uninstall(args)).success).toBe(true);
-      expect(seen.filter(kind => kind !== 'inventory')).toEqual([
+      // Besides the requests about one App: list refreshes, and which background pages the window should run.
+      expect(seen.filter(kind => kind !== 'inventory' && kind !== 'backgrounds')).toEqual([
         'installed', 'activate', 'permissions', 'bytes', 'clear', 'disable', 'unbind', 'remove',
       ]);
     } finally {

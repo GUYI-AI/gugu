@@ -10,10 +10,18 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
 
-/** 指针文件。`~/.gugu` 是咕咕既有的本机状态目录(runtime-sessions / agents.json 都在这儿)。 */
+declare const __GUGU_TIER__: string | undefined
+
+/**
+ * 指针文件。正式版与 Beta 用 `~/.gugu`(咕咕既有的本机状态目录,无头宿主读这里);其他 tier 的构建写进自己的
+ * `~/.gugu-<tier>`,装它不会把已装那份的无头宿主指到别处。
+ */
 function sharedUserDataPointerPath(): string {
-  return path.join(os.homedir(), '.gugu', 'desktop-user-data-path')
+  const tier = typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : 'production'
+  const home = `.gugu${tier === 'beta' ? '' : tierSuffix(tier)}`
+  return path.join(os.homedir(), home, 'desktop-user-data-path')
 }
 
 /**

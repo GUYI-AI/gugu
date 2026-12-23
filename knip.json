@@ -30,6 +30,8 @@
     "apps/desktop": {
       "entry": [
         "src/main.tsx",
+        "edition*/{renderer,main,shared}.ts",
+        "edition-api/**/*.ts",
         "src/lib/engine-polyfills.ts",
         "src/lib/startup-motion-bootstrap.ts",
         "src/session/renderer/embedded.tsx",

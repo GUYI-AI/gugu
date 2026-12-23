@@ -10,7 +10,8 @@ import type { MemberChange } from '@shared/extensions/app-files-core';
 export type AppRevision =
   | { kind: 'workspace'; changes: { chatId: string; itemIds: string[] }[] }
   | { kind: 'mounts' | 'devices' | 'skipped' | 'inventory' }
-  | { kind: 'members'; changes: [string, MemberChange[]][]; renamed: string[] };
+  | { kind: 'members'; changes: [string, MemberChange[]][]; renamed: string[] }
+  | { kind: 'backgrounds'; appIds: string[] };
 
 export type AppPageRequest = {
   kind: 'activate' | 'permissions' | 'installed' | 'disable' | 'unbind' | 'remove' | 'clear' | 'bytes' | 'isOpen' | 'untilClosed';
@@ -26,6 +27,9 @@ export function setAppWindowCall(call: WindowCall | null): void {
 }
 
 export const APP_WINDOW_ABSENT = Symbol('no matching App window');
+
+/** An account's process of this computer: its App background pages are run by the window (app-background.ts). */
+export const windowRunsBackgrounds = (): boolean => remote !== null;
 
 function absent(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
@@ -102,6 +106,12 @@ export async function notifyAppWatchers(change: AppRevision): Promise<void> {
   const { applyRevision } = await import('./app-window');
   const send = remote;
   await Promise.all([applyRevision(change), send && ifShown(() => send(change))]);
+}
+
+/** Every one that should run now, not a change: a window that missed one is set right by the next. */
+export async function tellWindowBackgrounds(appIds: string[]): Promise<void> {
+  const send = remote;
+  if (send) await ifShown(() => send({ kind: 'backgrounds', appIds }));
 }
 
 export function refreshAppLists(): void {
