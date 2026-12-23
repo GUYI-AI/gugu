@@ -6,7 +6,7 @@ import { hearOn } from './app-surface-events';
 /** The agent a page is worked as (a bare uuid; the operator names it `user:<uuid>`), or null when the person works it. */
 export const agentOf = (binding: Pick<SurfaceBinding, 'operator'>): string | null => binding.operator.kind === 'agent' ? binding.operator.id.replace(/^user:/, '') : null;
 
-export function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boolean): BridgeCaller {
+export function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boolean, drawnIn?: BridgeCaller['drawnIn']): BridgeCaller {
   const filePage = () => ({
     takeOpening: () => {
       const opening = binding.opening;
@@ -24,6 +24,7 @@ export function pageCaller(binding: SurfaceBinding, webContentsId: number, gestu
   return {
     extensionId: binding.extensionId,
     kind: 'page',
+    ...(drawnIn ? { drawnIn } : {}),
     binding,
     pageId: webContentsId,
     // Owner 10-14: a chat's files are opened, written and listed as whoever works the page — an agent through its own

@@ -1,6 +1,7 @@
 import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
 import * as path from 'node:path';
 import { app } from 'electron';
+import { resetWindowApps } from './app-window-state';
 import { AppsService } from './apps-service';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
@@ -26,6 +27,7 @@ export function windowAppSelection(): { accountId: string } | null {
 /** Only the desktop drawing another process's Apps selects a directory. A session host already runs there. */
 export function selectWindowApps(accountId: string | null): boolean {
   if (windowAccount !== undefined && (windowAccount?.accountId ?? null) === accountId) return false;
+  resetWindowApps();
   service = null;
   windowAccount = accountId === null ? null : { accountId };
   return true;

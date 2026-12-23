@@ -67,6 +67,7 @@ const hooks = vi.hoisted(() => ({
   clipboard: vi.fn(),
   send: vi.fn<typeof dispatchForApp>(),
   members: vi.fn(),
+  surfaceChat: vi.fn(),
   resourceChatOf: vi.fn<() => Promise<string>>(),
   agentSessionContext: vi.fn<typeof agentSessionContext>(),
   localRootOf: vi.fn<typeof localRootOf>(),
@@ -168,7 +169,7 @@ vi.mock('./apps-root', () => ({
 vi.mock('./app-files', async (load) => ({
   ...await load<typeof import('./app-files')>(),
   resourceChatOf: hooks.resourceChatOf,
-  surfaceChatOf: async () => ({ id: CHAT, name: 'Notes', kind: 'group' }),
+  surfaceChatOf: hooks.surfaceChat,
   chatMembersOf: hooks.members,
   chatsOf: hooks.chatList,
   ...hooks.files,
@@ -273,6 +274,7 @@ beforeEach(() => {
   deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
   hooks.members.mockResolvedValue([member]);
+  hooks.surfaceChat.mockResolvedValue({ id: CHAT, name: 'Notes', kind: 'group' });
   hooks.resourceChatOf.mockResolvedValue(CHAT);
   hooks.agentSessionContext.mockResolvedValue(null);
   hooks.sessionMachine.mockResolvedValue(null);
@@ -292,6 +294,65 @@ afterEach(() => {
   for (const id of [PAGE, AGENT_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
   setAppBridgeHost(null);
   contents.clear();
+});
+
+describe('the account drawing a group page', () => {
+  // Use the real selection transition while the App bundle stays in memory.
+  const select = async (id: string | null) => {
+    const { selectWindowApps } = await vi.importActual<typeof import('./apps-root')>('./apps-root');
+    if (selectWindowApps(id)) unbindAppSurface(PAGE);
+  };
+  const group = { id: CHAT, groupId: CHAT, name: 'Shared', kind: 'group' as const };
+  const folder = { workspace: folderWorkspace('this-device', '/workspace/first'), machine: 'First', path: '/workspace/first', online: true };
+  const open = () => bind(PAGE, { conversation: CHAT, resourceChat: CHAT });
+
+  afterEach(() => select(null));
+
+  it('keeps a read on refresh but reads the same group again after switching accounts', async () => {
+    await select('A');
+    hooks.capabilities.add('files:read');
+    hooks.isThisDevice.mockResolvedValue(true);
+    hooks.surfaceChat.mockResolvedValueOnce({ ...group, folders: [folder] }).mockResolvedValue(group);
+    await open();
+    expect(await call(PAGE, 'getContext')).toMatchObject({ value: { chat: { folders: [{ machine: 'First' }] } } });
+    await select('A');
+    expect(await call(PAGE, 'getContext')).toHaveProperty('value.chat.folders');
+    await select('B');
+    await open();
+    const next = await call(PAGE, 'getContext');
+    expect(next).toMatchObject({ ok: true, value: { chat: group } });
+    expect(next).not.toHaveProperty('value.chat.folders');
+    expect(hooks.surfaceChat).toHaveBeenCalledTimes(2);
+  });
+
+  it('neither joins an earlier visit’s read nor lets it finish into the next one', async () => {
+    await select('A');
+    await open();
+    const started = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<typeof group>();
+    hooks.surfaceChat.mockImplementationOnce(() => { started.resolve(); return late.promise; });
+    const first = call(PAGE, 'getContext');
+    await started.promise;
+    await select('B');
+    await select('A');
+    await open();
+    const again = call(PAGE, 'getContext');
+    await vi.waitFor(() => expect(hooks.surfaceChat).toHaveBeenCalledTimes(2));
+    late.resolve(group);
+    expect(await first).toMatchObject({ ok: false });
+    expect(await again).toMatchObject({ ok: true, value: { chat: { name: 'Notes' } } });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ value: { chat: { name: 'Notes' } } });
+  });
+
+  it('tells the background the chat sent by the window without exposing mount paths', async () => {
+    await open();
+    const page = appSurfaceBindingForTests(PAGE)!;
+    const result = await answerBoundPage(page, false, 'sendToBackground', { message: 42 }, vi.fn(), { chat: { ...group, folders: [folder] } });
+    expect(result).toEqual(ok());
+    expect(contents.get(BACKGROUND)!.send).toHaveBeenCalledWith(expect.any(String), {
+      type: 'from-view', message: 42, from: expect.objectContaining({ chat: group }),
+    });
+  });
 });
 
 describe('binding an App surface', () => {

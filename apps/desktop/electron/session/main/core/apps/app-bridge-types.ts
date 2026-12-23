@@ -8,7 +8,7 @@ import type { DesktopFilePage } from '@main/core/apps/app-files';
  * three are answered by one `dispatch`; a verb only one of them has says so in its row (`VerbFacts.hosts`).
  */
 export interface BridgeCaller extends AppSurfaceCaller {
-  /** Group context the host had drawn at the time the person opened the dispatch sheet. */
+  /** Chat context drawn by the host when this page made its call. */
   drawnIn?: { chat: ExtensionChat | null; members?: ExtensionMember[] };
   /** As the files code sees this call: which file it may open without a capability (`ctx.file`; a program's, handed). */
   filePage(args: Record<string, unknown>, resource?: boolean): DesktopFilePage;

@@ -60,7 +60,7 @@ import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } fro
 import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
-import type { ExtensionManifest } from '@shared/extensions/manifest';
+import { windowApps } from './app-window-state';
 import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
@@ -76,21 +76,21 @@ import { isValidOpenInAppId } from '@shared/openInApps';
  * Never kept past that pass (摩擦单 F87): an App installed a moment ago names its files in the very next list — kept for
  * a second, the list the install's resync asked for could still name the old claimant, and nothing asked again.
  */
-let enabled: { manifest: ExtensionManifest; rootDir: string }[] | null = null;
 function enabledApps() {
-  if (!enabled) {
+  const owner = windowApps;
+  if (!owner.enabled) {
     const service = appsService();
-    enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
+    owner.enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
     queueMicrotask(() => {
-      enabled = null;
+      owner.enabled = null;
     });
   }
-  return enabled;
+  return owner.enabled;
 }
-const icons = new Map<string, string | null>();
 
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
 async function claimant(typedName: string) {
+  const { icons } = windowApps;
   const apps = enabledApps();
   const defaults = appsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
