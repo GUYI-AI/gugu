@@ -157,10 +157,13 @@ export type ChatView = {
   setScrollMode(mode: ScrollMode): void;
   /** Move the internal composer slot without remounting portal contents. */
   setComposerPlacement(placement: ComposerPlacement, opts?: ComposerPlacementOptions): void;
-  /** Find in this conversation, folds included; jumps to the first match from the viewport top down. */
-  find(query: string): ChatFindStatus;
-  /** Next / previous match, wrapping at both ends. */
-  findStep(direction: 'next' | 'prev'): ChatFindStatus;
+  /**
+   * Find in this conversation, folds included; jumps to the first match from the viewport top down.
+   * Reads the rows a few ms at a time between tasks; null when a newer find, step or clear took over first.
+   */
+  find(query: string): Promise<ChatFindStatus | null>;
+  /** Next / previous match, wrapping at both ends; null as for find. */
+  findStep(direction: 'next' | 'prev'): Promise<ChatFindStatus | null>;
   /** Remove the find highlight; folds that find opened stay open. */
   clearFind(): void;
   /**

@@ -18,6 +18,10 @@ vi.mock('@gugu/core/cloud/remoteTunnel', () => ({
   },
   SERVER_LOGIN_ACTION: '在咕咕桌面「设置 → 设备 → 添加一台机器」用远程 SSH 添加这台机器',
 }))
+const approval = vi.hoisted(() => ({ read: vi.fn(async (code: string) => ({
+  code, state: 'pending', machine: { hostname: 'build-box', platform: 'linux', arch: 'x64', user: 'ops' }, requesterIp: null,
+})) }))
+vi.mock('../../../../apps/desktop/src/mobile/server-login/serverLoginApproval', () => ({ readServerLoginRequest: approval.read, decideServerLogin: vi.fn() }))
 const limits = vi.hoisted(() => ({ recent: vi.fn(async (_since: string): Promise<{ limit: 'tunnel'; used: number; max: number; hostname: string | null } | null> => null) }))
 vi.mock('../../../../apps/desktop/src/lib/device-labels', async (original) => ({
   ...await original<object>(),
@@ -25,6 +29,7 @@ vi.mock('../../../../apps/desktop/src/lib/device-labels', async (original) => ({
 }))
 import { AddServerPanel, LANDING_SLOW_MS } from '../../../../apps/desktop/src/components/settings/AddServerPanel'
 import { DevicesSection } from '../../../../apps/desktop/src/components/settings/DevicesSection'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { OneLineInstall } from '../../../../apps/desktop/src/components/settings/addServer/OneLineInstall'
 import {
   filterSshConfigHosts,
@@ -75,14 +80,15 @@ function state(patch: Partial<ServerSshInstallState>): ServerSshInstallState {
 const steps = (statuses: Record<string, ServerSshInstallState['steps'][number]['status']>, extra: Record<string, object> = {}) =>
   STEPS.map((id) => ({ id, status: statuses[id] ?? 'pending', ...(extra[id] ?? {}) }))
 
-function installApi(options: { hosts?: unknown[] } = {}) {
+function installApi(options: { hosts?: unknown[]; missingDownloadSite?: boolean; selfHosted?: boolean } = {}) {
   let push: ((value: unknown) => void) | null = null
   const invoke = vi.fn(async (channel: string, ...args: unknown[]) => {
     if (channel === SERVER_SSH_INSTALL_CHANNELS.listHosts) return options.hosts ?? [{ alias: 'gpu', hostname: '10.0.0.9', user: 'alice' }]
     // No machine added over SSH from this desktop.
     if (channel === SERVER_SSH_MACHINES_CHANNELS.describe) return []
     if (channel === 'server-ssh-install:info') {
-      return { installCommand: 'curl -fsSL https://d/install.sh | sh', installCommandWget: 'wget -qO- https://d/install.sh | sh' }
+      if (options.missingDownloadSite) return null
+      return { installCommand: 'curl -fsSL https://d/install.sh | sh', installCommandWget: 'wget -qO- https://d/install.sh | sh', selfHosted: options.selfHosted ?? false }
     }
     if (channel === SERVER_SSH_INSTALL_CHANNELS.start) {
       const target = String((args[0] as { target?: string }).target ?? '')
@@ -519,6 +525,21 @@ describe('AddServerPanel · 连接后原地变成进度', () => {
 })
 
 describe('OneLineInstall · 一行命令添加', () => {
+  it('an unconfigured self-hosted desktop shows the guide without a command or a wait for a machine', async () => {
+    installApi({ missingDownloadSite: true })
+    limits.recent.mockClear()
+    const harness = createReactHarness()
+    await harness.render(withDevices([])(<OneLineInstall onAdded={noop} />))
+    await act(async () => undefined)
+    expect(body()).toContain('GUGU_SERVER_DOWNLOAD_BASE')
+    expect(document.querySelector('[data-testid="add-server-self-hosting-guide"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="add-server-install-command"]')).toBeNull()
+    expect(document.querySelector('[data-testid="add-server-one-line-status"]')).toBeNull()
+    expect(buttonContaining('wget')).toBeUndefined()
+    expect(limits.recent).not.toHaveBeenCalled()
+    harness.cleanup()
+  })
+
   it('那一行 + 复制(可切 wget)、短码时效与过期怎么办;等上线,机器一上线就翻成「已添加」', async () => {
     installApi()
     const onAdded = vi.fn()
@@ -618,6 +639,39 @@ describe('AddServerPanel · 连不上时改用远程隧道', () => {
     expect(body()).toContain('SSH 登录被拒绝')
     expect(document.querySelector('[data-testid="add-server-switch-to-tunnel"]')).toBeNull()
     harness.cleanup()
+  })
+
+  it('自部署后端(gugu-dev#2918):粘贴终端打出的链接就打开批准框;别的链接当场说不对;官方后端没有这个框', async () => {
+    installApi({ selfHosted: true })
+    const harness = createReactHarness()
+    await harness.render(withDevices([])(panel({ method: 'tunnel' })))
+    await act(async () => undefined)
+    const input = () => document.querySelector('[data-testid="add-server-approve-link"]') as HTMLInputElement
+    expect(body()).toContain(inSettings('devices.addServer.oneLine.nextPaste'))
+    await type(input(), 'https://example.com/functions/v1/server-login?code=ABCD-EFGH')
+    expect(body()).toContain(inSettings('devices.addServer.oneLine.approveLinkInvalid'))
+    expect(approval.read).not.toHaveBeenCalled()
+    await type(input(), `${getSupabaseUrl()}/functions/v1/server-login?code=ABCD-EFGH`)
+    await act(async () => undefined)
+    expect(approval.read).toHaveBeenCalledExactlyOnceWith('ABCD-EFGH')
+    expect(document.querySelector('[data-testid="server-login-approve-allow"]')?.textContent).toContain('build-box')
+    expect(input().value).toBe('')
+    expect(body()).not.toContain(inSettings('devices.addServer.oneLine.approveLinkInvalid'))
+    // Once the machine is online there is nothing left to paste.
+    await harness.render(withDevices([device('new-1', 'Linux 2')])(panel({ method: 'tunnel' })))
+    expect(document.querySelector('[data-testid="add-server-one-line-status"]')?.textContent).toBe('Linux 2 已添加')
+    expect(input()).toBeNull()
+    expect(body()).not.toContain(inSettings('devices.addServer.oneLine.nextPaste'))
+    harness.cleanup()
+
+    installApi()
+    const official = createReactHarness()
+    await official.render(withDevices([])(panel({ method: 'tunnel' })))
+    await act(async () => undefined)
+    expect(document.querySelector('[data-testid="add-server-one-line"]')).toBeTruthy()
+    expect(input()).toBeNull()
+    expect(body()).toContain(inSettings('devices.addServer.oneLine.next'))
+    official.cleanup()
   })
 
   it('远程隧道那块:头上写「远程隧道」,正文是那一行命令', async () => {

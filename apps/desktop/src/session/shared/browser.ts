@@ -317,13 +317,6 @@ export function isNamedBrowserProfileId(value: string): boolean {
   return value !== BROWSER_ISOLATED_PROFILE_ID && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value);
 }
 
-/** A named profile's partition (the default or one the person made); isolated and old per-tab partitions are not. */
-export function isNamedBrowserProfilePartition(partition: string): boolean {
-  if (partition === BROWSER_PROFILE_PARTITION) return true;
-  const prefix = `${BROWSER_PROFILE_PARTITION}-`;
-  return partition.startsWith(prefix) && isNamedBrowserProfileId(partition.slice(prefix.length));
-}
-
 export function normalizeBrowserProfileSelection(
   profileId: string | undefined,
   profiles?: readonly BrowserProfile[]

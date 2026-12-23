@@ -4087,6 +4087,31 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
     expect(h.agent.prompt).not.toHaveBeenCalled();
   });
 
+  // Claude Code after a switch from a Gugu model to the person's own connection: `session/load` still reports the
+  // conversation's previous model, and the connection serves neither that one nor the new one. Falling back to the
+  // reported model ended the start with "Model '<previous>' not found" and hid the refusal of the model just picked.
+  it('a refused connection model on a resumed session is never replaced by the previous provider\'s model', async () => {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    const input = resumeInput('conv-switched', { model: 'relay-model' });
+    input.runContext.customModel = { model: 'relay-model' };
+    h.agent.loadSession.mockResolvedValueOnce({ configOptions: [{
+      id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'previous-platform-model',
+      options: [{ value: 'relay-model', name: 'relay-model' }, { value: 'previous-platform-model', name: 'previous-platform-model' }],
+    }] });
+    h.agent.setSessionConfigOption.mockImplementation(({ value }: { value: string }) => Promise.reject(new Error(`Model '${value}' not found`)));
+
+    const resumed = await rt.resumeSession(input);
+
+    expect(isOk(resumed)).toBe(true);
+    expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request.value)).toEqual(['relay-model']);
+    await expect(rt.sendPrompt('conv-switched', { text: 'must not reach the connection' })).resolves.toMatchObject({
+      success: false,
+      error: { type: 'invalid_state', message: expect.stringContaining("Model 'relay-model' not found") },
+    });
+    expect(h.agent.prompt).not.toHaveBeenCalled();
+  });
+
   it('does not re-send when the resumed session already reports the recorded model', async () => {
     const h = makeAcpHarness();
     const rt = new AcpRuntime(h.deps);

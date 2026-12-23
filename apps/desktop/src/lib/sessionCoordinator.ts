@@ -37,6 +37,14 @@ export interface SessionCoordinatorDeps {
   prepareSignOut?: () => Promise<void>
   /** Accounts in their own processes (desktop): main decides a sign-out first (`commit`: false when it has none to decide). */
   decidedSignOut?: DecidedSignOut
+  /**
+   * Accounts in their own processes (desktop): `open` — the sign-in the window keeps for another signed-in account, null
+   * when none; `renew` — a fresh one granted by that account's process, which renews its own sign-in (design §2).
+   */
+  pageSignIns?: {
+    open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+    renew: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+  }
   prepareIdentityMigration?: (ownerId: string) => Promise<void>
   finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
@@ -255,6 +263,30 @@ export class SessionCoordinator {
     if (!this.active || attempt !== this.interactiveAttempt) return Promise.resolve()
     this.interactiveAttempt += 1
     return this.acceptSession('SIGNED_IN', session, true)
+  }
+
+  /**
+   * Show another account signed in on this computer (accounts in their own processes, design §1): the window hands over the
+   * sign-in it keeps for it (account-process/page-sign-ins.ts), and the page takes it as it takes a sign-in — a new
+   * identity, no reload. The account shown before stays signed in: its sign-in stays kept in the window and its process
+   * runs on. ❌ logout(): that signs it out. When the kept sign-in no longer renews (it was not renewed while another
+   * account was shown), the account's process, signed in on its own, grants the page a fresh one (design §2): the person
+   * signs in again ('needs-sign-in') only when that process cannot sign in either.
+   */
+  async switchAccount(accountId: string): Promise<'switched' | 'needs-sign-in'> {
+    const pageSignIns = this.deps.pageSignIns
+    if (!pageSignIns) throw new Error('Only a window whose accounts run in their own processes switches accounts')
+    const attempt = this.beginInteractiveLogin()
+    const taken = async (tokens: { access_token: string; refresh_token: string } | null) => {
+      if (!tokens) return null
+      const { data, error } = await this.deps.restoreSession(tokens)
+      return !error && data.session?.user.id === accountId ? data.session : null
+    }
+    const session = await taken(await pageSignIns.open(accountId))
+      ?? await taken(await pageSignIns.renew(accountId).catch(() => null))
+    if (!session) return 'needs-sign-in'
+    await this.acceptInteractiveSession(attempt, session)
+    return 'switched'
   }
 
   /** An in-place identity switch keeps the human owner while changing every
@@ -896,6 +928,7 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
+  ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn } } : {}),
   prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
@@ -920,5 +953,10 @@ export const sessionCoordinator = new SessionCoordinator({
 setAccessTokenOwner({
   usable: sent => sessionCoordinator.usableAccessToken(sent),
   rejected: rejected => sessionCoordinator.recoverRejectedAccessToken(rejected),
+})
+// @@@pushed-token-expiry - main sends with the token this window pushed and does not renew it: one it finds expired or
+// refused comes back here, to the same recovery as a refused request of this window's own.
+platform.subscribeHostAuthRenewal?.(spent => {
+  sessionCoordinator.recoverRejectedAccessToken(spent).catch((error) => rendererLogger('auth/session').error({ error }, 'Renewal for the host process failed'))
 })
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

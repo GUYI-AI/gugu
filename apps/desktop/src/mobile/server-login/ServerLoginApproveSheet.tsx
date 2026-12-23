@@ -33,7 +33,7 @@ const serverLoginRequest = replica({
 type Decision = { code: string; busy: boolean; error: string | null; final: { state: Exclude<ServerLoginState, 'pending'>; refusal: MachineLimitRefusal | null } | null }
 
 /**
- * 批准一台跑了 `gugu-server login` 的机器(手机上点了那条链接)。机器信息摆在「允许」正上方,写明只有自己刚在那台机器上
+ * 批准一台跑了 `gugu-server login` 的机器(手机或桌面上点了那条链接)。机器信息摆在「允许」正上方,写明只有自己刚在那台机器上
  * 执行了登录才点 —— 与网页确认页同一条防钓鱼规矩。点完等云端答了才换结局,❌ 先报「已允许」。
  */
 export function ServerLoginApproveSheet({ code, onDone }: { code: string | null; onDone: () => void }) {

@@ -4,7 +4,7 @@ import { transferBudgetText } from '../../lib/files/transferBudgetText'
 
 /**
  * What an upload behind a sent message says when it stopped for good (`reason`, a stable code from main or the page): its
- * original changed, or a used-up storage allowance (`@@@transfer-full`), in the reader's words. Nothing else carries one.
+ * original changed, the service is unconfigured or an allowance is exhausted.
  */
 export function uploadFailureReason(reason: string | undefined, t: TFunction<'messaging'>): string | undefined {
   if (!reason) return undefined

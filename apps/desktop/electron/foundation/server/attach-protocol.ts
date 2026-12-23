@@ -173,6 +173,8 @@ export type LinkHello = { v: number; window?: true };
 /** On the window's link, the account process asks (`{ type: WINDOW_CALL, request_id, method, params }`) and the window answers. */
 export const WINDOW_CALL = 'window.call';
 export const WINDOW_REPLY = 'window.reply';
+/** The window's answer to a call from an account it does not show (any method): refused at once, never queued. */
+export const WINDOW_ACCOUNT_NOT_SHOWN = 'account_not_shown';
 
 export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
   const value = parseJson<Partial<LinkHello>>(payload);

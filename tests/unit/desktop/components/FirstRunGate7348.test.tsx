@@ -1,23 +1,18 @@
 // @vitest-environment jsdom
-// #7348 新账号的第一次打开(product spec):手机只有「认识你」一页,「继续」即走完(owner 11-12:没有认识咕咕那一步,
-// 认识它在助理 App 里);老账号 / 走完的直接进主界面;进度读不到如实说 + 重试,❌ 当新账号重走,❌ 当走完放行。
+// #7348 登录之后、主界面之前:新账号没有引导页,记下走完直接进;老账号直接进;读不到 / 记不上如实说 + 重试,❌ 当走完放行。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { i18n } from '@/i18n'
-import { clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
 import { StartupMotionBoundary } from '../../../../apps/desktop/src/components/StartupMotionBoundary'
 import { discardStartupMotion, startStartupMotion } from '../../../../apps/desktop/src/lib/startup-motion'
 
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
   rememberFirstRunDone: vi.fn(),
-  readFirstRunProgress: vi.fn(),
-  writeOccupation: vi.fn(async () => undefined),
-  finishFirstRun: vi.fn(async () => '2026-10-16T00:00:00Z'),
+  enterFirstRun: vi.fn(async (_userId: string) => ({ firstTime: false, newAccount: false })),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-const auth = vi.hoisted(() => ({ updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() }))
-vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: auth }))
 const installer = vi.hoisted(() => ({ mounted: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({
   AgentInstallHost: () => {
@@ -52,9 +47,9 @@ describe('first run gate (#7348)', () => {
     document.body.append(boot)
     const frame = startStartupMotion()!.frame
     let fail!: (error: Error) => void
-    let finish!: (value: { stage: string; occupation: null }) => void
-    io.readFirstRunProgress.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
-    io.readFirstRunProgress.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    let finish!: (value: { firstTime: boolean; newAccount: boolean }) => void
+    io.enterFirstRun.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+    io.enterFirstRun.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     const harness = createReactHarness()
     try {
       await renderWithAppProviders(harness, createNode(StartupMotionBoundary, {},
@@ -67,7 +62,7 @@ describe('first run gate (#7348)', () => {
       await clickElement(byTestId(harness.container, 'first-run-retry')!)
       expect(byTestId(harness.container, 'loading-indicator')).not.toBeNull()
       expect(document.querySelector('[data-gugu-boot]')).toBeNull()
-      await act(async () => { finish({ stage: 'done', occupation: null }) })
+      await act(async () => { finish({ firstTime: false, newAccount: false }) })
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'retry completes without another startup')
     } finally {
       harness.cleanup()
@@ -76,7 +71,6 @@ describe('first run gate (#7348)', () => {
   })
 
   it('does not mount the desktop harness installer on web or phone', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'done', occupation: null })
     const harness = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'phone-capable product rendered')
@@ -86,12 +80,13 @@ describe('first run gate (#7348)', () => {
     }
   })
 
-  it('finished / existing accounts go straight to the product', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'done', occupation: null })
+  it.each([['a new account', true], ['a finished one', false]])('%s goes straight to the product, with no page in between', async (_name, firstTime) => {
+    io.enterFirstRun.mockResolvedValueOnce({ firstTime, newAccount: firstTime })
     const harness = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product rendered')
-      expect(byTestId(harness.container, 'first-run-profile')).toBeNull()
+      expect(byTestId(harness.container, 'first-run-frame')).toBeNull()
+      expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
     } finally {
       harness.cleanup()
     }
@@ -99,57 +94,25 @@ describe('first run gate (#7348)', () => {
 
   it('a device that already read "finished" for this account lets it straight in without asking again (offline / slow network)', async () => {
     io.firstRunDoneHere.mockImplementation((userId: string) => userId === 'u1')
-    io.readFirstRunProgress.mockRejectedValue(new Error('network down'))
     const harness = await renderGate()
     try {
       expect(byTestId(harness.container, 'main-product')).not.toBeNull()
       expect(byTestId(harness.container, 'full-screen-loader')).toBeNull()
-      expect(io.readFirstRunProgress).not.toHaveBeenCalled()
+      expect(io.enterFirstRun).not.toHaveBeenCalled()
     } finally {
       harness.cleanup()
       io.firstRunDoneHere.mockImplementation(() => false)
-      io.readFirstRunProgress.mockReset()
     }
   })
 
-  it('only a read that says "finished" is remembered; "not finished" and "unreadable" are not', async () => {
-    io.readFirstRunProgress.mockResolvedValueOnce({ stage: 'done', occupation: null })
-    const done = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(done.container, 'main-product'), 'product rendered')
-      expect(io.finishFirstRun).not.toHaveBeenCalled()
-      expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
-    } finally {
-      done.cleanup()
-    }
-    vi.clearAllMocks()
-    io.readFirstRunProgress.mockResolvedValueOnce({ stage: 'profile', occupation: null })
-    const profile = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(profile.container, 'first-run-profile'), 'profile screen')
-    } finally {
-      profile.cleanup()
-    }
-    io.readFirstRunProgress.mockRejectedValueOnce(new Error('network down'))
-    const unreadable = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(unreadable.container, 'first-run-unreadable'), 'unreadable screen')
-    } finally {
-      unreadable.cleanup()
-    }
-    expect(io.rememberFirstRunDone).not.toHaveBeenCalled()
-  })
-
-  it('unreadable progress says so and retries; it neither replays the flow nor lets you through', async () => {
-    io.readFirstRunProgress.mockRejectedValueOnce(new Error('permission denied for table users'))
-    io.readFirstRunProgress.mockResolvedValueOnce({ stage: 'done', occupation: null })
+  it('an entry that could not be read or recorded says so and retries; it is not remembered and does not let you through', async () => {
+    io.enterFirstRun.mockRejectedValueOnce(new Error('permission denied for table users'))
     const harness = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'first-run-unreadable'), 'unreadable screen')
       expect(harness.container.textContent).toContain('permission denied for table users')
-      expect(byTestId(harness.container, 'first-run-retry')).not.toBeNull()
       expect(byTestId(harness.container, 'main-product')).toBeNull()
-      expect(byTestId(harness.container, 'first-run-profile')).toBeNull()
+      expect(io.rememberFirstRunDone).not.toHaveBeenCalled()
       await clickElement(byTestId(harness.container, 'first-run-retry')!)
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after retry')
     } finally {
@@ -158,143 +121,17 @@ describe('first run gate (#7348)', () => {
   })
 
   it('does not wait for the identity to finish hydrating (a hydration that never lands must not leave the gate spinning)', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'done', occupation: null })
     const harness = await renderGate({ identityPending: true, nickname: '' })
     try {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product rendered while identity is pending')
-      expect(io.readFirstRunProgress).toHaveBeenCalledWith('u1')
-    } finally {
-      harness.cleanup()
-    }
-  })
-
-  it('profile: a name that arrives after hydration fills the field, but never overwrites what the person typed', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: null })
-    const harness = createReactHarness()
-    const render = (overrides: Partial<typeof user & { identityPending: boolean }>) =>
-      renderWithAppProviders(harness, createNode(FirstRunGate, { user: { ...user, ...overrides } }, createNode('div', { 'data-testid': 'main-product' })))
-    try {
-      await render({ identityPending: true, nickname: '' })
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen before hydration')
-      const name = () => byTestId(harness.container, 'first-run-name') as HTMLInputElement
-      expect(name().value).toBe('')
-      await render({ nickname: 'neo' })
-      expect(name().value).toBe('neo')
-      await typeInto(name(), 'Neo')
-      await render({ nickname: 'neo-renamed-elsewhere' })
-      expect(name().value).toBe('Neo')
-    } finally {
-      harness.cleanup()
-    }
-  })
-
-  it('profile: a new account without an avatar shows its generated face before the identity directory is open', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: null })
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen')
-      const profile = byTestId(harness.container, 'first-run-profile')!
-      // No identity directory bridge here (the IM store is not open yet on a first run): the account is a person anyway.
-      expect(profile.querySelector('[data-avatar-empty]')).toBeNull()
-      expect(profile.querySelector('img[alt="neo"]')).not.toBeNull()
-    } finally {
-      harness.cleanup()
-    }
-  })
-
-  it('keeps a failed avatar upload on the profile and accepts a retry of the same file', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: { key: 'research' } })
-    const upload = Promise.withResolvers<{ success: false; error: string }>()
-    auth.updateAvatar.mockReturnValueOnce(upload.promise)
-      .mockResolvedValueOnce({ success: true, avatarUrl: 'https://example.test/fixture-avatar.png' })
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen')
-      const file = new File(['fixture image bytes'], 'avatar.png', { type: 'image/png' })
-      const input = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
-      const avatarButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-avatar"]')!
-      const continueButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-profile-continue"]')!
-      Object.defineProperty(input, 'files', { value: [file] })
-
-      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
-      expect(avatarButton.disabled).toBe(true)
-      expect(continueButton.disabled).toBe(true)
-      await act(async () => { upload.resolve({ success: false, error: 'Fixture upload failed' }) })
-      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')?.textContent).toBe('Fixture upload failed')
-      expect(continueButton.disabled).toBe(false)
-      expect(io.finishFirstRun).not.toHaveBeenCalled()
-
-      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
-      expect(auth.updateAvatar.mock.calls).toEqual([['u1', file], ['u1', file]])
-      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')).toBeNull()
-      expect(avatarButton.disabled).toBe(false)
-    } finally {
-      harness.cleanup()
-    }
-  })
-
-  it('profile: name prefilled, occupation required ("other" needs its sentence); its 「continue」 finishes the first run', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: null })
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen')
-      // The only page here: no 「1 / 1」.
-      expect(byTestId(harness.container, 'first-run-step-count')).toBeNull()
-      const name = byTestId(harness.container, 'first-run-name') as HTMLInputElement
-      expect(name.value).toBe('neo')
-      const next = byTestId(harness.container, 'first-run-profile-continue') as HTMLButtonElement
-      expect(next.disabled).toBe(true)
-      await clickElement(byTestId(harness.container, 'first-run-occupation-other')!)
-      expect(next.disabled).toBe(true)
-      await typeInto(byTestId(harness.container, 'first-run-occupation-other-text') as HTMLInputElement, '律师')
-      await typeInto(name, 'Neo')
-      expect(next.disabled).toBe(false)
-      await clickElement(next)
-      await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after the profile')
-      expect(auth.updateNickname).toHaveBeenCalledWith('u1', 'Neo')
-      expect(io.writeOccupation).toHaveBeenCalledWith('u1', { key: 'other', text: '律师' })
-      // Mobile completion still saves the first-run state without enrolling sample content.
-      expect(io.finishFirstRun).toHaveBeenCalledOnce()
-      expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
-      expect(byTestId(harness.container, 'first-run-intro')).toBeNull()
-    } finally {
-      harness.cleanup()
-    }
-  })
-
-  it('progress an older build saved on its 「认识咕咕」 page resumes on the filled-in profile, whose 「continue」 finishes', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'research' } })
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile again')
-      expect(byTestId(harness.container, 'first-run-occupation-research')?.getAttribute('aria-checked')).toBe('true')
-      expect(byTestId(harness.container, 'assistant-intro-primary')).toBeNull()
-      await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
-      await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after continue')
-      expect(io.finishFirstRun).toHaveBeenCalledOnce()
-    } finally { harness.cleanup() }
-  })
-
-  it('a failed finish keeps you on the profile and says it did not save (❌ silently entering the product)', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'design' } })
-    io.finishFirstRun.mockRejectedValueOnce(new Error('network down'))
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile-continue'), 'profile')
-      await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
-      await waitForCondition(() => !!harness.container.querySelector('[role="alert"]'), 'error shown')
-      expect(harness.container.textContent).toContain('network down')
-      expect(byTestId(harness.container, 'main-product')).toBeNull()
-      expect(byTestId(harness.container, 'first-run-profile-continue')).not.toBeNull()
-      expect(io.rememberFirstRunDone).not.toHaveBeenCalled()
+      expect(io.enterFirstRun).toHaveBeenCalledWith('u1')
     } finally {
       harness.cleanup()
     }
   })
 })
 
-it('distinguishes reusing an existing version from a separate background install in Chinese', () => {
-  expect(i18n.t('main:firstRun.harnessLocalUsable', { version: '1.2' })).toBe('使用本机版本 1.2')
+it('says in Chinese why an agent is being installed separately', () => {
   expect(i18n.t('main:firstRun.installLocalOutdated', { command: 'codex', version: '1.1' })).toBe('本机 codex 1.1 版本过低，正在另行安装…')
   expect(i18n.t('main:firstRun.installLocalBroken', { command: 'claude' })).toBe('本机 claude 不可用，正在另行安装…')
 })

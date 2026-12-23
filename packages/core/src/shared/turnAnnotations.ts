@@ -27,6 +27,8 @@ export const turnAnnotationSchema = z.object({
   promptText: z.string().min(1),
   // An unreadable optional enhancement must never make the author's comment or message unreadable.
   source: annotationSourceSchema.optional().catch(undefined),
+  /** Groups the text and images of one submitted feedback in its customer conversation. */
+  support_feedback: z.number().int().positive().optional().catch(undefined),
 });
 export type TurnAnnotation = z.infer<typeof turnAnnotationSchema>;
 

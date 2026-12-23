@@ -23,6 +23,12 @@ fs.writeFileSync(process.env.GUGU_LAUNCH_CAPTURE, JSON.stringify({
   userData: process.env.GUGU_USER_DATA_DIR, electronAsNode: process.env.ELECTRON_RUN_AS_NODE,
   account: process.env.GUGU_SERVER_ACCOUNT, hostData: process.env.GUGU_TASK_HOST_USER_DATA
 }))
+fs.appendFileSync(process.env.GUGU_LAUNCH_CAPTURE + '.runs', 'run\\n')
+const runs = fs.readFileSync(process.env.GUGU_LAUNCH_CAPTURE + '.runs', 'utf8').split('run').length - 1
+if (runs <= Number(process.env.GUGU_STUB_RELAUNCHES || 0)) {
+  fs.writeFileSync(process.env.GUGU_DEV_RELAUNCH_FILE, '')
+  process.exit(0)
+}
 process.exit(Number(process.env.GUGU_STUB_EXIT || 0))
 `, { mode: 0o755 })
   const capture = path.join(root, 'capture.json')
@@ -46,6 +52,7 @@ process.exit(Number(process.env.GUGU_STUB_EXIT || 0))
         },
       })
     },
+    runs: () => readFileSync(`${capture}.runs`, 'utf8').trim().split('\n').length,
     captured: () => JSON.parse(readFileSync(capture, 'utf8')) as {
       args: string[]; home: string; userData: string; electronAsNode?: string
     },
@@ -63,6 +70,18 @@ describe('public development entry point', () => {
     expect(child.home).not.toBe('/daily/home')
     expect(child.userData).not.toBe('/daily/user-data')
     expect(child.electronAsNode).toBeUndefined()
+  })
+
+  it('starts again when the app asks to relaunch, then keeps the last exit code', () => {
+    const rig = fixture()
+    expect(rig.run([], { GUGU_STUB_RELAUNCHES: '2', GUGU_STUB_EXIT: '7' }).status).toBe(7)
+    expect(rig.runs()).toBe(3)
+  })
+
+  it('does not start again after an ordinary exit', () => {
+    const rig = fixture()
+    expect(rig.run().status).toBe(0)
+    expect(rig.runs()).toBe(1)
   })
 
   it('uses explicit development overrides for the web entry point', () => {

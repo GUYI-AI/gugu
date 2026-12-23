@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { permanentlyRemove } from '@gugu/core/cloud/agentIdentityRemoval'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
@@ -18,11 +18,14 @@ const currentGroupBots = () => createGroupBots(chatDb, identityDb)
 
 /**
  * gugu-dev#2745 A group's bots, as every member of it reads them (chat.group_bots). The bot pages, the 「机器人」 badge
- * on a name, the profile card, the @ picker and a message's steps read this one entry.
+ * on a name, the profile card, the @ picker and a message's steps read this one entry. Every sender's name drawn asks for
+ * it, so it is read once and then when its group's seats move (`subscribeRosterChanges` below); what moves without them
+ * (its last poll) is read by who says it (`useReadAsShown`).
  */
 export const groupBotList = replica({
   name: 'groupBots',
   scope: 'account',
+  fresh: Infinity,
   read: async (_owner: string, chatId: string) => currentGroupBots().list(chatId),
 })
 
@@ -41,18 +44,27 @@ subscribeRosterChanges((_viewer, changes) => {
   if (myBotList.entries().length && [...rooms].some((chatId) => valueOf(myBotList.entries()[0]?.reading)?.some((bot) => bot.homeChatId === chatId))) void myBotList.refresh()
 })
 
-/** A bot sits in its group and that group's topics: a topic's bots are its group's list. */
+/** A bot sits in its group and that group's topics: a topic's bots are its group's list. A DM has none, and is not asked. */
 function useBotHome(chatId: string | null | undefined): string | null {
   return useChatStoreSelect((store) => {
     if (!chatId) return null
     const chat = store.chats.find((entry) => entry.id === chatId)
-    return chat?.kind === 'topic' && chat.source_chat_id ? chat.source_chat_id : chatId
+    if (!chat || chat.kind === 'dm') return null
+    return chat.kind === 'topic' && chat.source_chat_id ? chat.source_chat_id : chat.id
   })
 }
 
-/** One of the viewer's own bots (contacts' 外部接入 rows), or null (not one, or not read yet). */
-export function useMyBot(userId: string): MyBot | null {
-  return valueOf(useReplica(myBotList, []))?.find((bot) => bot.id === userId) ?? null
+/** A surface that says when a bot last polled, or its settings, reads the list as it opens; those opening together, once. */
+function useReadAsShown(home: string | null) {
+  useEffect(() => { if (home && !groupBotList.isFetching(home)) void groupBotList.refresh(home) }, [home])
+}
+
+/**
+ * One of the viewer's own bots, or null (not one, or not read yet). `read: false`: a row of a list, which shows what the
+ * list's own page read (`useContactsSections`); every row reading it again is a request per row scrolled in.
+ */
+export function useMyBot(userId: string, options?: { read: false }): MyBot | null {
+  return valueOf(useReplica(myBotList, [], options))?.find((bot) => bot.id === userId) ?? null
 }
 
 /** This group's bots by id; empty until read (a name shows no badge rather than a guessed one). */
@@ -75,6 +87,14 @@ export function useGroupBot(chatId: string | null | undefined, userId: string | 
   const home = useBotHome(chatId)
   const bots = valueOf(useReplica(groupBotList, home && userId ? [home] : null))
   return bots?.find((bot) => bot.id === userId) ?? null
+}
+
+/** The same, where the bot's last poll or switch is said (its card, the @ picker). */
+export function useShownGroupBot(chatId: string | null | undefined, userId: string | null | undefined): GroupBot | null {
+  const bot = useGroupBot(chatId, userId)
+  const home = useBotHome(chatId)
+  useReadAsShown(bot ? home : null)
+  return bot
 }
 
 /** Every bot held now: each group list read, then the viewer's own. */
@@ -102,20 +122,6 @@ const subscribeKnownBots = (listener: () => void) => {
  */
 export const isGroupBot = (userId: string) => readKnownBots().has(userId)
 
-const heldBot = (userId: string): GroupBot | MyBot | null => heldBots().find((bot) => bot.id === userId) ?? null
-
-/** The bot behind this agent as any held list has it (a group's, or the viewer's own), or null: when it last came. */
-export function useHeldBot(userId: string): GroupBot | MyBot | null {
-  const read = useCallback(() => heldBot(userId), [userId])
-  return useSyncExternalStore(subscribeKnownBots, read, read)
-}
-
-/** Reads one group's bots while mounted (the phone's partner page: when the bots met in groups last came). */
-export function ReadGroupBots({ chatId }: { chatId: string }) {
-  useReplica(groupBotList, [chatId])
-  return null
-}
-
 /** The same, for drawing: a bot runs elsewhere, so it has no presence to show (no dot, no 「离线」). */
 export function useKnownBots(): ReadonlySet<string> {
   return useSyncExternalStore(subscribeKnownBots, readKnownBots, readKnownBots)
@@ -131,6 +137,7 @@ export type GroupBotsState = ReturnType<typeof useGroupBots>
 /** Every change reads the list again (what the database keeps is the answer); a failed change says why and keeps the list. */
 export function useGroupBots(chatId: string) {
   const reading = useReplica(groupBotList, [chatId])
+  useReadAsShown(chatId)
   const [changeError, setChangeError] = useState<string | null>(null)
   const readError = refreshFailure(reading)
 

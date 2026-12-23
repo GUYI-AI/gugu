@@ -22,7 +22,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,config) VALUES ('s','p','S',json_object('version','1','type','acp','agentDisplayName','S'))");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime,config) VALUES ('s','p','S','acp',json_object('version','1','type','acp','agentDisplayName','S'))");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; vi.useRealTimers(); });
 
@@ -41,7 +41,7 @@ function runtime() {
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   return { owner, dispatch, chargesAtDispatch, platform: (next: () => Promise<void>) => { platform = next; } };
 }
 

@@ -18,7 +18,10 @@ vi.mock('@renderer/lib/ipc', () => ({
       return { ok: true, value: snapshot() }
     },
     sessionAfter: async () => { host.afters += 1; return { ok: false, error: { code: 'unexpected', message: 'not asked here' } } },
-    sessionSubscribe: async (input: { cursor: unknown }) => { host.subscribedFrom.push(input.cursor); return { ok: true, value: null } },
+    sessionSubscribe: async (input: { cursor: unknown; subscriptionId: string }) => {
+      host.subscribedFrom.push(input.cursor)
+      return { ok: true, value: { subscriptionId: input.subscriptionId, current: true } }
+    },
     sessionUnsubscribe: async () => undefined,
   } }),
   onMachineEvent: () => () => undefined,
@@ -66,7 +69,7 @@ describe('the session page of a remote task takes over the timeline page\'s stre
     page.detach()
     const feed = new TimelineFeed('s-let-go', 'dev', () => undefined, () => undefined)
     await feed.open()
-    // It shows that copy at once; the subscription from its cursor follows (the timeline page's, then this page's).
+    // The host confirmed that copy on the subscription from its cursor (the timeline page's, then this page's).
     await vi.waitFor(() => expect(host.subscribedFrom).toHaveLength(2))
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(host.snapshots).toBe(1)

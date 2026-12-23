@@ -61,7 +61,7 @@ vi.mock('@main/lib/events', () => ({
 
 import { remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract';
-import { REMOTE_CHUNK_TIMEOUT_MS, bytesRequestRefused, createBytesPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
+import { REMOTE_CHUNK_TIMEOUT_MS, previewRequestRefused, createBytesPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
 import { resolveWorkspace } from '../projects/utils';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 import { createRPCNamespace } from '@shared/lib/ipc/rpc';
@@ -636,11 +636,14 @@ describe('this machine\'s bytes of a sha, at an address that names only the sha'
   // A page previewed on this scheme is untrusted: it may not read a sha address, even one whose URL it got hold of.
   it('only the renderer\'s own frame may ask for a sha address; a previewed page may not', () => {
     const { url, previewId } = createBytesPreview(sha, 'video/mp4', file);
-    expect(bytesRequestRefused(url, 'gugu-app://app')).toBe(false);
-    for (const page of ['null', `gugu-preview://${'0'.repeat(32)}`, undefined]) expect(bytesRequestRefused(url, page)).toBe(true);
+    expect(previewRequestRefused(url, 'gugu-app://app')).toBe(false);
+    for (const page of ['null', `gugu-preview://${'0'.repeat(32)}`, undefined]) expect(previewRequestRefused(url, page)).toBe(true);
     const document = createDocumentPreview('<p>page</p>');
-    expect(bytesRequestRefused(document.url, 'null')).toBe(false);
-    expect(bytesRequestRefused('https://example.com/', 'null')).toBe(false);
+    // A page's address: the renderer and that page itself; another preview's page or an opaque frame may not.
+    expect(previewRequestRefused(document.url, 'gugu-app://app')).toBe(false);
+    expect(previewRequestRefused(document.url, `gugu-preview://${document.previewId}`)).toBe(false);
+    for (const other of ['null', `gugu-preview://${previewId}`, undefined]) expect(previewRequestRefused(document.url, other)).toBe(true);
+    expect(previewRequestRefused('https://example.com/', 'null')).toBe(false);
     releasePreview(previewId);
     releasePreview(document.previewId);
   });

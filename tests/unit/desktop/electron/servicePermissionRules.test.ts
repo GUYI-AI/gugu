@@ -75,6 +75,14 @@ describe('Gugu service permission order', () => {
         .toMatchObject({ risk: 'high', effect: 'permission', resource: { action, webhook_id: 'hook' } })
     }
   })
+  it('keeps group bot listing read-only and binds management to the action and bot', () => {
+    expect(permissionOperation(caller, 'group_bot', { action: 'list' }))
+      .toMatchObject({ risk: 'medium', effect: 'read', resource: { action: 'list' } })
+    for (const action of ['create', 'rotate', 'disable', 'enable', 'delete']) {
+      expect(permissionOperation(caller, 'catalog_call', { tool: 'group_bot', args: { action, bot: 'user:bot' } }))
+        .toMatchObject({ risk: 'high', effect: 'permission', resource: { action, bot: 'user:bot' } })
+    }
+  })
   it('distinguishes archiving with identity removal from the explicit keep-identity variant', () => {
     const policy = defaultPermissionPolicy()
     policy.user.rules = [{ id: 'archive', tool: 'session_archive', effect: 'allow' }]

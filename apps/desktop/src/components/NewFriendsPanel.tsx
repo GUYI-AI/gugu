@@ -262,7 +262,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     ) : null}
     {rows.length === 0 && requestsStatus === 'ready' ? (
       <div className="grid min-h-[60%] place-items-center">
-        <PaneEmptyState art={<Illustration name="no-requests" className="w-[84px]" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
+        <PaneEmptyState art={<Illustration name="no-requests" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
       </div>
     ) : null}
   </>

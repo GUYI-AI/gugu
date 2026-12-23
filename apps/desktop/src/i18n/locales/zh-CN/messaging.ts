@@ -14,6 +14,7 @@ export default {
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
   },
+  "customerSupport": { "solved": "解决了", "unresolved": "还是不行", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -75,62 +76,7 @@ export default {
     },
     "turnFailure": {
       "reply": {
-        "fiveHourQuota": {
-          "lead": "我的模型账号",
-          "cause": "五小时额度用完",
-          "tail": "了，"
-        },
-        "weeklyQuota": {
-          "lead": "我的模型账号",
-          "cause": "周限额度用完",
-          "tail": "了，"
-        },
-        "monthlyQuota": {
-          "lead": "我的模型账号",
-          "cause": "月限额度用完",
-          "tail": "了，"
-        },
-        "creditsQuota": {
-          "lead": "我的",
-          "cause": "咕咕积分用完",
-          "tail": "了，"
-        },
-        "quota": {
-          "lead": "我的模型账号",
-          "cause": "额度用完",
-          "tail": "了，"
-        },
-        "rateLimited": {
-          "lead": "我的模型账号被",
-          "cause": "限流",
-          "tail": "了，"
-        },
-        "modelUnavailable": {
-          "lead": "我用的",
-          "cause": "模型不可用",
-          "tail": "，"
-        },
-        "network": {
-          "lead": "我和模型服务的",
-          "cause": "连接断开",
-          "tail": "了，"
-        },
-        "timeout": {
-          "lead": "模型",
-          "cause": "响应超时",
-          "tail": "，"
-        },
-        "authentication": {
-          "lead": "我的模型账号",
-          "cause": "没有授权",
-          "tail": "，"
-        },
-        "one": "这条没回上，",
-        "quotaReset": "额度重置时间 {{time}}。",
-        "many": "刚才的消息没回上，",
-        "changeModel": "换个模型再发我一次。",
-        "afterRecovery": "恢复后再发我一次。",
-        "tryAgain": "再发我一次试试。",
+        "failed": "失败",
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
@@ -165,17 +111,12 @@ export default {
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
     },
-    "loadFailedBody": "无法加载聊天记录，这并不表示没有消息。请重试。",
-    "loadFailedCopy": "复制",
-    "loadFailedDetails": "查看详情",
-    "loadFailedHideDetails": "收起详情",
     "loadFailedRetry": "重试",
-    "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
     "loadingMessages": "正在读取消息…",
     "management": {
@@ -302,6 +243,8 @@ export default {
     "emptyHint": "点击上方“新建智能体”开始对话",
     "emptyHintMobile": "点右上角的铅笔图标，新建智能体开始对话",
     "enableNotifications": "开启通知",
+    "markUnread": "设为未读",
+    "markedUnread": "已设为未读",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
     "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
@@ -674,9 +617,9 @@ export default {
       "bioPlaceholder": "一句话，如 汇总竞品动态，收发文件",
       "create": "创建",
       "connect": "接入",
-      "waitingFor": "等{{name}}第一次来取消息",
+      "waitingFor": "等{{name}}连上",
       "linked": "已接通",
-      "polledAgo": "{{time}}来取过消息",
+      "polledAgo": "{{time}}连接过",
       "key": "密钥",
       "copy": "复制",
       "keyCopied": "密钥已复制",
@@ -685,10 +628,10 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n参数和返回都照 Telegram Bot API。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。",
+      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种都要登记，或者登记它们共同的开头 {{root}}/。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
-      "lastPoll": "最近来取",
-      "neverPolled": "还没来取过",
+      "lastPoll": "最近连接",
+      "neverPolled": "还没连上",
       "reset": "重新生成密钥",
       "inGroup": "所在的群",
       "receives": "收到什么",
@@ -696,7 +639,7 @@ export default {
       "listenActive": "本群所有新消息",
       "sectionSwitch": "停用与删除",
       "disable": "停用",
-      "disabledOn": "停用期间它取不到也发不了消息；打开后用原来的密钥照常接入。",
+      "disabledOn": "停用期间它收不到也发不了消息；打开后用原来的密钥照常接入。",
       "delete": "删除机器人",
       "deleted": "已删除",
       "resetTitle": "重新生成「{{name}}」的密钥？",
@@ -706,14 +649,14 @@ export default {
       "deleteBody": "它会离开本群，密钥立刻失效。它发过的消息保留。",
       "deleteConfirm": "删除",
       "disabledLine": "已停用",
-      "waitingLine": "等第一次来取",
+      "waitingLine": "还没连上",
       "notLinked": "没接通",
-      "idleHours": "{{count}} 小时没来取消息了",
-      "idleHours_one": "{{count}} 小时没来取消息了",
-      "idleHours_other": "{{count}} 小时没来取消息了",
-      "idleDays": "{{count}} 天没来取消息了",
-      "idleDays_one": "{{count}} 天没来取消息了",
-      "idleDays_other": "{{count}} 天没来取消息了"
+      "idleHours": "{{count}} 小时没连接了",
+      "idleHours_one": "{{count}} 小时没连接了",
+      "idleHours_other": "{{count}} 小时没连接了",
+      "idleDays": "{{count}} 天没连接了",
+      "idleDays_one": "{{count}} 天没连接了",
+      "idleDays_other": "{{count}} 天没连接了"
     },
     "webhooks": {
       "dmIntro": "外部系统拿到地址，就能往这个私聊发消息。地址相当于密码，只发给要用的系统。",
@@ -910,11 +853,6 @@ export default {
   "message": {
     "myAgentTag": "我的智能体",
     "removedMemberName": "{{name}}（已移除）",
-    "botStep": {
-      "waiting": "等{{name}}来取",
-      "taken": "{{name}}已取走",
-      "expired": "{{name}}一直没来取，这条已过期"
-    },
     "botTag": "机器人",
     "webhookTag": "Webhook",
     "webhookCardBody": "这条消息来自外部系统。回复不会发给该系统。",
@@ -1030,7 +968,9 @@ export default {
     "viaApp": "由『{{app}}』应用代你发送",
     "viaAppFor": "由『{{app}}』应用代 {{name}} 发送",
     "voice": "语音消息 {{duration}}",
+    "whisperBetween": "{{from}} 给 {{to}} 的悄悄话",
     "whisperBoth": "仅你与对方可见的悄悄话",
+    "whisperFrom": "{{from}} 发的悄悄话",
     "whisperOnlyYou": "仅你可见的悄悄话",
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
@@ -1047,7 +987,7 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "offscreenFailure": "「{{chatName}}」中的消息未送达，回到该对话可重试或丢弃",
+    "notDelivered": "「{{chatName}}」中的消息未送达",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"
@@ -1070,6 +1010,7 @@ export default {
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",
     "gone": "原消息已不在",
+    "unloaded": "原消息",
     "image": "[图片]",
     "file": "[文件] {{name}}",
     "voice": "[语音]"

@@ -3,7 +3,7 @@ type AgentQuotaReason = 'five-hour' | 'weekly' | 'monthly' | 'credits' | 'exhaus
 
 /**
  * Why an agent reply failed, as the host records it on the failure row (see `shared/ui/systemNotice.ts`) and on what an App
- * records of it. The model-service ones are said in approved words (`replyFailure.ts`); the rest as the row's own text.
+ * records of it. The row says the error as written; the reason only picks the way on (`replyFailure.ts`).
  * notAdmitted = Gugu never handed the batch to the agent; undelivered = no running Gugu instance holds the agent;
  * appUnavailable = the App it came from cannot run where the agent lives;
  * outcomeUnknown = Gugu handed it over but cannot know whether the agent took it, and does not resend it.
@@ -17,7 +17,7 @@ function agentModelUnavailable(raw: string | null | undefined): boolean {
   return /model access HTTP 503|model[^\n]*(?:service.unavailable|is not available|is at capacity|not found|does not exist)/i.test(raw ?? '')
 }
 
-/** Provider diagnostics are classified here; only an unclassified (`generic`) failure shows the raw error. */
+/** Which limit a raw provider error names, for the way on and the agent's status; the error itself is shown as written. */
 export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReason | null {
   const text = raw ?? ''
   // The Gugu gateway's refusals: the account's credits, not a provider window.
@@ -39,15 +39,6 @@ export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReas
   if (/quota exceeded|insufficient_quota|insufficient credits|(?:hit|reached|exceeded).{0,30}usage limit|额度.{0,8}(?:不足|用完)|余额不足/i.test(text)) return 'exhausted'
   if (/rate[_ -]?limit|too many requests|\bHTTP[ :]+429\b|\b(?:status(?: code)?|code)"?[ :=]+"?429\b|^\s*429\s*$/i.test(text)) return 'rate-limited'
   return null
-}
-
-/** An explicit provider reset instant. Retry-After and unzoned wall-clock text are not account reset times. */
-export function agentQuotaResetAt(reason: AgentFailureReason, raw: string): number | undefined {
-  if (!agentFailureIsQuota(reason)) return undefined
-  const value = /\b(?:resetsAt|resets_at|quotaResetTimeStamp)"?\s*[:=]\s*"?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|\d{13}|\d{10})(?=$|["\s,}])/i.exec(raw)?.[1]
-  if (!value) return undefined
-  const timestamp = /^\d+$/.test(value) ? Number(value) * (value.length === 10 ? 1000 : 1) : Date.parse(value)
-  return Number.isFinite(timestamp) ? timestamp : undefined
 }
 
 const QUOTA_FAILURE = {

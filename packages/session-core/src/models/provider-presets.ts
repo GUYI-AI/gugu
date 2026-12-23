@@ -1,4 +1,4 @@
-import type { ModelProtocol } from './custom-model';
+import { normalizeModelBaseUrl, type ModelProtocol } from './custom-model';
 
 export interface ProviderPreset {
   id: string;
@@ -49,6 +49,7 @@ export const providerPresets: readonly ProviderPreset[] = [
     'https://www.volcengine.com/docs/82379/1928262', [
       ['anthropic-messages', 'https://ark.cn-beijing.volces.com/api/coding'],
       ['openai-chat-completions', 'https://ark.cn-beijing.volces.com/api/coding/v3'],
+      ['openai-responses', 'https://ark.cn-beijing.volces.com/api/coding/v3', 'https://docs.volcengine.com/docs/ark/coding-plan-personal-ai-codex'],
     ], '火山方舟'),
   preset('zai-coding', 'Z.ai Coding Plan', 'zai', 'coding-plan',
     'https://docs.z.ai/devpack/quick-start', [
@@ -96,6 +97,14 @@ export const providerPresets: readonly ProviderPreset[] = [
       ['openai-chat-completions', 'https://api.siliconflow.cn/v1'],
     ]),
 ];
+
+/** The protocols the providers' docs give for exactly this address; none for an address no preset names. */
+export function officialEndpointsAt(address: string): { protocol: ModelProtocol; baseUrl: string }[] {
+  const baseUrl = normalizeModelBaseUrl(address);
+  const protocols = providerPresets.flatMap(({ endpoints }) => endpoints)
+    .filter((endpoint) => normalizeModelBaseUrl(endpoint.baseUrl) === baseUrl).map(({ protocol }) => protocol);
+  return [...new Set(protocols)].map((protocol) => ({ protocol, baseUrl }));
+}
 
 /**
  * The harnesses whose own sign-in is a coding plan: the vendor the plan is sold by (the Settings group and the model

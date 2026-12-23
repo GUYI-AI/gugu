@@ -6,7 +6,7 @@ import { AgentHomePreparationStatus } from '@/components/settings/data-import/Ag
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
 import { QwenConfigImport } from '@/components/settings/data-import/QwenConfigImport'
 import { AgentConfigImport } from '@/components/settings/data-import/AgentConfigImport'
-import { firstInstallImportHomes, showFirstInstallImportNotice, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
+import { firstInstallImportHomes, holdFirstInstallImportNotices, showFirstInstallImportNotice, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { Sheet } from '@/components/ui/Sheet'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
@@ -15,7 +15,7 @@ import { persistentNotices } from '@/lib/notices'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
-const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[] }))
+const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[], status: null as null | ((change: unknown) => void) }))
 vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async (machine: string | null = null) => { calls.machines.push(machine); return ({
@@ -25,6 +25,12 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
 // The provider ids come from this computer's icon table; another machine's (every icon, read over its link) is not asked.
 vi.mock('@renderer/lib/ipc', async original => ({ ...await original<typeof import('@renderer/lib/ipc')>(),
   rpc: { agents: { listIcons: async () => ({ codex: {}, qwen: {} }) } },
+  events: { ...(await original<typeof import('@renderer/lib/ipc')>()).events,
+    on: (channel: { name: string }, listener: (change: unknown) => void) => {
+      if (channel.name !== 'session:agent-status-changed') return () => {}
+      calls.status = listener
+      return () => { calls.status = null }
+    } },
   rpcOn: (machine: string | null) => ({ agents: { listIcons: async () => { calls.remoteIcons.push(String(machine)); return { codex: {}, qwen: {} } } } }),
 }))
 vi.mock('@renderer/lib/machine-clients', async original => ({ ...await original<typeof import('@renderer/lib/machine-clients')>(),
@@ -359,6 +365,24 @@ it('does not publish a remote discovery response after its account watcher is di
   release({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
   await firstInstallImportHomes.fetch('late-machine')
   expect(calls.notice).not.toHaveBeenCalled()
+})
+
+it('holds a new account\'s card until an agent finishes a turn, then never holds it again', async () => {
+  calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
+  const raised = () => calls.notice.mock.calls.filter(([notice]) => notice.key === 'gugu.firstInstallImport.v1:new-account:local').length
+  calls.notice.mockClear()
+  holdFirstInstallImportNotices('new-account')
+  const stop = watchFirstInstallImportNotices('new-account')
+  calls.status!({ reading: { status: 'working', detail: 'running' } })
+  calls.status!({ reading: { status: 'idle', detail: 'plain' } })
+  await new Promise(resolve => setTimeout(resolve, 200))
+  expect(raised()).toBe(0)
+  calls.status!({ reading: { status: 'idle', detail: 'done' } })
+  await expect.poll(raised).toBe(1)
+  stop()
+  const again = watchFirstInstallImportNotices('new-account')
+  await expect.poll(raised).toBe(2)
+  again()
 })
 
 it('uses the existing import notice for model-only discovery', () => {

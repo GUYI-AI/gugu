@@ -1,3 +1,4 @@
+import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
@@ -22,7 +23,9 @@ import { FullScreenLoader } from './components/FullScreenLoader'
 import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
+import { ViewStateGate } from './components/ViewStateGate'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
+import { WindowCallCapsule } from '@renderer/features/sessions/voice-call/window-call-capsule'
 import { AppModalHost } from './components/appModal/AppModalHost'
 import { ContentContextMenuHost } from './components/ContentContextMenuHost'
 import { ThemeProvider } from './store/theme'
@@ -83,24 +86,27 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
   return (
     <ChatProvider active={effectsActive}>
-      <ComposerLinkNames account={user.id}>
-        <ImagePreviewProvider>
-          {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
-          <ShellErrorBoundary feedbackUserId={user.id}>
-            <MainLayout
-              user={user}
-              effectsActive={effectsActive}
-              onShellCommitted={onShellCommitted}
-            />
-          </ShellErrorBoundary>
-          <KeyboardDispatcher />
-          <AgentStatusFeedBridge />
-          <ShareIntakeHost active={effectsActive} />
-          <AndroidChatBackgroundWatch active={effectsActive} />
-          <ReleaseNotesOpener />
-          <AppModalHost />
-        </ImagePreviewProvider>
-      </ComposerLinkNames>
+      <SupportProvider active={effectsActive}>
+        <ComposerLinkNames account={user.id}>
+          <ImagePreviewProvider>
+            {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
+            <ShellErrorBoundary feedbackUserId={user.id}>
+              <MainLayout
+                user={user}
+                effectsActive={effectsActive}
+                onShellCommitted={onShellCommitted}
+              />
+            </ShellErrorBoundary>
+            <KeyboardDispatcher />
+            <AgentStatusFeedBridge />
+            <ShareIntakeHost active={effectsActive} />
+            <AndroidChatBackgroundWatch active={effectsActive} />
+            <ReleaseNotesOpener />
+            <AppModalHost />
+            {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
+          </ImagePreviewProvider>
+        </ComposerLinkNames>
+      </SupportProvider>
     </ChatProvider>
   )
 }
@@ -196,18 +202,23 @@ export default function App() {
         <ToastProvider>
           <ContentContextMenuHost />
           <AuthContext.Provider value={authContextValue}>
-            <TeamInvitationHandoff />
-            <IOSHostRoot />
-            <ReferralLinkPrompt />
-            {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
-            {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
-            {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
-            {hasTeamAccountMarker(user) ? <TeamProvider key={user.id} user={user}>
-              <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
-              {platform.kind === 'electron' && <QueryClientProvider client={queryClient}><AgentInstallHost /></QueryClientProvider>}
-            </TeamProvider> : <FirstRunGate key={user.id} user={user}>
-              <AuthenticatedProduct user={user} />
-            </FirstRunGate>}
+            {/* One query client above every signed-in branch: team accounts skip the first-run gate, and the shell's own pages (Settings → Models) use query hooks. */}
+            <QueryClientProvider client={queryClient}>
+              <TeamInvitationHandoff />
+              <IOSHostRoot />
+              <ReferralLinkPrompt />
+              {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
+              {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
+              {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
+              <ViewStateGate key={user.id} account={user.id}>
+                {hasTeamAccountMarker(user) ? <TeamProvider user={user}>
+                  <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
+                  {platform.kind === 'electron' && <AgentInstallHost />}
+                </TeamProvider> : <FirstRunGate user={user}>
+                  <AuthenticatedProduct user={user} />
+                </FirstRunGate>}
+              </ViewStateGate>
+            </QueryClientProvider>
           </AuthContext.Provider>
         </ToastProvider>
       </Tooltip.Provider>

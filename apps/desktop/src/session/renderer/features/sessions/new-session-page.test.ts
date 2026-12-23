@@ -63,7 +63,8 @@ const mocks = vi.hoisted(() => ({
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
   reloadSettings: vi.fn(),
   // The chosen agent's models are read (`InitialSessionState.modelKnown`).
-  modelKnown: true
+  modelKnown: true,
+  providerError: null as string | null
 }));
 
 vi.mock('@/lib/connection', () => import('../../../../../../../tests/support/quietConnection'));
@@ -159,6 +160,7 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     return {
       provider,
       modelKnown: mocks.modelKnown,
+      providerError: mocks.providerError,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
       issueContextEditorOpen: false,
       remoteInstall: useRemoteInstallBeforeCreate(options?.remoteInstall?.machine ?? null, provider),
@@ -754,6 +756,27 @@ describe('NewSessionPage', () => {
     } finally { composerDrafts.discard(key); }
   });
 
+  it('a first-screen card whose words cannot be sent stops waiting and leaves them in the box', async () => {
+    const key = 'stuck-card-test';
+    const draft = composerDrafts.forKey(key);
+    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key }))));
+    try {
+      draft.setPrompt('chart this file');
+      draft.setHandoff({ hiddenContext: '', sendWhenReady: true, words: 'chart this file' });
+      mocks.modelKnown = false;
+      mocks.providerError = 'not available';
+      await show();
+      expect(draft.handoff?.sendWhenReady, 'still being read').toBe(true);
+      mocks.modelKnown = true;
+      await show();
+      expect(draft.handoff?.sendWhenReady).toBe(false);
+      expect(draft.prompt).toBe('chart this file');
+      mocks.providerError = null;
+      await show();
+      expect(mocks.handleCreateSession, 'not sent later by itself').not.toHaveBeenCalled();
+    } finally { composerDrafts.discard(key); mocks.modelKnown = true; mocks.providerError = null; }
+  });
+
   // #2589 review 3: the sample's box can still be mounted for a render after its draft moved to the project; it must not take
   // the hand-off (it has no project to create the task in) — the project's box sends it.
   it('a box with no project never auto-sends a handed-over draft: the project box it was handed to does', async () => {
@@ -1038,7 +1061,7 @@ describe('NewSessionPage', () => {
     folderDialog.open.mockClear();
     await act(async () => {
       root.render(localized(React.createElement(AgentCreationBlock, {
-        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
       })));
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -1068,7 +1091,7 @@ describe('NewSessionPage', () => {
     try {
       await act(async () => {
         root.render(localized(React.createElement(AgentCreationBlock, {
-          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
         })));
       });
       const trigger = () => container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent;

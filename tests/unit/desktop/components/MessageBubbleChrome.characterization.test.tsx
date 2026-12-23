@@ -58,7 +58,7 @@ describe('message bubble sender ownership', () => {
     expect(observation.unobserve).toHaveBeenCalledWith(name)
   })
 
-  it('collapses only the empty star slot of a sent bubbleless message on desktop', () => {
+  it('collapses only the empty star slot of a bubbleless message on desktop, sent or received', () => {
     const css = readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8')
     const style = document.head.appendChild(document.createElement('style'))
     // Apply the actual top-level CSS rules. jsdom has no container query or pixel layout support.
@@ -75,7 +75,7 @@ describe('message bubble sender ownership', () => {
       const starred = slot(true, true, true)
       expect(getComputedStyle(starred).display).not.toBe('none')
       expect(starred.querySelector('button')).not.toBeNull()
-      expect(getComputedStyle(slot(false, true)).display).not.toBe('none')
+      expect(getComputedStyle(slot(false, true)).display).toBe('none')
       expect(getComputedStyle(slot(true, false)).display).not.toBe('none')
       // A phone is marked on <html> (@@@phone-root), as the app does with its shell.
       document.documentElement.setAttribute('data-phone-root', '')

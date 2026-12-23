@@ -1,6 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { extname, isAbsolute, join } from 'node:path';
+import { shell } from 'electron';
+import { sessionHostCopy } from '../host-copy';
 import { windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { execFileCommand, execFileOutput } from './utils';
 
@@ -23,23 +25,57 @@ const MAX_HANDLERS = 8;
 const FRESH_MS = 5 * 60 * 1_000;
 const cache = new Map<string, { at: number; handlers: Promise<FileHandler[]> }>();
 
+// A type lookup must not supply the authorization to open a program on the downloaded file.
+export function handlersForDownload(name: string): Promise<FileHandler[]> {
+  const ext = extname(name).toLowerCase();
+  return ext ? cachedHandlers('download:' + ext, () => handlersForType(ext)) : Promise.resolve([]);
+}
+
+async function handlersForType(ext: string): Promise<FileHandler[]> {
+  if (process.platform === 'win32') return windowsHandlers('sample' + ext);
+  // LaunchServices and GIO need a real directory entry. Use only the suffix, never user bytes.
+  const dir = await mkdtemp(join(tmpdir(), 'gugu-file-type-'));
+  const sample = join(dir, 'sample' + ext);
+  try {
+    await writeFile(sample, '', { flag: 'wx', mode: 0o600 });
+    try { return await readHandlers(sample, process.platform); }
+    finally { await unlink(sample); }
+  } finally { await rmdir(dir); }
+}
+
 export function fileHandlers(path: string, platform: NodeJS.Platform = process.platform): Promise<FileHandler[]> {
   if (!isAbsolute(path)) return Promise.reject(new Error('A file is named by its absolute path'));
-  // The system answers by the file's type, which its extension names; a file without one is asked each time.
   const ext = extname(path).toLowerCase();
-  const key = `${platform}:${ext}`;
-  const kept = ext ? cache.get(key) : undefined;
+  return cachedHandlers(ext && `${platform}:${ext}`, () => readHandlers(path, platform));
+}
+
+function cachedHandlers(key: string, read: () => Promise<FileHandler[]>): Promise<FileHandler[]> {
+  const kept = key ? cache.get(key) : undefined;
   if (kept && Date.now() - kept.at < FRESH_MS) return kept.handlers;
-  const handlers = readHandlers(path, platform).then((list) => dedupe(list).slice(0, MAX_HANDLERS));
-  if (ext) {
+  const handlers = read().then((list) => dedupe(list).slice(0, MAX_HANDLERS));
+  if (key) {
     cache.set(key, { at: Date.now(), handlers });
-    handlers.catch(() => cache.delete(key));
+    handlers.catch(() => { if (cache.get(key)?.handlers === handlers) cache.delete(key); });
   }
   return handlers;
 }
 
+// Electron's macOS implementation can enter an NSAlert modal loop when Finder is unavailable.
+// Let the system selector wait in a child process, with a bound on the file publication lock.
+export async function revealFile(path: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+  if (!isAbsolute(path)) throw new Error('A file is named by its absolute path');
+  if (platform !== 'darwin') return shell.showItemInFolder(path);
+  try {
+    await execFileCommand('/usr/bin/open', ['-R', path], { timeout: 5_000 });
+    // LaunchServices can accept a reveal even though the session has no Finder to show it.
+    await execFileCommand('/usr/bin/osascript', ['-l', 'JavaScript', '-e', FINDER_RUNNING], { timeout: 2_000 });
+  }
+  catch (cause) { throw new Error(sessionHostCopy().finderFailed, { cause }); }
+}
+
 export async function openFileWith(args: { path: string; handler: string }, platform: NodeJS.Platform = process.platform): Promise<void> {
-  const offered = await fileHandlers(args.path, platform);
+  if (!isAbsolute(args.path)) throw new Error('A file is named by its absolute path');
+  const offered = dedupe(await readHandlers(args.path, platform)).slice(0, MAX_HANDLERS);
   if (!offered.some((handler) => handler.id === args.handler)) throw new Error('This program is not one the system offers for this file');
   if (platform === 'darwin') return execFileCommand('open', ['-a', args.handler, args.path]);
   if (platform === 'win32') return windowsScript({ GUGU_OPEN_WITH_PATH: args.path, GUGU_OPEN_WITH_EXTENSION: extname(args.path), GUGU_OPEN_WITH_HANDLER: args.handler }).then(() => undefined);
@@ -57,6 +93,12 @@ function dedupe(list: FileHandler[]): FileHandler[] {
   const seen = new Set<string>();
   return list.filter((handler) => !seen.has(handler.id) && seen.add(handler.id));
 }
+
+const FINDER_RUNNING = `
+ObjC.import('AppKit')
+const running = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder')
+if (!(Number(running.count) > 0)) throw Error('Finder unavailable')
+`;
 
 const MAC_SCRIPT = `
 ObjC.import('AppKit')

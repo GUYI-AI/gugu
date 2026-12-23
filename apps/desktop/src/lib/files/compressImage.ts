@@ -11,8 +11,8 @@
 export type ImageSource = 'photo' | 'paste' | 'drop' | 'file'
 
 /**
- * The one rule for which images are sent compressed. To an agent: photos and pastes. To people: photos only, and the
- * selected photos' Original option takes that back; what they paste keeps its pixels. A picked or dropped file is always
+ * The one rule for which images are sent compressed. To an agent: photos and pastes. To people: photos only, and a
+ * photo's own Original choice takes that back; what they paste keeps its pixels. A picked or dropped file is always
  * sent as itself.
  */
 export function sendsCompressed(to: 'agent' | 'people', source: ImageSource | undefined): boolean {

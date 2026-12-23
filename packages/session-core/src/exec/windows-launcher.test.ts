@@ -31,3 +31,51 @@ describe('findWindowsCommandPaths for a bare name', () => {
     expect(found).toEqual([installed]);
   });
 });
+
+describe('findWindowsCommandPaths with a PATH directory that does not answer', () => {
+  // A network share that is down: stat hangs until the SMB timeout (8–21 s measured, `where` 143 s).
+  const hangs = '\\\\10.255.255.1\\tools\\bin';
+  const installed = 'C:\\Users\\tester\\.gugu\\agents\\mise-bin\\codex.cmd';
+  const env = { PATH: `${hangs};C:\\Windows\\System32;C:\\Users\\tester\\.gugu\\agents\\mise-bin`, PATHEXT: '.EXE;.CMD' };
+  const never = () => new Promise<boolean>(() => {});
+
+  it('finds the program in the directories that answer, skipping the share', async () => {
+    const started = Date.now();
+    const found = await findWindowsCommandPaths('codex', {
+      env,
+      timeoutMs: 50,
+      isDirectory: (directory) => (directory === hangs ? never() : true),
+      isFile: (candidate) => candidate === installed,
+    });
+    expect(found).toEqual([installed]);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('reports an unfinished lookup, not an empty "not installed" answer', async () => {
+    await expect(findWindowsCommandPaths('codex', {
+      env,
+      timeoutMs: 50,
+      isDirectory: (directory) => (directory === hangs ? never() : true),
+      isFile: () => false,
+    })).rejects.toMatchObject({ name: 'PathLookupIncompleteError', unanswered: [hangs] });
+  });
+
+  it('remembers a share that answered "not there" only after the deadline, so the next lookup is a definite answer', async () => {
+    const slow = '\\\\192.0.2.10\\tools\\bin';
+    let asked = 0;
+    const options = {
+      env: { PATH: `${slow};C:\\Windows\\System32`, PATHEXT: '.EXE;.CMD' },
+      timeoutMs: 30,
+      isDirectory: (directory: string) => {
+        if (directory !== slow) return true;
+        asked += 1;
+        return new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 80));
+      },
+      isFile: () => false,
+    };
+    await expect(findWindowsCommandPaths('qwen', options)).rejects.toMatchObject({ name: 'PathLookupIncompleteError' });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await expect(findWindowsCommandPaths('qwen', options)).resolves.toEqual([]);
+    expect(asked).toBe(1);
+  });
+});

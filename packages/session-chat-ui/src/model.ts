@@ -14,9 +14,8 @@ import type {
   ToolNode,
   ToolStatus,
   TranscriptItem,
-  TranscriptMessage,
   TranscriptThinking,
-  TranscriptTurn,
+  TranscriptTurn as RecordedTurn,
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp/client';
 import type { ToolRunNow } from '@session-chat/state/tool-run';
@@ -41,11 +40,12 @@ export type {
   ToolNode,
   ToolStatus,
   TranscriptItem,
-  TranscriptMessage,
   TranscriptThinking,
-  TranscriptTurn,
   TranscriptTurnOutcome,
 };
+
+/** A page-drawn pending prompt has a place on the timeline but no runtime clock, even without a lifecycle phase. */
+export type TranscriptTurn = RecordedTurn & { sending?: true };
 
 export type ChatRole = 'user' | 'assistant' | 'thought';
 
@@ -123,7 +123,8 @@ export type ChatMessage = {
    * (the delivery's `reply_to`, or the `reply_to_message_id` the agent passed to message_send) —
    * ❌ guessed from "the previous input" (owner 10-28: 参数里有什么就传什么). `from` is the quoted
    * message's own sender (an agent or a person), `self` marks a quote of this agent's own earlier send,
-   * `chatId` the group the quoted message was said in (absent for a DM).
+   * `chatId` the group the quoted message was said in (absent for a DM). `unloaded`: the quoted message is not in this
+   * transcript; its `messageId` is what the host reads it by (`MeasureCtx.quotedMessage`), and until then it is not gone.
    */
   conversationReply?: { itemId: string; messageId?: string; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string; unloaded?: boolean };
   /** The `reply_to_message_id` (without `msg:`) of the message_send this `:sent:` row came from. */
@@ -156,9 +157,8 @@ export type ChatMessage = {
   /** The `chat_id` that message_send went to — names the group when this row is itself quoted later. */
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
-  conversationProcess?: { live?: boolean; starting?: StartPhase; placeholder?: boolean; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
-    /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
-    toggleId?: string };
+  conversationProcess?: Pick<TurnProcessItem, 'id' | 'live' | 'starting' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt'
+    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId'>;
   /**
    * View-only split of one agent-conversation reply (owner 0 号图): `head` draws the name and the
    * process line, each `body` only a bubble. The process steps go between them, so they never land
@@ -560,18 +560,14 @@ export type TurnProcessItem = {
   withBody?: boolean;
   /** 对话布局:过程行上写的「· N 步」(折在这条头下面的行数)。还没出回复、只有头的那一轮也要写(owner 0 号图「执行中 · 9m16s · 39 步」)。 */
   steps?: number;
-  /**
-   * 占位:跑着、还没有可折的过程(`placeholderTurnHeader`)。写「正在思考…」、不数秒、没有箭头 ——
-   * 下面没有可展开的东西,点了没反应的箭头比没有箭头更糟;过程一到,同一个 id 的头接手。
-   */
+  /** No body to expand. A real turn can be running before its first step arrives. */
   placeholder?: boolean;
-  /** The session is still starting (`PendingPrompt.starting`): the live label says that, at which step, or that it waits on the model service. */
+  /** No turn has opened for this prompt. */
+  sending?: boolean;
   starting?: StartPhase;
-  /**
-   * 这一轮什么时候开始的（`TranscriptTurn.startedAt`）。缺席 = 不知道（回放来的），
-   * 那就不写时间 —— 一个会少报的计时器比没有计时器更糟（`turn-process.def.tsx` 头注）。
-   * ❌ 不拿组件挂载时刻代替：虚拟列表滚出视窗就卸载，滚回来会从 0 重数。
-   */
+  outcome?: TranscriptTurnOutcome['kind'];
+  idleMs?: number;
+  /** Work start on the runtime clock, or the boundary of a later segment. Never use the view mount time. */
   startedAt?: number;
   /** 这一轮什么时候结束的（并进来的话是最后一个回合的 `endedAt`）。缺席 = 不知道。 */
   endedAt?: number;

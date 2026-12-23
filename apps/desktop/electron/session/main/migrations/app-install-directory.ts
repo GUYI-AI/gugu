@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path'
 
 export const APP_INSTALL_DIRECTORY = 'apps'
 const previousDirectory = 'task-extensions'
+// A different account may start its migration during a scan. Check the source before the rename target.
+export const APP_INSTALL_DIRECTORIES = [previousDirectory, APP_INSTALL_DIRECTORY] as const
 
 /** Recognize only the failed forward rename. Other startup errors keep their original diagnostic. */
 export function isBlockedAppInstallMove(error: unknown, userData: string): boolean {
@@ -13,7 +15,7 @@ export function isBlockedAppInstallMove(error: unknown, userData: string): boole
 }
 
 export function hasInstalledAppDirectory(userData: string): boolean {
-  return [APP_INSTALL_DIRECTORY, previousDirectory].some((name) => lstatSync(join(userData, name), { throwIfNoEntry: false }) !== undefined)
+  return APP_INSTALL_DIRECTORIES.some((name) => lstatSync(join(userData, name), { throwIfNoEntry: false }) !== undefined)
 }
 
 /** Run after profile-age detection. An older client reaches the very same files through a directory link. */

@@ -25,7 +25,7 @@ export type ListLanding =
 
 export interface FlowListHandle {
   scrollToIndex(location: { index: number; align?: 'start' | 'center' | 'end'; offset?: number; behavior?: ScrollBehavior }): void
-  autoscrollToBottom(): void
+  autoscrollToBottom(confirmPosition?: boolean): void
 }
 
 /** 数据下标为 index 的已挂行(行根带 aria-posinset = 下标 + 1,见 MessageRow);没挂上 = null。 */
@@ -264,7 +264,9 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
         toId: index >= range.end ? index + FIRST_FRAME_ROWS >= range.rowIds.length ? undefined : range.rowIds[index + FIRST_FRAME_ROWS] : s.toId,
       }))
     },
-    autoscrollToBottom: () => {
+    autoscrollToBottom: (confirmPosition = false) => {
+      // A pin can land on the current pixel. Require the next real measurement even if no scroll event fires.
+      if (confirmPosition) reportedRef.current = null
       const range = rangeRef.current
       pending.current = { key: range.key, align: 'end', offset: 0 }
       setSlice(s => ({ ...s, toId: undefined }))

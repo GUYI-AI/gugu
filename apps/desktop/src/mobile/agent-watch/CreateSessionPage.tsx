@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
+import { platform } from '@/platform'
 import { useDevicesStore } from '@/store/devicesContext'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
@@ -150,7 +151,7 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
 
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
-type AgentCardGroup = { chatId: string; name: string }
+type AgentCardGroup = { chatId: string }
 type CreateSessionPageProps = {
   onBack?: () => void
   onCreated: (device: Device, ...created: Parameters<CreatedHandler>) => void
@@ -207,7 +208,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
   ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
   : place.unavailable && !loading && !error ? <>
-    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
+    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup || !platform.capabilities.phoneAgentHost ? 'noGroupComputer' : 'noOnlineComputer')}</p>
     {!agentCardGroup && <PhoneHostSetupEntry />}
   </> : null
   return (
@@ -656,8 +657,8 @@ function CreateOnMachine({
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
-        <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder} groupName={agentCardGroup?.name}
+        <AgentCreationBody testId="agent-watch-create-thread"
+          draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
           prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}

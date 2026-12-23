@@ -1,8 +1,6 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { annotationFitsMessage, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
-import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, sendAttachments, type CommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
@@ -42,8 +40,9 @@ import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
-import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
-import { messageFailureNotice } from '../lib/messageFailureNotice'
+import { settleSentFileSource } from '../lib/messages/sentFileSource'
+import { addEntry } from '../lib/notification-center'
+import { failureWords } from '@/lib/failureWords'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
 import { recordSentFile } from '../lib/fileAccess'
 
@@ -259,19 +258,6 @@ function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArg
 
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   let active = true
-  const failures = new Map<string, ReturnType<typeof messageFailureNotice>>()
-  function failureFor(record: OutboxRecord) {
-    let notice = failures.get(record.clientMessageId)
-    if (!notice) {
-      notice = messageFailureNotice(['im', record.senderUserId, record.chatId, record.clientMessageId])
-      failures.set(record.clientMessageId, notice)
-    }
-    return notice
-  }
-  function settleFailure(record: OutboxRecord) {
-    failures.get(record.clientMessageId)?.discard()
-    failures.delete(record.clientMessageId)
-  }
   // Bytes never enter persistence. An interrupted native publication resumes from the file's disk path; a pasted file has
   // none and requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
@@ -298,10 +284,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // No status: the outbox sends it again (after its backoff), the upload made in prepare.
     throw new Error(error.reason)
   }
-  /** A file's send settled: a click on its card made while it was sending opens the folder item, or nothing (sendingFileItem.ts). */
+  /** A file's send settled: a click on its card made while it was sending opens the sent file, or nothing (sentFileSource.ts). */
   const settleSentFile = (record: OutboxRecord, committed: MessageItem | null) => {
     const kind = record.operation?.kind
-    if (kind && kind !== 'message' && kind !== 'topic') settleSendingFileItem(record.clientMessageId, committed)
+    if (kind && kind !== 'message' && kind !== 'topic') settleSentFileSource(record.clientMessageId, committed)
   }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
@@ -311,26 +297,25 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
     io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
-    // fail-loud 不许失踪(#1762 评审[9]):终态 failed 时那条乐观行若不在屏上(切了会话),
-    // 「未送达」badge 无处渲染 → 用全局 toast 外化;行仍在 outbox,回到现场即可重试/丢弃。
+    // fail-loud 不许失踪(#1762 评审[9]):每次送失败都进铃铛,带着错误原文;对话就在屏上时它已被看见(已读)。
+    // 行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
       settleSentFile(record, null)
       if (record.operation?.kind === 'attachment') attachmentTimings.get(record.clientMessageId)?.finish('failed', 'outbox')
       finishChatSendTiming(record.clientMessageId)
       rendererLogger('chat/outbox').error({ chatId: record.chatId, messageId: record.clientMessageId, error: record.lastError }, 'message send failed')
       // Shown = what the screen holds, not the selected chat: a chat block on the task page is shown without being selected.
-      if (!io.chatShown(record.chatId)) {
-        const chat = io.chats().find((item) => item.id === record.chatId)
-        const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
-        const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
-        failureFor(record).begin().failed({ title: i18n.t('outbox.offscreenFailure', { ns: 'messaging', chatName }), tier: 'error',
-          ...(serverDenial(record.lastError) || transferBudgetFull(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
-      }
+      const chat = io.chats().find((item) => item.id === record.chatId)
+      const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
+      const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
+      const at = Date.now()
+      addEntry({ key: `delivery:${record.clientMessageId}#${at}`, kind: 'event', tier: 'error', tone: 'error', at,
+        title: i18n.t('outbox.notDelivered', { ns: 'messaging', chatName }), ...(record.lastError ? { detail: failureWords(record.lastError) } : {}),
+        read: io.chatShown(record.chatId) })
     }
   }
 
   function removeRow(record: OutboxRecord): void {
-    settleFailure(record)
     beforeDeliverHooks.delete(record.clientMessageId)
     keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
@@ -349,7 +334,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   // ❌ 这里不点亮 agent 运行态:「我发出去了」不是「它在跑」的证据(那是猜,而且猜早了 400ms);
   // 运行态只由跑这个 agent 的宿主宣布,见 spec agent-status。
   async function handleSent(record: OutboxRecord, persisted: MessageItem): Promise<void> {
-    settleFailure(record)
     beforeDeliverHooks.delete(record.clientMessageId)
     keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
@@ -667,8 +651,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     dispose() {
       active = false
-      for (const failure of failures.values()) failure.discard()
-      failures.clear()
       beforeDeliverHooks.clear()
       keptUploads.clear()
       nativeFiles.clear()

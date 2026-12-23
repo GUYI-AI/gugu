@@ -1,5 +1,7 @@
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { hostTimeline } from '@/components/session-watch/host-timeline';
+import { followSessionStream } from '@/components/session-watch/session-stream';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import type { ViewDefinition } from '@renderer/app/view-registry';
 import {
@@ -49,6 +51,15 @@ const SessionViewWrapperWithProviders = observer(function SessionViewWrapperWith
   // 又断),线**从断变通**的那一下再准备一次 —— 只在那一下,❌ 循环重试。本机会话 machine 为空,照旧。
   const machine = machineRegistry.machineOf(projectId);
   const linkOpenings = useLinkOpenings(machine);
+  // The remote conversation needs its record, not its workspace. The tab joins this same stream on
+  // activation. Leave provisioning, starting the agent and marking the conversation seen to their owners.
+  const reading = shown && (kind === 'idle' || kind === 'provisioning')
+    && sessionPageStore?.data.runtime === 'acp' && !sessionPageStore.bornHere;
+  useEffect(() => {
+    if (!reading || !machine || machineLinkState(machine) !== 'open') return;
+    return followSessionStream({ client: hostTimeline(machine), deviceId: machine, sessionId, enabled: true }).detach;
+  }, [reading, machine, sessionId, linkOpenings]);
+
   const retriedAtOpening = useRef(0);
   useEffect(() => {
     if (!shown || (machine && machineLinkState(machine) !== 'open')) return;

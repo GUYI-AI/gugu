@@ -4,7 +4,7 @@ import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCode
 import { homedir } from 'node:os';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, type AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
   AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, localOsErrorFields, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentSignInSource,
@@ -27,7 +27,7 @@ function homeFor(providerId: string) {
   const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
   if (!bundle?.configRoot) return null;
   return resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
 }
 /**
  * A loop over harnesses goes on past one whose person's root cannot be resolved (the account's profile folder is

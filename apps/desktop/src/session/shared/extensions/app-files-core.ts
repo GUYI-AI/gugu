@@ -859,7 +859,12 @@ async function resolveAppFileHandle(runtime: AppFileRuntime, surface: FileSurfac
 // @@@stored-read - a stored file is read through one held read per page, keyed by the stamp of the content it opened
 // (`entry.updatedAt`): every range of it comes from that same content, and a read after the file changed is refused
 // (`content-changed`) rather than mixing two contents.
-async function openStoredAppFile(runtime: AppFileRuntime, surface: FileSurface, entry: AppFileEntry, access: Grant['access'], self: AppFileOpened['self']): Promise<AppFileOpened> {
+// @@@kept-became-document - a file kept on a device that this reader cannot reach is uploaded by that device for this read
+// (fileResolver's uploadedRevision), and its upload is classified as any upload is: text within the live-text limit
+// becomes a live document. So after a kept file's read its row is read again (`listedNow`), and null says it is a
+// document now, to open as one.
+async function openStoredAppFile(runtime: AppFileRuntime, surface: FileSurface, entry: AppFileEntry, access: Grant['access'], self: AppFileOpened['self'],
+  listedNow: () => Promise<ItemRow>): Promise<AppFileOpened | null> {
   const { snapshot } = runtime.readSnapshots;
   const at = entry.updatedAt;
   if (!at) throw new AppFileError('failed', `${entry.name}: the server did not say when its content last changed`);
@@ -869,6 +874,7 @@ async function openStoredAppFile(runtime: AppFileRuntime, surface: FileSurface, 
     const { size } = await readAppFileRange(runtime, surface, { ref, offset: 0, length: 0 });
     const whole = new Uint8Array(size);
     for (let from = 0; from < size; from += FILE_CHUNK_BYTES) whole.set((await readAppFileRange(runtime, surface, { ref, offset: from, length: Math.min(FILE_CHUNK_BYTES, size - from) })).data, from);
+    if ((await snapshot(surface, entry.id, at).file)?.revision.source === 'local' && (await listedNow()).kind === 'document') return null;
     return { entry, docName: '', access, self, bytes: whole.buffer };
   }
   const file = await resolveAppFileHandle(runtime, surface, { id: entry.id });
@@ -1008,9 +1014,17 @@ async function openAppFile(runtime: AppFileRuntime, surface: FileSurface, args: 
   const stored = !!row && row.kind !== 'document';
   const { access, needs } = appFileOpenGrant(platform, surface, { readOnly: args.readOnly || entry.readOnly }, handedOver, stored);
   const self = { userId: personId(actor), name: await appFileReaderName(runtime, token, actor) };
-  if (stored) return openStoredAppFile(runtime, surface, await appFileEntry(runtime, token, row!, actor), access, self);
+  if (stored) {
+    let now: ItemRow | undefined;
+    const listedNow = async () => (now = (await resolve(surface, { token, userId }, args.ref)).row);
+    const opened = await openStoredAppFile(runtime, surface, await appFileEntry(runtime, token, row!, actor), access, self, listedNow);
+    if (opened) return opened;
+    const live = await claimEntry(entryOf(now!), platform.claimant);
+    const grant = appFileOpenGrant(platform, surface, { readOnly: args.readOnly || live.readOnly }, handedOver, false);
+    return openDocument(platform, surface, args, now!.epoch, token, actor, live, self, grant);
+  }
   const epoch = liveOpening ? liveOpening.epoch : row!.epoch;
-  return openLiveAppFile(platform, surface, args, epoch, token, actor, entry, self, { access, needs });
+  return openDocument(platform, surface, args, epoch, token, actor, entry, self, { access, needs });
 }
 
 function liveAppFileOpening(
@@ -1048,16 +1062,21 @@ function appFileOpenGrant(
   return { access, needs };
 }
 
-async function openLiveAppFile(
+async function openDocument(
   platform: FilesPlatform, surface: FileSurface, args: AppFileOpenOptions, epoch: number,
   token: string, actor: string, entry: AppFileEntry, self: AppFileOpened['self'], { access, needs }: Pick<Grant, 'access' | 'needs'>,
 ): Promise<AppFileOpened> {
   if (typeof epoch !== 'number') throw new AppFileError('failed', `${entry.name}: the server did not say which epoch of the file is open`);
-  // @@@collab-files-gate - A document opens live only on an installation that runs the document service (the official
-  // one names `collab_files`). Elsewhere it is refused here, before any grant: an editor with no service would show an
-  // empty replica as if the document were empty. `unavailable` with `detail.reason` `no-live-documents`: this
-  // installation answers the same every time, so it is not to be retried.
+  // @@@collab-files-gate - Only a confirmed absence of collab_files opens a snapshot. A live service
+  // that failed to answer must never make the page read stale text or grant an empty replica.
   if (!await capabilityOffered('collab_files')) {
+    if (entry.type === 'text' && /\.(md|markdown)$/i.test(entry.name)) {
+      const [documentText, detailed] = await Promise.all([
+        readAppDocument(token, entry.id, surface.asAgent ?? null, entry.name),
+        entryDetails(token, [entry], platform.identities, actor),
+      ]);
+      return { entry: detailed[0]!, docName: '', access: 'ro', self, documentText };
+    }
     throw new AppFileError('unavailable', `${entry.name}: live documents need the document service, which this installation does not run`, { reason: 'no-live-documents' });
   }
   const docName = `${entry.id}@${epoch}`;
@@ -1825,10 +1844,15 @@ async function appFileDownloadSource(runtime: AppFileRuntime, surface: FileSurfa
   const row = await readableAppFile(runtime, surface, { token, userId }, args.ref, 'saving');
   const name = savedFileName({ name: row.filename, contentType: row.content_type });
   if (row.kind === 'file') return { name, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
+  return { name, kind: 'text', text: await readAppDocument(token, row.id, surface.asAgent ?? null, row.filename) };
+}
+
+async function readAppDocument(token: string, id: string, asAgent: string | null, filename: string): Promise<string> {
   try {
-    return { name, kind: 'text', text: await readDocumentText(token, row.id, surface.asAgent ?? null) };
+    return await readDocumentText(token, id, asAgent);
   } catch (error) {
-    throw new AppFileError(error instanceof ChatFolderReadError && error.status === 404 ? 'not-found' : 'failed', `${row.filename} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    if (error instanceof ChatFolderReadError && (error.status === 401 || error.status === 403)) throw appPathReadRefused();
+    throw new AppFileError(error instanceof ChatFolderReadError && error.status === 404 ? 'not-found' : 'failed', `${filename} could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

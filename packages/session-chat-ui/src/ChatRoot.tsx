@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { toolRunId } from '@session-chat/state/flatten';
 import type { CommittedGroups } from './state/committed-groups';
 import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
@@ -83,7 +84,7 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, endedDelivery, inputTakenOver, latestVisibleTurnId, withHeldDeliveries, pageRowsMemory, withPageRows, type HeldDeliveryCache } from './state/pending-prompt';
+import { activeTurnWithInputs, endedDelivery, inputTakenOver, latestVisibleTurnId, startingInsert, withHeldDeliveries, pageRowsMemory, withPageRows, type HeldDeliveryCache } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
@@ -775,16 +776,17 @@ export function ChatRoot(props: ChatRootProps) {
     const build = (withBackground: boolean) => {
       const full = segmentCtx(true);
       const ctx = withBackground ? full : { ...full, backgroundTasks: () => null };
-      if (!at && !pendingPrompt && !pendingMessages.length) {
+      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns)
+        ?? (state().session.state.turnStarting ? startingInsert(projectedCommitted().at(-1)) : null);
+      if (!activeTurn) {
         if (!condition && !withBackground) return [] as ReturnType<typeof flattenTier>;
         return flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
       }
       // An incoming delivery the host settled as failed or unknown is not here: it is a committed turn at its send time.
-      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns);
       // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
       const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
       const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'awaiting-choice' || endedDelivery(input));
-      const body = activeTurn ? flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1)) : [];
+      const body = flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
       // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
       if (!failedPending) return body;
       return [...body, ...flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, body.at(-1)?.kind ?? prevKind, committedBuild()!.dayKey, lastConversationMessage(body), trailingActivity(body), body.at(-1))];
@@ -983,6 +985,7 @@ export function ChatRoot(props: ChatRootProps) {
   let lastVisibleEnd = -1;
 
   const bodySizeOf = (messageId: string) => state().session.state.bodySize(messageId);
+  const quotedMessageOf = (messageId: string) => state().session.state.quotedMessage(messageId);
   const estimateContext = (): MeasureCtx => ({
         theme: theme(),
         translate: props.context.translate,
@@ -997,6 +1000,7 @@ export function ChatRoot(props: ChatRootProps) {
         measureEpoch: measureEpoch(),
         expandedId: expandedUserId(),
         bodySize: bodySizeOf,
+        quotedMessage: quotedMessageOf,
         editingMessage: editingMessage(),
         finalReplyId: finalReplyId(),
         latestConversationMessageId: latestConversationMessageId(),
@@ -1155,6 +1159,25 @@ export function ChatRoot(props: ChatRootProps) {
     lastVisibleStart = start;
     lastVisibleEnd = visEnd;
     return sizedRows(virt, start, visEnd);
+  }
+
+  /**
+   * The parse cache keeps what was on screen most recently: tell it which rows are on screen when that changes, and
+   * that none are when this view shows another conversation or goes.
+   */
+  let seen: { from: number; to: number; units: unknown; state: ChatState | null } = { from: -1, to: -1, units: null, state: null };
+  onCleanup(() => seen.state?.parseCaches.seeRows(new Set()));
+  function seeRows(): void {
+    const us = units(), current = state(), from = lastVisibleStart, to = Math.min(us.length - 1, lastVisibleEnd);
+    if (seen.from === from && seen.to === to && seen.units === us && seen.state === current) return;
+    if (seen.state && seen.state !== current) seen.state.parseCaches.seeRows(new Set());
+    seen = { from, to, units: us, state: current };
+    const ids = new Set<string>();
+    for (let i = from; i <= to; i++) {
+      const unit = us.at(i);
+      if (unit) for (const id of unitItemIds(unit)) ids.add(id);
+    }
+    current.parseCaches.seeRows(ids);
   }
 
   /**
@@ -1602,6 +1625,7 @@ export function ChatRoot(props: ChatRootProps) {
     };
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
+    seeRows();
 
     // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
     emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
@@ -2060,40 +2084,82 @@ export function ChatRoot(props: ChatRootProps) {
       setAnchor({ kind: 'anchor', itemId: row, edge: 'top', offset: Math.min(scrollTop - rowTop, header - rowTop) });
     };
 
+    /**
+     * While a reply runs, its next remark splits the step group before it, and the later steps get a group of their own.
+     * A step the reader opened stays in view: every group that could come to hold one is open, and no other. Taken before
+     * the toggle, run after it: a group being opened has its steps only then, one being closed only before.
+     */
+    const carryOpenStep = (toggle: HTMLElement) => {
+      const child = toggle.closest<HTMLElement>('[data-process-child]') ?? toggle.closest<HTMLElement>('[data-row-kind="tool-run"]');
+      const process = child?.closest<HTMLElement>('[data-process-id]');
+      if (process?.dataset.live !== 'true') return undefined;
+      let head: Element | null = child;
+      while (head instanceof HTMLElement && head.dataset.rowKind !== 'tool-run') head = head.previousElementSibling;
+      const group = head?.querySelector<HTMLElement>('[data-slot="tool-run"]');
+      const turnId = group?.dataset.turnId;
+      const current = group?.querySelector<HTMLElement>('[data-collapse-id]')?.dataset.collapseId;
+      if (!turnId || !current) return undefined;
+      const rows = () => {
+        const header = process.querySelector(`[data-collapse-id="${CSS.escape(current)}"]`)?.closest('[data-process-step]');
+        const found: HTMLElement[] = [];
+        for (let row = header?.nextElementSibling; row instanceof HTMLElement && row.dataset.processChild !== undefined; row = row.nextElementSibling) found.push(row);
+        return found;
+      };
+      const before = rows();
+      return () => {
+        const open = (row: Element) => {
+          const key = row.querySelector<HTMLElement>('[data-collapse-id]')?.dataset.collapseId;
+          return !!key && viewState().isCollapsed(key);
+        };
+        const shown = viewState().isCollapsed(current), steps = shown ? rows() : before;
+        const last = shown ? steps.findLastIndex(open) : -1;
+        steps.forEach(({ dataset }, index) => {
+          const next = toolRunId(turnId, dataset.itemId!);
+          if (next !== current) viewState().setCollapsed(next, index <= last);
+        });
+      };
+    };
+
+    const disclose = (collapseTarget: HTMLElement, id: string) => {
+      if (anchor().kind === 'tail' && props.stickToBottom !== false) {
+        toggleFollowing(collapseTarget, id);
+        return;
+      }
+      // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
+      const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
+      const idx = unitIndexOf(anchorId);
+      const activity = activityLaneRanges().find(lane => lane.index === idx);
+      if (activity && viewState().isCollapsed(id)) {
+        const next = units().at(activity.end);
+        if (scrollEl) {
+          const height = foldedHeight(activity);
+          const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
+          // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
+          const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
+          const [itemId, offset] = following !== null && -following >= userTopGap && -following < viewHeight() - padBottom()
+            ? [next!.itemId, following]
+            : [units().at(activity.index)?.itemId ?? id, headerOffset];
+          abortSmoothScroll();
+          setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
+          if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
+        }
+        else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
+        viewState().toggleCollapsed(id);
+        return;
+      }
+      pinDisclosureRow(anchorId, idx);
+      viewState().toggleCollapsed(id);
+    };
+
     const onClick = (e: Event) => {
       const target = e.target as HTMLElement;
       if (handleUserCardClick(target)) return;
       const collapseTarget = target.closest<HTMLElement>('[data-collapse-id]');
       if (collapseTarget?.dataset.collapseId) {
         const id = collapseTarget.dataset.collapseId;
-        if (anchor().kind === 'tail' && props.stickToBottom !== false) {
-          toggleFollowing(collapseTarget, id);
-          return;
-        }
-        // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
-        const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
-        const idx = unitIndexOf(anchorId);
-        const activity = activityLaneRanges().find(lane => lane.index === idx);
-        if (activity && viewState().isCollapsed(id)) {
-          const next = units().at(activity.end);
-          if (scrollEl) {
-            const height = foldedHeight(activity);
-            const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
-            // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
-            const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
-            const [itemId, offset] = following !== null && -following >= userTopGap && -following < viewHeight() - padBottom()
-              ? [next!.itemId, following]
-              : [units().at(activity.index)?.itemId ?? id, headerOffset];
-            abortSmoothScroll();
-            setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
-            if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
-          }
-          else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
-          viewState().toggleCollapsed(id);
-          return;
-        }
-        pinDisclosureRow(anchorId, idx);
-        viewState().toggleCollapsed(id);
+        const carry = carryOpenStep(collapseTarget);
+        disclose(collapseTarget, id);
+        carry?.();
         return;
       }
 
@@ -2198,6 +2264,7 @@ export function ChatRoot(props: ChatRootProps) {
             expandedId={expandedUserId()}
             editingMessage={editingMessage()}
             bodySize={bodySizeOf}
+            quotedMessage={quotedMessageOf}
             finalReplyId={finalReplyId()}
             latestConversationMessageId={latestConversationMessageId()}
             utteranceHovered={u()?.kind === 'turn-completion' && !!u()?.conversationUtterance

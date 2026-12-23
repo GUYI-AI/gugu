@@ -17,7 +17,7 @@ const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   dataClient: { schema: () => ({ rpc }) },
 }))
-vi.mock('../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+vi.mock('../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 vi.mock('../../../../apps/desktop/src/lib/perfCounters', () => ({ recordPresenceBatch: vi.fn() }))
 const bus = vi.hoisted(() => ({
   topic: null as null | { userId: string; event: string; deliver: (payload: unknown) => void; onSubscribed?: () => void },

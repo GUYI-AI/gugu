@@ -1,6 +1,6 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { useMemo, useState } from 'react';
-import { canRepairCodex } from './codex-preflight';
+import { canPrepareCodex, canRepairCodex } from './codex-preflight';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useAgentInstallationStatuses } from '@renderer/lib/stores/use-agent-installation-statuses';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -85,10 +85,11 @@ export function useEffectiveProvider(
     [statuses]
   );
 
-  // #6264 别的机器上:那边没装的家点了照样能用 —— 建会话时那台机器当场装(与本机「去装」不同,不在这台电脑上装)。
+  // #6264 别的机器上:那边没装的家点了照样能用 —— 建会话时那台机器当场装。本机只有咕咕自己能装的那一家
+  // (自动那一档的 Codex)如此,别家仍走「去装」。
   const remote = useLibraryHost().remote !== null;
   const installOnCreateProviderIds = useMemo(
-    () => statuses?.filter((s) => (remote && s.reading === 'not-detected') || canRepairCodex(s))
+    () => statuses?.filter((s) => (s.reading === 'not-detected' && (remote || canPrepareCodex(s))) || canRepairCodex(s))
       .map((s) => s.id as AgentProviderId),
     [remote, statuses]
   );
@@ -119,5 +120,8 @@ export function useEffectiveProvider(
     ? translateSelectionError(translate, error, errorProviderName)
     : null;
 
-  return { providerId, setProviderOverride, createDisabled, error: errorMessage, chosenByUser, known: true };
+  // Nothing picked while the installed agents are still being read is not an answer yet: a home card waiting to send
+  // would take it for "no agent here" and stop.
+  const settled = providerId !== null || statusesReading.state !== 'unknown';
+  return { providerId, setProviderOverride, createDisabled, error: errorMessage, chosenByUser, known: settled };
 }

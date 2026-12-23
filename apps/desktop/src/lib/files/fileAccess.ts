@@ -1,3 +1,5 @@
+import type { FileOption, FilePick } from '../../../shared/chat-file-actions'
+import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
@@ -238,4 +240,18 @@ export async function localFileRevision(itemId: string): Promise<FileRevision | 
   const file = await resolveFile({ item_id: itemId }, fileReader(), { localOnly: true, signal: fileReadSignal() })
   if (file?.status !== 'ready') return null
   try { return file.revision } finally { await file.dispose() }
+}
+
+/** Preserve the original reader through a menu pick. No URL or local path crosses this boundary. */
+export function desktopFileOptions(source: AttachmentSource) {
+  const ref = attachmentFileRef(source)
+  if (!ref || !mainKeepsFiles || !getRendererSession()?.user.id) return null
+  const actor = fileReader(source.kind === 'message' ? source.as : null)
+  const signal = fileReadSignal()
+  return async (pick?: FilePick | 'menu'): Promise<FileOption[]> => {
+    signal.throwIfAborted()
+    const options = await native('file-actions', { actor, ref }, { pick })
+    signal.throwIfAborted()
+    return options as FileOption[]
+  }
 }

@@ -27,7 +27,7 @@ export function PhoneMarketFilters<T extends string>({ search, query, onQueryCha
 
 export function PhoneMarketRow({ name, description, icon, onOpen, action, testId }: {
   name: string
-  description?: string
+  description?: ReactNode
   icon: ReactNode
   onOpen?: () => void
   action?: ReactNode

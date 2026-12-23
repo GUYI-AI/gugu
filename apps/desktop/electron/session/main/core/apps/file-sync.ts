@@ -1,8 +1,8 @@
 import { MessageChannelMain, webContents } from 'electron';
 import { egress } from '@gugu/core/shared/egress';
-import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import {
   FileSyncRelay,
+  fileServiceUrl,
   webSocketUrl,
   type Grant,
   type PagePort,
@@ -29,14 +29,8 @@ export const localFileService = createLocalFileService({
   watchFile: async (root, file, notify) => (await fileRuntime()).watchFile(root, file, notify),
 });
 
-/** Where the file service is: `GUGU_FILES_URL` (local/prototype), else `<supabase>/files`. */
-export function fileServiceUrl(): string {
-  const configured = process.env.GUGU_FILES_URL?.trim();
-  return (configured || `${getSupabaseUrl().replace(/\/+$/, '')}/files`).replace(/\/+$/, '');
-}
-
 const platform: FileSyncPlatform = {
-  serviceUrl: () => webSocketUrl(fileServiceUrl()),
+  serviceUrl: () => webSocketUrl(fileServiceUrl(process.env.GUGU_FILES_URL)),
   connect(url, protocols, events) {
     const ws = egress.webSocket(url, { protocols });
     ws.binaryType = 'arraybuffer';

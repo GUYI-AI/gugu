@@ -1,4 +1,4 @@
-import { messageForUser } from '@/lib/userFacingError';
+import { messageForUser, serverDenial } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
 import { PAGE_MODAL_FRAME, Sheet } from '../components/ui/Sheet'
@@ -56,6 +56,7 @@ import { AppConsentSheet } from '../components/appBundle/AppConsentSheet'
 import { AppForwardHost } from '../components/appBundle/AppForwardHost'
 import { ChatFileForwardHost } from '../components/chat/ChatFileForwardHost'
 import { GroupAddMembersHost } from '../components/chat/GroupAddMembersSheet'
+import { FriendRequestHost } from '../components/contacts/FriendRequestHost'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
 import { useSessionpageReveal } from '../hooks/useSessionpageReveal'
 import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversationEntry'
@@ -74,15 +75,16 @@ import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
+import { AppGivenSlotHost } from '../components/appBundle/AppGivenSlotHost'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
-import { UI_EVENTS } from '../lib/uiEvents'
+import { openFriendRequest, UI_EVENTS } from '../lib/uiEvents'
 import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
-import { machineShellIpc } from '../platform/desktopIpc'
+import { desktopIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -97,12 +99,14 @@ import { OPEN_AGENT_FILE_CHANNEL } from '../session/shared/lib/ipc/shell-port'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
 import { useQrScan } from './mainLayout/useQrScan'
+import type { QrScanRoute } from '../lib/qrScanRoute'
 import { RemoteMachinesHost } from '../components/sessionpage/RemoteMachinesHost'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
 import { chatShowingFile, folderChatOf, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { notify } from '../lib/notices';
 import { privateChatFolderChat } from '../lib/sessionConversation'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
@@ -305,15 +309,17 @@ type SwitchToChat = ReturnType<typeof useSwitchToChat>
 type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openSender']>
 
 function useShellLinkRoutes({
-  user, readChats, openChatTarget,
-  setOpenedPhoneApp, openSender, openSettings,
+  user, readChats, openChatTarget, closeTopicOntoAgent,
+  setOpenedPhoneApp, openSender, openSettings, openScanRoute,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
   openChatTarget: OpenChatTarget
+  closeTopicOntoAgent: (chatId: string, topic: string) => boolean
   setOpenedPhoneApp: SetState<PhoneApp | null>
   openSender: OpenLinkSender
   openSettings: OpenSettingsSection
+  openScanRoute: (route: QrScanRoute) => void
 }) {
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
@@ -349,6 +355,8 @@ function useShellLinkRoutes({
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
+    closeTopicOntoAgent,
+    openShareRoute: openScanRoute,
   })
   return { appDetail, clearAppDetail }
 }
@@ -408,6 +416,14 @@ function useShellNotificationsAndGroupCreation({
   }, [mobile, openChatBlock, readChats, t])
 }
 
+/** The reason as the notice's title, with 「添加好友」 on it: the same request sheet as the profile card's. */
+function sayFriendshipRequired(error: unknown, peer: ContactUser, currentUserId: string, t: TranslateShell) {
+  notify({ tier: 'error', title: messageForUser(error), action: {
+    label: t('humanDm.addFriend', { ns: 'messaging' }),
+    onClick: () => openFriendRequest({ id: peer.id, name: peer.display_name, avatarUrl: peer.avatar, currentUserId }),
+  } })
+}
+
 function useSwitchToChat({
   readChats, openOwnedAgent, openChatBlock, writeDraft,
   setActiveChatId, enterChat, focusComposerForUserEntry, user, t,
@@ -465,7 +481,9 @@ function useSwitchToChat({
     } catch (err) {
       // 点了「发消息」却开不了会话(断网、库拒绝…):❌ 留一个没人接的 rejection 让按钮看着像坏了(#6832)。
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
-      toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
+      // Refused for not being friends is no network fault: say the reason, with the way to ask.
+      if (serverDenial(err) === 'dm_friendship_required') sayFriendshipRequired(err, target, user.id, t)
+      else toast(t('shell.toast.openChatFailed'), 'error', messageForUser(err))
     } finally {
       switchingRef.current = false
     }
@@ -519,7 +537,7 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = machineShellIpc()
+    const api = desktopIpc()
     if (!api) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))
@@ -589,8 +607,10 @@ function openShellChatTarget(
   return viewportKey ?? 'chats'
 }
 
-function leaveShellPhoneChat(shellTab: ShellTabs, setActiveChatId: ShellChatStore['setActiveChatId']): void {
-  const under = shellTab.popChat()
+/** `covered`: another page stands over the chat page, so a search on the way back is passed by. */
+function leaveShellPhoneChat(shellTab: ShellTabs, setActiveChatId: ShellChatStore['setActiveChatId'], covered = false): void {
+  let under = shellTab.popChat()
+  while (covered && under && 'search' in under) under = shellTab.popChat()
   if (under && 'chatId' in under) return setActiveChatId(under.chatId)
   shellTab.setChatFrom(null)
   if (under) reopenGlobalSearch()
@@ -986,7 +1006,7 @@ function renderShellBody(view: ShellView) {
       {sessionHostAvailable && (
         <div
           ref={emdashFrameHomeRef}
-          style={{ position: 'fixed', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', contentVisibility: 'hidden', transform: 'scale(0)', zIndex: 5 }}
+          style={{ position: 'fixed', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', contentVisibility: 'hidden', transform: 'scale(0)' }}
         >
           <EmdashSessionFrame />
         </div>
@@ -1147,7 +1167,7 @@ function renderMainShell(view: ShellView) {
       {renderDirectChatPicker(view)}
       {renderContactsDialog(view)}
       {renderShellSettings(view)}
-      <RemoteMachinesHost enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
+      <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
       <AgentShareHost />
       <AgentSettingsHost />
@@ -1155,6 +1175,7 @@ function renderMainShell(view: ShellView) {
       <AppForwardHost />
       <ChatFileForwardHost />
       <GroupAddMembersHost />
+      <FriendRequestHost />
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
@@ -1390,8 +1411,15 @@ function InnerLayout({
   const openChatTarget = useCallback((chatId: string, purpose?: 'resource', beside = false): string => openShellChatTarget(
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
+  // A private chat with an agent of mine is that agent's own page on a phone, which comes over this one. A topic closed onto it
+  // is taken away as that page comes: back does not come to the topic that was closed.
+  const closeTopicOntoAgent = (chatId: string, topic: string) => openOwnedAgent(chatId, undefined, undefined, undefined, undefined, {
+    shown: () => { if (activeChatIdRef.current === topic) leaveShellPhoneChat(shellTab, setActiveChatId, true) },
+  })
+  const { toast } = useToast()
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, openChatTarget, setOpenedPhoneApp,
+    user, readChats, openChatTarget, closeTopicOntoAgent, setOpenedPhoneApp, openScanRoute,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
@@ -1423,8 +1451,6 @@ function InnerLayout({
     mobile, shellTab, setActiveTab, setWatchParentTab, setWatchCreateFromCurrentRoute, setWatchCreateRequest,
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
-  const { toast } = useToast()
-  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
 
   const openSettingsSection = useOpenSettingsSection({ mobile, linkSettings: shellTab.linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
 
@@ -1543,6 +1569,8 @@ export function MainLayout({
         {/* gugu-dev#181 会话页侧栏「对话」那一格(lib/shellSlots.ts 的 chat-list)和两枚页签上的未读数。
             在 InnerLayout 外面:切 tab 时 InnerLayout 整个重画,这张表不跟着重画。 */}
         {!mobile && platform.capabilities.sessionHost && <ChatListSlotHost />}
+        {/* An App's 「谁可以使用」, drawn into the slot its page leaves, wherever that page is (lib/shellSlots.ts app-given:). */}
+        <AppGivenSlotHost />
       </DevicesProvider>
     </ContactsProvider>
     </ShellTabContext.Provider>

@@ -5,6 +5,7 @@ import { SESSION_HOST_RPC, toPieces } from '@shared/lib/ipc/session-host-device-
 import { encodeHostWsMessage } from '@shared/lib/ipc/host-ws-protocol';
 import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from '@shared/lib/ipc/shell-port';
 import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
+import { OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
 import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, REMOTE_MACHINE_FACTS, setDeviceSessionHostShellHandlers } from './device-session-host';
 import { FrameSessionHost } from './frame-host';
 
@@ -112,6 +113,39 @@ describe('session host windows over device RPC', () => {
         expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ result: { value: 'answered' } });
       }
       expect(reached).toEqual(open);
+    } finally {
+      dispose();
+    }
+  });
+
+  // With accounts in their own processes the window of this computer reaches its account process over a device link
+  // (server/device-link-host.ts marks it `window`). What the page routes to the account (account-process-routes.ts) and
+  // another computer is refused, it is answered: opening a link, the sessions on screen, a model's key, what a feedback
+  // report carries of a session, the layout memory. Over a window
+  // and over a single call alike; another computer asking the same is still refused.
+  it('answers the window of this computer what the page sends its account process, and still refuses another computer', async () => {
+    const host = new FrameSessionHost();
+    const reached: string[] = [];
+    const accountOnly = ['app.openInMenu', 'app.rememberOpenIn', 'extensions.openLink', 'extensions.activate', 'sessions.reportSessionsOnScreen', ...OWN_WINDOW_CHANNELS, ...Object.keys(NAMESPACE_ROUTES.viewState).map((name) => `viewState.${name}`)];
+    for (const channel of accountOnly) host.ipcMain.handle(channel, () => { reached.push(channel); return 'answered'; });
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
+    const fromWindow: DeviceRpcHandlerContext = { ...requestContext(), window: true };
+    try {
+      const call = handlers[SESSION_HOST_RPC.call]!;
+      for (const channel of accountOnly) {
+        expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ error: { code: 'forbidden' } });
+      }
+      expect(reached).toEqual([]);
+      for (const channel of accountOnly) {
+        expect(await call({ channel, args: [] }, fromWindow), channel).toMatchObject({ result: { value: 'answered' } });
+      }
+      expect(reached).toEqual(accountOnly);
+
+      const replies: unknown[] = [];
+      await handlers[SESSION_HOST_RPC.open]!({ client, protocol: REMOTE_PROTOCOL_VERSION }, { ...fromWindow, publishEvent: (event) => { replies.push(event); } });
+      const opened = encodeHostWsMessage({ t: 'invoke', id: 7, channel: 'extensions.openLink', args: [] });
+      await handlers[SESSION_HOST_RPC.frame]!({ client, seq: 0, frames: toPieces([opened])[0] }, fromWindow);
+      await vi.waitFor(() => expect(reached).toEqual([...accountOnly, 'extensions.openLink']));
     } finally {
       dispose();
     }

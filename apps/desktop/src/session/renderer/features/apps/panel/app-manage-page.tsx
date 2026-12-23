@@ -28,7 +28,7 @@ import { appAgentSkills, appAgentTools, appDataBytes, marketVersionHistory } fro
 import { describeCapability, programDetails, type SessionTranslate } from '../app-consent';
 import type { AppsApi } from '../apps-host';
 import type { AppDisclosureLevel } from '../installed-apps';
-import { AppGivenSection } from './app-given-section';
+import { AppGivenSlot } from './app-given-slot';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { AppMoreMenu } from './app-more-menu';
 import { PermissionIcon, formatSize } from './app-product-page';
@@ -70,7 +70,8 @@ interface AppManagePageProps {
   pendingPermissions?: readonly string[];
   agentStatus?: AppAgentStatus;
   disclosure?: AppDisclosureLevel;
-  givenApi?: Pick<AppsApi, 'appGiven' | 'changeAppPlaces'>;
+  /** 「谁可以使用」 is shown (not for a built-in App); the shell draws it into its slot (AppGivenSlot). */
+  given?: boolean;
   docked?: boolean;
   /** This install's pages the person turned off (`setTabHidden`). */
   hiddenTabs?: readonly string[];
@@ -115,7 +116,7 @@ export function AppManagePage(props: AppManagePageProps) {
     manifest, locale, translate, prompts, enabled, hostKey, api, machine,
     switching = false, readOnly = false, revoked = [], pendingPermissions = [], docked = false, hiddenTabs = [],
     autoUpdate, variants, onSwitchVariant, resource, onViewInMarket, onInstallVersion, pending, notice, onOpenExternal,
-    settingsApi, onOpenTab, onSetTabHidden, agentStatus, givenApi, disclosure, onDisclosureChange,
+    settingsApi, onOpenTab, onSetTabHidden, agentStatus, given, disclosure, onDisclosureChange,
     permissionsNote, onTogglePermission, onClearData, origin, onUninstall, onToggleEnabled, onToggleDock,
   } = props;
   const { name } = localizedManifestText(manifest, locale);
@@ -230,9 +231,9 @@ export function AppManagePage(props: AppManagePageProps) {
           // 程序在 stderr 上的原话可能是一整段栈,不进文案(仓规 copy-leaks-internal-detail),放在悬停里。
           <Row title={<span className="text-foreground-destructive" title={agentStatus.lastFailure.stderrTail || undefined}>{programFailureText(agentStatus.lastFailure, translate)}</span>} />
         ) : null}
-        {givenApi ? (
+        {given ? (
           <div className="mg-row is-block" data-testid="app-manage-given">
-            <AppGivenSection hostKey={hostKey} extensionId={manifest.id} api={givenApi} machineName={machine} blocked={!enabled ? 'off' : revoked.includes('agents:tools') ? 'revoked' : undefined} />
+            <AppGivenSlot hostKey={hostKey} extensionId={manifest.id} machineName={machine} blocked={!enabled ? 'off' : revoked.includes('agents:tools') ? 'revoked' : undefined} />
           </div>
         ) : null}
         {disclosure && onDisclosureChange ? (

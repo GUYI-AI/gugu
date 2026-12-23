@@ -41,10 +41,8 @@ vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({ SHELL_LAYER: 
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: io.resolveCli }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: io.resolveAdapter, resolveHostAcpCliVersion: io.probeVersion }));
 vi.mock('../dependencies/host-dependency-store', () => ({ hostDependencyStore: { getSelection: io.selection } }));
-vi.mock('../acp/transport/local-acp-process-host', async original => ({
-  ...await original<typeof import('../acp/transport/local-acp-process-host')>(), localLaunchProbeContext: {},
-}));
-vi.mock('./controller', () => ({ agentsController: { install: io.install } }));
+vi.mock('../acp/transport/local-launch-probe', () => ({ localLaunchProbeContext: {} }));
+vi.mock('./agent-installs', () => ({ installAgent: io.install }));
 vi.mock('./session-runtime-compatibility', async original => ({
   ...await original<typeof import('./session-runtime-compatibility')>(),
   resolveSessionRuntimeCompatible: io.compatibility,

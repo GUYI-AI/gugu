@@ -67,6 +67,25 @@ async function openClient(grant: GuguMcpGrant) {
   return { client, transport }
 }
 
+/** A client whose standalone GET stream (held for the session's whole life) the host has answered. */
+async function openStreamingClient(grant: GuguMcpGrant) {
+  let streamOpen!: () => void
+  const standaloneStream = new Promise<void>((resolve) => { streamOpen = resolve })
+  const client = new Client({ name: 'gugu-host-client', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(grant.url), {
+    requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+    fetch: async (url, init) => {
+      const response = await fetch(url, init)
+      if (init?.method === 'GET' && response.status === 200) streamOpen()
+      return response
+    },
+  })
+  clients.push(client)
+  await client.connect(transport)
+  await standaloneStream
+  return { client, transport }
+}
+
 async function connect(grant: GuguMcpGrant): Promise<Client> {
   return (await openClient(grant)).client
 }
@@ -433,6 +452,40 @@ describe('GuguMcpHost', () => {
     await expect(readContext(peer)).resolves.toMatchObject({ value: 'A' })
     await host.revoke('alpha')
     expect(closeTransport).toHaveBeenCalledTimes(1)
+  })
+
+  // The MCP SDK client's close() sends no DELETE: it only aborts the standalone GET stream. The staging probe opens such a
+  // session every few seconds on one grant; each one's McpServer stayed until the grant was revoked and the main heap
+  // reached its limit (2026-12-20: +123 KB per session, 87 tools each).
+  it('ends the session of a client that closes without DELETE, and keeps its peer', async () => {
+    const servers: McpServer[] = []
+    const { host } = await startHost(contextFactory(servers))
+    const grant = await host.grant('alpha', context('alpha', 'A'))
+    const leaving = (await openStreamingClient(grant)).client
+    const peer = await connect(grant)
+    const leavingServer = servers[0]!
+    const closeLeaving = vi.spyOn(leavingServer, 'close')
+    const leavingClosed = new Promise<void>((resolve) => { leavingServer.server.onclose = resolve })
+
+    await leaving.close()
+
+    await leavingClosed
+    expect(closeLeaving).toHaveBeenCalledOnce()
+    await expect(readContext(peer)).resolves.toMatchObject({ value: 'A' })
+  })
+
+  it('keeps a session whose second standalone GET is refused', async () => {
+    const { host } = await startHost()
+    const grant = await host.grant('alpha', context('alpha', 'A'))
+    const { client, transport } = await openStreamingClient(grant)
+
+    const second = await fetch(grant.url, { method: 'GET', headers: {
+      Authorization: `Bearer ${grant.capability}`, Accept: 'text/event-stream', 'mcp-session-id': transport.sessionId!,
+    } })
+    await second.body?.cancel()
+
+    expect(second.status).toBe(409)
+    await expect(readContext(client)).resolves.toMatchObject({ value: 'A' })
   })
 
   it('dispose closes every grant transport and MCP server, then the listener', async () => {

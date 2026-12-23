@@ -13,6 +13,9 @@ vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: async (...args: unknown[]) =>
   if (state.restartError && args[1] !== 'server.versionMatch.activity') throw new Error('Restart connection closed')
   return { result: args[1] === 'server.versionMatch.activity' ? { busyAgents: state.busyAgents } : { requested: !state.refused } }
 } }))
+// The recovery panel's add-server form and reconnect bridge are not under test here.
+vi.mock('@/components/settings/AddServerPanel', () => ({ AddServerPanel: () => null }))
+vi.mock('@/lib/sessionpageNewSessionBridge', () => ({ reconnectDevice: () => true }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: state.devices }) }))
 const problems = vi.hoisted(() => ({ byProblem: new Map<string, Map<string, string>>(), none: new Map() }))
 const problemsNow = vi.hoisted(() => () => {
@@ -41,7 +44,8 @@ import { showSshStatusInPlace } from '@/lib/sshLinkNotice'
 import { persistentNotices } from '@/lib/notices'
 import { NoticeHost } from '@/components/NoticeHost'
 import { UI_EVENTS } from '@/lib/uiEvents'
-import { answerSshSignInPrompt, requestSshServerUpgrade } from '@/lib/sshLinkChannel'
+import { answerSshSignInPrompt, requestSshServerUpgrade, signInSshMachine } from '@/lib/sshLinkChannel'
+import { DeviceRecoveryPanel } from '@/components/settings/DeviceRecoveryPanel'
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { state.problem = 'waitingIdle'; state.ssh = false; state.devices = []; state.calls = []; state.busyAgents = 0; state.refused = false; state.restartError = false; harness = createReactHarness() })
@@ -260,6 +264,21 @@ it('lets the visible recovery panel answer the pending SSH question and returns 
     await clickElement(deck.querySelector<HTMLButtonElement>('[data-testid=ssh-prompt-cancel]')!)
     expect(answerSshSignInPrompt).toHaveBeenCalledWith({ deviceId: 'remote', promptId: 'pw2', value: null })
   } finally { close(); panel.remove() }
+})
+
+it('the recovery panel drops its busy button while an SSH question waits for the person', async () => {
+  state.ssh = true
+  state.problem = 'signInRequired'
+  state.devices = [device('remote', [], { label: 'Remote' })]
+  vi.mocked(signInSshMachine).mockReturnValue(new Promise(() => {}))
+  await harness.render(<><NoticeHost /><SshLinkSignIn /><DeviceRecoveryPanel deviceId="remote" name="Remote" state="signInRequired" inSession onDone={() => {}} /></>)
+  const primary = () => document.querySelector<HTMLButtonElement>('[data-testid=device-recovery-primary]')
+  await clickElement(primary()!)
+  await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: { id: 'pw', kind: 'password', message: 'Password:', subject: 'remote' } }))
+  expect(document.querySelector('input[type=password]')).not.toBeNull()
+  expect(primary()).toBeNull()
+  await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: null }))
+  expect(primary()).not.toBeNull()
 })
 
 it('✕ on a pending sign-in prompt only reads it; opened again from the bell, the prompt and its own Cancel are back', async () => {

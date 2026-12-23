@@ -4,7 +4,7 @@
  * the first answer about a conversation replaces all of it.
  */
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { emptyConversation, isStoredConversation, type Conversation, type Preview, type SeatFacts } from './conversation'
+import { emptyConversation, isStoredConversation, type Conversation, type Preview, type SeatFacts } from '@gugu/core/shared/chat-list/conversation'
 
 const BEFORE = '0'
 const asOf = <T>(value: T): { v: string; value: T } => ({ v: BEFORE, value })

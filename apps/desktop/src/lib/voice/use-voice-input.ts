@@ -13,6 +13,7 @@ import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './rea
 
 import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
+import { askVoiceConsent, hasVoiceConsent } from './voice-consent'
 import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
@@ -47,6 +48,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
   const current = useRef<Run | null>(null)
   const retry = useRef<symbol | undefined>(undefined)
   const shown = useContext(SurfaceShownContext)
+  const asking = useRef(false)
   const available = useRef(enabled && shown)
   available.current = enabled && shown
   const cancel = useCallback((restore = true) => {
@@ -147,12 +149,20 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     })()
     return run.finishing
   }, [cancel, failed])
+  /** Asks this account once. The composer or the account may have changed by the time the person answers. */
+  const consent = useCallback(async (userId: string | undefined) => {
+    asking.current = true
+    const agreed = await askVoiceConsent(userId).finally(() => { asking.current = false })
+    return agreed && available.current && !document.hidden && getRendererSession()?.user.id === userId
+  }, [])
   const start = useCallback(async () => {
     if (current.current?.editable || current.current?.client?.incomplete) cancel(false)
-    if (!available.current || document.hidden || current.current) return
+    if (!available.current || document.hidden || current.current || asking.current) return
+    const userId = getRendererSession()?.user.id
+    if (!hasVoiceConsent(userId) && !await consent(userId)) return
     const draft = editor.current?.beginDictation(placement)
     if (!draft) return
-    const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
+    const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId, failed: false }
     current.current = run; setBusy(true)
     // A new attempt: the last one's failure card is over (kept in the bell), so a failure now arrives as a new one.
     dismissNotice('voice-input')
@@ -204,7 +214,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
           void platform.openSystemPermissionSettings('microphone')
         } } : undefined })
     }
-  }, [createAccess, editor, cancel, failed, finish, placement])
+  }, [createAccess, editor, cancel, failed, finish, consent, placement])
   useEffect(() => {
     const online = () => current.current?.client?.reconnectNow()
     const unsubscribe = observeRendererSession(({ session }) => {

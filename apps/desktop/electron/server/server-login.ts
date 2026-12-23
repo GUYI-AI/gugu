@@ -35,6 +35,8 @@ import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcCl
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
+import { cloudMintGrant } from './ssh-install/system'
+import type { RuntimeAuth } from '@gugu/core'
 import { storedPathPresent } from './stored-path'
 import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './desktop-account-control'
 import { AccountInstanceLock } from './server-account-instance-lock'
@@ -156,6 +158,23 @@ export async function redeemDesktopGrant(deviceCode: string, accountId: string, 
 }
 
 /**
+ * A fresh sign-in for the window's page of this account (accounts in their own processes, design §2), when the one the
+ * window kept no longer renews: approved by this process's own sign-in (server-login/grant, as the window grants a
+ * process) and redeemed for a session chain of the page's own — never this process's, which renews on its own.
+ */
+export async function mintPageSignIn(getAuth: () => Promise<RuntimeAuth | null>, accountId: string): Promise<ServerSessionTokens> {
+  const minted = await cloudMintGrant(getAuth)({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
+  if ('error' in minted) throw new Error(`No sign-in grant for the page: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
+  const polled = await postJson(functionsUrl('/poll'), { device_code: minted.deviceCode })
+  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
+    throw new Error(`The page's sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
+  }
+  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
+  if (userIdFromSupabaseAccessToken(tokens.accessToken) !== accountId) throw new Error('The page\'s sign-in grant is for another account')
+  return tokens
+}
+
+/**
  * The login's sign-in published in the account's `dataDir` (where the session file is written, applyAccountEnv): holding
  * the account's lock, and only while no sign-in is stored there (re-signed-in, the signed-out mark goes with it). A
  * logout or uninstall decides and removes under the same lock, so this login never appears between its check and its
@@ -210,13 +229,13 @@ export async function runServerLogin(out: Out = defaultOut, args: readonly strin
   const start = started.data as unknown as StartResponse
   const link = `${functionsUrl('')}?code=${encodeURIComponent(start.user_code)}`
   out('')
-  out('打开链接,登录你的咕咕账号:')
+  out('请在已登录的咕咕桌面端或手机端里点开以下链接。不要转给他人。')
   out('')
   out(`  ${link}`)
   out('')
   out(`短码:${start.user_code}(${Math.round(start.expires_in / 60)} 分钟内有效)`)
   out('')
-  out(`核对页面上的机器名是 ${os.hostname()},再点「允许」。`)
+  out(`核对机器名是 ${os.hostname()} 且短码一致，再点「允许」。`)
   out('不是你自己发起的,别点允许。')
   out('')
   out('等待确认…')

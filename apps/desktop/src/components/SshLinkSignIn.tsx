@@ -7,7 +7,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { reportedSshUpdate } from '../lib/sshLinkOnline'
 import { openDeviceRecovery } from '@/lib/deviceActionsIntent'
 import type { SshLinkFailure } from '../../shared/ssh-link'
-import { useSshPromptTarget, useSshStatusShown, sshLinkNoticeReason, type SshLinkNotice } from '../lib/sshLinkNotice'
+import { markSshAsking, useSshPromptTarget, useSshStatusShown, sshLinkNoticeReason, type SshLinkNotice } from '../lib/sshLinkNotice'
 import {
   answerSshSignInPrompt,
   isSshMachine,
@@ -24,6 +24,7 @@ import { SshPromptCard, SshPromptFrame } from './settings/addServer/SshPromptCar
 import { Button } from './ui/Button'
 import { InlineAction } from './settings/addServer/InlineAction'
 import { CommandBlock } from './settings/addServer/CommandBlock'
+import { MissingDownloadSite } from './settings/addServer/SelfHostingGuide'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
 import { useToast } from './toastContext'
@@ -83,6 +84,8 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
   const reason = prompt ? 'signInRequired' : sshLinkNoticeReason(reportedSshUpdate(machine, problem)) ?? (tunnelWaiting ? 'waitingIdle' : null)
   const inPlace = useSshStatusShown(machine.device_id, reason)
   const promptTarget = useSshPromptTarget(machine.device_id)
+  const asking = !!prompt
+  useEffect(() => asking ? markSshAsking(machine.device_id) : undefined, [asking, machine.device_id])
   const pendingRestart = reason === 'waitingIdle' || reason === 'confirmationRequired'
   if (confirmRestart && !pendingRestart) setConfirmRestart(null)
   if (dismissed !== null && dismissed !== reason) setDismissed(null)
@@ -167,6 +170,8 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
                   <LoadingIndicator size="inline" />
                   {t('devices.link.updating', { name: shown.name })}
                 </span>
+              ) : reinstall && typeof reinstall !== 'string' ? (
+                <MissingDownloadSite />
               ) : reinstall ? (
                 <span className="flex flex-col gap-2" data-testid="ssh-link-reinstall">
                   {t('devices.link.reinstall', { name: shown.name })}

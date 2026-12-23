@@ -1,9 +1,14 @@
+import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
 import { userSearch } from '../lib/contactsReplicas'
 import { useReplica, useReplicaFetching, refreshFailure, retryOf } from '../lib/replica'
 import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gugu/core/shared/qrPayload'
+import { resolveQrScanRoute } from '../lib/qrScanRoute'
+import { openLinkTarget } from '../lib/guguLinks'
+import { notify } from '../lib/notices'
+import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { friendIds } from '../lib/contactsReplicas'
@@ -219,7 +224,8 @@ export function AddFriendSearch({
   const [sendError, setSendError] = useState<string | null>(null)
   const [showQr, setShowQr] = useState(false)
 
-  useEffect(() => { setSubmitted(submissionOf(typed)) }, [typed])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!joinPasted(typed)) setSubmitted(submissionOf(typed)) }, [typed])
 
   // @@@scan-seed (#537-A) - 扫码得到的咕咕号路由到这里：填入搜索框并立即提交这次搜索，命中的人带「添加」按钮。
   useEffect(() => {
@@ -233,7 +239,8 @@ export function AddFriendSearch({
   const sentIds = new Set(sentRequests.map((r) => r.receiver_id))
   const mine = friends.state === 'value' ? new Set(friends.value) : null
   const statusOf = (u: ContactUser): Status => mine?.has(u.id) || u.owner_user_id === me?.id ? 'friend' : sentIds.has(u.id) ? 'sent' : null
-  const results = answer ?? previous ?? []
+  const visible = useContactVisibility()
+  const results = (answer ?? previous ?? []).filter(person => visible(person.id))
   const people = results.filter((u) => u.type !== 'agent')
   const agents = results.filter((u) => u.type === 'agent')
   const ordered = [...people, ...agents]
@@ -245,6 +252,15 @@ export function AddFriendSearch({
     setQuery(''); setSettled(''); setSubmitted(null); setOpenId(null); setActive(0)
     input.current?.focus()
   }
+  // A pasted group invite is no one to search for: it opens the group's join confirm, as a scan or a click on it does.
+  const joinPasted = (text: string) => {
+    const route = resolveQrScanRoute(text.trim())
+    if (route?.nav !== 'group_join') return false
+    clearSearch()
+    onBack?.()
+    void openLinkTarget({ kind: 'share', route }).catch((error: unknown) => notify({ tier: 'error', title: messageForUser(error) }))
+    return true
+  }
   const change = (value: string) => {
     setQuery(value)
     if (!composing) setSettled(value)
@@ -252,6 +268,7 @@ export function AddFriendSearch({
     setActive(0)
   }
   const searchNow = () => {
+    if (joinPasted(query)) return
     const next = submissionOf(query)
     if (next && next.query === submitted?.query) void userSearch.refresh(next.query)
     setSettled(query)
@@ -335,7 +352,7 @@ export function AddFriendSearch({
       <div className="flex flex-col">
         <div className={cn('mt-10', phoneDirectory && 'gg-phone-add-contact-empty')}>
           <PaneEmptyState
-            art={<Illustration name={phoneDirectory ? "new-task" : "add-contact"} className={phoneDirectory ? "w-[68px]" : "w-[132px]"} />}
+            art={<Illustration name="add-contact" />}
             caption={t('friendSearch.emptyTitle')}
             hint={t('friendSearch.emptyHint')}
             action={phoneDirectory ? undefined : myAccountActions}
@@ -367,11 +384,11 @@ export function AddFriendSearch({
     )
   } else if (!answer && !previous) {
     body = slow ? <AwaitingNetwork><SkeletonRows /></AwaitingNetwork> : null
-  } else if (answer && answer.length === 0) {
+  } else if (answer && results.length === 0) {
     body = (
       <div className="mt-10" data-testid="friend-search-empty">
         <PaneEmptyState
-          art={<Illustration name="no-match" className="w-[112px]" />}
+          art={<Illustration name="no-match" />}
           caption={t('friendSearch.noResultsFor', { query: submitted.text })}
           hint={t('friendSearch.noResultsHint')}
           action={submitted.text === query.trim() ? <InviteFriendsPreview /> : undefined}

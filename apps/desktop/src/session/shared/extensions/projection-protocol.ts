@@ -1,7 +1,6 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
 
 /** Local preview feed and shared input semantics. Remote video uses the media track, never this bitmap feed. */
-export const PROJECTION_FRAME_BYTES = 512 * 1024;
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
 export const PROJECTION_NOT_SENT = 'Input was not sent. Refresh the view and try again.';
 export const PROJECTION_UNCONFIRMED = 'Input may have been applied. Check the target before trying again.';
@@ -26,13 +25,7 @@ export type ProjectionInput =
   | { kind: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button: 'left' | 'middle' | 'right'; modifiers?: Modifiers }
   | { kind: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: Modifiers }
   | { kind: 'key'; action: 'down' | 'up'; key: string; modifiers?: Modifiers }
-  | { kind: 'text'; text: string; source?: 'typing' | 'ime' | 'paste' }
-  /**
-   * The text an IME is composing, not yet committed, with the caret at `cursor`; '' ends it without text (cancelled). The
-   * commit itself arrives as `text` with source 'ime'. Sent only to Gugu's own browser pages (`mountProjection`'s
-   * `composition` option); an App's source never receives it.
-   */
-  | { kind: 'composition'; text: string; cursor: number };
+  | { kind: 'text'; text: string; source?: 'typing' | 'ime' | 'paste' };
 
 export const isProjectionRelease = (input: ProjectionInput): boolean =>
   (input.kind === 'key' || input.kind === 'pointer') && input.action === 'up';
@@ -73,12 +66,10 @@ export function projectionFrame(raw: unknown): ProjectionFrame {
   const value = record(raw);
   const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
   if (typeof value.data !== 'string' || typeof value.mime !== 'string') throw new Error('Invalid projection frame');
-  const paddedBytes = value.data.length / 4 * 3;
-  const bytes = paddedBytes - (value.data.endsWith('==') ? 2 : value.data.endsWith('=') ? 1 : 0);
   if (!positive(value.sequence) || !positive(value.width) || !positive(value.height)
     || value.width > 8192 || value.height > 8192 || value.width * value.height > 16_777_216
     || !['image/png', 'image/jpeg', 'image/webp'].includes(value.mime)
-    || !value.data.length || value.data.length % 4 !== 0 || bytes > PROJECTION_FRAME_BYTES
+    || !value.data.length || value.data.length % 4 !== 0
     || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.data)) throw new Error('Invalid projection frame');
   // Snapshot the scalar fields: a producer retaining its object cannot change an admitted frame.
   return { sequence: value.sequence, width: value.width, height: value.height, mime: value.mime as ProjectionFrame['mime'], data: value.data,
@@ -119,12 +110,6 @@ export function projectionInput(raw: unknown): ProjectionInput {
       if (typeof value.text === 'string' && value.text.length <= PROJECTION_TEXT_LENGTH
         && (value.source === undefined || value.source === 'typing' || value.source === 'ime' || value.source === 'paste')) {
         return { kind: value.kind, text: value.text, ...(value.source === undefined ? {} : { source: value.source }) };
-      }
-      break;
-    case 'composition':
-      if (typeof value.text === 'string' && value.text.length <= PROJECTION_TEXT_LENGTH && Number.isInteger(value.cursor)
-        && (value.cursor as number) >= 0 && (value.cursor as number) <= value.text.length) {
-        return { kind: value.kind, text: value.text, cursor: value.cursor as number };
       }
       break;
   }

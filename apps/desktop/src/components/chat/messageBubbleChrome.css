@@ -70,7 +70,7 @@
 }
 /* 手机:没收藏的消息不给收藏标记留位。 */
 :where(:root[data-phone-root]) [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
-[data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
+[data-message-bubbleless] .msg-star-slot:empty,
 :where(:root[data-phone-root]) .msg-star-slot:empty { display: none; }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
@@ -182,12 +182,12 @@
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
 [data-phone-chat-bubble] {
+  --gg-bubble-inset: 20px;
   -webkit-font-smoothing: auto;
   --gg-phone-message-meta-size: calc(10px * var(--text-scale, 1));
   --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px));
   --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px));
 }
-[data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
 /* The failure control belongs to this message row, not the desktop window size. */
 .gg-failed-send[data-phone-failed-send] {
   flex-direction: column;
@@ -233,6 +233,12 @@
 
 /* D1.5.2 chat prose 15/19; names and timestamps use the 10/14 metadata scale. */
 [data-phone-chat-bubble] .gg-md.gg-md--compact { line-height: calc(19px * var(--text-scale, 1)); }
+/* Headings, tables and inline code on the phone's 15px prose land on whole sizes of the type scale. */
+[data-phone-chat-bubble] .gg-md--compact { --md-h1: 1.33333em; --md-h2: 1.2em; }
+[data-phone-chat-bubble] .gg-md--compact h1 { line-height: 1.4; }
+[data-phone-chat-bubble] .gg-md--compact :is(h2, h3, h4, h5, h6) { line-height: 1.33333; }
+[data-phone-chat-bubble] .gg-md--compact table { font-size: calc(14px * var(--text-scale, 1)); }
+[data-phone-chat-bubble] .gg-md--compact :not(pre) > code { font-size: calc(13px * var(--text-scale, 1)); }
 [data-phone-chat-bubble] :is(.msg-sender, .msg-time) {
   font-size: var(--gg-phone-message-meta-size);
   line-height: calc(14px * var(--text-scale, 1));

@@ -24,6 +24,8 @@ describe('deviceKind', () => {
       const declared = code.indexOf("process.env.GUGU_DEVICE_KIND = 'desktop'")
       expect(declared, entry).toBeGreaterThanOrEqual(0)
       expect(declared, entry).toBeLessThan(code.search(/import\('\./))
+      // Nor is the machine's home taken from whatever started it: only the window gives one, to its accounts' processes.
+      expect(code.indexOf('delete process.env.GUGU_MACHINE_HOME'), entry).toBeGreaterThan(declared)
     }
   })
 })

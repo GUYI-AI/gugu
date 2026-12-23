@@ -107,7 +107,7 @@ export function MachineConnectionEmpty({ reason, onRetry }: {
   const { t } = useTranslation('common')
   const [retrying, setRetrying] = useState(false)
   const retry = () => retryMachineContent(onRetry, retrying, setRetrying, t('machineNotice.retryFailed'))
-  return <div className="grid min-h-0 flex-1 place-items-center p-6" data-testid="machine-connection-empty"><PaneEmptyState caption={reason} art={<Illustration name="no-tasks" className="w-24" />}
+  return <div className="grid min-h-0 flex-1 place-items-center p-6" data-testid="machine-connection-empty"><PaneEmptyState caption={reason} art={<Illustration name="no-tasks" />}
     action={<Button size="sm" disabled={retrying} onClick={() => void retry()}>{t('machineNotice.retry')}</Button>} /></div>
 }
 

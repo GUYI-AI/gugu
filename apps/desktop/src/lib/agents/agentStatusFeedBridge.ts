@@ -46,7 +46,7 @@ const LIFE_KINDS: readonly LifeView['kind'][] = ['dormant', 'starting', 'ready',
 /** The bound session's lifecycle: `null` = session-life does not own it; anything else malformed throws. */
 function readLife(value: unknown): LifeStatus | null {
   if (value === null) return null
-  const life = value as { kind?: unknown; stage?: unknown; resumes?: unknown; processExited?: unknown } | undefined
+  const life = value as { kind?: unknown; stage?: unknown; resumes?: unknown; processExited?: unknown; awaitsPerson?: unknown } | undefined
   if (!life || typeof life !== 'object' || !LIFE_KINDS.includes(life.kind as LifeView['kind'])) {
     throw new Error('agent status feed entry carries a malformed life')
   }
@@ -56,8 +56,12 @@ function readLife(value: unknown): LifeStatus | null {
   if (life.resumes !== undefined && typeof life.resumes !== 'boolean') {
     throw new Error('agent status feed entry carries a malformed life resume flag')
   }
+  if (life.awaitsPerson !== undefined && life.awaitsPerson !== true) {
+    throw new Error('agent status feed entry carries a malformed life awaits-person flag')
+  }
   return { kind: life.kind as LifeView['kind'], stage: readStage(life.stage), ...(life.resumes !== undefined ? { resumes: life.resumes } : {}),
-    ...(life.processExited !== undefined ? { processExited: life.processExited } : {}) }
+    ...(life.processExited !== undefined ? { processExited: life.processExited } : {}),
+    ...(life.awaitsPerson ? { awaitsPerson: true as const } : {}) }
 }
 
 function readStage(value: unknown): LifeView['stage'] {

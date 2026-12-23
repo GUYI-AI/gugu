@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { createDeviceKeyPair, keyPairFromSeed, type DeviceKeyPair } from './sync-crypto'
+import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
 
 /**
  * 「本机送」(#2481): an Agent on a Gugu server uses a password the person's desktop keeps. The server never holds a
@@ -11,6 +12,18 @@ import { createDeviceKeyPair, keyPairFromSeed, type DeviceKeyPair } from './sync
  * compromised cloud relaying it could stand in for the server (pinning it is a follow-up).
  */
 export const PASSWORD_AGENT_RPC = 'password.agent'
+
+/**
+ * With accounts in their own processes the desktop's account process is that server and the window of this computer
+ * keeps the vault: the same request goes over the window's own link (server/window-calls.ts), and the window knows the
+ * account by that link. It answers only for the account it shows; for any other it refuses (WINDOW_ACCOUNT_NOT_SHOWN),
+ * reading nothing of a vault, and the Agent is told why.
+ */
+export const PASSWORD_WINDOW_CALL = 'password'
+export class PasswordAccountNotShownError extends Error {
+  readonly code = WINDOW_ACCOUNT_NOT_SHOWN
+  constructor() { super('该账号不在前台：请先在这台电脑的咕咕里切换到这个账号，再用它的密码。') }
+}
 
 // The same id shapes the vault's audit accepts: a malformed one must be refused here, never fail an audit write.
 const remoteCallerSchema = z.strictObject({ deviceId: z.string().uuid(), sessionId: z.string().uuid(), agentId: z.string().uuid(),

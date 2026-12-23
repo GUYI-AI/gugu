@@ -3,7 +3,7 @@ import { sessionBootTasks } from './core/boot-tasks'
 // submodule (owner #43), NOT a set of gugu subsystems: it exposes exactly ONE boot entry here, and gugu
 // (the host) invokes it + bridges IPC — the host never reaches into the session backend's DB / pty /
 // services individually. `bootEmdashModule` runs the session backend's [SUBSYSTEM] init sequence inside
-// the host's already-ready electron-28 main, then registers this host's rpcRouter (rpc.ts hostRpcRouter) on the host ipcMain.
+// the host's already-ready electron-28 main, then registers the complete rpcRouter on the host ipcMain.
 //
 // Every [APP-BOOTSTRAP] / [SHARED-CONFLICT] step is deliberately NOT imported and NOT called — the host
 // owns them:  app-identity/userData repoint · app:// protocol scheme · application menu · main window ·
@@ -82,7 +82,7 @@ import '@main/core/apps/app-agent-actions' // load order only: used by ./core/ap
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { hostRpcRouter, rpcRouter } from '@main/rpc' // ← every controller; hostRpcRouter adds what this host's entry provides
+import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import '@main/db/maintenance-activity' // load order only: used by ./boot-services
@@ -170,7 +170,6 @@ import '@main/core/app/service' // load order only: used by ./boot-services
 import '@main/core/settings/settings-service' // load order only: used by ./boot-services
 import '@main/core/settings/terminal-visibility' // load order only: used by ./boot-services
 import '@main/core/sessions/sidebar-pin-upgrade' // load order only: used by ./boot-services
-import '@main/core/settings/keyboard-settings' // load order only: used by ./boot-services
 import '@main/core/browser/browser-profile-session' // load order only: used by ./boot-services
 import '@main/core/prompt-library/service' // load order only: used by ./boot-services
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
@@ -188,7 +187,7 @@ import './core/sessions/subscription-migration' // load order only: used by ./bo
 import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
+import { hasPendingSessionNames, loadSessionNames, reportSessionsOutsideHome, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
@@ -407,6 +406,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadSessionNames()
+  await reportSessionsOutsideHome()
   await loadAcpForkHandshakes()
   await initializeSessionHostProxy()
 
@@ -417,11 +417,11 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
     installPlatformCheckpointFeed, onAgentStatus, openLink,
     installAppAgentChangeFeed: () => installAppAgentChangeFeed(heardAgentEvent, notifyAppAgentsChanged),
-    ensureEmdashSession, cancelEmdashTurn,
+    ensureEmdashSession, cancelSessionTurn,
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
-  registerRPCRouter(hostRpcRouter(), app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
+  registerRPCRouter(rpcRouter, app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
 
   startSessionHostReconciliation()
 
@@ -460,10 +460,10 @@ export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
 }
 
-const { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
+const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
 })
-export { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
+export { cancelSessionTurn, ensureEmdashSession, announceEmdashSession }
 
 // `reloadEmdashSession` and its helpers live in core/sessions/session-reload.ts (imported above).
 export { reloadEmdashSession, type ReloadNativeSession }

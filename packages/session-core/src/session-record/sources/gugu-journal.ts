@@ -6,7 +6,7 @@ import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { JournalRecord, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
-import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
+import { decodeJournalTurn, parseJournalLine, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import type { LineSink } from './jsonl-lines';
 import { TailReader } from './tail-reader';
@@ -28,7 +28,8 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
     // Which number a change bumps: `turn-fold.ts` @@@version-knobs.
-    resumeVersion: 2,
+    // 3: read the journal's own background command completions again, including old done: shells.
+    resumeVersion: 3,
     committedLines: true,
     // A session's v2 file is made beside its v1 file on the first write after an upgrade: catching up finds it there.
     continuesElsewhere: true,
@@ -108,7 +109,8 @@ export async function journalRecordsIn(locator: SessionRecordLocator): Promise<J
   await readJournalPrefix(path, (await stat(path)).size, (lines) => {
     for (const raw of lines) {
       // A path learned later is that seq's line again: the last one says it.
-      const record = raw.startsWith('{"k":"source"') ? decodeV2(JSON.parse(raw) as JournalV2Line)?.[0]?.record : undefined;
+      const line = raw.startsWith('{"k":"source"') ? parseJournalLine(raw) : null;
+      const record = line ? decodeV2(line)?.[0]?.record : undefined;
       if (record) named.set(record.seq, record);
     }
   });

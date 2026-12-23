@@ -29,10 +29,11 @@ export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment,
 }
 
 // Picking, restoring and rolling back a draft all acquire a holder of the selected file's preview.
-export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T) {
+export function withPreviewUrl<T extends { file: File; kind: AttachmentKind; photo?: DraftAttachment['photo'] }>(attachment: T) {
   // heic/tiff 也是图,但 Chromium 画不出来:只给画得出的图铸预览,其余显示文件图标而不是一张坏图。
-  const renderable = attachment.kind === 'image' && isRenderableImage(attachment.file.name, attachment.file.type)
-  const preview = renderable ? acquireFilePreview(attachment.file) : undefined
+  // A photo is shown, and edited, from its own pixels, whichever of its two versions is sent.
+  const picture = attachment.kind === 'image' && [attachment.photo?.original, attachment.file].find(file => file && isRenderableImage(file.name, file.type))
+  const preview = picture ? acquireFilePreview(picture) : undefined
   return { ...attachment, preview, previewUrl: preview?.url ?? null }
 }
 

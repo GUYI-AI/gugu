@@ -443,6 +443,16 @@ function MobileViewerMenu({ viewer, mobile, label }: { viewer: OpenViewer; mobil
   </UiPortalContainerProvider>
 }
 
+/** Sits where the page count does: an unsent photo opens alone. */
+function OriginalChoice({ original }: Pick<ImageViewerItem, 'original'>) {
+  const { t } = useTranslation('messaging')
+  const [chosen, setChosen] = useState(!!original?.chosen)
+  return original && <Button variant="ghost" className="gg-image-viewer__original" role="checkbox" aria-checked={chosen} data-testid="image-preview-original"
+    onClick={() => { original.choose(!chosen); setChosen(!chosen) }}>
+    <span aria-hidden>{chosen && <Check />}</span>{t('composer.originalPhotos')}
+  </Button>
+}
+
 function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
   const { t } = useTranslation('main')
   const { t: fileText } = useTranslation('messaging')
@@ -578,6 +588,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
         <ViewerButton aria-label={t('shell.imagePreview.next')} className="gg-image-viewer__edge" data-side="next" disabled={index === items.length - 1} onClick={() => pswp.next()}><ArrowRight /></ViewerButton>
       </>}
       {readStatus()}
+      <OriginalChoice key={`original-${index}`} original={current.original} />
       {mobile && !showGallery && counter}
       {showGallery && <div className="gg-image-viewer__gallery" aria-label={t('shell.imagePreview.thumbnails')}>
         {items.map((item, i) => {

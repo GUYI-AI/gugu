@@ -21,7 +21,7 @@ import {
 import { stopExactSessionpageSession } from './session-transport-stop';
 import { sessionOnScreen } from './sessions-on-screen';
 import { tuiResumesExactly } from './tui-resume-exactness';
-import { mapSessionRowToSession } from './utils';
+import { mapSessionRowToLifecycle } from './utils';
 import { sessionLife } from './session-life';
 import { summaryRuntime } from './session-row-readers';
 
@@ -92,7 +92,7 @@ function readFacts(sessionId: string): SessionFacts | null {
       resumable = !!row.providerSessionId;
     } else {
       try {
-        resumable = tuiResumesExactly(mapSessionRowToSession(row));
+        resumable = tuiResumesExactly(mapSessionRowToLifecycle(row));
       } catch {
         resumable = false;
       }

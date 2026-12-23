@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-// Desktop run log, design B: progress 15/23, its tally 13/20 four px under it, 17 px between steps, code without backticks.
+// Desktop run log, design B: progress 15/23, tally 13/20, 16 px between every two lines, code without backticks.
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { createChatContext } from '../chat-context';
@@ -56,13 +56,13 @@ it('lays out the desktop run log as design B', async () => {
   expect(narrations[0].querySelector('[aria-expanded]')).toBeNull();
   const labels = tallies.map(el => el.querySelector<HTMLElement>('[data-collapse-id] span[style]')!);
   expect(labels.map(el => [el.textContent, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual([
-    ['思考 1 次 · 命令 7 条 · MCP 工具 4 个', '13px', '20px'],
-    ['思考 1 次 · 命令 15 条 · MCP 工具 9 个', '13px', '20px'],
-    ['思考 1 次 · 命令 20 条 · MCP 工具 10 个', '13px', '20px'],
+    ['思考 1 次，命令 7 条，MCP 工具 4 个', '13px', '20px'],
+    ['思考 1 次，命令 15 条，MCP 工具 9 个', '13px', '20px'],
+    ['思考 1 次，命令 20 条，MCP 工具 10 个', '13px', '20px'],
   ]);
-  // The tally's text line starts 4 px under its progress line; the next progress line starts 17 px under the tally's text.
-  expect(tallies.map((el, i) => Math.round(box(labels[i]).top - box(narrations[i]).bottom))).toEqual([4, 4, 4]);
-  expect([0, 1].map(i => Math.round(box(narrations[i + 1]).top - box(labels[i]).bottom))).toEqual([17, 17]);
+  // One rhythm: every line starts 16 px under the one above it.
+  expect(tallies.map((el, i) => Math.round(box(labels[i]).top - box(narrations[i]).bottom))).toEqual([16, 16, 16]);
+  expect([0, 1].map(i => Math.round(box(narrations[i + 1]).top - box(labels[i]).bottom))).toEqual([16, 16]);
   expect(narrations.map(el => el.textContent!.includes('`'))).toEqual([false, false, false]);
   expect([...narrations[2].querySelectorAll('code')].map(el => [el.textContent, getComputedStyle(el).fontFamily.includes('Mono') || getComputedStyle(el).fontFamily.includes('Menlo')]))
     .toEqual([['6953e8d8c0', true]]);

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useQrCode } from '../lib/qrCode'
+import { useToast } from './toastContext'
 
 // @@@share-poster (#903): sharePosterCanvas composes the QR code and branding for copy/download.
 
@@ -34,6 +35,7 @@ export interface SharePosterDialogProps {
 
 export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
   const { t } = useTranslation('contacts')
+  const { toast } = useToast()
   const qr = useQrCode(qrValue || null, 280)
   const qrDataUrl = qr.state === 'value' ? qr.value : null
   const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null)
@@ -94,13 +96,18 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     }
   }, [posterCanvasRef])
 
-  const handleDownload = useCallback(() => {
+  const handleDownload = useCallback(async () => {
     const canvas = posterCanvasRef.current
     if (!canvas) return
-    downloadPoster(canvas, 'gugu-share.png')
-    setDownloadDone(true)
-    setTimeout(() => setDownloadDone(false), 2000)
-  }, [posterCanvasRef])
+    try {
+      if (!(await downloadPoster(canvas, 'gugu-share.png')).saved) return
+      setDownloadDone(true)
+      setTimeout(() => setDownloadDone(false), 2000)
+    } catch (error) {
+      rendererLogger('chat/file-open').error({ error }, 'poster save failed')
+      toast(messageForUser(error), 'error')
+    }
+  }, [posterCanvasRef, toast])
 
   const copyLabel = copyState === 'copying' ? t('sharing.copying')
     : copyState === 'copied' ? t('sharing.copied')

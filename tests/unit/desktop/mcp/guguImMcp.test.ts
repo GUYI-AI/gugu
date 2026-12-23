@@ -15,6 +15,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { GUGU_LISTED_TOOLS, registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
+vi.mock('@gugu/core/shared/mapWithConcurrency', async importOriginal => {
+  const actual = await importOriginal<typeof import('@gugu/core/shared/mapWithConcurrency')>()
+  return { ...actual, mapWithConcurrency: vi.fn(actual.mapWithConcurrency) }
+})
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   return { ...fs, readFile: vi.fn(fs.readFile) }
@@ -27,6 +31,7 @@ vi.hoisted(() => {
   process.env.GUGU_AGENT_ID = 'agent-1'
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
 import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, appApprovalChatOf, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
@@ -862,11 +867,11 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(liveBadArgs).not.toMatch(/not found|unknown tool/i)
     await client.close()
   })
-  test('tools/list advertises the IM tools and one group webhook tool', async () => {
+  test('tools/list advertises the IM tools, one group webhook tool and one group bot tool', async () => {
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_bot', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog', 'sticker_manage', 'sticker_save',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
@@ -878,6 +883,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       const action = (tool.inputSchema.properties as Record<string, unknown> | undefined)?.action
       if (tool.name === 'group_webhook') {
         expect(action).toMatchObject({ enum: ['list', 'create', 'update', 'address', 'rotate', 'disable', 'delete'] })
+        expect(tool.inputSchema.required).toEqual(['action'])
+      } else if (tool.name === 'group_bot') {
+        expect(action).toMatchObject({ enum: ['list', 'create', 'rotate', 'disable', 'enable', 'delete'] })
         expect(tool.inputSchema.required).toEqual(['action'])
       } else expect(action, tool.name).toBeUndefined()
     }
@@ -3547,6 +3555,45 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(receipt.message_id).toBe(`msg:${String(last!.message_id)}`)
     await client.close()
   })
+  test('message_send files → the new files go up side by side, at most four at once, each once; still one send', async () => {
+    const h = harness(['agent-1'])
+    const endpoint = await h.deps.attachmentsEndpoint()
+    // The send's own per-file tasks, counted as they start and end. The pool starts all it allows at once, so a fifth
+    // shows here however slowly its file reaches the upload.
+    const { mapWithConcurrency: pool } = await vi.importActual<typeof import('@gugu/core/shared/mapWithConcurrency')>('@gugu/core/shared/mapWithConcurrency')
+    let tasks = 0, maxTasks = 0
+    vi.mocked(mapWithConcurrency).mockImplementationOnce((items, task, concurrency) => pool(items, async (item, index) => {
+      maxTasks = Math.max(maxTasks, ++tasks)
+      try { return await task(item, index) } finally { tasks -= 1 }
+    }, concurrency))
+    let inFlight = 0, maxInFlight = 0
+    // And the uploads themselves really overlap: each waits here until four are under way. With fewer side by side, each
+    // is let go after a second and the count says so.
+    let fourUp!: () => void
+    const four = new Promise<void>((resolve) => { fourUp = resolve })
+    const counting = (async (url: string, init?: RequestInit) => {
+      if (url !== 'https://oss.test/') return endpoint.fetch(url, init)
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      if (inFlight === 4) fourUp()
+      await Promise.race([four, new Promise((resolve) => setTimeout(resolve, 1_000))])
+      inFlight -= 1
+      return endpoint.fetch(url, init)
+    }) as typeof fetch
+    const client = await connect({ ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: counting }) })
+    const names = ['1.png', '2.png', '3.png', '4.png', '5.png', '6.png']
+    const files = names.map((name, index) => ({ file_path: fixtureFile(name, Buffer.from([index])) }))
+    const receipt = JSON.parse(text(await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', files } })))
+    expect(receipt).toMatchObject({ status: 'sent' })
+    expect(h.attachmentRequests.filter((url) => url.endsWith('/attachments/share'))).toHaveLength(1)
+    expect(h.shareBodies.map((body) => body.send_group_size)).toEqual([6, 6, 6, 6, 6, 6])
+    expect(h.calls.uploads).toHaveLength(6)
+    expect(h.placeBodies.map((body) => body.file_name)).toEqual(expect.arrayContaining(names))
+    expect(h.placeBodies).toHaveLength(6)
+    expect(maxTasks).toBe(4)
+    expect(maxInFlight).toBe(4)
+    await client.close()
+  })
   test.each([
     ['只给一个', { files: [{ file: `gugu-file://${W_FILE}` }] }, /2 to 10 files/],
     ['和 file 一起', { file: `gugu-file://${W_FILE}`, files: [{ file: `gugu-file://${W_FILE}` }, { file: `gugu-file://${W_DOC}` }] }, /give files, or file \/ file_path/],
@@ -4556,7 +4603,7 @@ describe('group tools keep the authenticated agent at the RPC boundary', () => {
   test.each([
     {
       tool: 'group_add_agent', args: { chat_id: chatId }, rpc: 'add_group_agent',
-      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false, p_listen_mode: 'active' },
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false },
       receipt: { chat_id: chatId, status: 'pending_approval' },
     },
     {
@@ -4849,9 +4896,9 @@ describe('write tools refuse unknown keys (#6840)', () => {
     const writers = (TOOL_DEFS as Array<{ name: string; writer?: boolean }>).filter((def) => def.writer).map((def) => def.name)
     // One writer for text and files (message_send, message_send_as_owner; MCP surface review 11-16), and file_put for a chat
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
-    // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
-    // generate_image spends the account's credits, as generate_video does.
-    expect(writers).toHaveLength(28)
+    // One registered writer covers the webhook lifecycle, and one the owner's group bots; expert_save and expert_use write
+    // an account's experts; generate_image spends the account's credits, as generate_video does.
+    expect(writers).toHaveLength(29)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

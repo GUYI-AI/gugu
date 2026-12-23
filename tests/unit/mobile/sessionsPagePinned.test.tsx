@@ -22,6 +22,8 @@ const rpc = vi.hoisted(() => ({
 }))
 /** 设备 store 的读数(「项目」页自己读它,不再由路由交一台机器进来)。 */
 const store = vi.hoisted(() => ({ devices: [] as Device[], phones: [] as Device[] }))
+// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
+vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: () => ({ devices: store.devices, phones: store.phones, loading: false, error: null }),
 }))

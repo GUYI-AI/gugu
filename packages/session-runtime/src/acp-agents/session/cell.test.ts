@@ -2,7 +2,7 @@ import type { PermissionOptionKind } from '@agentclientprotocol/sdk';
 import { guguBridgeRevert, guguBridgeRevertSince, type AcpAgentApi, type LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { isOk } from '@gugu/session-shared';
 import { noopLogger } from '@gugu/session-shared/logger';
-import { nativePromptDigest, SESSION_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePermissionRequest, createRequestActivity, permissionWaitKind, type SessionPromptReceipt } from '@gugu/session-core/acp';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -66,6 +66,24 @@ async function flushDrains(): Promise<void> {
 }
 
 describe('SessionCell prompts', () => {
+  it('limits voice guidance to messages from the active call', async () => {
+    const { cell, agent } = makeCell();
+    const requestText = () => vi.mocked(agent.prompt).mock.lastCall?.[0].prompt.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : '').join(' ');
+    try {
+      cell.setVoiceCallActive(true, 'call', '先用一句话说结论。');
+      expect((await cell.prompt({ text: 'status', clientMessageId: 'voice:call:1' })).success).toBe(true);
+      expect(requestText()).toContain('Current interaction mode: voice call');
+      expect(requestText()).toContain('先用一句话说结论。');
+      expect((await cell.prompt({ text: 'follow-up' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      cell.setVoiceCallActive(false);
+      expect(requestText()).not.toContain('先用一句话说结论。');
+      expect((await cell.prompt({ text: 'later' })).success).toBe(true);
+      expect(requestText()).not.toContain('Current interaction mode');
+      expect(cell.history().committed.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : [])).toEqual(['status', 'follow-up', 'later']);
+    } finally { cell.dispose(); }
+  });
+
   it('timestamps only an explicit live quota update, never replay or a later ordinary usage event', () => {
     const { cell } = makeCell();
     const clock = vi.spyOn(Date, 'now');
@@ -387,7 +405,7 @@ describe('SessionCell prompts', () => {
       .mockResolvedValueOnce({ stopReason: 'end_turn' });
 
     const first = cell.prompt({ text: 'first', origin: 'typed' });
-    const second = await cell.prompt({ text: 'second', origin: 'typed' });
+    const second = await cell.prompt({ text: 'second', origin: 'typed', sentAt: 1000 });
 
     expect(second).toEqual({ success: true, data: { queued: true } });
     expect(cell.sessionState.queuedPrompts).toHaveLength(1);
@@ -397,6 +415,9 @@ describe('SessionCell prompts', () => {
 
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(cell.sessionState.queuedPrompts).toHaveLength(0);
+    const [previous, queued] = cell.history().committed;
+    expect(queued.startedAt).toBe(1000);
+    expect(queued.openedAt).toBeGreaterThanOrEqual(previous.endedAt!);
   });
 
   it('never publishes a dequeued prompt as absent from both queue and transcript', async () => {
@@ -3208,7 +3229,7 @@ describe('#6387 extension messages: same-key replacement and attached context', 
     expect(cell.sessionState.queuedPrompts).toHaveLength(2);
   });
 
-  it('attached context wakes nobody, rides with the next turn, and shows in that turn', async () => {
+  it('attached context wakes nobody and rides with the next turn, without a row of its own', async () => {
     const mergeEnvelopes = vi.fn(stubMergeEnvelopes);
     const { cell, agent } = makeCell(new FakeAcpAgent(), { mergeEnvelopes });
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
@@ -3229,15 +3250,11 @@ describe('#6387 extension messages: same-key replacement and attached context', 
       { type: 'text', text: 'what am I looking at?' },
     ]);
 
-    // 用户看得见 agent 收到了什么:同一轮里,人那一句后面跟着附带那一行。
+    // The timeline draws only the person's words; their message keeps which context rode with it.
     const turn = cell.transcript.history.at(-1) ?? cell.transcript.activeTurn;
-    const userTexts = turn!.items
-      .filter((item) => item.kind === 'message' && item.role === 'user')
-      .map((item) => (item as { text: string }).text);
-    expect(userTexts).toEqual([
-      'what am I looking at?',
-      '<gugu_deliveries count="2"><ctx n="note"/><ctx n="3"/></gugu_deliveries>',
-    ]);
+    const users = turn!.items.filter((item) => item.kind === 'message' && item.role === 'user') as { text: string; _meta?: Record<string, unknown> }[];
+    expect(users.map((item) => item.text)).toEqual(['what am I looking at?']);
+    expect(users[0]!._meta?.[TURN_CONTEXT_SENT]).toBe(nativePromptDigest('<gugu_deliveries count="2"><ctx n="note"/><ctx n="3"/></gugu_deliveries>'));
 
     // 发过即清:下一轮不再带。
     await cell.prompt({ text: 'next', origin: 'manual' });

@@ -19,6 +19,7 @@ function connectLocalPreload() {
       expect(this).toBe(bridge)
       return handlers.get(name)!({ sender }, ...args)
     }),
+    eventOn: vi.fn(() => () => {}),
   }
   vi.stubGlobal('electronAPI', bridge)
   return bridge.invoke

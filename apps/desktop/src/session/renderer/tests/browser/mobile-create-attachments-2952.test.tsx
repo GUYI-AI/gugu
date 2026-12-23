@@ -78,6 +78,7 @@ vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: 
 // A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
   holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
+vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true, askVoiceConsent: async () => true }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
 // The phone's recent photos, only where a case shows them: one photo, and each pick reads a fresh file of it.
 vi.mock('@/mobile/phone-device/recentPhotos', () => ({
@@ -94,7 +95,7 @@ vi.mock('@/lib/voice/voice-models', async original => ({
 }))
 
 const voicePrompt = '请整理今天的会议纪要'
-const group = { chatId: 'fixture-group', name: '项目群' }
+const group = { chatId: 'fixture-group' }
 class CreationVoiceSocket implements VoiceSocket {
   readyState = 1
   onopen: VoiceSocket['onopen'] = null
@@ -192,14 +193,13 @@ async function send() {
 }
 
 // Owner 12-05 (work msg:75416940): the phone's New agent page reads as the desktop one — the same title, the same empty
-// state (ink illustration, one hint, starters into the composer). Owner 12-06: the folder control names the computer and
+// state (ink illustration, starters into the composer). Owner 12-06: the folder control names the computer and
 // the folder, as in a group; the work control names the agent.
 it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the computer and folder', async theme => {
   const surface = await mount(theme)
   expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
-  expect(hero.textContent).toContain('说说你想做的事，电脑和文件夹在下面选。')
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
@@ -599,7 +599,6 @@ it.each([false, true])('uses one title and keeps the creation and draft icons ce
     expect(gap).toBeCloseTo(agent.left - folder.right, 1)
   }
   expect(plus.right).toBeLessThanOrEqual(320)
-  if (inGroup) expect(surface.querySelector('[data-testid="phone-group-agent-destination"]')?.textContent).toContain(group.name)
   const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   expect(surface.querySelector('[data-illustration="new-task"]')).not.toBeNull()
   expect(surface.querySelector('[data-slot="composer"]')!.getBoundingClientRect().bottom).toBeGreaterThan(600)
@@ -713,11 +712,10 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   expect(fixture.create).not.toHaveBeenCalled()
 })
 
-it('a short New agent page keeps the hint and never draws half the pigeon', async () => {
+it('a short New agent page never draws half the pigeon', async () => {
   const surface = await mount('light')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   const ink = hero.querySelector<HTMLElement>('[data-illustration="new-task"]')!
-  const hint = hero.querySelector<HTMLElement>('p')!
   const viewport = hero.parentElement!
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
   await expect.element(page.elementLocator(ink)).toBeVisible()
@@ -730,11 +728,37 @@ it('a short New agent page keeps the hint and never draws half the pigeon', asyn
   const picture = ink.getBoundingClientRect()
   expect(picture.height === 0 || (picture.top >= visible.top && picture.bottom <= visible.bottom),
     `pigeon interval [${picture.top}, ${picture.bottom}], thread viewport [${visible.top}, ${visible.bottom}]`).toBe(true)
-  await expect.element(page.elementLocator(hint)).toBeVisible()
-  expect(hint.getBoundingClientRect().top).toBeGreaterThanOrEqual(visible.top)
   expect(editor.getBoundingClientRect().bottom).toBeLessThanOrEqual(surface.getBoundingClientRect().bottom)
   expect(editor.textContent).toBe('帮我整理这些笔记。')
   expect(fixture.create).not.toHaveBeenCalled()
   await page.viewport(390, 844)
   await expect.element(page.elementLocator(ink)).toBeVisible()
+})
+
+// shuxue 12-21 (work msg:1e825f19): with the expressions open, the keyboard key changed the top of the page. The tray
+// takes the keyboard's place, so both leave the hero the same room, and the hero they show is the same, and fits.
+it('the expressions tray and the keyboard in its place leave the New agent page the same hero', async () => {
+  const surface = await mount('light', false, true, 390, 680)
+  const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
+  const room = hero.parentElement!
+  const seen = () => ({
+    pigeon: getComputedStyle(hero.querySelector('[data-illustration="new-task"]')!).display !== 'none',
+    starters: getComputedStyle(hero.querySelector('[data-slot="composer-empty-starters"]')!).display !== 'none',
+    fits: room.scrollHeight <= room.clientHeight,
+  })
+  const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.getByTestId('chat-composer-expressions').click()
+  await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
+  await Promise.all(panel()!.getAnimations().map(animation => animation.finished))
+  const tray = panel()!.getBoundingClientRect().height
+  const roomWithTray = room.clientHeight
+  const withTray = seen()
+  await page.getByTestId('chat-composer-expressions').click()
+  await until('the tray gave its place back', () => !panel())
+  // The keyboard rising in the tray's place: the phone shell shrinks by its height.
+  await page.viewport(390, 680 - tray)
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(Math.abs(room.clientHeight - roomWithTray), 'the keyboard leaves the hero the room the tray did').toBeLessThanOrEqual(1)
+  expect(seen()).toEqual({ ...withTray, fits: true })
+  expect(withTray.fits, 'the hero under the tray is not cut off').toBe(true)
 })

@@ -27,9 +27,9 @@ import {
   updateFeedUrl,
   releaseNotesPageUrl,
   releaseNotesPlatform,
-  SITE_URL,
   STABLE_UPDATE_FEED_URL
 } from '../../../../apps/desktop/electron/updateFeeds'
+import { OFFICIAL_SITE_ORIGIN } from '@gugu/core/shared/siteOrigin'
 describe('local build update identity — eligibility is decided before semver', () => {
   it('local build update ineligibility is explicit before semver comparison', () => {
     const installed = '0.2.30-beta.local.7239c7d01'
@@ -152,11 +152,11 @@ describe('更新源 — 打包期与运行期读同一真源', () => {
     const feeds = require_('../../../../apps/desktop/electron/updateFeeds.json') as Record<string, string>
     expect(updateFeedUrl('stable')).toBe(feeds.stable)
     expect(updateFeedUrl('beta')).toBe(feeds.beta)
-    // @@@5813 site = 官网帮助中心的根,更新说明从那儿取(下面单独一组测它的推导)。
+    // 网站(更新说明、条款、分享链接)不在这里:它跟着后端在构建时烘进去(packages/core/src/shared/siteOrigin.ts)。
     // @@@android-app-update androidStable / androidBeta = 安卓壳的更新清单,由 build.gradle 按 tier 烘进包里
     // (tests/unit/mobile/androidAppUpdate.test.ts 钉那一侧)。
     // market = App 市场在下载站上的根(market-catalog-root.ts 读它;索引仓 GUYI-AI/gugu-apps 的 CI 往那儿同步)。
-    expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'beta', 'market', 'site', 'stable'])
+    expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'beta', 'market', 'stable'])
     const builderConfig = require_('../../../../electron-builder.cjs') as { publish: { url: string; channel: string } }
     expect(builderConfig.publish.url).toBe(feeds.stable)
     expect(builderConfig.publish.channel).toBe('latest')
@@ -180,23 +180,15 @@ describe('更新说明 — 按端取,地址与页面同源推导', () => {
     expect(changelogUrl('aix')).toBeNull()
   })
 
-  it('站点根以 / 结尾 —— 少了它 new URL 会把最后一段吃掉', () => {
-    // 'https://x/a' + 'b' = 'https://x/b'。这类拼接错得很安静,所以钉一下。
-    expect(SITE_URL.endsWith('/')).toBe(true)
-  })
-
   it('feed 就是页面地址加一个文件名 —— 站点改结构时两个地址一起动', () => {
     const page = releaseNotesPageUrl('darwin')!
     expect(page.endsWith('/')).toBe(true)
     expect(changelogUrl('darwin')).toBe(`${page}changelog.json`)
   })
 
-  it('两个地址都落在官网那一格下,不在下载站', () => {
-    // 内容的家是官网帮助中心;下载站只发包。
-    const require_ = createRequire(import.meta.url)
-    const feeds = require_('../../../../apps/desktop/electron/updateFeeds.json') as Record<string, string>
-    expect(SITE_URL).toBe(feeds.site)
-    expect(changelogUrl('win32')!.startsWith(feeds.site)).toBe(true)
+  it('两个地址都落在这次构建的网站下(默认官网),不在下载站', () => {
+    // 内容的家是网站帮助中心(siteOrigin.ts);下载站只发包。
+    expect(changelogUrl('win32')!.startsWith(`${OFFICIAL_SITE_ORIGIN}/help/release-notes/`)).toBe(true)
     expect(changelogUrl('win32')!.includes('download.')).toBe(false)
   })
 })

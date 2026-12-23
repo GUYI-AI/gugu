@@ -19,7 +19,6 @@ vi.mock('./app-session-app-pages', () => ({
   },
 }));
 vi.mock('./apps-root', () => ({ appsService: vi.fn() }));
-vi.mock('../app-pages/bindings', () => ({ appPagePresentation: vi.fn() }));
 vi.mock('./session-file-payloads', () => ({ readSessionFilePayloads: vi.fn(), sessionFilePayloadSource: vi.fn() }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: async () => ({ projectId: 'project' }) }));
 vi.mock('../session-extension-services', () => ({

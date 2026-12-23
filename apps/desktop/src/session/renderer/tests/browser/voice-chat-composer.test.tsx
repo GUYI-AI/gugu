@@ -29,6 +29,7 @@ const transcribe = vi.hoisted(() => vi.fn<SegmentTranscriber['transcribe']>(() =
 vi.mock('@/lib/voice/segment-transcription', async original => ({
   ...await original<typeof import('@/lib/voice/segment-transcription')>(), segmentTranscriber: () => ({ open: async () => {}, transcribe }),
 }))
+vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true, askVoiceConsent: async () => true }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio, failed?: () => void) => {
   capture.audio = audio; capture.failed = failed
   return { stop: capture.stop }

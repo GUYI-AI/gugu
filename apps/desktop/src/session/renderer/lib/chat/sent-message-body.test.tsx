@@ -9,14 +9,14 @@ import { resolveAttachment } from '@/lib/files/attachmentBytes';
 import { SentMessageBody } from './sent-message-body';
 import { openSentFile } from './sent-message-open';
 
-// @@@whisper-read-as - A file an agent whispered to someone else is not its owner's to read: the message reached only the
-// agent and its recipient. Its task timeline draws that send for the owner, so the card reads the file as the agent,
-// whose message it is. Read as the owner, the server answers `gone` and the card says the file was deleted.
+// @@@whisper-read-as - Its task timeline draws an agent's whisper for the owner; the card reads the file as the agent,
+// whose message it is, and opens it the same way, ❌ by its link (that reads the message again as the account). The
+// server below answers only the whisper's parties; a reader it did not reach gets `gone`.
 const owner = '11111111-1111-4111-8111-111111111111';
 const agent = '44444444-4444-4444-8444-444444444444';
 const recipient = '55555555-5555-4555-8555-555555555555';
 const chat = '33333333-3333-4333-8333-333333333333';
-// The receipt of a real whisper of a picture (agent → recipient, in a group the owner is not part of the whisper of).
+// The receipt of a real whisper of a picture (agent → recipient, in a group).
 const receipt = {
   status: 'sent', message_id: 'msg:22222222-2222-4222-8222-222222222222', file_name: 'green.png', size_bytes: 73,
   mime_type: 'image/png', file_blob_id: '66666666-6666-4666-8666-666666666666',
@@ -30,8 +30,8 @@ vi.mock('@/lib/files/fileAccess', async (original) => ({
   ...await original<typeof import('@/lib/files/fileAccess')>(),
   mainKeepsFiles: true,
   fileReader: (as?: string | null) => ({ accountId: owner, actorId: as ?? owner }),
-  // The server's answer for this message, as it was read on the test backend: the agent and the recipient read it, the owner does not.
-  resolveFile: async (_ref: unknown, actor: { actorId: string }) => actor.actorId === agent || actor.actorId === recipient
+  // The server's answer for this message: its parties (the agent, the recipient, the agent's owner) read it; no one else does.
+  resolveFile: async (_ref: unknown, actor: { actorId: string }) => [agent, recipient, owner].includes(actor.actorId)
     ? { status: 'ready', revision: { source: 'managed-object', file_name: 'green.png', content_type: 'image/png', size_bytes: 73, sha256: 'a'.repeat(64) }, dispose: async () => undefined }
     : { status: 'gone', sha256: null },
 }));

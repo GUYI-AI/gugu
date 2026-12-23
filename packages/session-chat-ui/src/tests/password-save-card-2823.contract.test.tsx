@@ -41,7 +41,7 @@ async function remote(fail = false) {
     commands.push(opened.command)
     if (opened.command.type === 'save' && !fail) saved = true
     const reply: PasswordUiReply = opened.command.type === 'save' && fail ? { ok: false, code: 'STORAGE_FAILED' }
-      : { ok: true, snapshot: { items: [], approvals: [], candidates: [], saves: saved ? [] : [value] },
+      : { ok: true, snapshot: { items: [], approvals: [], saves: saved ? [] : [value] },
         ...(opened.command.type === 'save-draft' ? { draft: { origin: value.origin, account: '', password: '', fields: [field], agentName: value.agentName } } : {}) }
     return { sealed: await sealPasswordCard(opened.replyKey, { requestId: value.requestId, nonce: opened.nonce, reply }) }
   })!

@@ -694,9 +694,13 @@ export default {
       "targetHasCommand": "只填连接地址，不带命令。",
       "copy": "复制",
       "copied": "已复制",
+      "selfHostingGuide": "查看自建指南",
       "oneLine": {
         "runThis": "在该设备上运行（无需 root）：",
         "next": "然后打开输出的链接，点击「允许」。短码 15 分钟内有效。",
+        "nextPaste": "然后把输出的链接粘贴到这里。15 分钟内有效。",
+        "approveLink": "粘贴链接",
+        "approveLinkInvalid": "不是这个后端的登录链接",
         "wgetToggle": "没有 curl？用 wget",
         "curlToggle": "改用 curl",
         "limitCheckFailed": "暂时查不到机器上限，稍后再查。",
@@ -792,6 +796,8 @@ export default {
         "diskFull": "家目录空间不足，至少需要 700 MB。",
         "noPermission": "没有家目录的写权限。请换用其他用户或联系管理员授权。",
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
+        "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
+        "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",
@@ -971,7 +977,6 @@ export default {
       "sshNote": "咕咕 server 仍会保留。要一并删除，请选「卸载咕咕 server」。",
       "title": "移除「{{name}}」？"
     },
-    "renameFailed": "重命名失败，请稍后重试。",
     "replaced": {
       "hint": "可能已被「{{name}}」顶替",
       "why": "它与在线的「{{name}}」主机名和种类均相同，但已离线，且出现时间早于「{{name}}」。这通常由重装咕咕或更换数据目录导致，旧记录不会自动消失。两台机器也可能同名，请确认是同一台后再移除。",
@@ -982,7 +987,6 @@ export default {
     "retry": "重试",
     "runsAsRoot": "以管理员身份运行",
     "runsAsRootHint": "以 root 运行，智能体能改动整台机器的文件。",
-    "save": "保存",
     "search": "搜索名称、系统或地址",
     "serverVersion": "咕咕 server {{version}}",
     "title": "设备",
@@ -1083,6 +1087,7 @@ export default {
     "submitted": "反馈已提交，感谢你的问题报告",
     "submitting": "提交中…",
     "thanks": {
+      "reply": "智能客服会在「消息」里回复你。",
       "done": "完成",
       "title": "谢谢你的反馈"
     },

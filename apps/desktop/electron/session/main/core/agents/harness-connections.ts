@@ -25,6 +25,7 @@ import {
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
+import { agentHomesHome } from '@gugu/session-core/agents/plugins';
 import { readAgentHomeMarker, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import {
   copyCodexUpgradeSignIn,
@@ -494,7 +495,7 @@ export function connectionConfigRoot(providerId: string, connectionId: string): 
 function managedHome(providerId: Provider) {
   const bundle = pluginRegistry.get(providerId)!.capabilities.sessionBundle!;
   return resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!;
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: process.env })!;
 }
 
 export function managedConfigRoot(providerId: Provider): string {
@@ -733,7 +734,7 @@ function antigravityVaultRoot(id: string): string {
 function antigravityManagedRoot(): string {
   const bundle = pluginRegistry.get('antigravity')!.capabilities.sessionBundle!;
   return resolveAgentHome({ providerId: 'antigravity', injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!.configRoot;
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: process.env })!.configRoot;
 }
 
 type RestoredTerminal = {

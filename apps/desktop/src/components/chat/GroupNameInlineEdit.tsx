@@ -67,7 +67,8 @@ export function GroupNameInlineEdit({
   const editor = canEdit && editing && !sheet ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center leading-[var(--lh-heading)]' : undefined} />
+      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center'
+        : phoneTopic ? undefined : 'w-full text-[length:var(--font-heading)] font-semibold'} />
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editing

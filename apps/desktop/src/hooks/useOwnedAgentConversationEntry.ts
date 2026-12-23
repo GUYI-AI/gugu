@@ -1,4 +1,5 @@
 import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentResources } from '@/lib/ownedAgentResources'
+import { readIsPhoneAgent } from '@/lib/agents/readIsPhoneAgent'
 import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
@@ -7,7 +8,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
-import { machineShellIpc } from '@/platform/desktopIpc'
+import { desktopIpc } from '@/platform/desktopIpc'
 import { agentConversationOf, installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
@@ -65,13 +66,14 @@ export function useOwnedAgentConversationEntry(input: {
     const text = incoming?.append ? appendToDraft(existing, incoming.text) : incoming?.text ?? existing
     const carried = [...(chatId ? store.draftAttachments?.[chatId] ?? [] : []), ...(incoming?.files ?? []).map(file => ({ id: crypto.randomUUID(), file, kind: file.type.startsWith('image/') ? 'image' as const : 'file' as const }))]
     if (incoming && chatId) { store.writeDraft(chatId, text); store.setDraftAttachments(chatId, carried) }
-    const api = machineShellIpc()
+    const api = desktopIpc()
     void ownedAgentConversation(agentId, {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),
       localContext: async () => api ? parseSessionpageAgentContext(await api.invoke(AGENT_CONTEXT_CHANNEL, agentId)) : null,
+      onPhone: () => readIsPhoneAgent(agentId, store.getImRepository),
     }).then(async target => {
-      const superseded = () => receipt?.reject(new Error('The conversation opening was superseded'))
+      const superseded = () => receipt?.reject?.(new Error('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()
       const destination = target.kind === 'local' ? target : { projectId: target.session.projectId, sessionId: target.session.conversationId }
       const groupArgs = (): [] | [string] => {
@@ -99,7 +101,7 @@ export function useOwnedAgentConversationEntry(input: {
         if (!state.mobile && isCurrent()) requestComposerEntryFocus(purpose ? null : `session:${destination.sessionId}`)
         if (purpose && chatId && isCurrent()) hostOwnedAgentResources(state.ownerId, chatId, destination)
         if (!isCurrent()) superseded()
-        else receipt?.resolve()
+        else receipt?.resolve?.()
       }
       if (isPlainSidebarOpen(state.mobile, place, sourceChatId, purpose, file, text, carried.length)) {
         const [{ machineCodec }, { raiseWindowOf }] = await Promise.all([import('@renderer/lib/machine-routing'), import('@renderer/app/screen-layout-actions')])
@@ -117,10 +119,13 @@ export function useOwnedAgentConversationEntry(input: {
           : { kind: 'session', projectId: machineCodec(target.deviceId).inbound(target.session.projectId), sessionId: target.session.conversationId })
       } else if (text || carried.length) {
         const row = target.kind === 'remote' ? target : { session: { conversationId: target.sessionId, projectId: target.projectId } as import('@gugu/session-core/session-record/contract').SessionpageSessionSummary }
-        await composeSessionDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
+        const handed = composeSessionDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
+        if (state.mobile) receipt?.shown?.()
+        await handed
         clearSentDraft()
       } else if (state.mobile && target.kind === 'remote') {
         window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { deviceId: target.deviceId, session: target.session } }))
+        receipt?.shown?.()
       } else {
         const { sessionId, projectId } = destination
         await openTarget({ kind: 'session', sessionId, projectId,
@@ -131,7 +136,7 @@ export function useOwnedAgentConversationEntry(input: {
     }).catch(error => {
       if (isLatest()) cancelGroupRequest.current?.()
       if (purpose && chatId && isLatest()) resumeOwnedAgentResources(state.ownerId, chatId)
-      if (receipt) receipt.reject(error)
+      if (receipt?.reject) receipt.reject(error)
       else if (isCurrent()) notify({ tier: 'error', title: messageForUser(error) })
     })
     return true

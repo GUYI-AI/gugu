@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -502,6 +502,14 @@ describe('fixed team model funding', () => {
     expect(error.reason_code).toBe('team_credits_exhausted')
     expect(error.message).not.toContain('private diagnostic')
     expect(modelAccessFailureReason(error)).toBe('team-credits-exhausted')
+  })
+  // The failure benchmark's team refusals (tests/fixtures/failures/corpus.json): the cloud's own body, read as its reason.
+  const teamRefusals = (JSON.parse(readFileSync(join(__dirname, '../../../fixtures/failures/corpus.json'), 'utf8')) as { cases: Array<{ id: string; subject: string; expect?: { reason: string }; replay?: { status: number; body: unknown } }> })
+    .cases.filter(c => c.subject === 'access')
+  it.each(teamRefusals.map(c => [c.id, c] as const))('benchmark %s is read as its reason', async (_, c) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => String(url).includes('team-billing')
+      ? new Response(JSON.stringify({ ok: true, data: context })) : new Response(JSON.stringify(c.replay!.body), { status: c.replay!.status }))
+    expect(modelAccessFailureReason(await issuePlatformModelAccess(request).catch(error => error))).toBe(c.expect!.reason)
   })
   it('preserves session_ended for rotation without treating it as an exhausted team pool', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async url => new Response(JSON.stringify(String(url).includes('team-billing') ? { ok: true, data: context }

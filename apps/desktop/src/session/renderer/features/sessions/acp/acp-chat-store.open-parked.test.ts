@@ -730,9 +730,8 @@ describe('sender custody uses the ordinary transcript row', () => {
     const failure: Failure = { at: 'process', message: 'Provider unavailable', cause: { name: 'Error', message: 'Provider unavailable' } };
     life.pend(store.sessionId, 'failed', [pending], 'start-failed', failure);
     expect(store.loadError?.message).toBe(failure.message);
-    // The host holds it, so its failed start draws it, once, as its failed turn; the sender's copy, kept or not, draws nothing.
-    expect(drawnCopies(store, input.id)).toEqual([]);
-    await vi.waitFor(() => expect(committedIds(store)).toContain(`${input.id}:failed`));
+    // The host holds it, so the page draws it once, waiting for the retry: the failed start is the session's, not the row's.
+    expect(drawnCopies(store, input.id).map(copy => copy?.delivery?.state)).toEqual(['awaiting-choice']);
     expect(store.affordances.isWorking).toBe(false);
 
     // The task action starts the existing host row; it never resends the message.
@@ -1225,79 +1224,19 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
   });
 
-  it.each([undefined, 'prov-old'])('a failed startup or recovery keeps the queued input and redraws it once after retry (%s)', async (providerSessionId) => {
+  it.each([undefined, 'prov-old'])('a failed start says so once, at the session: its queued input is not marked failed and goes on retry (%s)', async (providerSessionId) => {
     const { store } = storeFor({ providerId: 'claude', providerSessionId, initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
     await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     expect(drawnNext(store)?.starting).toBe(providerSessionId ? 'restoring' : 'starting');
-    life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
-    expect(store.failedRowIds).toEqual(['m-first']);
-    expect(drawnNext(store)).toBeNull();
+    life.pend(store.sessionId, 'failed', [row('queued'), { ...row('dispatching'), seq: 2, messageId: 'm-second', text: 'second' }], 'start-failed');
     expect(store.affordances.isWorking, 'a failed start leaves starting, for the composer').toBe(false);
     expect(store.chatState.session.state.turnStarting, 'and for the live line (gugu-dev#2316)').toBeNull();
-    const failed = () => store.chatState.transcript.state.committedTurns.filter(t => t.id === 'm-first:failed');
-    await vi.waitFor(() => expect(failed()).toHaveLength(1));
-    expect(failed()[0]).toMatchObject({ startedAt: 5000, initiator: 'user', outcome: { kind: 'error', reason: 'send_failed' }, items: [{ id: 'm-first', text: '说一句你好' }] });
-    expect(failed()[0]?.outcome).not.toHaveProperty('detail');
-    expect(failed()[0]?.outcome).not.toHaveProperty('said');
+    expect(store.chatState.transcript.state.committedTurns.some(t => t.outcome?.kind === 'error'), 'no failed turn copies the start failure').toBe(false);
+    expect(store.chatState.session.state.pendingMessages.some(input => input.delivery?.state === 'failed'), 'no row copies it either').toBe(false);
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    expect(store.failedRowIds).toEqual([]);
-    expect(failed()).toHaveLength(0);
     expect(drawnNext(store)?.id).toBe('m-first');
-    life.pend(store.sessionId, 'failed', [row('queued')], 'effect-fault');
-    expect(failed()).toHaveLength(1);
-    expect(drawnCopies(store, 'm-first'), 'drawn once, as its failed turn').toEqual([]);
-    store.dispose();
-  });
-
-  it('reopens and redraws every failed queued input in seq order without waking the host', async () => {
-    const { store } = storeFor();
-    const second = { ...row('dispatching'), seq: 2, messageId: 'm-second', text: 'second', kind: 'session-direct' as 'ordinary' };
-    life.pend(store.sessionId, 'failed', [second, row('queued'), { ...row('accepted'), seq: 3, messageId: 'already-accepted' }], 'start-failed');
-    store.bootstrap();
-    await parked(store);
-    const failed = () => store.chatState.transcript.state.committedTurns.filter(t => t.id.endsWith(':failed'));
-    await vi.waitFor(() => expect(failed().map(t => t.id)).toEqual(['m-first:failed', 'm-second:failed']));
-    expect(store.failedRowIds).toEqual(['m-first', 'm-second']);
-    expect(failed()[1]?.initiator).toBe('agent');
-    expect(life.start).not.toHaveBeenCalled();
-    runInAction(() => { store.chatState.transcript.history.seed([turn('history', 0)]); store.transcriptRevision += 1; });
-    expect(failed().map(t => t.id)).toEqual(['m-first:failed', 'm-second:failed']);
-    expect(committedIds(store)).toEqual(['history', 'm-first:failed', 'm-second:failed']);
-    store.dispose();
-  });
-
-  it('re-projecting the same session state (each streamed chunk does) leaves the failed inputs unchanged for readers', async () => {
-    const { store } = storeFor();
-    store.bootstrap();
-    await parked(store);
-    let changes = 0;
-    const stop = reaction(() => store.failedRowIds, () => { changes++; });
-    for (let chunk = 0; chunk < 5; chunk++) life.pend(store.sessionId, 'ready', []);
-    expect(changes, 'no failed input before or after: nothing to re-render').toBe(0);
-    life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
-    life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
-    expect(store.failedRowIds).toEqual(['m-first']);
-    expect(changes, 'one change when an input fails, none when the same failure is projected again').toBe(1);
-    stop();
-    store.dispose();
-  });
-
-  it('does not append failed inputs ahead of a running turn and preserves it when projections leave', async () => {
-    const { store } = storeFor();
-    store.bootstrap();
-    await parked(store);
-    life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
-    expect(store.failedRowIds).toEqual(['m-first']);
-    runInAction(() => store.chatState.transcript.activeTurn.set({ ...turn('live', 9), items: [] }));
-    life.pend(store.sessionId, 'ready', []);
-    expect(store.failedRowIds).toEqual([]);
-    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('live');
-    life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
-    expect(store.failedRowIds).toEqual([]);
-    expect(committedIds(store).some(id => id.endsWith(':failed'))).toBe(false);
-    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('live');
     store.dispose();
   });
 
@@ -1322,6 +1261,45 @@ describe('the first message keeps one place while its session starts', () => {
     life.pend(store.sessionId, 'starting', [row('queued')]);
     await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     expect(queued(store)).toEqual([]);
+  });
+
+  // A host that draws the messages it holds in its timeline draws none of one the stop holds: the page's own copy, which
+  // waited for that timeline, stayed in the conversation beside the queue's, and the composer stayed busy with no stop (#6002).
+  it.each([
+    ['sent from this page', true],
+    ['the first message of a session this page created', false],
+  ])('stopped mid-start on a host that draws its held messages, %s: it waits in the queue alone, and deleting it leaves nothing', async (_name, sent) => {
+    inserts.local = true;
+    onTestFinished(() => { inserts.local = false; inputState().rows = []; inputsChanged(); });
+    const { store } = storeFor({ providerId: 'claude', ...(sent ? { providerSessionId: 'prov-old' } : { initialQueue: [{ text: '说一句你好', origin: 'manual' }] }) });
+    store.bootstrap();
+    await parked(store);
+    if (sent) {
+      Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [{ id: 'm-first', sessionId: store.runtimeSessionId,
+        accountId: 'test-owner', deviceId: null, text: '说一句你好', createdAt: 5000, queued: false }] });
+      inputsChanged();
+    } else runInAction(() => {
+      store.transcriptPendingId = 'm-first';
+      store.chatState.session.setPendingPrompt({ id: 'm-first', text: '说一句你好', sentAt: 5000, starting: 'starting', held: true });
+    });
+    life.pend(store.sessionId, 'starting', [row('queued')]);
+    inputState().rows = [];
+    inputsChanged();
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
+    expect(store.affordances).toMatchObject({ isWorking: true, canCancel: true });
+
+    for (const kind of ['stopping', 'dormant'] as const) {
+      life.pend(store.sessionId, kind, [{ ...row('queued'), held: true }], 'user-stop');
+      expect(drawnCopies(store, 'm-first'), kind).toEqual([]);
+      expect(queued(store)).toEqual([{ id: 'm-first', text: '说一句你好', locked: false }]);
+      expect(store.affordances, kind).toMatchObject({ isWorking: false, canCancel: false });
+    }
+
+    life.pend(store.sessionId, 'dormant', [], 'user-stop');
+    expect(drawnCopies(store, 'm-first')).toEqual([]);
+    expect(queued(store)).toEqual([]);
+    expect(store.affordances.isWorking).toBe(false);
+    store.dispose();
   });
 
   it('reopening a session the person stopped does not start it: the held message waits in the queue', async () => {

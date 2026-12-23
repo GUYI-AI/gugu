@@ -51,7 +51,7 @@ const mocks = vi.hoisted(() => ({
   executionSummaries: {} as Record<string, Record<string, unknown>>,
   ptyStartSession: vi.fn(),
   ptyStopSession: vi.fn(),
-  settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string }): Promise<void> => undefined),
+  settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string; byPerson?: true }): Promise<void> => undefined),
   sendMessage: vi.fn(),
   readAcceptedMessage: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
@@ -126,7 +126,7 @@ vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({
   agentStatusWriter: {
     birth: vi.fn(async () => undefined),
-    settleSessionExited: (params: { sessionId: string; projectId: string }) => mocks.settleSessionExited(params),
+    settleSessionExited: (params: { sessionId: string; projectId: string; byPerson?: true }) => mocks.settleSessionExited(params),
   },
 }));
 vi.mock('@main/core/projects/utils', () => ({
@@ -584,6 +584,7 @@ describe('session orchestration', () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       const { noopLogger } = await import('@gugu/session-shared/logger');
       const { AutomationScheduler } = await import('../automations/automation-scheduler');
+      const { runQueuedAutomation } = await import('../automations/runtime');
       const { setAgentScheduleDelivery } = await import('../automations/actions/deliverToAgent');
       const { createAgentSchedule, getAutomation } = await import('../automations/repo');
       setAgentScheduleDelivery(messageSessionDeliveryFrom);
@@ -599,7 +600,7 @@ describe('session orchestration', () => {
               return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as Out[K];
             }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
           forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
         mocks.lifeEnqueue.mockImplementation(input => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
         mocks.lifeRecover.mockImplementation((...args) => owner.recoverQueuedDelivery(...args));
         return owner;
@@ -612,7 +613,7 @@ describe('session orchestration', () => {
         await new Promise(() => {}); // A lost process never completes this continuation or signs out.
       });
       let after: InstanceType<typeof SessionLife> | undefined;
-      let scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} });
+      let scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} }, runQueuedAutomation);
       mocks.sendMessage.mockImplementation(actual.sendMessage);
       mocks.readAcceptedMessage.mockImplementation(actual.readAcceptedMessage);
       try {
@@ -640,7 +641,7 @@ describe('session orchestration', () => {
 
         const ready = Promise.withResolvers<void>();
         after = runtime(() => ready.promise);
-        scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} });
+        scheduler = new AutomationScheduler({ onRunStep: () => {}, onScheduledRunChanged: () => {} }, runQueuedAutomation);
         scheduler.start();
         await scheduler.reload();
         await vi.waitFor(() => expect(runRow(), JSON.stringify(runRow())).toMatchObject({ status: 'queued' }));
@@ -1530,7 +1531,7 @@ describe('session orchestration', () => {
     it('a person\'s stop from the task page is the same stop: the status writer hears it, a side chat only stops its entry', async () => {
       await stopSessionByPerson('caller');
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason: 'user-stop' });
-      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1' });
+      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1', byPerson: true });
       mocks.lifeInterrupt.mockClear();
       mocks.settleSessionExited.mockClear();
       await stopSessionByPerson('side-chat-without-a-row');
@@ -1543,13 +1544,15 @@ describe('session orchestration', () => {
       await expect(stopExactSessionpageSession(exactTarget)).resolves.toBe(true);
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason: 'user-stop' });
       expect(mocks.stopSession).not.toHaveBeenCalled();
-      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1' });
+      expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'caller', projectId: 'project-1', byPerson: true });
     });
 
     it.each(['idle-reap', 'version-switch'] as const)('carries the %s reason to session-life unchanged', async (reason) => {
       await expect(stopExactSessionpageSession({ ...exactTarget, reason })).resolves.toBe(true);
       expect(mocks.lifeInterrupt).toHaveBeenCalledExactlyOnceWith('caller', { k: 'interrupt', reason });
       expect(mocks.stopSession).not.toHaveBeenCalled();
+      // Only a person's stop settles a failure; the product's own stops leave it as it is.
+      expect(mocks.settleSessionExited).toHaveBeenLastCalledWith({ sessionId: 'caller', projectId: 'project-1' });
     });
 
     it('does not stop a same-id target whose project is stale', async () => {
@@ -1610,7 +1613,7 @@ describe('session orchestration', () => {
 
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).toHaveBeenCalledExactlyOnceWith(expect.anything(), coldTmuxName);
-        expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'pty-cold', projectId: 'project-1' });
+        expect(mocks.settleSessionExited).toHaveBeenCalledWith({ sessionId: 'pty-cold', projectId: 'project-1', byPerson: true });
         // 挂载会广播 session:provisioned,渲染层据此把刚停的进程又拉起来(#4377)。
         expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
         expect(mocks.ptyStopSession).not.toHaveBeenCalled();
@@ -1622,7 +1625,7 @@ describe('session orchestration', () => {
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);
         expect(mocks.killTmuxSession).not.toHaveBeenCalled();
         // The stop itself still records the interrupt, once.
-        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1' });
+        expect(mocks.settleSessionExited).toHaveBeenCalledExactlyOnceWith({ sessionId: 'pty-cold', projectId: 'project-1', byPerson: true });
       });
 
       it('stops the tmux engine even when the task mount exists but has not reattached its process', async () => {
@@ -2903,6 +2906,45 @@ describe('session orchestration', () => {
       delete mocks.executionSummaries.other;
       delete mocks.summaries.caller;
     }
+  });
+
+  // @@@session-outside-home - a bound session whose roster record is in another Gugu home: this home cannot name it.
+  // 12-20 lifecycle run (gugu#6055 a22ea4ba): a delivery to it was queued and retried for ever at provisioning, get and
+  // stop threw "has no name" (stop after it had stopped). Refused by code before anything is queued; stop still stops.
+  describe('a session this Gugu home cannot name', () => {
+    function insertOrphan(id = 'orphan'): void {
+      fixture.sqlite.prepare(
+        `INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, parent_session_id, spawned_by_session_id, config)
+         VALUES (?, 'project-1', 'workspace-1', 'codex', 'acp', 'caller', 'caller', '{"version":"1","type":"acp"}')`,
+      ).run(id);
+      mount(id);
+    }
+
+    it('a message to it is refused with session_outside_home, and nothing is queued, started or provisioned', async () => {
+      insertOrphan();
+      const asked: Array<string | undefined> = [];
+      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'dup', chatId: 'dm', admission: Promise.resolve() }; });
+      const sent = await runSessionAction(context, { action: 'message', session_ids: ['orphan'], text: 'hello?' }) as { recipients: Array<{ to: string; status: string; error?: { code?: string; message: string } }> };
+      expect(sent.recipients).toEqual([expect.objectContaining({ to: 'session:orphan', status: 'failed', error: expect.objectContaining({ code: 'session_outside_home' }) })]);
+      expect(sent.recipients[0]!.error!.message).toContain('its agent identity is in another Gugu home');
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expectNothingStarted();
+      expect(asked).toEqual([]);
+    });
+
+    it('get is refused with session_outside_home', async () => {
+      insertOrphan();
+      await expect(runSessionAction(context, { action: 'get', session_id: 'orphan' }))
+        .rejects.toMatchObject({ code: 'session_outside_home', message: expect.stringMatching(/^session_outside_home: .*its agent identity is in another Gugu home/) });
+    });
+
+    it('stop stops it, and its result carries its state and no name', async () => {
+      insertOrphan();
+      const receipt = await runSessionAction(context, { action: 'stop', session_id: 'orphan' });
+      expect(receipt).toMatchObject({ session_id: 'orphan', transport: 'acp' });
+      expect(receipt).not.toHaveProperty('title');
+      expect(Object.keys(receipt as object).sort()).toEqual(['detail', 'runtime', 'session_id', 'status', 'transport']);
+    });
   });
 
   it('reports a target removed while its terminal stop was in flight', async () => {

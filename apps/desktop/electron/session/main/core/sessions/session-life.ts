@@ -1,4 +1,4 @@
-import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
+import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfterOutage, shouldStartOnHydrate, START_RETRIES, step } from '@gugu/core/local/session-life/step';
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
@@ -60,6 +60,9 @@ export interface SessionLifePorts {
   publish(view: LifeView): void;
   removed(sessionId: string): void;
   failed(sessionId: string, error: unknown): void;
+  /** Throws (session_outside_home) for a session whose agent identity is in another Gugu home: starting or queueing it would
+   * provision a second identity (@@@session-outside-home, session-name.ts `assertSessionInHome`). */
+  refuseOutsideHome(sessionId: string): void;
   /** Row receipts and lifecycle transitions, one line each, so a message's fate can be read from the host log. */
   logger: Pick<Logger, 'info'>;
   now(): number;
@@ -233,8 +236,11 @@ export class SessionLife {
    */
   private readonly restartWaiting = new Set<string>();
   private readonly restartStarting = new Set<string>();
-  /** A failed start's next retry (retryBackoffMs of its consecutive start failures); a run that comes up resets it. */
-  private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> }>();
+  /**
+   * A failed start's consecutive failures and its next retry (retryBackoffMs), none once START_RETRIES ran out: a start
+   * for anything else that fails again does not begin them anew. A run that comes up resets it.
+   */
+  private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> | null }>();
   private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -451,6 +457,8 @@ export class SessionLife {
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
+    // A queued row wakes the session into identity just as a start does: refused before it is queued (@@@session-outside-home).
+    this.ports.refuseOutsideHome(input.sessionId);
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
@@ -525,6 +533,8 @@ export class SessionLife {
     if (this.account === null) throw new Error('Sign in before starting this session');
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
+    // Never a start for a session whose identity is in another Gugu home: it would provision a second one (@@@session-outside-home).
+    this.ports.refuseOutsideHome(sessionId);
     // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
     const { life } = this.entry(sessionId);
     if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'
@@ -625,7 +635,7 @@ export class SessionLife {
   /** The one way a failed start starts again: through the restart gate, in the order asked. */
   private restartFailedStart(sessionId: string): void {
     const retry = this.startRetries.get(sessionId);
-    if (retry) clearTimeout(retry.timer);
+    if (retry?.timer) clearTimeout(retry.timer);
     this.restartWaiting.add(sessionId);
     this.pumpRestarts();
   }
@@ -642,11 +652,16 @@ export class SessionLife {
     }
   }
 
-  /** A start failed for a passing reason and its rows still wait: start it again after its backoff. */
+  /** A start failed for a passing reason and its rows still wait: start it again after its backoff, START_RETRIES times. */
   private scheduleStartRetry(sessionId: string): void {
     const previous = this.startRetries.get(sessionId);
-    if (previous) clearTimeout(previous.timer);
+    if (previous?.timer) clearTimeout(previous.timer);
     const failures = (previous?.failures ?? 0) + 1;
+    if (failures > START_RETRIES) {
+      this.startRetries.set(sessionId, { failures, timer: null });
+      if (previous?.timer) this.ports.logger.info('session-life: start retries ran out', { sessionId, failures });
+      return;
+    }
     const delayMs = retryBackoffMs(failures);
     const timer = setTimeout(() => {
       if (this.startRetries.get(sessionId)?.timer === timer && this.mayRestart(sessionId)) this.restartFailedStart(sessionId);
@@ -659,7 +674,7 @@ export class SessionLife {
   /** A session that came up or went away has no failed start left to retry. */
   private dropStartRetry(sessionId: string): void {
     const retry = this.startRetries.get(sessionId);
-    if (retry) { clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
+    if (retry) { if (retry.timer) clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
   }
 
   /** After each committed transition: the restart gate's slots and a failed start's retry follow the session's life. */
@@ -914,7 +929,9 @@ export class SessionLife {
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
-    return { kind: entry.life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
+    const { life } = entry;
+    return { kind: life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
+      ...(life.kind === 'failed' && life.hold.reason === 'start-failed' && life.hold.awaitsPerson ? { awaitsPerson: true as const } : {}) };
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {

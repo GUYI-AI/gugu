@@ -56,7 +56,7 @@
 import { pblock } from '@session-chat/components/engine/block-frame.css'
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def'
 import { mathBlockDef } from '@session-chat/components/rows/markdown/math/math.def'
-import { mathContent } from '@session-chat/components/rows/markdown/math/math.css'
+import { mathBlock, mathContent } from '@session-chat/components/rows/markdown/math/math.css'
 import { DEFAULT_CONFIG, buildChatTheme } from '@session-chat/core/config'
 import { paintHighlight } from '@session-chat/core/highlight/highlighter'
 import type { Block } from '@session-chat/core/markdown/document'
@@ -772,6 +772,60 @@ describe('markdown block containment', () => {
     } finally {
       wide.root.remove()
       fits.root.remove()
+    }
+  })
+
+  it('a reply fades a table, code block or formula only on the sides that have more, and nothing that fits', async () => {
+    // A scroll-driven animation whose last keyframe is a fade: with a fill mode it also paints on a box that does not
+    // scroll, and on an engine without scroll timelines (there the animation has no length).
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const mask = (el: HTMLElement) => {
+      const style = getComputedStyle(el)
+      return style.maskImage || style.getPropertyValue('-webkit-mask-image') || 'none'
+    }
+    const root = document.createElement('div')
+    root.className = 'gg-md gg-md--transcript'
+    root.style.width = `${NARROW}px`
+    const mount = (name: string, text: string) => {
+      const box = document.createElement('div')
+      if (name === 'table') {
+        box.className = 'gg-md-table-scroll'
+        box.innerHTML = `<table><tbody><tr><td>${text}</td><td>${text}</td><td>${text}</td></tr></tbody></table>`
+      } else if (name === 'code') {
+        box.className = 'gg-md-code'
+        box.innerHTML = `<pre>${text}</pre>`
+      } else {
+        box.className = mathBlock
+        box.style.position = 'relative'
+        box.innerHTML = `<span style="white-space:nowrap">${text}</span>`
+      }
+      root.appendChild(box)
+      return name === 'code' ? (box.firstElementChild as HTMLElement) : box
+    }
+    const kinds = ['table', 'code', 'formula']
+    const fits = kinds.map((kind) => mount(kind, 'a'))
+    const wide = kinds.map((kind) => mount(kind, WIDE_CELL.repeat(2)))
+    document.body.appendChild(root)
+    try {
+      await frame()
+      expect(fits.map(mask), 'a box that fits still paints a fade').toEqual(['none', 'none', 'none'])
+      for (const box of wide) {
+        expect(box.scrollWidth).toBeGreaterThan(box.clientWidth)
+        const start = mask(box)
+        box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2
+        await frame()
+        const middle = mask(box)
+        box.scrollLeft = box.scrollWidth
+        await frame()
+        const end = mask(box)
+        expect(new Set([start, middle, end, 'none']).size, `${box.className || 'pre'}: ${start} / ${middle} / ${end}`).toBe(4)
+      }
+      // What an engine without scroll timelines is left with: the same rules, no timeline.
+      for (const box of [...fits, ...wide]) box.style.animationTimeline = 'auto'
+      await frame()
+      expect([...fits, ...wide].map(mask)).toEqual(Array(6).fill('none'))
+    } finally {
+      root.remove()
     }
   })
 

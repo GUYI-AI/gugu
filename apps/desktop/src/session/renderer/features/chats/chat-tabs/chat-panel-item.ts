@@ -1,5 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat';
-import type { ChatPeekFile, PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import type { PreviewFile } from '@/components/chat/MessageFilePreview';
+import type { PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 
 /** The preinstalled workspace App's tab (apps/desktop/preinstalled-apps/workspace, `WORKSPACE_APP_ID`): with no file, the chat's folder. */
@@ -15,15 +16,15 @@ export interface PanelItem {
   takeOpening?: () => PreparedChatFile | undefined;
   /** `<extensionId>.<tab>`; null: no App claims the file, the host's file preview. */
   kind: string | null;
-  /** The file it shows; none for an App's own page (the folder is one). */
+  /** The folder file it shows; none for an App's own page (the folder is one), or a file its message alone holds (a whisper's). */
   itemId?: string;
   title: string;
   /** Original file name for downloads and tooltips; title is its display name. */
   fileName?: string;
   /** What kind of file it is (`typedFileName`): who opens it is decided by this. None without a file. */
   typedName?: string;
-  /** The host's preview reads the file through this (kind null only). */
-  file?: ChatPeekFile;
+  /** The file as the host's preview reads it (kind null only). */
+  preview?: PreviewFile;
   /** The message it was opened from: the preview forwards it. */
   message?: MessageItem;
   /** The topic it was opened from when no message says so: a group file's link clicked in that topic. */
@@ -44,7 +45,7 @@ const appOf = (kind: string | null) => (kind === null ? null : (parseExtensionTa
  * A page's resource identity. Multiple independent navigation contexts can show this same resource.
  */
 export const panelItemKey = (item: PanelItem): string =>
-  item.itemId ? `file:${appOf(item.kind) ?? ''}:${item.itemId}` : `page:${item.kind ?? ''}`;
+  item.itemId ? `file:${appOf(item.kind) ?? ''}:${item.itemId}` : item.preview ? `message-file:${item.message?.id}` : `page:${item.kind ?? ''}`;
 
 /**
  * The slot identity of a tab's page — what the App's context says its tab is, and what its title, badge, error and peek

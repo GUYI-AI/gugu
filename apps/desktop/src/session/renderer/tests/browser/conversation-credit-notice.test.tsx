@@ -49,7 +49,7 @@ it.each([360, 390, 800])('keeps the quiet credit line above the voice-enabled Ag
   if (import.meta.env.VITE_CREDIT_CAPTURE === '1') await page.screenshot({ element: harness.container, path: `__screenshots__/credit-composer-${theme}-${width}.png` })
 })
 
-it.each([360, 800])('renders the real interrupted turn once as ordinary body text at %spx', async width => {
+it.each([360, 800])('renders one gateway failure with one recharge action at %spx', async width => {
   await page.viewport(width, 720)
   await i18n.changeLanguage('zh-CN')
   document.documentElement.setAttribute('data-theme', theme)
@@ -65,43 +65,44 @@ it.each([360, 800])('renders the real interrupted turn once as ordinary body tex
     <SessionTranscriptView uri={`credit-fixture-${width}`} turns={turns} mobile={width < 720}
       composerContent={<AgentConversationComposer mobile={width < 720} selectedModel="platform:test" onSubmit={() => {}} />} />
   </SessionLocalizationProvider></ThemeProvider>)
-  await until('the interrupted turn and real composer have mounted', () => !!harness.container.querySelector('[data-credit-exhausted]') && !!harness.container.querySelector('[data-slot="composer"]'))
-  expect(harness.container.querySelectorAll('[data-credit-exhausted]')).toHaveLength(1)
-  const exhausted = harness.container.querySelector<HTMLElement>('[data-credit-exhausted]')!
-  expect(exhausted.textContent?.replace(/\n/g, '')).toBe('积分已用完，充值后继续')
-  expect(exhausted.textContent?.match(/充值/g)).toHaveLength(1)
-  expect(exhausted.querySelectorAll('a')).toHaveLength(1)
-  expect(exhausted.querySelector('a')?.textContent?.trim()).toBe('充值')
+  await until('the interrupted turn and real composer have mounted', () => !!harness.container.querySelector('[data-slot="turn-outcome-lane"]') && !!harness.container.querySelector('[data-slot="composer"]'))
+  const rows = harness.container.querySelectorAll('[data-slot="turn-outcome-lane"]')
+  expect(rows).toHaveLength(1)
+  const exhausted = rows[0]!
+  expect(exhausted.getAttribute('role')).toBe('alert')
+  expect(exhausted.querySelector('[data-slot="turn-outcome-reason"]')?.textContent).toBe(said)
+  expect(exhausted.querySelectorAll('button[data-slot="credit-recharge"]')).toHaveLength(1)
+  expect(exhausted.querySelector('[data-slot="credit-recharge"]')?.textContent?.trim()).toBe('充值')
   expect(harness.container.querySelector('[data-testid="conversation-credit-notice"]')).toBeNull()
-  expect(harness.container.querySelector('[data-credit-exhausted] [role="alert"], [data-credit-exhausted] [data-slot="turn-outcome-badge"]')).toBeNull()
-  expect(harness.container.querySelector('[data-slot="credit-recharge"]')).not.toBeNull()
   if (import.meta.env.VITE_CREDIT_CAPTURE === '1') await page.screenshot({ element: harness.container, path: `__screenshots__/credit-exhausted-${theme}-${width}.png` })
 })
 
+// modelAccess.test.ts verifies that only the typed reason crosses the team ticket boundary.
 it.each([
-  { reason: 'team_member_monthly_cap_reached', text: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。' },
-  { reason: 'team_credits_exhausted', text: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。' },
-])('keeps the typed team refusal $reason in the real conversation without a personal wallet link', async ({ reason, text }) => {
+  { reason: 'team-monthly-cap-reached', text: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。' },
+  { reason: 'team-credits-exhausted', text: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。' },
+] as const)('keeps the typed team refusal $reason in the real conversation without a personal wallet link', async ({ reason, text }) => {
   await page.viewport(1440, 960)
   await i18n.changeLanguage('zh-CN')
   document.documentElement.setAttribute('data-theme', 'light')
   publishSelfIdentity({ userId: 'team-credit-fixture', displayName: '林晓', guguNumber: null, accountKind: 'team_member' })
   const turns: TranscriptTurn[] = [{ id: 'team-credit-turn', seq: 1, initiator: 'user', items: [
     { kind: 'message', id: 'team-credit-prompt', seq: 0, role: 'user', text: '继续' },
-  ], outcome: { kind: 'error', reason: 'prompt_failed', detail: JSON.stringify({ error: { code: 'credits_exhausted', reason_code: reason, message: 'private server diagnostics' } }) } }]
+  ], outcome: { kind: 'error', reason: 'prompt_failed', guguReason: reason } }]
   harness = createReactHarness()
   harness.container.style.cssText = 'height:700px;width:960px;padding:24px;display:flex;flex-direction:column;box-sizing:content-box;background:var(--bg)'
   await renderWithAppProviders(harness, <ThemeProvider theme="light"><SessionLocalizationProvider>
     <SessionTranscriptView uri={`team-credit-${reason}`} turns={turns} style={{ position: 'relative', minHeight: 0, flex: 1 }}
       composerContent={<AgentConversationComposer selectedModel="platform:test" onSubmit={() => {}} />} />
   </SessionLocalizationProvider></ThemeProvider>)
-  await until('the shared team error row and composer mount', () => !!harness.container.querySelector('[data-credit-exhausted]') && !!harness.container.querySelector('[data-slot="composer"]'))
-  const row = harness.container.querySelector<HTMLElement>('[data-credit-exhausted]')!
+  await until('the shared team error row and composer mount', () => !!harness.container.querySelector('[data-slot="turn-outcome-lane"]') && !!harness.container.querySelector('[data-slot="composer"]'))
+  const row = harness.container.querySelector<HTMLElement>('[data-slot="turn-outcome-lane"]')!
   const composer = harness.container.querySelector<HTMLElement>('[data-slot="composer"]')!
-  expect(row.textContent?.replace(/\n/g, '')).toBe(text)
+  expect(row.querySelector('[data-slot="turn-outcome-reason"]')?.textContent).toBe(text)
+  expect(row.querySelector('[data-slot="credit-recharge"]')).toBeNull()
   expect(row.querySelector('a')).toBeNull()
   expect(harness.container.querySelector('[data-testid="conversation-credit-notice"]')).toBeNull()
-  expect(harness.container.textContent).not.toMatch(/private server diagnostics|·/)
+  expect(row.querySelector('[data-detail-toggle]')).toBeNull()
   expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(composer.getBoundingClientRect().top - 8)
   expect(row.scrollHeight).toBeLessThanOrEqual(row.clientHeight + 1)
   expect(composer.getBoundingClientRect().bottom).toBeLessThanOrEqual(harness.container.getBoundingClientRect().bottom)

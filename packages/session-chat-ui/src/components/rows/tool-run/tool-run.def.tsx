@@ -23,8 +23,7 @@ function summaryLayout(data: ToolRunItem, ctx: import('@session-chat/core/define
   const label = runLog
     ? readableLabel(data.label + now + command, ctx, ctx.width - 20, runLog.stats.size, runLog.stats.lineHeight)
     : readableLabel(data.label + now + command, ctx, ctx.width - 20, ctx.theme.config.roles.body.size);
-  // Desktop run log: the tally line sits 4 px under its progress line (design B), so its row is just the text.
-  return { ...label, rowHeight: runLog?.seams ? label.height + 2 * runLog.seams.statsPadY
+  return { ...label, rowHeight: runLog ? label.height + 2 * runLog.rowPadY
     : Math.max(ctx.theme.fonts.body.lineHeight + HEADER_ROW_EXTRA_H, label.height + 8) };
 }
 

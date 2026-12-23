@@ -28,8 +28,8 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountServing, onAccountDevice } from './account-ready'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, reportUnreadToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { accountAuth, accountServing, onAccountDevice, onAccountUnread, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
@@ -281,7 +281,8 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain.
  * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
- * - no command follows yet: a later line is an error.
+ * - one command follows: `{ op: 'page-sign-in', id }`, a fresh sign-in for the window's page of this account, answered
+ *   on the report channel (desktop-account-control.ts followDesktopControl); any other line is an error.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
  *   `{ account, directory, signOut: true, generation }` (no key), which, holding the account's lock, removes the sign-in
  *   (as `gugu-server logout`) if the window's record of that sign-out is still there with that generation, loads
@@ -292,19 +293,28 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 /** The desktop account process's report channel to the window (desktop-account-control.ts). */
 const WINDOW_REPORT_FD = 3
 
+/**
+ * The device row this computer registered for the account before, as its home keeps it: known without the network, so the
+ * window reaches this process offline too (it holds the account's sessions and view state). None at the account's first
+ * start; the registration that follows reports what the cloud answers (device-heartbeat-host.ts).
+ */
+async function reportRegisteredDevice(account: string): Promise<void> {
+  const { deviceFile, readCachedDeviceId } = await import('@gugu/core/cloud/deviceRuntime')
+  if (fs.existsSync(deviceFile(process.env, account))) reportAccountDevice(await readCachedDeviceId(process.env, account))
+}
+
 async function runDesktopAccount(): Promise<void> {
-  const { redeemDesktopGrant } = await import('./server/server-login')
+  const { redeemDesktopGrant, mintPageSignIn } = await import('./server/server-login')
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
-  if (input.key === null) {
+  if (input.signOut) {
     const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
-    signOutAlone(input.directory, input.generation, new AccountInstanceLock())
+    signOutAlone(input.directory, input.signOut.generation, new AccountInstanceLock())
     return process.exit(0)
   }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
-  serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   // The window made the account's directory before it started this process (session-data-dir.ts makeAccountDirectory).
   requirePrivateDir(input.directory)
   // Held from before a grant is written here to the process's end (the server's start finds it held).
@@ -312,13 +322,13 @@ async function runDesktopAccount(): Promise<void> {
   const grant = await grantIfSignedOut(lines, input.directory, report)
   // No grant came (the window went away): nothing is open yet (main has not loaded).
   if (grant === null) return process.exit(0)
-  void followDesktopControl(lines, stopAccountProcess)
+  void followDesktopControl(lines, stopAccountProcess, () => mintPageSignIn(accountAuth, input.account), report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
-  if (grant) {
-    applyAccountEnv(input.account, process.env, input.directory, input.directory)
-    await redeemDesktopGrant(grant, input.account, input.directory)
-  }
+  onAccountUnread((count) => reportUnreadToWindow(count, report))
+  applyAccountEnv(input.account, process.env, input.directory, input.directory)
+  if (grant) await redeemDesktopGrant(grant, input.account, input.directory)
+  await reportRegisteredDevice(input.account)
   await runAccount(input.account, input.directory, input.directory)
 }
 
@@ -537,6 +547,8 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
   // revoke-login reach the account's data directory without main). `desktop-account` is the desktop's account process;
   // every other command is this server's own.
   process.env.GUGU_DEVICE_KIND = command === 'desktop-account' ? 'desktop' : 'server'
+  // As in window-entry.ts: only the window gives it, to its account's process.
+  if (command !== 'desktop-account') delete process.env.GUGU_MACHINE_HOME
   if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()

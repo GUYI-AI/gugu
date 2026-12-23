@@ -1,9 +1,9 @@
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ChevronLeft, Plus } from '@/lib/icons'
+import { BookOpen, ChevronLeft, Ellipsis, FileText, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
-import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
 import { onAccountChange, replicaAccount, retryOf, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
@@ -15,17 +15,27 @@ import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
+import { openAppsLocation } from '@renderer/features/apps/apps-location'
+import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
 import { SHARED_SKILLS_GROUP, SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
 import type { InstalledItem } from './installed-item'
 import type { InstalledGroupHead } from './InstalledItems'
 import { libraryAppSkills, skillFile, useSkillLibrary } from './use-skill-library'
 import { pickShare, rememberShareAllConfirmed, useShareAllConfirmed } from './share-all-confirm'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { usePromptLibraryActions, type PromptLibraryActions } from '@renderer/features/library/prompts/use-prompt-library-actions'
 
 type Render = (items: readonly InstalledItem[], state: { loading?: boolean; error?: boolean; groupHeads?: ReadonlyMap<string, InstalledGroupHead> }) => ReactNode
 
 export const skillIcon = (size: number) =>
   <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><BookOpen size={Math.round(size * .5)} /></span>
+/** A skill that is a text the person or an App wrote (a prompt, `prompt-library.ts`): picking it in `/` inserts the text. */
+const textSkillIcon = (size: number) =>
+  <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><FileText size={Math.round(size * .5)} /></span>
+
+/** A market skill's row icon: its publisher's picture, like the market's rows. */
+const marketFace = (name: string, repo: string) => () => <SkillFace skill={{ name, source: repo }} />
 
 /** Agent names by id, for "linked from Claude Code's skills folder" and "read by Codex, Kimi". */
 export function useAgentNames(): (ids: readonly string[]) => string {
@@ -47,6 +57,7 @@ function useSkillSource(): (skill: LibrarySkill) => string {
   const names = useAgentNames()
   return ({ source }) => {
     switch (source.kind) {
+      case 'market': return t('installedManager.source.market', { repo: source.repo })
       case 'harness': return source.shared
         ? t('installedManager.source.shared', { root: source.root, names: names(source.readers) })
         : t('installedManager.source.harness', { names: names(source.readers) })
@@ -96,9 +107,11 @@ export function SkillFileView({ skill, projectId, meta, onBack }: Opened & { pro
 }
 
 /**
- * The 技能 section on this device (#1800, owner msg:2eed1d6f): the skills added in Gugu, which every agent here gets; the
- * skills Apps bring; and Imported — each harness's own skills and Data import copies, folded by source, one switch per
- * source (every agent, or only its own). Opening any row shows its SKILL.md in place.
+ * The 技能 section on this device (#1800, owner msg:2eed1d6f): My skills — the person's own texts, kept with the account
+ * (the former Prompts page, owner msg:bdfed5e1) —; the skills added in Gugu, which every agent here gets; the skills Apps
+ * bring, with the Apps' texts; and Imported — each harness's own skills and Data import copies, by source, one switch per
+ * source (every agent, or only its own). Every group is one folded line with its count. Opening a skill shows its
+ * SKILL.md in place; opening a text edits it.
  */
 export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenApp: (appId: string) => void }) {
   const { t } = useTranslation('main')
@@ -111,33 +124,55 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   const confirm = useConfirm()
   const userId = useSyncExternalStore(onAccountChange, () => replicaAccount().id)
   const confirmedReading = useShareAllConfirmed(userId)
+  const texts = usePromptLibraryActions()
+  const { translate } = useSessionMessages()
   if (opened) return <SkillFileView {...opened} onBack={() => setOpened(null)} />
+  const groupHeads = new Map<string, InstalledGroupHead>()
+  const items: InstalledItem[] = []
+  // My skills: the same on every device, so whichever is picked, and also while that device is away or not read yet; the
+  // heading's + writes a new one, also before there is any.
+  groupHeads.set(MINE, { title: t('installedManager.mySkills'), keep: true, aside: <MarketButton variant="ghost" size="icon-sm"
+    aria-label={translate('prompts.new')} title={translate('prompts.new')} disabled={texts.isBusy} onClick={texts.createPrompt}><Plus aria-hidden /></MarketButton> })
+  if (texts.error && !texts.hasData) items.push({ id: 'mine:error', name: translate('prompts.loadFailed'), icon: textSkillIcon, group: MINE })
+  for (const prompt of texts.prompts) items.push({
+    id: `mine:${prompt.id}`, name: prompt.title, version: prompt.prompt.split(/\r?\n/, 1)[0], searchText: prompt.prompt, icon: textSkillIcon, group: MINE,
+    open: () => texts.editPrompt(prompt), remove: () => texts.deletePrompt(prompt), busy: texts.isBusy,
+  })
+  if (host.remote?.online === false) return render(items, { groupHeads })
   const reading = library.list
   if (reading.state !== 'value' || apps.state === 'unknown') {
-    return render([], { loading: reading.state === 'unknown' || apps.state === 'unknown', error: reading.state === 'error' })
+    return render(items, { groupHeads, loading: reading.state === 'unknown' || apps.state === 'unknown', error: reading.state === 'error' })
   }
   const open = (skill: Opened['skill'], meta: ReactNode) => () => setOpened({ skill, meta })
   const added = reading.value.filter((skill) => skill.group === undefined)
   const imported = reading.value.filter((skill) => skill.group !== undefined)
-  // Main list: the skills added in Gugu, each with its own switch.
-  const items: InstalledItem[] = added.map((skill) => ({
-    id: skill.id,
-    name: skill.name,
-    version: sourceOf(skill),
-    icon: skillIcon,
-    open: open(skill, t('installedManager.skillFrom.library')),
-    enabled: skill.enabled,
-    setEnabled: async (value) => {
-      try { await library.setEnabled(skill.id, value) }
-      catch { notify({ tier: 'error', title: t('installedManager.skillEditFailed') }) }
-    },
-    remove: () => library.remove(skill.id),
+  // The skills added in Gugu, each with its own switch.
+  const libraryGroup = t('installedManager.librarySkills')
+  groupHeads.set(libraryGroup, { title: libraryGroup })
+  items.push(...added.map((skill): InstalledItem => {
+    const market = skill.source.kind === 'market' ? skill.source : null
+    return {
+      id: skill.id,
+      name: skill.name,
+      version: sourceOf(skill),
+      icon: market ? marketFace(skill.name, market.repo) : skillIcon,
+      // One from the market says so and leads back to its page there.
+      open: open(skill, market ? <span className="gg-installed-skill-meta">{t('installedManager.skillFrom.library')}
+        <MarketButton size="xs" variant="link" onClick={() => openAppsLocation({ tab: 'skills', detail: { page: 'skill', extensionId: market.id } })}>
+          {t('installedManager.viewInMarket')}</MarketButton></span> : t('installedManager.skillFrom.library')),
+      enabled: skill.enabled,
+      setEnabled: async (value) => {
+        try { await library.setEnabled(skill.id, value) }
+        catch { notify({ tier: 'error', title: t('installedManager.skillEditFailed') }) }
+      },
+      remove: () => library.remove(skill.id),
+      group: libraryGroup,
+    }
   }))
   // An App's skills come and go with the App: listed under their own heading, no switch here; its page is one click away.
   // Before the App skills are read there are none to show; a failed read is said as that group's only row.
   const appGroup = t('installedManager.appSkills')
-  const hasApps = apps.state === 'value' && apps.value.length > 0
-  if (items.length > 0 && (hasApps || imported.length > 0)) for (const item of items) item.group = t('installedManager.librarySkills')
+  groupHeads.set(appGroup, { title: appGroup })
   if (apps.state === 'value') for (const skill of apps.value) items.push({
     id: `app:${skill.extensionId}:${skill.name}`, name: skill.name, icon: skillIcon, group: appGroup,
     // The group heading says how these are managed; a row says only which App it came with.
@@ -148,13 +183,23 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
     </span>),
   })
   if (apps.state === 'error') items.push({ id: 'app:error', name: t('installedManager.appSkillsFailed'), icon: skillIcon, group: appGroup })
+  // The Apps' texts are this computer's Apps' (the `/` menu reads the same ones): another device's page leaves them out.
+  if (!host.remote) {
+    if (texts.appPromptsFailed) {
+      const retry = texts.appPromptsRetry
+      items.push({ id: 'app-text:error', name: t('installedManager.appSkillsFailed'), icon: textSkillIcon, group: appGroup,
+        ...(retry && { version: t('staleRead.retry', { ns: 'common' }), open: () => { void retry() } }) })
+    } else {
+      items.push(...appTexts(texts, appGroup, translate))
+    }
+  }
   // Imported, one folded heading per source with its switch. A group's own agents: the harness it is, or the harnesses
   // that read the shared folder themselves.
-  const groupHeads = new Map<string, InstalledGroupHead>()
   const ownOf = new Map<string, string>()
   for (const skill of imported) {
     const group = `imported:${skill.group!}`
     if (!groupHeads.has(group)) {
+      const first = !items.some((item) => item.group?.startsWith('imported:'))
       const rows = imported.filter((one) => one.group === skill.group)
       const shared = skill.group === SHARED_SKILLS_GROUP && skill.source.kind === 'harness'
       const title = shared ? t('installedManager.importedShared', { root: skill.source.kind === 'harness' ? skill.source.root : '' })
@@ -164,9 +209,8 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
       ownOf.set(group, own)
       groupHeads.set(group, {
         title,
-        lead: groupHeads.size === 0 ? t('installedManager.importedSkills') : undefined,
-        aside: <ToggleGroup className="mk-scope" size="sm" aria-label={title} value={[skill.enabled ? 'all' : 'own']}
-          onValueChange={([value]) => pickShare(value, {
+        lead: first ? t('installedManager.importedSkills') : undefined,
+        aside: <SourceShareMenu source={title} own={own} shared={skill.enabled} onPick={(value) => pickShare(value, {
             shared: skill.enabled,
             confirmed: confirmedReading.state === 'value' && confirmedReading.value,
             ask: (go) => confirm({
@@ -178,10 +222,7 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
               rendererLogger('installed/skills').error({ error: String(error) }, 'remember share-all confirmation failed')
             }),
             share: (all) => void library.setShared(skill.group!, all).catch(() => notify({ tier: 'error', title: t('installedManager.shareSaveFailed') })),
-          })}>
-          <ToggleGroupItem value="own">{t('installedManager.shareOwn', { names: own })}</ToggleGroupItem>
-          <ToggleGroupItem value="all">{t('installedManager.shareAll')}</ToggleGroupItem>
-        </ToggleGroup>,
+          })} />,
       })
     }
     const head = groupHeads.get(group)!
@@ -196,6 +237,44 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
     })
   }
   return render(items, { groupHeads })
+}
+
+const MINE = 'mine'
+
+/**
+ * The enabled Apps' texts, under the App skills: the switch hides one from `/` (the switch back is the App's text again,
+ * as 「恢复默认」 was); opening one edits the person's own version of it.
+ */
+function appTexts(texts: PromptLibraryActions, group: string, translate: ReturnType<typeof useSessionMessages>['translate']): InstalledItem[] {
+  return (texts.appPrompts ?? []).map((prompt) => ({
+    id: `app-text:${prompt.key}`, name: prompt.title, searchText: prompt.prompt, icon: textSkillIcon, group,
+    version: prompt.state === 'modified' ? `${prompt.appName} · ${translate('prompts.modified')}` : prompt.appName,
+    open: prompt.state === 'hidden' ? undefined : () => texts.editAppPrompt(prompt),
+    enabled: prompt.state !== 'hidden', busy: texts.isBusy,
+    setEnabled: (value: boolean) => value ? texts.restoreAppPrompt(prompt) : texts.hideAppPrompt(prompt),
+  }))
+}
+
+/**
+ * Who an Imported source's skills reach. Rarely changed, so the heading says it only once they reach every agent and the
+ * switch sits in a menu (owner msg:0b87db44: an always-on segmented control per source outshouted the skills).
+ */
+function SourceShareMenu({ source, own, shared, onPick }: { source: string; own: string; shared: boolean; onPick: (value: string) => void }) {
+  const { t } = useTranslation('main')
+  return <>
+    {shared && <span className="gg-installed-fold-count">{t('installedManager.sharedWithAll')}</span>}
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<MarketButton variant="ghost" size="icon-sm" aria-label={t('installedManager.shareMenu', { source })} />}>
+        <Ellipsis aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={shared ? 'all' : 'own'} onValueChange={(value) => onPick(value as string)}>
+          <DropdownMenuRadioItem value="own">{t('installedManager.shareOwn', { names: own })}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="all">{t('installedManager.shareAll')}</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </>
 }
 
 /** 「添加技能」: a folder on this computer, linked where it is (it must hold a SKILL.md with a name and a description). */

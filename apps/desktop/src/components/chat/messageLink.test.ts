@@ -70,3 +70,17 @@ it('offers the file manager for a file: link in the message menu, without asking
   actions.onRevealLink?.()
   await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith({ app: 'finder', path: '/Applications' }))
 })
+
+it('keeps a file pill’s place when copied and resolves its item for desktop actions only', () => {
+  const id = '22222222-2222-4222-8222-222222222222'
+  const link = document.createElement('a')
+  const href = 'gugu-file://' + id + '#lines=9'
+  link.setAttribute('href', href)
+  const copy = vi.fn()
+  const actions = messageLinkActions(link, () => null, copy, work => work)
+  expect(actions.fileSource).toEqual({ kind: 'item', itemId: id })
+  actions.onCopyLink?.()
+  expect(copy).toHaveBeenCalledWith(href)
+  link.setAttribute('href', 'gugu-chat://' + id + '/' + id)
+  expect(messageLinkActions(link, () => null, copy, work => work).fileSource).toBeUndefined()
+})

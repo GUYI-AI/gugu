@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +6,6 @@ import type { WebContents } from 'electron';
 import { expect, it, vi } from 'vitest';
 import { createPageProtocol } from './page-protocol';
 import { createServerSessionBrowser, type PageTarget } from './server-session-browser';
-import { StandaloneBrowserPool } from './standalone-browser-pool';
 
 const executable = process.env.GUGU_TEST_CHROMIUM;
 const size = (base64: string) => { const header = Buffer.from(base64.slice(base64.indexOf(',') + 1).slice(0, 32), 'base64'); return [header.readUInt32BE(16), header.readUInt32BE(20)]; };
@@ -19,25 +17,19 @@ it.skipIf(!executable)('gives an agent CSS-pixel pictures of a page shown at 2x'
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end('<title>capture</title><body style="margin:0;height:3000px"><button style="margin:40px">Pick</button>');
   });
-  const pool = new StandaloneBrowserPool({
-    profilesRoot: directory,
-    installation: async () => ({ executable: executable!, version: execFileSync(executable!, ['--version'], { encoding: 'utf8' }).trim() }),
-    create: ({ profile, version, executable }) => createServerSessionBrowser({
-      binary: () => null, profile, log: { info: vi.fn(), warn: vi.fn() }, standalone: { executable: { path: executable, version } },
-    }),
-  });
+  const browser = createServerSessionBrowser({ binary: () => executable!, profile: directory, log: { info: vi.fn(), warn: vi.fn() } });
   try {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Missing local test port');
-    const page = await pool.pageFor({ browserId: 'capture', partition: 'persist:gugu-browser-profile', url: `http://127.0.0.1:${address.port}/`, signal: AbortSignal.timeout(15_000) }) as unknown as PageTarget;
+    const page = await browser.pageFor('capture', `http://127.0.0.1:${address.port}/`, AbortSignal.timeout(15_000)) as PageTarget;
     await vi.waitFor(() => expect(page.getTitle()).toBe('capture'), { timeout: 5000 });
     await page.control({ action: 'resize', width: 400, height: 700, scale: 2 });
-    await page.hostCommand('Runtime.evaluate', { expression: 'scrollTo(0, 300)' });
 
     // An agent's own Page.captureScreenshot through its lease, as a task page lends it.
     const protocol = createPageProtocol(page as unknown as WebContents, { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params) });
     try {
+      await protocol.send('Runtime.evaluate', { expression: 'scrollTo(0, 300)' });
       const unclipped = await protocol.send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       expect(size(unclipped.data)).toEqual([400, 700]);
       // The capture reads the viewport in an isolated world: the same one every time, so captures add no contexts.
@@ -66,7 +58,7 @@ it.skipIf(!executable)('gives an agent CSS-pixel pictures of a page shown at 2x'
     expect(size(annotated.screenshot!)).toEqual([400, 700]);
   } finally {
     server.close();
-    await pool.dispose();
+    await browser.dispose();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, 60_000);

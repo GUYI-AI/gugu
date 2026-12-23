@@ -6,6 +6,7 @@ import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
 import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
@@ -13,10 +14,10 @@ import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
-import { readFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { FileUnreadableError, readUploadFile, uploadFileInfo } from '../uploadFileRead'
-import { basename, isAbsolute, resolve as resolvePath } from 'node:path'
+import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
@@ -47,6 +48,8 @@ import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
+import { createGroupBots } from '../../../../packages/core/src/cloud/groupBots'
+import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIdentityRemoval'
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
@@ -63,6 +66,7 @@ import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE,
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
 import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -991,17 +995,20 @@ export async function appApprovalChatOf(context, destination, injected = {}) {
  */
 /**
  * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
- * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * the harness's SessionStart hook; read by the host when the session opens for a harness without one): who it is,
+ * who its owner is, its expert, its owner's instructions, and the rules of every group and topic it is in.
  * Read now, never remembered: a name or a room's rules may have changed since the last start.
  */
 export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
-  const [rows, chats, expert] = await Promise.all([
+  const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
     myChats(deps),
     carriedExpertBlock(deps, agentId),
+    // A file on this machine (agentInstructions.ts): read beside the rest, never a request.
+    readAgentInstructions(agentId),
   ])
   const self = rows[0]
   if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
@@ -1013,6 +1020,9 @@ export async function sessionContextOf(context, injected = {}) {
   const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
   // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
   recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
+  // Its instructions too: a later delivery tells them again only when they change. The settings page shows them in effect.
+  const instructionsBlock = agentInstructionsBlock(instructions, instructionsTold(agentId))
+  recordInstructionsTold(agentId, instructions.hash)
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
       + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
@@ -1027,6 +1037,7 @@ export async function sessionContextOf(context, injected = {}) {
   return [
     '<agent_profile>', ...lines, '</agent_profile>',
     ...(expert ? [expert] : []),
+    ...(instructionsBlock ? [instructionsBlock] : []),
     ...blocks,
     ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
   ].join('\n')
@@ -2483,6 +2494,87 @@ async function handleWebhook({ action, ...fields }, deps) {
   if (action === 'delete') return JSON.stringify(shown(await hooks.remove(args.webhook_id)))
 }
 
+const botFields = z.object({
+  chat_id: chatIdSchema.describe("create: the group; list: that group's bots, or omit for all your owner's bots."),
+  bot: z.string().trim().min(1).describe('rotate/disable/enable/delete: user:<id> or gugu:<number>.'),
+  name: z.string().trim().min(1).describe('create: its name.'),
+  origin: z.string().trim().min(1).describe('create: where it runs.'),
+}).strict()
+
+const botActions = {
+  list: botFields.pick({ chat_id: true }).partial(),
+  create: botFields.pick({ chat_id: true, name: true, origin: true }).partial({ origin: true }),
+  rotate: botFields.pick({ bot: true }),
+  disable: botFields.pick({ bot: true }),
+  enable: botFields.pick({ bot: true }),
+  delete: botFields.pick({ bot: true }),
+}
+const botAction = z.enum(Object.keys(botActions))
+
+// gugu-dev#2745 群机器人,以主人的身份管(主人的 JWT,不带 p_as_user_id):跟界面走同一组数据库函数,权限全由数据库判。
+// 加回群、移出、收到什么交给 group_add_agent / group_remove_member / group_set_role。
+// @@@bot-token-file - 密钥从不进工具结果(结果会进模型上下文、进会话记录):create / rotate 把它写进应用自己的数据目录
+// <GUGU_HOME>/bots/<bot id>.token(目录 0700、文件 0600,rotate 覆盖,delete 删掉),只返回路径。不写进 agent 的 cwd:那常是主人的仓库。
+// Checked before the RPC: a token made where it cannot be kept would be lost.
+function botTokenDirectory(deps) {
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (!home) throw new Error('group_bot: this session has no app data directory to keep the token in')
+  return join(resolvePath(home), 'bots')
+}
+
+async function writeBotToken(dir, botId, token) {
+  if (!UUID_RE.test(botId)) throw new Error(`group_bot: bot id is not a UUID: ${JSON.stringify(botId)}`)
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  await chmod(dir, 0o700)
+  const file = join(dir, `${botId}.token`)
+  await writeFile(file, token, { mode: 0o600 })
+  await chmod(file, 0o600)
+  return file
+}
+
+async function handleGroupBot({ action, ...fields }, deps) {
+  if (!botAction.safeParse(action).success) throw new Error(`group_bot: action must be one of ${botAction.options.join(', ')}`)
+  const parsed = botActions[action].safeParse(fields)
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((issue) => [...issue.path, issue.message].join(': ')).join('; ')
+    throw new Error(`group_bot ${action}: ${detail}`)
+  }
+  const args = parsed.data
+  const asOwner = (profile) => ({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body, profile), error: null }) })
+  const identity = asOwner('identity')
+  const bots = createGroupBots(asOwner('chat'), identity)
+  if (action === 'list') {
+    if (args.chat_id === undefined) {
+      return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), chat_id: bot.homeChatId,
+        origin: bot.origin, seated: bot.seated, disabled: bot.disabled, last_polled_at: bot.lastPolledAt })))
+    }
+    return JSON.stringify((await bots.list(await requireChat(args, deps))).map((bot) => ({
+      bot: encodeTypedId('user', bot.id), name: bot.name, origin: bot.origin, seated: bot.seated, disabled: bot.disabled,
+      last_polled_at: bot.lastPolledAt, listen_mode: bot.listenMode, pending: bot.pending,
+      ...(bot.guguNumber !== null ? { gugu: `gugu:${bot.guguNumber}` } : {}),
+      creator: bot.ownerUserId ? encodeTypedId('user', bot.ownerUserId) : null,
+    })))
+  }
+  if (action === 'create') {
+    const dir = botTokenDirectory(deps)
+    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(dir, created.id, created.token) })
+  }
+  const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
+  if (action === 'rotate') {
+    const dir = botTokenDirectory(deps)
+    if (!UUID_RE.test(botId)) throw new Error(`group_bot rotate: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
+    return JSON.stringify({ token_file: await writeBotToken(dir, botId, await bots.rotate(botId)) })
+  }
+  if (action === 'delete') {
+    const dir = botTokenDirectory(deps)
+    if (!UUID_RE.test(botId)) throw new Error(`group_bot delete: bot is not a user:<uuid> or gugu:<number> address: ${args.bot}`)
+    await permanentlyRemove({ agentId: botId, client: identity })
+    await rm(join(dir, `${botId}.token`), { force: true })
+  } else await bots.setDisabled(botId, action === 'disable')
+  return JSON.stringify({ ok: true })
+}
+
 async function createGroupFromTool(args, deps) {
   const name = typeof args.name === 'string' ? args.name.trim() : ''
   if (!name) throw new Error('group_create: name cannot be empty')
@@ -3332,19 +3424,19 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
   // Every file is in the folder first; then the send's messages are written together (one transaction), so the chat
-  // receives the whole send at once.
-  const files = []
-  for (const [index, entry] of args.files.entries()) {
+  // receives the whole send at once. The files go up side by side (the server places them one at a time, under its
+  // file-transfer lock); each keeps its place in the send by its index.
+  const files = await mapWithConcurrency(args.files, async (entry, index) => {
     const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
     const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
-    files.push({ item, share: {
+    return { item, share: {
       item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
       chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
       send_group_id: group, send_group_size: args.files.length,
       ...(!item && args.read_only === true ? { read_only: true } : {}),
-    } })
-  }
+    } }
+  })
   const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
   const sent = messages.map((message, index) => {
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
@@ -3884,6 +3976,12 @@ export const TOOL_DEFS = [
     description: 'Group owners and admins manage incoming webhooks for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
     schema: webhookFields.partial().extend({ action: webhookAction }),
     handler: handleWebhook,
+  },
+  {
+    name: 'group_bot', writer: true,
+    description: "Your owner's group bots, managed as your owner: agents running elsewhere that sit in one group through a Telegram Bot API token. create and rotate write the token to a file only you can read and return its path; delete removes that file. Keep the token out of chats. Move it into the external config by file (copy or path), never by printing it. Add back, remove or set listen_mode with group_add_agent / group_remove_member / group_set_role.",
+    schema: botFields.partial().extend({ action: botAction.describe('list | create | rotate | disable | enable | delete') }),
+    handler: handleGroupBot,
   },
   {
     name: 'group_info', description: 'Read group settings, your role and whether you may manage it. Management uses your own role, not your owner’s.',

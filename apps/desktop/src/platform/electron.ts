@@ -1,12 +1,11 @@
 import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
-import type { RpcRouter } from '@main/rpc'
-import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
 import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
+import { readSessionFeedback } from '../lib/diagnostics/sessionFeedback'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
 import { unavailableCapability } from './errors'
@@ -128,6 +127,11 @@ export const electronPlatform: AppPlatform = {
     if (!api?.subscribeHostCloudAnswers) throw unavailable('Host cloud answers subscription')
     return api.subscribeHostCloudAnswers(listener)
   },
+  subscribeHostAuthRenewal(listener) {
+    const api = electronApi()
+    if (!api?.onHumanAuthRenewal) throw unavailable('Host auth renewal subscription')
+    return api.onHumanAuthRenewal(listener)
+  },
   subscribeAppActive(listener) {
     const api = electronApi()
     if (!api?.subscribeAppActive) throw unavailable('App active subscription')
@@ -172,7 +176,7 @@ export const electronPlatform: AppPlatform = {
   async collectFeedback(context) {
     const api = electronApi()
     if (!api?.collectFeedback) throw unavailable('Feedback attachments')
-    return (await api.collectFeedback(context)) as FeedbackAttachments
+    return (await api.collectFeedback(context, await readSessionFeedback(context))) as FeedbackAttachments
   },
   async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()
@@ -256,6 +260,10 @@ export const electronPlatform: AppPlatform = {
   },
   // Present only when main decides sign-outs (accounts in their own processes): the coordinator picks its way by it.
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,
+  listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
+  describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
+  openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')
@@ -286,9 +294,9 @@ export const electronPlatform: AppPlatform = {
     api.rendererCmdResult(domain, reqId, result)
   },
   async getLocalUsageSnapshot(request) {
-    const api = electronApi()
-    if (!api?.invoke) throw unavailable('Local usage snapshot')
-    return await createRPCClient<Pick<RpcRouter, 'usage'>>((...args) => api.invoke(...args)).usage.localDaily(request)
+    const ipc = desktopIpc()
+    if (!ipc) throw unavailable('Local usage snapshot')
+    return await ipc.rpc.usage.localDaily(request)
   },
   async getLocalDeviceSelfSnapshot(): Promise<Device | null> {
     const api = electronApi()

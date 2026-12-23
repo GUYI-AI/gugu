@@ -114,6 +114,7 @@ const STRINGS = {
     openBeside: '在旁边',
     more: '更多',
     downloadOnly: '这个文件在这里只能下载，不能在这里看和改。',
+    documentSnapshot: '此服务器未启用协同编辑，文档以只读方式打开。',
     storedTextReadOnly: '这个文件按原样存着，在这里只能看，不能改。',
     remove: '删除',
     confirmRemove: '确认删除',
@@ -124,6 +125,7 @@ const STRINGS = {
     readOnly: '只读',
     liveSync: '实时同步',
     notApplied: '未应用',
+    applying: '正在应用…',
     readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
     writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
@@ -383,6 +385,7 @@ const STRINGS = {
     openBeside: 'Beside',
     more: 'More',
     downloadOnly: 'This file can only be downloaded here; it cannot be shown or changed here.',
+    documentSnapshot: 'This document is read-only because collaborative editing is off on this server.',
     storedTextReadOnly: 'This file is kept as it was stored: you can read it here, not change it.',
     remove: 'Delete',
     confirmRemove: 'Confirm delete',
@@ -393,6 +396,7 @@ const STRINGS = {
     readOnly: 'Read-only',
     liveSync: 'Live sync',
     notApplied: 'Not applied',
+    applying: 'Applying…',
     readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
     writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
@@ -681,6 +685,7 @@ const canWriteHere = (entry) => canWrite() && !outsideFolder(entry ? entry.id : 
 const inCopy = (entry) => 'workspace' in entry
 // A read-only file changes by a writable copy of it: a chat's file only (`files.copy`); a working copy's has none.
 const copiesToChange = (entry) => !!entry.readOnly && !inCopy(entry) && canWriteHere(entry)
+  && !(state.current?.entry.id === entry.id && state.current.file.readOnlyReason === 'no-live-documents')
 // The roots this page has: its conversation's folder, and — in a session's tab — that session's working copy.
 // A group's mounted folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
 const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
@@ -773,7 +778,8 @@ async function applyContext(ctx) {
   document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
+  const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
@@ -2530,7 +2536,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
     ...(head ? [] : [{ text: t.open, run: () => (folder ? enterFolder(entry.id) : openFile(entry)) }]),
     // A chat folder's folder has nowhere else to open.
-    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
+    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn, desktopId: 'open-in' }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
@@ -2539,7 +2545,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
-    ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
+    ...(!folder || copy ? [{ text: t.download, desktopId: 'download', run: () => downloadEntry(entry) }] : []),
     // No link names a working copy's file: it goes by its path (Copy ›).
     ...(!folder && !copy && !(touch && head) ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
     ...(copy ? [{ text: t.copy, children: [
@@ -2628,13 +2634,15 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  toggleMenu(anchor, items(said === true), { ...context, entry })
+  // The host resolves this chat file for the signed-in reader, and keeps the system actions on this computer.
+  const fileRow = !touchPane?.matches && !isFolder(entry) && !inCopy(entry) && entry.type === 'binary' ? entry : undefined
+  toggleMenu(anchor, items(said === true), { ...context, entry, fileRow })
   const opened = state.menuOpened
   if (said === undefined) {
     void mayDelete(entry).then((yes) => {
       if (!yes || state.menuAnchor !== anchor || state.menuOpened !== opened) return
       closeMenu()
-      toggleMenu(anchor, items(true), { ...context, entry })
+      toggleMenu(anchor, items(true), { ...context, entry, fileRow })
     })
   }
 }
@@ -3670,7 +3678,7 @@ async function mountText(current, preview) {
     const empty = !file.text.trim()
     document.body.classList.toggle('empty-doc', empty)
     $('doc-empty').hidden = !empty
-    $('empty-write').hidden = $('empty-draft').hidden = !!file.readOnly
+    $('doc-empty-hint').hidden = $('empty-write').hidden = $('empty-draft').hidden = !!file.readOnly
   }
   const noPreviewYet = () => document.body.dataset.mode === 'edit' && longFile()
   const changed = debounce(() => { if (noPreviewYet()) current.previewDeferred = true; else render() }, 120)
@@ -4171,12 +4179,13 @@ async function sharedMenu(x, y, items) {
 }
 
 // The item picked in the host's shared menu, or null when it closed without one.
-async function sharedPick(x, y, items, file) {
-  const picks = []
+async function sharedPick(x, y, items, file, fileRow) {
+  const picks = new Map()
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
     if (item.separator) return { type: 'separator' }
-    const id = String(picks.push(item) - 1)
+    const id = fileRow && item.desktopId ? item.desktopId : String(picks.size)
+    picks.set(id, item)
     const nested = typeof item.children === 'function' ? item.children() : item.children
     return {
       id, label: item.text,
@@ -4193,8 +4202,8 @@ async function sharedPick(x, y, items, file) {
       ...(nested ? { items: entries(nested) } : {}),
     }
   })
-  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(file ? { file } : {}) })
-  return picked === null ? null : picks[Number(picked)] ?? null
+  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(fileRow ? { file: fileRow, fileRow: true } : file ? { file } : {}) })
+  return picks.get(picked) ?? null
 }
 
 function changeBlock(current, range, change, userEvent = 'input.complete') {
@@ -4470,6 +4479,7 @@ function watchStatus(current) {
     showSyncWord()
     if (status === 'gone') goneState(current)
     else if (status === 'offline') showBanner(t.offline, 'info')
+    else if (file.readOnlyReason === 'no-live-documents') showBanner(t.documentSnapshot, 'info', true)
     else if (file.readOnlyReason === 'stored-bytes') showBanner(t.storedTextReadOnly, 'info', true)
     else if (!$('banner').dataset.sticky) hideBanner()
   }
@@ -4820,14 +4830,19 @@ function applyMode() {
 
 /**
  * What becomes of an edit, said beside 只读 / 离线 (design review 12-05): a live text is shared as it is typed (实时同步,
- * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded. Nothing otherwise.
+ * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded, 正在应用… while
+ * Apply writes it. Nothing otherwise.
  */
 function showSyncWord() {
   const current = state.current
   const t = state.t
   const said = !!$('doc-status').textContent
   const live = !!current?.liveText && current.file.status === 'online' && !current.file.readOnly && document.body.dataset.mode !== 'preview'
-  $('doc-sync').textContent = said || !current ? '' : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
+  // A save on its way (a chat file's goes up to the server: seconds when it is slow) is said, and not pressed again meanwhile.
+  const saving = !!current?.source?.saving
+  $('json-apply').disabled = saving
+  $('json-discard').disabled = saving
+  $('doc-sync').textContent = said || !current ? '' : saving ? t.applying : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
 }
 
 // Every menu of the page is the host's shared menu (the same surface, rows, submenus and keyboard as the rest of the app,
@@ -4845,10 +4860,10 @@ function toggleMenu(anchor, items, { file, ...context } = {}) {
   const opened = state.menuOpened = {}
   state.menuAnchor = anchor
   anchor.setAttribute('aria-expanded', 'true')
-  void sharedPick(at.x, at.y, items, file).then(async (picked) => {
+  void sharedPick(at.x, at.y, items, file, context.fileRow).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
-    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
+    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], { ...context, fileRow: undefined })
     try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
   }, (error) => showBanner(failureText(error), 'error', false, error))
 }

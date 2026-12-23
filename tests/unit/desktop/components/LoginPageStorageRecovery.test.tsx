@@ -144,3 +144,13 @@ it('keeps rejected digits distinct and never accepts a session for an invalid OT
   expect(submit().textContent).toBe(main.auth.retry)
   expect(changeEmail().disabled).toBe(false)
 })
+
+it('focuses the code field once a code is sent, and again after a resend', async () => {
+  await requestCode('synthetic@example.test')
+  expect(document.activeElement).toBe(digits())
+  await act(async () => { vi.advanceTimersByTime(60_000) })
+  const button = resend()
+  button.focus()
+  await click(button)
+  expect(document.activeElement).toBe(digits())
+})

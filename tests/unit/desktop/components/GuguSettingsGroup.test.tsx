@@ -97,12 +97,13 @@ describe('Settings has nothing of the assistant', () => {
     if (mobile) expect(q('settings-nav-connectors')).toBeNull()
   })
 
-  it.each(['legacy', 'owner'] as const)('offers saved prompts in desktop settings in %s mode', async mode => {
+  // The person's prompts are 「我的技能」 on the Apps page's skills Installed page (owner msg:bdfed5e1), not a Settings page.
+  it.each(['legacy', 'owner'] as const)('desktop settings has no prompts page in %s mode', async mode => {
     authority.mode = mode
-    await render(createNode(SettingsPanel, { initialSection: 'prompts', inline: true }), awake)
+    await render(createNode(SettingsPanel, { inline: true }), awake)
+    expect(q('settings-nav-sessions')).not.toBeNull()
     expect(q('settings-nav-connectors')).toBeNull()
-    expect(q('settings-nav-prompts')).not.toBeNull()
-    expect(sessionSection.props).toEqual({ section: 'prompts' })
+    expect(q('settings-nav-prompts')).toBeNull()
   })
 })
 

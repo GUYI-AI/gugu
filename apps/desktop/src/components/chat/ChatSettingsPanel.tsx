@@ -1,3 +1,4 @@
+import type { PeerControls } from '@/lib/messages/conversationPeer'
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -32,9 +33,9 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 // 从 ChatAreaPanel 拆出来的(那份文件行数冻结,#7199 给它加「吃一个会话 id」时腾的位置)。
 // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签(chat-info),桌面在对话旁边、手机是整页。
 // 页签本身就是标题和 ×:桌面上一级页不画页头,手机左上返回 = 关掉这一页。
-type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean }
+type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean; peerControls?: PeerControls }
 
-export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: ChatSettingsPanelProps) {
+export function ChatSettingsPanel({ mobile = false, visible = true, peerControls, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose, currentUserId, onSetNotificationLevel, onTogglePinned } = body
   useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
@@ -57,11 +58,11 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
       onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} membersPage={members} />
     return mobile ? <SettingsPanelFrame>{details}</SettingsPanelFrame> : details
   }
-  const panel = <ChatRightPanelBody {...body} mobile={mobile} />
+  const panel = peerControls?.openProfile !== false && <ChatRightPanelBody {...body} mobile={mobile} />
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
-      <ChatDetailsQuickActions chatId={activeChat.id} kind={activeChat.kind} />
+      <ChatDetailsQuickActions hideApps={peerControls?.apps === false} chatId={activeChat.id} kind={activeChat.kind} />
       {panel}
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions {...actions} appearance="details" />

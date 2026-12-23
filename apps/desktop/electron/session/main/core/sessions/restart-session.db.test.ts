@@ -25,12 +25,14 @@ vi.mock('../session-timeline/service', async () => {
   const { indexedTurnCount } = await import('../session-index/session-index');
   return { sessionHasRecordedTurn: async (id: string) => indexedTurnCount(id) > 0 };
 });
-vi.mock('../session-timeline/archive-store', () => ({ dropTimelineArchive: vi.fn(async (id: string) => { mocks.calls.push(`drop-archive:${id}`); }) }));
+vi.mock('../session-timeline/record-timeline', () => ({ dropFoldedArchive: vi.fn(async (id: string) => { mocks.calls.push(`drop-archive:${id}`); }) }));
 vi.mock('../session-timeline/timeline-entries', () => ({
   acquireForReader: async () => ({ ok: true, value: { standIn: mocks.history === 'no-record', timeline: {
     catchUp: async () => {}, pages: async function* () { if (Array.isArray(mocks.history)) yield mocks.history; },
   } } }),
   release: vi.fn(),
+  // Settles a moment later, as the fold's last write does.
+  closeEntry: vi.fn(async (id: string) => { await new Promise((resolve) => setTimeout(resolve, 0)); mocks.calls.push(`timeline-closed:${id}`); }),
 }));
 vi.mock('./session-journal', () => ({ keepHistoryAcrossRestart: vi.fn(async (sessionId: string, _providerId: string, pages: AsyncIterable<unknown[]>) => {
   const row = (mocks.sqlite as import('better-sqlite3').Database).prepare('SELECT provider_session_id AS p FROM sessions WHERE id = ?').get(sessionId) as { p: unknown };
@@ -82,10 +84,10 @@ describe('restartSession on a session-life session', () => {
   it('a session created before session-life (no earlier pending row): restart then provision leaves exactly one row', async () => {
     await restartSession('p', 's');
     // What provision does for a never-run ACP session (session-service admitFirstMessages), against the real store.
-    const [{ mapSessionRowToSession }, { sessions }, { eq }, { enqueueCreationTurns }] = await Promise.all([
+    const [{ mapSessionRowToLifecycle }, { sessions }, { eq }, { enqueueCreationTurns }] = await Promise.all([
       import('./utils'), import('@main/db/schema'), import('drizzle-orm'), import('./session-life-creation'),
     ]);
-    const session = mapSessionRowToSession(fixture.db.select().from(sessions).where(eq(sessions.id, 's')).get()!);
+    const session = mapSessionRowToLifecycle(fixture.db.select().from(sessions).where(eq(sessions.id, 's')).get()!);
     if (session.initialQueue?.length) enqueueCreationTurns(session);
     const rows = fixture.sqlite.prepare("SELECT m.content AS text FROM session_pending p JOIN messages m ON m.id = p.message_id WHERE p.session_id = 's'").all();
     expect(rows).toEqual([{ text: '把测试跑一遍' }]);
@@ -112,7 +114,8 @@ describe('restartSession on a session-life session', () => {
     fixture.sqlite.prepare("UPDATE sessions SET config = json_set(config, '$.initialPrompt', '把测试跑一遍', '$.initialMessageId', 'm1') WHERE id = 's'").run();
     fixture.sqlite.prepare('INSERT INTO session_index_turns (session_id, turn_id, initiator) VALUES (?, ?, ?)').run('s', 't0', 'user');
     await restartSession('p', 's');
-    expect(mocks.calls).toEqual(['drop-archive:s', 'reconfigure:s', 'forget:s']);
+    // The open timeline's fold is done writing before its archive goes: nothing writes into it after the drop.
+    expect(mocks.calls).toEqual(['timeline-closed:s', 'drop-archive:s', 'reconfigure:s', 'forget:s']);
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id = 's'").get()).toEqual({ n: 0 });
     const row = fixture.sqlite.prepare("SELECT provider_session_id AS p, config FROM sessions WHERE id = 's'").get() as { p: string | null; config: string };
     expect(row.p).toBeNull();
@@ -130,7 +133,7 @@ describe('restartSession on a session-life session', () => {
     fixture.sqlite.prepare('INSERT INTO session_index_turns (session_id, turn_id, initiator) VALUES (?, ?, ?)').run('s', 't0', 'user');
     await restartSession('p', 's');
     expect(mocks.kept).toEqual([{ sessionId: 's', turns, providerSessionId: 'native-gone' }]);
-    expect(mocks.calls).toEqual(['drop-archive:s', 'reconfigure:s', 'forget:s']);
+    expect(mocks.calls).toEqual(['timeline-closed:s', 'drop-archive:s', 'reconfigure:s', 'forget:s']);
   });
 
   it('writes nothing when there was no history to keep', async () => {

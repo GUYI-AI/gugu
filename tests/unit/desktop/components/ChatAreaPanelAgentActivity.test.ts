@@ -5,6 +5,8 @@ import type { Roster } from '../../../../apps/desktop/src/lib/sync/listAnswers'
 import { bindRoomsFor, bindTestRosters } from '../../../support/rosterCells'
 import { readComposer } from '../../../support/composerEditor'
 import { act, createElement } from 'react'
+import { SupportContext } from '@/features/support/supportContext'
+import type { CustomerSupport } from '@/features/support/customerSupport'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import type { Device, MessageItem } from '@gugu/core/shared/types/chat'
@@ -330,7 +332,10 @@ describe('ChatAreaPanel agent activity placement', () => {
   })
 })
 
-async function renderChatArea(chatState: {
+async function renderChatArea({ support = null, ...chatState }: {
+  support?: CustomerSupport | null
+  memberReadSeqs?: Record<string, number>
+  retrySend?: ChatContextValue['retrySend']
   activeChat: ReturnType<typeof chat>
   messages: MessageItem[]
   messagesError?: Error | null
@@ -352,7 +357,7 @@ async function renderChatArea(chatState: {
     createElement(
       DevicesContext.Provider,
       { value: devicesStore(devices) },
-      createNode(ChatAreaPanel, { mobile: chatState.mobile }),
+      createElement(SupportContext.Provider, { value: support }, createNode(ChatAreaPanel, { mobile: chatState.mobile })),
     ),
     {
       chat: {
@@ -365,6 +370,38 @@ async function renderChatArea(chatState: {
     },
   )
 }
+
+describe('direct message controls', () => {
+  const activeChat = chat({ peer_user_id: 'agent-1' })
+  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [] }
+  const message = mineMessage({ wakes: ['agent-1'] })
+
+  it.each([
+    { title: 'the verified service', access: support, visible: false },
+    { title: 'an ordinary DM', access: { ...support, chatId: 'another' }, visible: true },
+    { title: 'a customer outside the trial', access: null, visible: true },
+  ])('shows receipts and topic creation according to the peer for $title', async ({ access, visible }) => {
+    await renderChatArea({ activeChat, support: access, peerType: 'agent', memberReadSeqs: { 'agent-1': 0 }, messages: [message] })
+    expect(!!harness.container.querySelector('[data-testid="message-read-receipt"]')).toBe(visible)
+    const target = harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.messageBubbleActionTarget}"]`)!
+    await fireContextMenu(target)
+    const actions = Array.from(document.body.querySelectorAll('[role="menuitem"]'), item => item.textContent?.trim())
+    expect(actions.length).toBeGreaterThan(0)
+    expect(actions.includes('开话题')).toBe(visible)
+  })
+
+  it('keeps sending and retry available in a service DM', async () => {
+    const retrySend = vi.fn()
+    await renderChatArea({ activeChat, support, retrySend, peerType: 'agent', messages: [
+      mineMessage({ id: 'failed', seq: -1, local_send_state: 'failed', local_send_retryable: true }),
+      mineMessage({ id: 'sending', seq: -1, local_send_state: 'sending' }),
+    ] })
+    expect(harness.container.querySelector('[data-send-state="sending"]')).not.toBeNull()
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="message-send-failed"]')!)
+    await clickElement(document.querySelector<HTMLElement>('[data-testid="message-send-retry"]')!)
+    expect(retrySend).toHaveBeenCalledExactlyOnceWith('failed')
+  })
+})
 
 function mineMessage(overrides: Partial<MessageItem>): MessageItem {
   return messageItem({
@@ -396,17 +433,15 @@ describe('消息读失败', () => {
     expect(harness.container.textContent).not.toContain('正在读取消息')
   })
 
-  it('一行都没有:占满列表说读不到与重试,原文收在「查看详情」里;欢迎页不出现;点重试按这条线重读', async () => {
+  it('一行都没有:占满列表的失败行说读不到、读的那一处拿到的原文与重试;欢迎页不出现;点重试按这条线重读', async () => {
     const refreshMessages = vi.fn(async () => {})
     await renderChatArea({ activeChat: agentChat(), messages: [], messagesError: new Error('column messages_view.sent_by_agent does not exist'), refreshMessages })
 
     const failure = harness.container.querySelector('[data-testid="chat-load-failed"]')
     expect(failure).not.toBeNull()
     expect(failure?.getAttribute('data-inline')).toBeNull()
-    expect(failure?.textContent).toContain('无法加载聊天记录')
-    expect(failure?.textContent, '原文默认不摆给人看').not.toContain('sent_by_agent')
-    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="chat-load-details-toggle"]')!)
-    expect(harness.container.querySelector('[data-testid="chat-load-details"]')?.textContent).toContain('sent_by_agent')
+    expect(failure?.querySelector('[data-failure-word]')?.textContent).toBe('无法加载聊天记录')
+    expect(failure?.querySelector('[data-failure-raw]')?.textContent).toBe('column messages_view.sent_by_agent does not exist')
     expect(harness.container.querySelector('[data-testid="agent-first-conversation-empty"]')).toBeNull()
     await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="chat-load-retry"]')!)
     expect(refreshMessages).toHaveBeenCalledWith('chat-1')

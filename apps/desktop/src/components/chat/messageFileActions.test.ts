@@ -35,3 +35,21 @@ it('a file with no words around it (a task\'s upload) still has its rows enabled
     ((key: string) => key) as never)
   expect(items.map(item => [item.key, !!item.disabled])).toEqual([['copy', false], ['download', false]])
 })
+
+it('offers the chat folder only for an item and never for a message-only file or a phone', () => {
+  const source = { kind: 'item' as const, itemId: 'chosen' }
+  const file = { source, chatId: 'room', fileName: 'clip.mp4', read: async () => bytes }
+  const showInFolder = vi.fn()
+  vi.stubGlobal('electronAPI', {})
+  try {
+    const desktop = { ...handlers(), showInFolder, group: true }
+    const rows = messageFileActions(file, desktop)
+    expect(rows.fileSource).toEqual(source)
+    rows.onShowInFolder!()
+    expect(showInFolder).toHaveBeenCalledExactlyOnceWith('room', 'chosen')
+    expect(messageFileActions({ ...file, source: { kind: 'message', messageId: 'sent' } }, desktop).onShowInFolder).toBeUndefined()
+    const phone = messageFileActions(file, { ...desktop, mobile: true })
+    expect(phone.onShowInFolder).toBeUndefined()
+    expect(phone.fileSource).toBeUndefined()
+  } finally { vi.unstubAllGlobals() }
+})

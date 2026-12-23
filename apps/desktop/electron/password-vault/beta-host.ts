@@ -15,13 +15,13 @@ import { createVaultStorage } from './host'
 import { systemVaultKeyProtector } from './system-keys'
 import { VaultError, type CredentialGrant } from './contracts'
 import { httpsOrigin } from './schema'
-import { passwordGrantCandidates, passwordGrantSubjects, passwordRequestPresentation } from '../sessionpage/host-api/password-vault'
+import { passwordGrantSubjects, passwordRequestPresentation } from '../sessionpage/host-api/password-vault'
 import { BetaPasswordLogin } from './beta-login'
 import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-save'
 import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
 import { BetaRemoteLogins } from './beta-remote'
-import { PASSWORD_AGENT_RPC, remoteOpSchema, type RemoteCaller } from './server-delivery'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError, remoteOpSchema, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { agentCredential, planAgentSave, searchCredentials, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
 import { PasswordAccountLifetime } from './account-lifetime'
@@ -41,8 +41,9 @@ interface NativeHost { window(): BrowserWindow | null; account(): Promise<string
   presence(): 'active' | 'idle' | 'locked'
   /** A system notification that brings the window forward when clicked; nothing when the window already has focus. */
   notify(title: string, body: string): void
-  /** The owner's vault change hint (`vault` on the owner's events topic): `changed` on each hint and (re)subscription. */
-  changes(ownerId: string, changed: () => void): Promise<() => void>
+  /** The owner's vault change hint (`vault` on the owner's events topic): `changed` on each hint and (re)subscription.
+   * Its stop settles once the channel has left (the same topic subscribed again before that would get the leaving one). */
+  changes(ownerId: string, changed: () => void): Promise<() => Promise<void>>
   /** The person may be at this machine now (Gugu came to the front, the screen was unlocked). Returns its stop. */
   atMachine(listener: () => void): () => void }
 type Account = Awaited<ReturnType<typeof createAccount>>
@@ -137,26 +138,23 @@ export function closePasswordVaultForAccountClosure(ownerId: string): Promise<vo
   return accounts.close(ownerId)
 }
 async function snapshot(value: Account): Promise<PasswordSnapshot> {
-  let candidates: PasswordSnapshot['candidates'] = []
-  try { candidates = passwordGrantCandidates(value.ownerId) } catch { candidates = [] }
-  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes()], saves: value.saves.pending(), candidates, sync: value.sync.view() }
+  return { items: await value.vault.list(person), approvals: [...value.login.pending(), ...value.remote.pending()], outcomes: [...value.login.outcomes(), ...value.saves.outcomes()], saves: value.saves.pending(), sync: value.sync.view() }
 }
 /** A dedicated native renderer IPC. Never uses generic action logging, transcript or device RPC. */
 export function installPasswordBetaHost(host: NativeHost): void {
   if (native) return
   native = host
-  ipcMain.handle(PASSWORD_UI_CHANNEL, async (event, command: PasswordUiCommand): Promise<PasswordUiReply> => {
+  // `owner`: the account the page shows. Answered only while this window has the same one: a page that already shows
+  // another account (it reloaded into it before the window heard) is refused, and reads again when the window has it.
+  ipcMain.handle(PASSWORD_UI_CHANNEL, async (event, owner: unknown, command: PasswordUiCommand): Promise<PasswordUiReply> => {
     try {
       const window = host.window()
       if (!window || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame) throw unavailable()
-      const value = await accounts.get()
-      return await invokePasswordPerson(value, command)
+      if (typeof owner !== 'string') throw unavailable()
+      return await accounts.use(value => invokePasswordCommand(value, command), owner)
     } catch { return { ok: false, code: 'UNAVAILABLE' } }
   })
   app.once('before-quit', () => { if (accounts.current) void accounts.close(accounts.current.ownerId).catch(() => {}) })
-}
-async function invokePasswordPerson(value: Account, command: PasswordUiCommand): Promise<PasswordUiReply> {
-  return accounts.run(value, () => invokePasswordCommand(value, command))
 }
 async function invokePasswordCommand(value: Account, command: PasswordUiCommand): Promise<PasswordUiReply> {
   try {
@@ -243,20 +241,19 @@ async function agentSave(value: Account, caller: { agentId: string; sessionId: s
   const pending = await value.saves.request(context, caller, origin, item, input, remote)
   return remote ? pending : { requestId: pending.requestId, status: pending.status }
 }
-async function caller(context: GuguMcpContext) {
-  const value = await accounts.get(), identity = passwordNativeMcpIdentity(context)
-  if (!identity || identity.ownerId !== value.ownerId) throw unavailable()
-  return { value, identity, subjects: passwordGrantSubjects(value.ownerId, identity.subjectId, identity.sessionId) }
+type Caller = { value: Account; identity: NonNullable<ReturnType<typeof passwordNativeMcpIdentity>>; subjects: string[] }
+/** One Agent operation, admitted like every other (accounts.use): only for the Agent's own account. */
+function asCaller<R>(context: GuguMcpContext, operation: (caller: Caller) => Promise<R>): Promise<R> {
+  const identity = passwordNativeMcpIdentity(context)
+  if (!identity) return Promise.reject(unavailable())
+  return accounts.use(value => operation({ value, identity, subjects: passwordGrantSubjects(value.ownerId, identity.subjectId, identity.sessionId) }), identity.ownerId)
 }
 /** Agent surface returns metadata/status only. No person evidence or secret-bearing command exists. */
 export const passwordBetaAgent = Object.freeze({
-  async start(context: GuguMcpContext, requestId: string) { return (await accounts.get()).login.start(context, requestId) },
-  async list(context: GuguMcpContext, search: CredentialSearch = {}) {
-    const { value, subjects } = await caller(context)
-    return searchCredentials((await value.vault.list(person)).map(item => agentCredential(item, subjects)), search)
-  },
-  async request(context: GuguMcpContext, signal: AbortSignal, input: FillInput) {
-    const { value, subjects } = await caller(context)
+  start: (context: GuguMcpContext, requestId: string) => accounts.use(async value => value.login.start(context, requestId)),
+  list: (context: GuguMcpContext, search: CredentialSearch = {}) => asCaller(context, async ({ value, subjects }) =>
+    searchCredentials((await value.vault.list(person)).map(item => agentCredential(item, subjects)), search)),
+  request: (context: GuguMcpContext, signal: AbortSignal, input: FillInput) => asCaller(context, async ({ value, subjects }) => {
     const items = await value.vault.list(person)
     let item = input.credentialId ? items.find(entry => entry.reference.id === input.credentialId) : undefined
     if (input.credentialId && !item) throw unavailable()
@@ -271,60 +268,83 @@ export const passwordBetaAgent = Object.freeze({
       if (!item && here.length) return { status: 'choose', retry: false, candidates: searchCredentials(here.map(entry => agentCredential(entry, subjects))).items }
     }
     return value.login.request(context, signal, item, input)
-  },
-  async status(context: GuguMcpContext, requestId: string) {
-    const { value, identity } = await caller(context)
-    return { status: value.login.status(requestId, identity.sessionId) }
-  },
-  async save(context: GuguMcpContext, input: SaveProposal & { origin: string; credentialId?: string }) {
-    const { value, identity, subjects } = await caller(context)
-    return agentSave(value, { agentId: identity.subjectId, sessionId: identity.sessionId }, subjects, input, context)
-  },
-  async saveStatus(context: GuguMcpContext, requestId: string) {
-    const { value, identity } = await caller(context)
-    return value.saves.status(requestId, identity.sessionId)
-  },
+  }),
+  status: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
+    ({ status: value.login.status(requestId, identity.sessionId) })),
+  save: (context: GuguMcpContext, input: SaveProposal & { origin: string; credentialId?: string }) => asCaller(context, ({ value, identity, subjects }) =>
+    agentSave(value, { agentId: identity.subjectId, sessionId: identity.sessionId }, subjects, input, context)),
+  saveStatus: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
+    value.saves.status(requestId, identity.sessionId)),
 })
+
+/**
+ * The account process of this computer asks the vault for one of its Agents (`password` over the window's own link,
+ * server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only for the account this
+ * window shows. Another account's request is refused before any vault is opened: never answered from the shown
+ * account's vault.
+ */
+export async function answerPasswordWindowCall(payload: unknown, account: string): Promise<{ result?: unknown; error?: unknown }> {
+  if (!native) throw unavailable()
+  const shown = await native.account()
+  if (!shown) throw unavailable()
+  if (account !== shown) throw new PasswordAccountNotShownError()
+  return passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC](payload, { request: { user_id: account } })
+}
+
+/**
+ * The window's account changed (a switch, a sign-out): the open vault of the account that left drops its keys and
+ * stops following it at once, as a lock does. It opens again, from the keychain, when that account is shown and used.
+ */
+let shownOwner: string | null | undefined
+export async function passwordVaultOwnerChanged(owner: string | null): Promise<void> {
+  if (owner === shownOwner) return
+  shownOwner = owner
+  await accounts.release(owner)
+  // A page that read before this window had its account was refused (owner check above): it reads again now.
+  changed()
+}
 
 // Device RPC requires the same owner and a machine-independent Agent grant. Project grants stay local.
 export function passwordBetaRemoteHandlers() {
-  // Remote callers receive one fixed error. Do not expose the underlying operation's failure.
-  const fail = () => ({ error: { code: 'PASSWORD_UNAVAILABLE', message: 'Password vault unavailable' } })
   return {
-    [PASSWORD_SAVE_CARD_RPC]: passwordSaveCardHandler(async () => {
-      const value = await accounts.get()
-      return { ownerId: value.ownerId, saves: value.saves, items: () => value.vault.list(person), invoke: command => invokePasswordPerson(value, command) }
-    }),
+    [PASSWORD_SAVE_CARD_RPC]: passwordSaveCardHandler((owner, operation) => accounts.use(value => operation({ saves: value.saves,
+      items: () => value.vault.list(person), invoke: command => invokePasswordCommand(value, command) }), owner)),
     [PASSWORD_AGENT_RPC]: async (payload: unknown, ctx: { request: { user_id: string } }) => {
       try {
-        const op = remoteOpSchema.parse(payload), value = await accounts.get()
-        if (ctx.request.user_id !== value.ownerId) return fail()
-        const caller: RemoteCaller = op.caller, subjects = [`agent:${caller.agentId}`]
-        const items = () => value.vault.list(person)
-        switch (op.op) {
-          case 'list': return { result: (await items()).map(item => agentCredential(item, subjects)) }
-          case 'request': {
-            const item = (await items()).find(entry => entry.reference.id === op.credentialId)
-            if (!item || item.origin !== httpsOrigin(op.origin)) return fail()
-            return { result: value.remote.request(caller, item, !!passwordGrantLevel(item.grants, subjects)) }
-          }
-          case 'status': return { result: { status: value.remote.status(op.requestId, caller) } }
-          case 'release': return { result: { sealed: await value.remote.release(op.requestId, caller, item =>
-            value.vault.releaseToServer(item.reference, plain => sealTo(op.serverKey, plain), { agentId: caller.agentId, sessionId: caller.sessionId, requestId: op.requestId })) } }
-          case 'save': {
-            const { op: _op, caller: _caller, ...input } = op
-            // The server opens the request in its own session; this desktop keeps the proposal for the person's form.
-            return { result: await agentSave(value, { agentId: caller.agentId, sessionId: caller.sessionId }, subjects, input, null,
-              { agentName: caller.agentName, sessionTitle: caller.sessionTitle, remote: caller.deviceId }) }
-          }
-          case 'saveStatus': return { result: value.saves.status(op.requestId, caller.sessionId) }
-          case 'reject':
-            if (value.remote.has(op.requestId)) { value.remote.status(op.requestId, caller); value.remote.decide(op.requestId, 'reject') }
-            else { value.saves.status(op.requestId, caller.sessionId); value.saves.reject(op.requestId) }
-            return { result: {} }
-        }
-      } catch { return fail() }
+        const op = remoteOpSchema.parse(payload)
+        return await accounts.use(value => answerRemote(value, op), ctx.request.user_id)
+      } catch { return remoteFail() }
     },
+  }
+}
+// Remote callers receive one fixed error. Do not expose the underlying operation's failure.
+const remoteFail = () => ({ error: { code: 'PASSWORD_UNAVAILABLE', message: 'Password vault unavailable' } })
+
+/** One remote Agent operation for the account it was asked for, inside its admission (accounts.use). */
+async function answerRemote(value: Account, op: RemoteOp): Promise<{ result: unknown } | ReturnType<typeof remoteFail>> {
+  const caller: RemoteCaller = op.caller, subjects = [`agent:${caller.agentId}`]
+  const items = () => value.vault.list(person)
+  switch (op.op) {
+    case 'list': return { result: (await items()).map(item => agentCredential(item, subjects)) }
+    case 'request': {
+      const item = (await items()).find(entry => entry.reference.id === op.credentialId)
+      if (!item || item.origin !== httpsOrigin(op.origin)) return remoteFail()
+      return { result: value.remote.request(caller, item, !!passwordGrantLevel(item.grants, subjects)) }
+    }
+    case 'status': return { result: { status: value.remote.status(op.requestId, caller) } }
+    case 'release': return { result: { sealed: await value.remote.release(op.requestId, caller, item =>
+      value.vault.releaseToServer(item.reference, plain => sealTo(op.serverKey, plain), { agentId: caller.agentId, sessionId: caller.sessionId, requestId: op.requestId })) } }
+    case 'save': {
+      const { op: _op, caller: _caller, ...input } = op
+      // The server opens the request in its own session; this desktop keeps the proposal for the person's form.
+      return { result: await agentSave(value, { agentId: caller.agentId, sessionId: caller.sessionId }, subjects, input, null,
+        { agentName: caller.agentName, sessionTitle: caller.sessionTitle, remote: caller.deviceId }) }
+    }
+    case 'saveStatus': return { result: value.saves.status(op.requestId, caller.sessionId) }
+    case 'reject':
+      if (value.remote.has(op.requestId)) { value.remote.status(op.requestId, caller); value.remote.decide(op.requestId, 'reject') }
+      else { value.saves.status(op.requestId, caller.sessionId); value.saves.reject(op.requestId) }
+      return { result: {} }
   }
 }
 
@@ -333,29 +353,25 @@ interface HostCredential { id: string; name: string; origin: string; sites: read
 /** Whether a credential is for `site` (a bare hostname): its own website or one of its other sites, subdomains included. */
 const credentialServes = (item: { origin: string; sites: readonly string[] }, site: string) =>
   [item.origin, ...item.sites].some(origin => { const host = new URL(origin).hostname; return host === site || host.endsWith(`.${site}`) })
-async function withVault<R>(operation: (account: Account) => Promise<R>): Promise<R> {
-  const value = await accounts.get()
-  return accounts.run(value, () => operation(value))
-}
 
 // Native host consumers use the person's access; only the host receives secret values.
 export const passwordVaultForHost = Object.freeze({
   async list(site?: string): Promise<HostCredential[]> {
-    return withVault(async value => (await value.vault.list(person))
+    return accounts.use(async value => (await value.vault.list(person))
       .filter(item => site === undefined || credentialServes(item, site))
       .map(item => ({ id: item.reference.id, name: item.name, origin: item.origin, sites: item.sites, ...(item.account !== undefined ? { account: item.account } : {}), maskedAccount: item.maskedAccount })))
   },
   async save(input: { origin: string; name: string; account: string; password: string }, credentialId?: string): Promise<string> {
-    return withVault(async value => {
+    return accounts.use(async value => {
       const previous = credentialId ? await findCredential(value, credentialId) : undefined
       const saved = await value.vault.save(person, randomUUID(), { ...input, fields: previous?.fields.map(field => ({ id: field.id, name: field.name, value: '', secret: field.secret })) ?? [] }, previous?.reference)
       changed()
       return saved.reference.id
     })
   },
-  secret: (credentialId: string) => withVault(value => value.vault.hostSecret(person, credentialId)),
+  secret: (credentialId: string) => accounts.use(value => value.vault.hostSecret(person, credentialId)),
   async remove(credentialId: string): Promise<void> {
-    await withVault(async value => {
+    await accounts.use(async value => {
       const item = await findCredential(value, credentialId)
       if (item) { await value.vault.delete(person, randomUUID(), item.reference); changed() }
     })

@@ -104,15 +104,14 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'serviceUrl(): string', gate: { notCall: 'the platform type' } },
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: "SUBPROTOCOL = 'gugu-files.v1'", gate: { notCall: 'the protocol name' } },
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'relay.platform.serviceUrl()',
-    gate: { ...LIVE_GATE, why: 'a page gets its socket to the service only after a successful open; openLiveAppFile opens a document, and prepareAppFileOpening warms its connection, only after the check' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'export function fileServiceUrl()', gate: { notCall: 'the address' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'process.env.GUGU_FILES_URL', gate: { notCall: 'the address' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'serviceUrl: () => webSocketUrl(fileServiceUrl())',
+    gate: { ...LIVE_GATE, why: 'a page gets its socket to the service only after a successful open; openDocument opens a document, and prepareAppFileOpening warms its connection, only after the check' } },
+  { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'export function fileServiceUrl(', gate: { notCall: 'the address' } },
+  { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'import.meta.env.VITE_GUGU_FILES_URL', gate: { notCall: 'the address' } },
+  { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'fileServiceUrl,', gate: { notCall: 'import' } },
+  { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'serviceUrl: () => webSocketUrl(fileServiceUrl(process.env.GUGU_FILES_URL))',
     gate: { ...LIVE_GATE, why: 'the desktop relay platform: connects only through file-sync-core' } },
-  { file: 'apps/desktop/src/lib/messages/chatFolder.ts', text: 'export function rendererFileServiceUrl()', gate: { notCall: 'the address' } },
-  { file: 'apps/desktop/src/lib/messages/chatFolder.ts', text: 'import.meta.env.VITE_GUGU_FILES_URL', gate: { notCall: 'the address' } },
-  { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: "import { rendererFileServiceUrl }", gate: { notCall: 'import' } },
-  { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'serviceUrl: () => webSocketUrl(rendererFileServiceUrl())',
+  { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'FileSyncRelay, fileServiceUrl, webSocketUrl', gate: { notCall: 'import' } },
+  { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'serviceUrl: () => webSocketUrl(fileServiceUrl())',
     gate: { ...LIVE_GATE, why: 'the phone relay platform: connects only through file-sync-core' } },
 ]
 
@@ -301,7 +300,7 @@ describe('collaborative document service', () => {
     const text = 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts'
     const probes = [
       { file: 'apps/desktop/src/probe.ts', text: "new WebSocket(url, ['gugu-files.v1'])" },
-      { file: text, text: `${read(text)}\nawait fetch(\`\${rendererFileServiceUrl()}/\${itemId}\`)\n` },
+      { file: text, text: `${read(text)}\nawait fetch(\`\${fileServiceUrl()}/\${itemId}\`)\n` },
       // Every check of it gone (opening a document, and preparing one): the gate is the check, wherever it stands.
       { file: core, text: read(core).replaceAll("!await capabilityOffered('collab_files')", 'false') },
     ]

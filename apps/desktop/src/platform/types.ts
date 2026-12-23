@@ -141,6 +141,8 @@ export interface AppPlatform {
   subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
   /** The backend answered the host process's own cloud request; `served`: with success. Only hosts that make any implement it (desktop). */
   subscribeHostCloudAnswers?: (listener: (served: boolean) => void) => () => void
+  /** The host process holds this access token and found it spent; the session coordinator renews it. Only hosts whose own process sends with the window's token implement it (desktop). */
+  subscribeHostAuthRenewal?: (listener: (accessToken: string) => void) => () => void
   /**
    * App 此刻在不在前台 —— 订阅时先用当前值回调一次,之后每次变化再回调。
    *
@@ -178,9 +180,10 @@ export interface AppPlatform {
   openRemoteFile: (file: FileHandle, filename: string) => Promise<void>
   /**
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
-   * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * announced:系统已经自己告诉过人存好了,界面别再报一遍。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
+  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean; announced?: boolean }>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
@@ -239,6 +242,14 @@ export interface AppPlatform {
    * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
    */
   commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
+  /** Accounts in their own processes: every account signed in on this computer, the one shown included. */
+  listPageSignIns?: () => Promise<import('../../shared/account-process-mode').ListedPageSignIn[]>
+  /** Accounts in their own processes: the page says what the account it shows is (the switcher's row for it). */
+  describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
+  /** Accounts in their own processes: the sign-in the window keeps for that account, for a switch to it; null when it has none. */
+  openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+  /** Accounts in their own processes: a fresh sign-in for that account's page, granted by its process (it no longer renews the kept one). */
+  renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

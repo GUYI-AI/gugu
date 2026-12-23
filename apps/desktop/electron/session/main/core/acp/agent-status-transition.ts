@@ -42,8 +42,8 @@ function eventBase(summary: SessionSummary): Omit<AgentEvent, 'type' | 'payload'
 
 /**
  * The error the event carries: what failed, as the failing side said it. A failed start's message also says where the
- * start stopped and how long it waited, which differs on every automatic retry (`step.ts` retryBackoffMs); the cause is
- * the engine's error itself, so the same failure retried is the same error and is not told again (`agent-status-writer`).
+ * start stopped and how long it waited; the cause is the engine's error itself. A retry failing again is not told again
+ * whatever it says (`agent-status-writer` shouldPublishReading).
  */
 function errorPayload(summary: SessionSummary): AgentEvent['payload'] {
   const failure = summary.failure;

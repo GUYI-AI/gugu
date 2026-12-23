@@ -1,0 +1,37 @@
+import { type ReactNode, useLayoutEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { viewStateCache } from '../session/renderer/lib/stores/view-state-cache'
+import { useSelect } from '../lib/selectStore'
+import { readAccountViewState, viewStateFailed } from '../lib/session/viewStateReading'
+import { useAuth } from '../store/auth'
+import { platform } from '../platform'
+import { FullScreenLoader } from './FullScreenLoader'
+import { prewarmEmdashAssets } from './sessionpage/EmdashSessionFrame'
+import { Button } from './ui/Button'
+
+/**
+ * @@@view-state-gate - nothing of an account is drawn before its view state is here (@@@view-state-held): drawn over
+ * entries not read, the page would write empty ones over what the person left.
+ */
+export function ViewStateGate({ account, children }: { account: string; children: ReactNode }) {
+  const { t } = useTranslation(['main', 'team'])
+  const { logout } = useAuth()
+  const held = useSelect(viewStateCache.changes, () => viewStateCache.holds(account))
+  const failed = useSelect(viewStateFailed, (failedAccount) => failedAccount === account)
+  const [attempt, setAttempt] = useState(0)
+  useLayoutEffect(() => readAccountViewState(account), [account, attempt])
+  // The session page's code loads while the read waits, not after it.
+  useLayoutEffect(() => { if (platform.kind === 'electron' && platform.capabilities.sessionHost) prewarmEmdashAssets() }, [])
+
+  if (held) return children
+  if (!failed) return <FullScreenLoader />
+  return (
+    <div className="gg-team-access-blocker" role="alert" data-testid="view-state-failed">
+      <p>{t('shell.accountDataFailed')}</p>
+      <div>
+        <Button onClick={() => setAttempt((n) => n + 1)}>{t('retry', { ns: 'team' })}</Button>
+        <Button variant="ghost" onClick={() => { void logout() }}>{t('returnLogin', { ns: 'team' })}</Button>
+      </div>
+    </div>
+  )
+}

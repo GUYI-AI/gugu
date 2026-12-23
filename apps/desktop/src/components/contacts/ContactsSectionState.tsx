@@ -156,7 +156,7 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
       align={align}
       emptyLabel={t('panel.noAgents')}
       cta={onCreateAgent ? { caption: t(page ? 'panel.noAgentsPage' : 'panel.noAgentsYet'), actionLabel: t('panel.createAgent'), onAction: onCreateAgent, testId: AUTOMATION_TEST_IDS.contactsAgentEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsAgentEmptyAction,
-        ...(page ? { art: <Illustration name="no-agents" className="w-[128px]" />, hint: t('panel.noAgentsPageHint') } : {}) } : null}
+        ...(page ? { art: <Illustration name="no-agents" />, hint: t('panel.noAgentsPageHint') } : {}) } : null}
     />
   )
 }

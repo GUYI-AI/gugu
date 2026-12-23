@@ -539,10 +539,6 @@ export function DropdownMenuSeparator(props: MenuPrimitive.Separator.Props) {
   return <MenuSeparator data-slot="dropdown-menu-separator" {...props} />
 }
 
-export function DropdownMenuShortcut({ className, ...props }: ComponentProps<'span'>) {
-  return <span data-slot="dropdown-menu-shortcut" className={cn(menu.menuRowTrailing, className)} {...props} />
-}
-
 /**
  * A menu opened FROM A BUTTON. The button is the menu's Trigger, so Base UI owns the whole open/close cycle: pressing the
  * button again closes it, a press outside closes it, Esc closes it and focus returns to the button.

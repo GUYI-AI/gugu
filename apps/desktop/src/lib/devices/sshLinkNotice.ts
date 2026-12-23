@@ -22,7 +22,7 @@ export function sshLinkNoticeReason(problem: SshLinkFailure | null): SshLinkFail
 }
 
 // The shell hosts notices and the embedded task owns its recovery panel. Both bundles use the same window.
-type Surface = { deviceId: string; reason: SshLinkFailure | null; promptTarget?: HTMLElement }
+type Surface = { deviceId: string; reason: SshLinkFailure | null; promptTarget?: HTMLElement; asking?: true }
 const key = Symbol.for('gugu.ssh.recoverySurfaces')
 const host = globalThis as { [key]?: SelectStore<ReadonlyMap<symbol, Surface>> }
 const visible = host[key] ??= createSelectStore<ReadonlyMap<symbol, Surface>>(new Map(), { scope: 'account' })
@@ -39,4 +39,15 @@ export function useSshStatusShown(deviceId: string, reason: SshLinkFailure | nul
 
 export function useSshPromptTarget(deviceId: string): HTMLElement | undefined {
   return useSelect(visible, surfaces => Array.from(surfaces.values()).findLast(s => s.deviceId === deviceId && s.promptTarget)?.promptTarget)
+}
+
+/** An SSH question for this machine is waiting on the person; its card shows the progress from here on. */
+export function markSshAsking(deviceId: string): () => void {
+  const surface = Symbol()
+  patch(visible, surface, { deviceId, reason: null, asking: true })
+  return () => patch(visible, surface, undefined)
+}
+
+export function useSshAsking(deviceId: string): boolean {
+  return useSelect(visible, surfaces => Array.from(surfaces.values()).some(s => s.deviceId === deviceId && s.asking))
 }

@@ -45,11 +45,12 @@ function imageRefsOf(images: readonly ToolImage[]): ToolImageRef[] {
 const TRANSPORTED_BLOCKS = new Set(['diff', 'terminal']);
 
 /**
- * @@@unshown-output — what a reader whose view shows no tool output gets of it: the opening, and no terminal capture
- * at all. The conversation view (the session page on a desktop and on a phone) draws a call as one line, what was
- * done and with what; its output and the terminal capture beside it appear nowhere. On a real 3055-turn conversation they are 14MB of the 50MB a
- * remote reader pages through. Such a reader asks for `lean` pages. A view that does show output (the full tool
- * rows) must not ask: it would show the opening with its "N characters omitted" note and have no way to the rest.
+ * @@@unshown-output — what a reader gets of a finished call's output before it opens the call: the opening, and no
+ * terminal capture at all. The conversation view (the session page on a desktop and on a phone) draws a call as one
+ * line, what was done and with what; its output and the terminal capture beside it are drawn only for a row the reader
+ * opens. On a real 3055-turn conversation they are 14MB of the 50MB a remote reader pages through. Such a reader asks
+ * for `lean` pages and reads a held turn back whole when it opens one (`@@@folded-form`). A view that cannot read it
+ * back must not ask: it would show the opening with its "N characters omitted" note and have no way to the rest.
  */
 export const HELD_PREVIEW_CHARS = 300;
 const HELD_FIELDS: ReadonlySet<string> = new Set(['outputText', 'rawOutput']);

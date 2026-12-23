@@ -15,6 +15,7 @@ import { createChatCaches } from '@session-chat/core/caches';
 import { DEFAULT_CONFIG, buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
+import type { QuotedMessage } from '@session-chat/state/chat-state';
 import { messageUnitDef, normalizeMessage } from './message.def';
 import { cardFadeOverlay } from './user-message.css';
 
@@ -378,12 +379,12 @@ describe('agent-centered conversation bubbles', () => {
       const button = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
       expect(button.parentElement!.querySelector('time')).toBeNull();
       const bubble = view.host.querySelector('[data-user-card]')!;
-      expect(button.textContent).toBe('24s›');
+      expect(button.textContent).toBe('Worked for 24s›');
       expect(button.querySelector('svg')).not.toBeNull();
       expect(button.dataset.collapseId).toBe('turn:process');
       expect(button.dataset.collapseAnchor).toBe('reply');
       expect(button.getAttribute('aria-expanded')).toBe('false');
-      expect(button.getAttribute('aria-label')).toContain('Thinking and execution');
+      expect(button.getAttribute('aria-label')).toBe('Worked for 24s');
       expect(bubble.contains(button)).toBe(false);
       // owner 2026-10-27 原型:过程行在气泡上方 —— 正文在流式长高时,这一行不跟着往下挪。
       expect(button.parentElement!.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
@@ -393,7 +394,7 @@ describe('agent-centered conversation bubbles', () => {
   it('writes the step count after the duration on the process line', async () => {
     const view = await mount({ kind: 'message', id: 'counted', role: 'assistant', text: '好了', conversationProcess: { id: 'counted:process', startedAt: 1000, endedAt: 75000, steps: 10 } });
     try {
-      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('1m14s, 10 steps›');
+      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('Worked for 1m14s, 10 steps›');
     } finally { view.dispose(); }
   });
   it('keeps a zero-body process clock without a disclosure arrow or action', async () => {
@@ -401,7 +402,7 @@ describe('agent-centered conversation bubbles', () => {
       conversationProcess: { id: 'woken:process', startedAt: 1000, endedAt: 3500, steps: 0, empty: true } });
     try {
       const process = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
-      expect(process.textContent).toBe('2s');
+      expect(process.textContent).toBe('Worked for 2s');
       expect(process.disabled).toBe(true);
       expect(process.hasAttribute('data-collapse-id')).toBe(false);
       expect(process.hasAttribute('aria-expanded')).toBe(false);
@@ -922,6 +923,28 @@ it('mounts the host quote line with the host\'s words, and remounts it when the 
     expect(view.host.querySelectorAll(QUOTE_LINE)).toHaveLength(1);
   } finally { view.dispose(); }
   expect(cleanup).toHaveBeenCalledTimes(2);
+});
+it('names a quoted message this transcript does not hold by what the host read of it, never as gone before that', async () => {
+  const targets: Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0][] = [];
+  const mountLine = vi.fn((target: Parameters<NonNullable<ChatCommands['onQuoteLineMount']>>[0]) => { targets.push(target); });
+  const words = vi.fn<NonNullable<ChatCommands['quoteLineText']>>((content, quoted) => quoted.gone ? 'gone' : content || (quoted.unloaded ? 'original' : 'gone'));
+  const [read, setRead] = createSignal<QuotedMessage | undefined>(undefined);
+  const view = await mount({ kind: 'message', id: 'tool:sent:elsewhere-reply', role: 'assistant', text: 'follow-up', at: 1700000000000, sentReplyTo: 'elsewhere',
+    conversationReply: { itemId: 'elsewhere', messageId: 'elsewhere', text: '', unloaded: true } }, 600, { onQuoteLineMount: mountLine, quoteLineText: words }, undefined,
+    { quotedMessage: id => id === 'elsewhere' ? read() : undefined });
+  try {
+    expect(targets.at(-1)).toMatchObject({ sender: null, text: 'original', messageId: 'elsewhere' });
+    expect(words).toHaveBeenLastCalledWith('', { messageId: 'elsewhere', gone: undefined, unloaded: true });
+    setRead({ from: 'Y视界', fromId: 'user:y', content: 'the words', gone: false });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(targets.at(-1)).toMatchObject({ sender: 'Y视界', text: 'the words', messageId: 'elsewhere' });
+    setRead(null);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(targets.at(-1)).toMatchObject({ sender: null, text: 'original' });
+    setRead({ from: 'Y视界', fromId: 'user:y', content: 'the words', gone: true });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(targets.at(-1)).toMatchObject({ sender: 'Y视界', text: 'gone' });
+  } finally { view.dispose(); }
 });
 it.each([188, 220, 320])('keeps a completed duration and step count on one line below a sender that does not fit beside it, at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'compact-process', role: 'assistant', text: '', conversationPart: 'head',

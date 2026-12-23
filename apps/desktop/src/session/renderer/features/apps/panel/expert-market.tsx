@@ -10,7 +10,8 @@ import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expe
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
-import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
+import { useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
 import { MarketList, MarketRow } from './desktop-market-list';
@@ -103,9 +104,9 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
         {cards.length === 0 && !query.trim() ? (
-          // Nothing searched: the ink drawing and one line. 「换个词试试」 belongs to a search that found nothing.
+          // Nothing searched: the drawing and one line. 「换个词试试」 belongs to a search that found nothing.
           <div className="mk-empty" data-testid="expert-market-empty">
-            <PaneEmptyState art={<Illustration name="expert-empty" className="w-[120px]" />}
+            <PaneEmptyState art={<Illustration name="expert-empty" />}
               caption={translate(!installedOnly ? 'expert.nothingHere' : kind === 'team' ? 'expert.noTeamsInstalled' : 'expert.noneInstalled')} />
           </div>
         ) : cards.length === 0 ? (

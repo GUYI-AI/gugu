@@ -24,6 +24,9 @@ export interface DeviceRegistrationClient {
   rpc(name: 'register_gugu_device', args: { p_device: DeviceRegistrationInput }): AbortablePromiseLike<RegistrationResponse>
 }
 
+/** PostgREST's answers for a token it does not accept (invalid, missing, expired). */
+const REFUSED_TOKEN_CODES = new Set(['PGRST301', 'PGRST302', 'PGRST303'])
+
 class DeviceRegistrationError extends Error {
   constructor(message: string, readonly code: string) {
     super(message)
@@ -71,7 +74,7 @@ export async function registerGuguDevice(
 export type PublishedDeviceRows = Map<string, { registration: string; sessionDigest: string | undefined }>
 
 type DevicePresenceResult = {
-  error: { message: string } | null
+  error: { message: string; code?: string } | null
   count?: number | null
 }
 
@@ -91,6 +94,10 @@ export interface DeviceRowClient extends DeviceRegistrationClient {
  * the session digest go over the wire only when their content differs from what this process last wrote;
  * an unchanged beat renews presence alone. A presence update that finds no row, or a row whose
  * capabilities were cleared, registers in full.
+ *
+ * @@@runtimes-unknown-keeps-the-row - registering writes `capabilities` whole. A desktop that has not yet found its agents
+ * (no `runtimes`) only renews presence, so the row keeps the agents it lists; it registers, with none, only when there is no
+ * row listing any. The first beat after they are found registers in full (gugu-dev#2902).
  */
 export async function publishDeviceRow(
   client: DeviceRowClient,
@@ -102,30 +109,33 @@ export async function publishDeviceRow(
   const registration = JSON.stringify(registrationOnly)
   const sessionDigest = digest === undefined ? undefined : JSON.stringify(digest)
   const last = published.get(input.device_id)
+  const runtimesKnown = input.capabilities.runtimes !== undefined
   try {
-    if (last?.registration === registration) {
+    if (last?.registration === registration || !runtimesKnown) {
       const presence = {
         status: 'online' as const,
         last_seen_at: options.nowIso,
         updated_at: options.nowIso,
-        ...(digest !== undefined && sessionDigest !== last.sessionDigest ? { session_digest: digest } : {}),
+        ...(digest !== undefined && sessionDigest !== last?.sessionDigest ? { session_digest: digest } : {}),
       }
       // The row counts only while its capabilities still list runtimes; the count comes back without reading the row.
       const request = client.from('gugu_devices').update(presence, { count: 'exact' }).eq('device_id', input.device_id)
         .not('capabilities->>runtimes', 'is', null)
       const { count, error } = await (options.signal ? withAbortSignal(request, options.signal) : request)
-      if (error) throw new Error(error.message)
+      if (error) throw new DeviceRegistrationError(error.message, error.code ?? 'DEVICE_PRESENCE_FAILED')
       if (count == null) throw new Error('device presence update returned no row count')
       if (count > 0) {
-        published.set(input.device_id, { registration, sessionDigest: sessionDigest ?? last.sessionDigest })
+        if (last && last.registration === registration) published.set(input.device_id, { registration, sessionDigest: sessionDigest ?? last.sessionDigest })
         return
       }
       log.warn({ device: input.device_id.slice(-8) }, 'device presence update found no row with runtimes; registering in full')
     }
-    await registerGuguDevice(client, input, options)
+    await registerGuguDevice(client, runtimesKnown ? input : { ...input, capabilities: { ...input.capabilities, runtimes: [] } }, options)
     published.set(input.device_id, { registration, sessionDigest })
   } catch (error) {
-    published.delete(input.device_id)
+    // A token the backend refused wrote nothing: what was published still stands, and the next beat with a renewed
+    // token renews presence alone instead of sending the whole registration again.
+    if (!(error instanceof DeviceRegistrationError && REFUSED_TOKEN_CODES.has(error.code))) published.delete(input.device_id)
     throw error
   }
 }

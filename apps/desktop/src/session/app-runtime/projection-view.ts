@@ -14,11 +14,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   /** A host presentation can watch a thumbnail without admitting picture input. */
   interactive?: boolean;
   localTouchViewing?: boolean;
-  contextMenu?(point: { x: number; y: number; windowX: number; windowY: number }): void;
   /** Shared host pictures can display App decorations; App pages may keep their own existing chrome. */
   decorations?: boolean;
-  /** The page shows what an IME is composing as it changes (`composition` input), not only the committed text. */
-  composition?: boolean;
 } = {}) {
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
@@ -123,11 +120,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     const at = point(event, true);
     if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event) });
   });
-  surface.addEventListener('contextmenu', event => {
-    event.preventDefault();
-    const at = options.contextMenu && point(event);
-    if (at) options.contextMenu?.({ ...at, windowX: event.clientX, windowY: event.clientY });
-  });
+  surface.addEventListener('contextmenu', event => event.preventDefault());
   surface.addEventListener('wheel', event => {
     const at = point(event);
     if (!at) return;
@@ -135,14 +128,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     send({ kind: 'wheel', ...at, deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifiers(event) });
   }, { passive: false });
   input.addEventListener('compositionstart', () => { composing = true; });
-  if (options.composition) input.addEventListener('compositionupdate', event => {
-    send({ kind: 'composition', text: event.data, cursor: event.data.length });
-  });
   input.addEventListener('compositionend', () => {
     composing = false;
     committed = input.value;
     if (committed) send({ kind: 'text', text: committed, source: 'ime' });
-    else if (options.composition) send({ kind: 'composition', text: '', cursor: 0 });
     input.value = '';
     setTimeout(() => { committed = null; }, 0);
   });

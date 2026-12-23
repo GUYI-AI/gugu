@@ -21,7 +21,7 @@ vi.mock('@/lib/stickers/stickerWriteTransport', () => ({ stickerWriteDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ retry: () => ({ setHeader: () => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }) }) }),
 } }))
 vi.mock('@/lib/attachmentBytes', () => ({ resolveAttachment: original }))
-vi.mock('@/lib/fileAccess', () => ({ freshFileMetadata: authority }))
+vi.mock('@/lib/fileAccess', async load => ({ ...await load<object>(), freshFileMetadata: authority }))
 
 const anchor = { chatId: 'controlled-room', messageId: 'controlled-message' }
 const source = { kind: 'item', itemId: 'controlled-raster' } as const

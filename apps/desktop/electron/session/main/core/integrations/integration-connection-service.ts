@@ -615,6 +615,8 @@ export class IntegrationConnectionService {
       await removeCliLauncher(cliToolRecipe(method.tool));
       await removeCliCredentials(method.tool);
     }
+    // @@@account-row-last - the account's row goes last: connectionInEffect (connection-local.ts) reads "row gone" as this
+    // remove having completed, when it settles a remove that was cut off. A step after the row would go unseen.
     if (integrationId === 'github') {
       const { githubAccountService } = await import('../github/accounts/github-account-service-instance');
       await githubAccountService.removeAccount(accountId);

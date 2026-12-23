@@ -33,19 +33,6 @@ const buttonBase = style({
   },
 });
 
-export const copyButtonOverlay = style([
-  buttonBase,
-  {
-    position: 'absolute',
-    top: '6px',
-    right: '6px',
-    zIndex: 10,
-    // 圆角走刻度:表里最小的一档是 6px,没有 4(见 tokens.css 的 8 档语义表)。
-    borderRadius: vars.radiusSm,
-    padding: '2px',
-  },
-]);
-
 export const copyButtonInline = style([
   buttonBase,
   {

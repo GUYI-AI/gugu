@@ -1,5 +1,5 @@
 import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronRight, X } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
@@ -11,7 +11,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { Switch } from '@/components/ui/Switch'
 import { SearchInput } from '@renderer/lib/ui/search-input'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
-import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
+import { scrollingAncestor } from '@gugu/session-ui/react/growing-list'
 import type { InstalledItem, InstalledSection } from './installed-item'
 
 /** The page scroller the list sits in (the Apps page's own): how far down the list is, is how far down it is. */
@@ -68,11 +68,12 @@ function ItemTile({ item, selected, managing, onSelect }: {
 }
 
 /**
- * A group drawn as a foldable heading (the Skills page's Imported sources, owner msg:2eed1d6f): one flat row — fold arrow,
- * `title`, how many rows, `aside` on the right; folded until opened or a search matches in it. `lead`:
- * a caption once above it (the first of a run of such groups). ❌ A box per group (owner msg:7a8551fa).
+ * A group drawn as a foldable heading (every group of the Skills page, owner msg:2eed1d6f, msg:bdfed5e1): one flat row —
+ * fold arrow, `title`, how many rows, `aside` on the right; folded until opened or a search matches in it. `lead`:
+ * a caption once above it (the first of a run of such groups). `keep`: drawn with no rows too, first (its `aside` adds
+ * the first). ❌ A box per group (owner msg:7a8551fa).
  */
-export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode }
+export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode; keep?: boolean }
 /** A plain heading's words when they are not its group key: a folder's group is keyed by its path, headed by its name. */
 export type InstalledGroupLabel = { text: string; title: string }
 export type InstalledItemsState = {
@@ -83,13 +84,13 @@ export type InstalledItemsState = {
 }
 
 /** Rows under their `group` headings, in first-seen order; rows without one form a single headless run. */
-function groupsOf(items: readonly InstalledItem[]): [string | undefined, InstalledItem[]][] {
-  const groups = new Map<string | undefined, InstalledItem[]>()
+function groupsOf(items: readonly InstalledItem[], kept: readonly string[]): [string | undefined, InstalledItem[]][] {
+  const groups = new Map<string | undefined, InstalledItem[]>(kept.map((group) => [group, []]))
   for (const item of items) groups.set(item.group, [...(groups.get(item.group) ?? []), item])
   return [...groups]
 }
 
-export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
+export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, remoteLabel, itemsRef, scroll, focusId, query, setQuery, unfolded, setUnfolded, searchLabel: searchLabelOverride }: InstalledItemsState & {
   items: readonly InstalledItem[]
   offline?: boolean
   offlineReason?: string
@@ -102,6 +103,9 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   focusId?: string
   query: string
   setQuery: (query: string) => void
+  /** The foldable groups drawn open, held by the page: a skill opened in place takes this list down until Back. */
+  unfolded: ReadonlySet<string>
+  setUnfolded: Dispatch<SetStateAction<ReadonlySet<string>>>
   /** The search box names what it searches when it is not "installed on this device". */
   searchLabel?: string
 }) {
@@ -110,17 +114,18 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const busyRef = useRef(false)
-  const shown = items.filter(({ name }) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const q = query.trim().toLocaleLowerCase()
+  const shown = items.filter(({ name, searchText }) => name.toLocaleLowerCase().includes(q) || !!searchText?.toLocaleLowerCase().includes(q))
+  const groups = groupsOf(shown, query.trim() ? [] : [...groupHeads ?? []].filter(([, head]) => head.keep).map(([group]) => group))
   const restored = useRef(false)
   useLayoutEffect(() => {
     const page = scrollingAncestor(itemsRef?.current ?? null)
-    if (restored.current || shown.length === 0 || !page) return
+    if (restored.current || loading || shown.length === 0 || !page) return
     restored.current = true
     if (scroll) page.scrollTop = scroll
     if (focusId) itemsRef?.current?.querySelector<HTMLButtonElement>(`[data-installed-id="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true })
-  }, [scroll, focusId, shown.length, itemsRef])
+  }, [scroll, focusId, loading, shown.length, itemsRef])
   const picked = shown.filter(({ id }) => selected.has(id))
   const updateable = picked.filter((item) => item.update && !item.busy)
   const removable = picked.filter((item) => item.remove && !item.busy)
@@ -158,12 +163,40 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
     }
   }
 
+  // A kept group is not the device's, so what the device's reading comes to (loading, failed, away) is said under it.
+  const kept = groups.filter(([group]) => group !== undefined && groupHeads?.get(group)?.keep)
+  const drawGroup = ([group, rows]: (typeof groups)[number]) => {
+    const head = group === undefined ? undefined : groupHeads?.get(group)
+    const open = !head || !!query.trim() || unfolded.has(group!)
+    return <Fragment key={group ?? ''}>
+      {head ? (<>
+        {head.lead && <h4 className="gg-installed-group">{head.lead}</h4>}
+        <div className="gg-installed-fold">
+          <button type="button" className="gg-installed-fold-toggle" aria-expanded={open} onClick={() => setUnfolded((current) => {
+            const next = new Set(current)
+            if (!next.delete(group!)) next.add(group!)
+            return next
+          })}>
+            <ChevronRight size={14} className="gg-installed-fold-arrow" aria-hidden />
+            <span className="gg-installed-fold-title">{head.title}</span>
+            <span className="gg-installed-fold-count">{t('installedManager.groupCount', { count: rows.length })}</span>
+          </button>
+          {head.aside}
+        </div>
+      </>) : group && <h4 className="gg-installed-group" title={groupLabels?.get(group)?.title}>{groupLabels?.get(group)?.text ?? group}</h4>}
+      {open && <ul className="mk-market-list">
+        {rows.map((item) => <ItemTile key={item.id} item={item} managing={managing}
+          selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
+      </ul>}
+    </Fragment>
+  }
+
   return (
     <section className="gg-installed-inventory">
       {/* The page's own search box and the list's tools: the shell's places, so they sit where every section has them. */}
       <MarketShellSlot slot="search">
         <SearchInput type="search" value={query} onChange={(event) => setQuery(event.target.value)} containerClassName="w-full min-w-0"
-          placeholder={searchLabel} aria-label={searchLabel} disabled={offline || busy || managing} />
+          placeholder={searchLabel} aria-label={searchLabel} disabled={(offline && items.length === 0) || busy || managing} />
       </MarketShellSlot>
       <MarketShellSlot slot="tools">
         {managing ? (
@@ -171,7 +204,7 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
             {t('installedManager.done')}
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" disabled={offline || !items.some(item => item.remove || item.update)}
+          <Button size="sm" variant="secondary" disabled={!items.some(item => item.remove || item.update)}
             onClick={() => { setQuery(''); setManaging(true) }}>{t('installedManager.manage')}</Button>
         )}
       </MarketShellSlot>
@@ -192,35 +225,12 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
         </div>
       )}
       <div ref={itemsRef}>
+        {kept.map(drawGroup)}
         {loading && <div className="gg-installed-empty"><LoadingIndicator size="inline" /></div>}
         {!offline && error && <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>}
         {offline && onRetry ? <MachineConnectionEmpty reason={offlineReason ?? t('installedManager.offline')} onRetry={onRetry} />
-          : shown.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
-          : groupsOf(shown).map(([group, rows]) => {
-            const head = group === undefined ? undefined : groupHeads?.get(group)
-            const open = !head || !!query.trim() || unfolded.has(group!)
-            return <Fragment key={group ?? ''}>
-              {head ? (<>
-                {head.lead && <h4 className="gg-installed-group">{head.lead}</h4>}
-                <div className="gg-installed-fold">
-                  <button type="button" className="gg-installed-fold-toggle" aria-expanded={open} onClick={() => setUnfolded((current) => {
-                    const next = new Set(current)
-                    if (!next.delete(group!)) next.add(group!)
-                    return next
-                  })}>
-                    <ChevronRight size={14} className="gg-installed-fold-arrow" aria-hidden />
-                    <span className="gg-installed-fold-title">{head.title}</span>
-                    <span className="gg-installed-fold-count">{t('installedManager.groupCount', { count: rows.length })}</span>
-                  </button>
-                  {head.aside}
-                </div>
-              </>) : group && <h4 className="gg-installed-group" title={groupLabels?.get(group)?.title}>{groupLabels?.get(group)?.text ?? group}</h4>}
-              {open && <ul className="mk-market-list">
-                {rows.map((item) => <ItemTile key={item.id} item={item} managing={managing}
-                  selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
-              </ul>}
-            </Fragment>
-          })}
+          : groups.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
+          : groups.filter((one) => !kept.includes(one)).map(drawGroup)}
       </div>
       {confirming && <Sheet ariaLabel={t('installedManager.removeTitle', { section: phrase })}
         dimNested zIndex="var(--z-settings-modal)" onClose={() => setConfirming(false)}>

@@ -1,4 +1,4 @@
-import { agentFailureIsQuota, agentFailureReason } from '@gugu/core/shared/agentQuotaReason'
+import { agentFailureReason } from '@gugu/core/shared/agentQuotaReason'
 import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -17,10 +17,7 @@ const { MessageBubble } = await import('@/components/chat/MessageBubble')
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => harness?.cleanup())
 
-it.each([
-  ['zh-CN', '额度用完', '额度重置时间', '限流'],
-  ['en-US', '5-hour limit', 'Quota resets at', 'rate limited'],
-] as const)('%s group messages distinguish the Claude quota window from a plain 429', async (locale, quota, reset, throttle) => {
+it.each(['zh-CN', 'en-US'] as const)('%s group messages keep the Claude quota window distinct from a plain 429', async locale => {
   await page.viewport(740, 310)
   setLocalePreference(locale)
   await i18n.changeLanguage(locale)
@@ -40,9 +37,7 @@ it.each([
       id, sender_user_id: agent.id, content_type: 'system', is_mine: false,
       client_message_id: turnFailureMarker(id, reason), reply_to_message_id: 'source',
       reply_to_content: locale === 'zh-CN' ? '帮我检查这条消息。' : 'Please check this message.',
-      content: agentFailureIsQuota(reason)
-        ? 'This model account has reached its usage limit.\nQuota resets at 2026-12-02T17:50:00.000Z'
-        : 'Too many requests to this model. Please try again shortly.',
+      content: raw,
     })
   })
   await renderWithAppProviders(harness, <>{rows.map(msg => <MessageSenderProvider key={msg.id} message={msg} group>
@@ -54,8 +49,7 @@ it.each([
   if (import.meta.env.VITE_QUOTA_CAPTURE === '1') {
     await page.screenshot({ element: harness.container, path: `agent-quota-${locale}.png` })
   }
-  expect(bubbles[0]?.textContent).toContain(quota)
-  expect(bubbles[0]?.textContent).toContain(reset)
-  expect(bubbles[1]?.textContent).toContain(throttle)
-  expect(bubbles[1]?.textContent).not.toContain(reset)
+  expect(failures.map(raw => agentFailureReason(raw))).toEqual(['fiveHourQuota', 'rateLimited'])
+  expect(Array.from(bubbles, bubble => bubble.querySelector('[data-failure-raw]')?.textContent)).toEqual(failures)
+  expect(bubbles[1]?.textContent).not.toContain('resetsAt')
 })

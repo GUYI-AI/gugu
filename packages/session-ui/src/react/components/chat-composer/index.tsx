@@ -218,8 +218,6 @@ export interface ChatComposerProps {
   attachments?: ComposerAttachment[];
   /** Host-owned context attachments, displayed beside the regular attachment strip. */
   attachmentExtra?: React.ReactNode;
-  /** Quality choice for the selected photos. */
-  photoOption?: React.ReactNode;
   /** Automatic-send waiting hint, displayed beside the attachment chips. */
   attachmentStatus?: string;
   onAttachmentsChange?: (next: ComposerAttachment[]) => void;
@@ -878,7 +876,7 @@ function renderComposerBar(
       onDrop={queueEdit ? undefined : handleDrop}
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
-      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra} photoOption={props.photoOption}
+      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
         onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment}
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} removeIcon={signedPhoneDraft ? PhoneChatClose : undefined} />}
 

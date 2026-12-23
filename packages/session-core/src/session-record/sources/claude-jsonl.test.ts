@@ -114,6 +114,31 @@ describe('claude jsonl 记录源', () => {
     ]);
   });
 
+  it('recognizes only a launched background task when its notification arrives after a resume', async () => {
+    const { root, file } = await stage([JSON.stringify({
+      uuid: 'spawn', sessionId: SESSION_ID, type: 'user', toolUseResult: { backgroundTaskId: 'active' },
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }] },
+    })]);
+    const source = () => createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    const first = source();
+    await startAll(first);
+    const point = await first.resumePoint!();
+    expect(point).not.toBeNull();
+    first.stop();
+    for (const id of ['other', 'active']) {
+      const content = `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>completed</status></task-notification>`;
+      await appendFile(file, JSON.stringify({ uuid: id, sessionId: SESSION_ID, type: 'user', message: { role: 'user', content } }) + '\n');
+    }
+    const resumed = source();
+    disposers.push(() => resumed.stop());
+    const entries: RecordEntry[] = [];
+    const reset = vi.fn();
+    await resumed.start({ onEntries: batch => entries.push(...batch), onReset: reset }, point!);
+    expect(reset).not.toHaveBeenCalled();
+    expect(entries.map(entry => entry.event).filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state'))
+      .toEqual([{ kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state: 'completed' }]);
+  });
+
   it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
     const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
     const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';
@@ -1141,8 +1166,9 @@ describe('claude jsonl 记录源', () => {
     const tail = all.filter((entry) => entry.key.includes('d0000000-'));
     expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
     expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
-    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer.
-    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000002', status: 'failed', trigger: 'manual',
+    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer, under the
+    // id of the line holding it, which the adapter names live (`_claude/transcriptUuid`).
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000003', status: 'failed', trigger: 'manual',
       error: 'Not enough messages to compact.' });
     expect(tail[2]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
     // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.

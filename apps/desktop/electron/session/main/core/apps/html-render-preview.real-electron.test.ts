@@ -45,9 +45,6 @@ app.whenReady().then(async () => {
 });
 `);
     const shared = { name: 'shared', setup(builder: import('esbuild').PluginBuild) {
-      // Card previews pull in the full App host. This fixture only loads the HTML picture path.
-      builder.onResolve({ filter: /\/apps\/app-bridge$/ }, () => ({ path: 'cards', namespace: 'cards' }));
-      builder.onLoad({ filter: /.*/, namespace: 'cards' }, () => ({ contents: 'export function renderAppCardPreview(){throw new Error("Unexpected App card")}' }));
       builder.onResolve({ filter: /^@shared\// }, ({ path: imported }) => ({ path: path.join(repo, 'apps/desktop/src/session/shared', `${imported.slice(8)}.ts`) }));
       builder.onResolve({ filter: /^@main\/lib\/logger$/ }, () => ({ path: 'logger', namespace: 'stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const log={warn(){},info(){},error(){}}' }));

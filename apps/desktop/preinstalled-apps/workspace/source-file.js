@@ -6,6 +6,7 @@
 //   - the file changed: no unsaved edits, the buffer becomes it; unsaved edits, its change merges in beside them, and the
 //     buffer stays unsaved until a save writes the merged text. Not an undo step.
 //   - saving: refused as `content-changed` (someone else's write since this read), read again, merge, write once more.
+//     One save at a time (`saving` while it is on its way); saving again meanwhile is that same save.
 //   - gone: the text stays, and a save makes the file again.
 //   - edits survive a crash: a debounced draft, cleared by a save or by discarding.
 //
@@ -27,7 +28,7 @@ const documentText = (text) => text.replace(/\r\n?/g, '\n')
  * @param io one file's calls: `read(maxBytes)` answers `{ content, binary?, truncated?, totalSize? }` or `{ becameDocument: true }`, `write(text)`, and
  *   `draft: { get(), put(text), clear() }` where edits can be kept for after a crash (a chat's files cannot: no draft).
  * @param text `{ mergeThreeWay, diffHunks }`, the platform's.
- * @param onChange told whenever `dirty`, `deleted` or `tooLarge` may have changed.
+ * @param onChange told whenever `dirty`, `deleted`, `tooLarge` or `saving` may have changed.
  * @param onError a failed save, the error as it came.
  * @param onDocument the file became something that opens live.
  */
@@ -42,7 +43,8 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   let refreshing = null
   let refreshAgain = false
   let failedOver = null
-  const self = { dirty: false, deleted: false, tooLarge: null }
+  let writing = null
+  const self = { dirty: false, deleted: false, tooLarge: null, saving: false }
 
   const value = () => buffer.text().replaceAll('\n', eol)
   const diskValue = () => disk.replaceAll('\n', diskEol)
@@ -125,6 +127,39 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     applyDisk(read.content)
   }
 
+  /** One write at a time: `saving` until it lands; another save or retry meanwhile answers what this one does. */
+  function inTurn(write) {
+    if (writing) return writing
+    report({ saving: true })
+    writing = write().finally(() => {
+      writing = null
+      report({ saving: false })
+    })
+    return writing
+  }
+
+  async function writeBack(merged) {
+    const content = value()
+    try {
+      await io.write(content)
+    } catch (error) {
+      if (error?.code === 'content-changed' && !merged) {
+        await refresh()
+        // Their change may be all there was left to write.
+        return self.dirty || self.deleted ? writeBack(true) : true
+      }
+      failedOver = disk
+      onError(error)
+      return false
+    }
+    setDisk(content)
+    cancelDraft()
+    // What was typed while it was being written is still unsaved.
+    report({ deleted: false, dirty: value() !== content })
+    if (!self.dirty) void io.draft?.clear().catch(onError)
+    return true
+  }
+
   return Object.assign(self, {
     /**
      * The first read, and what a crash left of this file: `{ kind: 'text', initial }` for the editor to start with,
@@ -159,39 +194,24 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     refresh,
 
     /** True once written. False: not saved (`onError` was told), the edits are all still here. */
-    async save(merged = false) {
-      if (!self.dirty && !self.deleted) return true
-      const content = value()
-      try {
-        await io.write(content)
-      } catch (error) {
-        if (error?.code === 'content-changed' && !merged) {
-          await refresh()
-          // Their change may be all there was left to write.
-          return self.save(true)
-        }
-        failedOver = disk
-        onError(error)
-        return false
-      }
-      setDisk(content)
-      cancelDraft()
-      // What was typed while it was being written is still unsaved.
-      report({ deleted: false, dirty: value() !== content })
-      if (!self.dirty) void io.draft?.clear().catch(onError)
-      return true
+    save() {
+      if (writing) return writing
+      if (!self.dirty && !self.deleted) return Promise.resolve(true)
+      return inTurn(() => writeBack(false))
     },
 
     /**
      * The file can be reached again after a save that could not reach it. Taken only if the file is as that save left it:
      * else nothing is written (their change is merged in, for the person to look at), and `onError` says `content-changed`.
      */
-    async retrySave() {
-      await refresh()
-      if (self.deleted) return false
-      if (disk === failedOver) return self.save(true)
-      if (self.dirty) onError(Object.assign(new Error('The file changed while it could not be reached'), { code: 'content-changed' }))
-      return false
+    retrySave() {
+      return inTurn(async () => {
+        await refresh()
+        if (self.deleted) return false
+        if (disk === failedOver) return self.dirty ? writeBack(true) : true
+        if (self.dirty) onError(Object.assign(new Error('The file changed while it could not be reached'), { code: 'content-changed' }))
+        return false
+      })
     },
 
     /** The person chose not to keep the edits: the draft goes with them. */

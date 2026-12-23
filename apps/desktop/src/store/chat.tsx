@@ -12,7 +12,7 @@ import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { badgeOf } from '@gugu/core/shared/chat-list/attention'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -26,6 +26,7 @@ import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chat
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
 import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
@@ -222,7 +223,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   // What may make a conversation read (@@@in-view): its window follows its end again, it is put on screen, the app is back.
   const inView = useCallback((chatId: string) => accountRef.current?.inView(chatId), [])
-  useEffect(() => onChatsSeen(ids => ids.forEach(inView)), [inView])
+  useEffect(() => onChatsSeen(ids => {
+    for (const id of ids) {
+      if (userId) clearUnreadReminder(id, userId)
+      inView(id)
+    }
+  }), [inView, userId])
   const setFollowingTail = useCallback<ChatConversationAccess['setFollowingTail']>((chatId, viewport, following) => {
     cache.setFollowingTail(chatId, viewport, following)
     if (following) inView(chatId)
@@ -483,7 +489,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const setAlias = useCallback<ChatContextValue['setAlias']>((of, alias) => { accountRef.current?.named(of, alias) }, [])
   const markRead = useCallback(async (chatId: string, seq: number) => (await openAccount()).markRead(chatId, seq), [openAccount])
 
-  const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
+  const { chats: visibleChats, hideConversation } = useLocalConversationHiding(userId, chats)
+  const listedChats = useUnreadReminders(userId, visibleChats)
   /** Dissolves a group or deletes a topic, for everybody. A dissolution is told before the row leaves (my agents of it show on their own). */
   const deleteChat = useCallback(async (chatId: string) => {
     const account = await openAccount()
@@ -502,7 +509,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // ── Dock / 托盘角标:与通知同一把尺 —— 群与话题只算叫到你的；列表内仍安静显示全部未读 ──────
   useEffect(() => {
     if (!platform.capabilities.badge) return
-    platform.setBadge(listedChats.reduce((sum, c) => sum + chatAttention(c).askingYou, 0))
+    platform.setBadge(badgeOf(listedChats))
   }, [listedChats])
 
   const conversationActions = useCallback<ChatConversationAccess['actions']>((chatId, viewport = {}) => ({

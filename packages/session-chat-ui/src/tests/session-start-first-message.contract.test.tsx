@@ -1,3 +1,4 @@
+import { insertTurn } from '@gugu/session-core/session-record/inserts'
 import { createChatContext } from '@session-chat/chat-context'
 import { createChatView } from '@session-chat/chat-view'
 import { DEFAULT_THEME } from '@session-chat/core/theme'
@@ -9,9 +10,8 @@ import { page } from 'vitest/browser'
 import { until, untilStable } from '../../../../tests/support/awaitCondition'
 
 /**
- * 新建会话带着第一条消息(behavior session-page「打开速度」):那条消息发出那一刻就在屏上,下面就是
- * 这一轮在跑的样子 —— 与之后每条消息发出时相同。会话还在建立这件事对用户不存在:❌ 骨架屏(#7298 撤回),
- * ❌「正在打开引擎会话」一类的状态行。没能跑起来时那句话留着、不再显示在跑,要人做的事(登录)在它下面。
+ * 新会话的第一条消息发出后立即显示。收件人和启动步骤共用一行，直到开轮才开始计时。
+ * 启动失败时保留原消息并显示处理入口。
  *
  * 宿主那一侧(store 何时挂乐观行、何时留屏)见 acp-chat-store.first-prompt.test.ts;这里钉的是画出来的样子。
  */
@@ -28,7 +28,7 @@ function mount(preset: ChatLayoutPreset, { agentConversation }: { agentConversat
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;inset:0;width:640px;height:600px'
   document.body.append(host)
-  const view = createChatView({ context, state, parent: host })
+  const view = createChatView({ context, state, parent: host, commands: { conversationAgentName: () => 'Ada' } })
   teardown.push(() => {
     view.dispose()
     state.dispose()
@@ -161,7 +161,7 @@ describe('ordinary sending stays in the transcript', () => {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const before = host.querySelector('[data-user-card="long-send"]')!.getBoundingClientRect().top
     state.session.setPendingPrompt({ ...pending, starting: 'starting', delivery: { state: 'accepted' } })
-    await until('the host startup line mounts', () => (host.textContent ?? '').includes('Starting'))
+    await until('the host startup line mounts', () => (host.textContent ?? '').includes('Sending to Ada · Starting'))
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     expect(host.querySelectorAll('[data-user-card="long-send"]')).toHaveLength(1)
     expect(Math.abs(host.querySelector('[data-user-card="long-send"]')!.getBoundingClientRect().top - before)).toBeLessThanOrEqual(1)
@@ -237,7 +237,7 @@ describe('session start with a first message', () => {
   })
 
   it.each(['single', 'double'] as ChatLayoutPreset[])(
-    'shows the first message as already running while the session is set up ($0 layout)',
+    'shows the recipient while the first message waits for its turn ($0 layout)',
     async (preset) => {
       const { state, host } = mount(preset)
       state.session.setPendingPrompt({ id: 'first-prompt:s1', text: FIRST })
@@ -246,8 +246,7 @@ describe('session start with a first message', () => {
         (host.textContent?.includes(FIRST) ?? false) && header(host)?.getAttribute('data-live') === 'true'
       )
       expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
-      // 在跑,但不报秒数、不报启动步骤:还没有可折的过程,头只占位。
-      expect(header(host)?.textContent).toContain('Thinking…')
+      expect(header(host)?.textContent).toContain('Sending to Ada…')
       expect(header(host)?.textContent).not.toMatch(/\d|Worked for/)
       expect(host.querySelector('[data-slot="session-condition"]')).toBeNull()
       expect(host.querySelector('[data-slot="session-start-skeleton"]')).toBeNull()
@@ -263,8 +262,7 @@ describe('session start with a first message', () => {
       state.transcript.activeTurn.set(turn)
       state.session.setPendingPrompt(null)
       await until('the real turn takes over', () => header(host)?.getAttribute('data-turn-id') ?? '', (id) => id === 'live')
-      // 真的一轮开出来了,过程还没有:头照旧占位,不跳成秒数(owner 10-23)
-      expect(header(host)?.textContent).toContain('Thinking…')
+      expect(header(host)?.textContent).toMatch(/Working for \d+s/)
       expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
     }
   )
@@ -306,11 +304,36 @@ describe('session start with a first message', () => {
     }
   )
 
-  it('a queued first message says Starting, stays through a history seed, and keeps its clock', async () => {
+  it.each([false, true])('shows one untimed header on each retry until the turn opens (conversation %s)', async agentConversation => {
+    const { state, host } = mount('double', { agentConversation })
+    const input = { id: 'first', text: FIRST, sentAt: Date.now() - 45_000 }
+    for (const failure of ['first attempt', 'second attempt']) {
+      state.session.setTurnStarting('starting:engine')
+      state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'receiving' } })])
+      await until('the host delivery names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada · starting engine'))
+      expect(header(host)?.textContent).not.toMatch(/\d+s/)
+      expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
+      state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'failed', failure, resendable: true } })])
+      await until('the attempt fails without a work timer', () => !header(host) && !!host.querySelector('[data-send-state="failed"]'))
+      state.session.setTurnStarting(null)
+    }
+    state.session.setTurnStarting('starting')
+    state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'receiving' } })])
+    await until('retry starts sending again', () => !!header(host)?.textContent?.includes('Sending to Ada · Starting'))
+    state.transcript.history.seed([])
+    state.transcript.activeTurn.set({ id: 'run', seq: 0, initiator: 'user', startedAt: input.sentAt, openedAt: Date.now(),
+      items: [{ kind: 'message', role: 'user', id: input.id, seq: 0, text: input.text }] })
+    await until('only work is timed', () => !!header(host)?.textContent?.includes('Working for 0s'))
+    expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
+    expect(host.querySelectorAll('[data-slot="turn-process"]')).toHaveLength(1)
+  })
+
+  it('a queued first message stays untimed through startup and a history seed', async () => {
     const { state, host } = mount('double', { agentConversation: true })
     const sentAt = Date.now() - 3000
     state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt, starting: 'starting', held: true })
-    await until('the state line says Starting with seconds', () => /Starting [3-9]s/.test(host.textContent ?? ''))
+    await until('the state line names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada · Starting'))
+    expect(header(host)?.textContent).not.toMatch(/\d+s/)
 
     state.transcript.history.seed([])
     await until('a later render', () => state.session.state.pendingPrompt?.id === 'row')
@@ -318,15 +341,15 @@ describe('session start with a first message', () => {
     expect(host.textContent).toContain(FIRST)
   })
 
-  it('a turn that holds its input says Starting until the host says its agent works (gugu-dev#2316)', async () => {
+  it('an opened turn takes over even while the lifecycle still reports startup', async () => {
     const { state, host } = mount('double', { agentConversation: true })
     const sentAt = Date.now()
     state.session.setTurnStarting('starting')
     state.transcript.activeTurn.set({ id: 'native', seq: 0, initiator: 'user', startedAt: sentAt,
       items: [{ kind: 'message', id: 'echo', seq: 0, role: 'user', text: FIRST }] })
-    await until('the live turn says Starting', () => !!host.querySelector('[data-user-card="echo"]') && (header(host)?.textContent ?? '').includes('Starting'))
+    await until('the live turn is timed', () => !!host.querySelector('[data-user-card="echo"]') && (header(host)?.textContent ?? '').includes('Working for'))
     state.session.setTurnStarting(null)
-    await until('the live turn leaves Starting', () => !!header(host) && !(header(host)?.textContent ?? '').includes('Starting'))
+    await until('the live turn keeps its label', () => !!header(host)?.textContent?.includes('Working for'))
   })
 
   it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {
@@ -353,18 +376,18 @@ describe('session start with a first message', () => {
     const sentAt = Date.now() - 3000
     state.session.setPendingPrompt({ id: 'restoring-row', text: FIRST, sentAt, starting: 'restoring', held: true })
     await until('the message and its restoring label', () =>
-      host.textContent?.includes(FIRST) === true && host.textContent.includes('Restoring')
+      host.textContent?.includes(FIRST) === true && host.textContent.includes('Sending to Ada · Restoring')
     )
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
     expect(host.querySelectorAll('[data-slot="turn-process"]')).toHaveLength(1)
     const message = host.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect()
     expect(message.right).toBeLessThanOrEqual(window.innerWidth)
     expect(message.bottom).toBeLessThanOrEqual(window.innerHeight)
-    expect(host.textContent).not.toMatch(/Sending|Starting|Thinking/)
+    expect(host.textContent).not.toMatch(/Working for|Starting|Thinking/)
 
     state.session.setPendingPrompt({ id: 'restoring-row', text: FIRST, sentAt, held: true })
-    await until('the existing line returns to processing', () =>
-      !host.textContent?.includes('Restoring') && host.textContent?.includes('Thinking') === true
+    await until('the existing line still awaits the turn', () =>
+      host.textContent?.includes('Sending to Ada…') === true
     )
     expect(host.querySelectorAll('[data-slot="turn-process"]')).toHaveLength(1)
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
@@ -486,11 +509,11 @@ it('shows a sending indicator alongside the existing restoring process line with
   const { state, host } = mount('double', { agentConversation: true })
   const input: PendingPrompt = { id: 'restoring-send', text: FIRST, held: true, starting: 'restoring', delivery: { state: 'sending' } }
   state.session.setPendingPrompt(input)
-  await until('restoring and sending are visible together', () => host.textContent!.includes('Restoring') && !!host.querySelector('[data-send-state="sending"]'))
+  await until('restoring and sending are visible together', () => host.textContent!.includes('Sending to Ada · Restoring') && !!host.querySelector('[data-send-state="sending"]'))
   const top = host.querySelector('[data-user-card="restoring-send"]')!.getBoundingClientRect().top
   state.session.setPendingPrompt({ ...input, delivery: { state: 'accepted' } })
   await until('acknowledgement removes the spinner while recovery continues', () => !host.querySelector('[data-send-state="sending"]'))
-  expect(host.textContent).toContain('Restoring')
+  expect(host.textContent).toContain('Sending to Ada · Restoring')
   expect(host.querySelector('[data-user-card="restoring-send"]')!.getBoundingClientRect().top).toBe(top)
 })
 

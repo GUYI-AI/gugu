@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { redactAll } from '@gugu/session-shared/logger'
-import type { FeedbackAttachments, FeedbackContext, FeedbackItem } from '../../shared/feedback-attachments'
+import type { FeedbackAttachments, FeedbackContext, FeedbackItem, SessionFeedback, SessionFeedbackReading } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
 import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
 import { currentSessionLogFile } from '../sessionpage/host-api/feedback-bundle'
@@ -20,18 +20,18 @@ const JOURNAL_TURNS = 3
  * bundle also says which window it was cut from and how the reported turn was matched in the journal. Nothing here
  * fails the report: a screenshot over its cap is left out, a file not there yet reads as empty, the trim always ends.
  */
-export async function collectFeedbackAttachments(window: WebContents, context: FeedbackContext): Promise<FeedbackAttachments> {
+export async function collectFeedbackAttachments(window: WebContents, context: FeedbackContext, session: SessionFeedbackReading): Promise<FeedbackAttachments> {
   const now = Date.now()
   const screenshot = await captureWindow(window)
   const span = feedbackWindow(context, now)
-  const journal = context.sessionId ? await readJournal(context.sessionId, context.turn) : null
-  const record = context.sessionId ? await readRecordLines(context.sessionId, span) : null
-  const logs: Record<string, string[]> = {}
-  for (const file of [currentLogFile(), currentSessionLogFile()]) {
-    if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redactAll)
+  const { journal, record } = 'unavailable' in session ? { journal: null, record: null } : session
+  const logs = await readLogs(span)
+  // The account's own process writes files of the same names in its own directory.
+  if (!('unavailable' in session) && session.pid !== process.pid) {
+    for (const [name, lines] of Object.entries(session.logs)) logs[`account-process/${name}`] = lines
   }
   const summary = context.summary === undefined ? {} : { summary: redactAll(context.summary) }
-  const content = { context: { ...context, ...summary }, collectedAt: now, window: span, journal, record, logs }
+  const content = { context: { ...context, ...summary }, collectedAt: now, window: span, journal, record, logs, ...('unavailable' in session ? { sessionUnavailable: session.unavailable } : {}) }
   const hasBundle = Boolean(journal?.turns.length || record?.lines.length || Object.values(logs).some((lines) => lines.length > 0))
   // Trims the lists in place, so the sizes below are what is sent.
   const bundle = hasBundle ? await fitBundle(content, [...Object.values(logs), record?.lines ?? [], journal?.turns ?? []], BUNDLE_MAX_BYTES) : null
@@ -41,6 +41,26 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
     ...(Object.values(logs).some((lines) => lines.length > 0) ? [{ kind: 'logs' as const, bytes: bytes(logs) }] : []),
   ]
   return { screenshot, bundle, items }
+}
+
+/** The part of a report the process that holds the sessions has: the window itself, or the account's own process. */
+export async function collectSessionFeedback(context: FeedbackContext): Promise<SessionFeedback> {
+  const span = feedbackWindow(context, Date.now())
+  return {
+    pid: process.pid,
+    journal: context.sessionId ? await readJournal(context.sessionId, context.turn) : null,
+    record: context.sessionId ? await readRecordLines(context.sessionId, span) : null,
+    logs: await readLogs(span),
+  }
+}
+
+/** This process's log files in the log window. */
+async function readLogs(span: FeedbackWindow): Promise<Record<string, string[]>> {
+  const logs: Record<string, string[]> = {}
+  for (const file of [currentLogFile(), currentSessionLogFile()]) {
+    if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redactAll)
+  }
+  return logs
 }
 
 /** JPEG data URL of the window; at half size when the full one is over the cap, left out when that is over too. */

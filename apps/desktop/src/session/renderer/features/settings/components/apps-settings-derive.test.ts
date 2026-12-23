@@ -93,11 +93,11 @@ describe('where the page is', () => {
     expect(detailIdOf({ page: 'market', subject: { manifest: manifest('tasks') } } as never)).toBe('market:tasks');
   });
 
-  it('searchPlaceholderOf: agents, connectors, and Apps for the rest', () => {
+  it('searchPlaceholderOf: agents, connectors, skills, and Apps for the rest', () => {
     expect(searchPlaceholderOf('agents', translate)).toBe('t:apps.searchAgents');
     expect(searchPlaceholderOf('connectors', translate)).toBe('t:apps.searchConnectors');
     expect(searchPlaceholderOf('market', translate)).toBe('t:apps.searchApps');
-    expect(searchPlaceholderOf('skills', translate)).toBe('t:apps.searchApps');
+    expect(searchPlaceholderOf('skills', translate)).toBe('t:apps.searchSkills');
   });
 });
 

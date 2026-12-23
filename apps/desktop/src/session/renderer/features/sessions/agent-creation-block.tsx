@@ -14,8 +14,7 @@ import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { NewSessionComposer } from './new-session-composer';
 import { composerDrafts } from './composer-drafts';
-import { AgentCreationBody } from './agent-creation-body';
-import { readComposerVerbChat } from '@/lib/composerVerbBridge';
+import { AgentCreationBody, type CreationIntro } from './agent-creation-body';
 import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
@@ -265,11 +264,11 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   chatId = null,
   draftKey,
   title,
-  hint,
   lastUsedLabel,
   initialDeviceId,
   onCreated,
   composer,
+  intro,
   testId,
 }: {
   /** Where the last device and folder are remembered (group: its chat id). */
@@ -278,20 +277,22 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   chatId?: string | null;
   draftKey: string;
   title: string;
-  hint: string;
   lastUsedLabel: string;
   /** A computer asked for before the block opened: the default folder is one on it. */
   initialDeviceId?: string;
   onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
+  /** Takes the place of the title and the starters (the first screen), unless an expert is picked: it brings its own prompts. */
+  intro?: CreationIntro;
   testId: string;
 }) {
   const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
   const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
-    <AgentCreationBody testId={testId} title={title} hint={hint} draftKey={draftKey}
-      groupName={chatId ? readComposerVerbChat(chatId)?.name : undefined}
+    <AgentCreationBody testId={testId} title={title} draftKey={draftKey}
       hasFolder={place.hasFolder} prompts={team.expert?.quickPrompts}
+      intro={team.expert ? undefined : intro}
+     
       notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
       controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
       <LibraryHostProvider value={place.host}>

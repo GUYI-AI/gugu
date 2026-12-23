@@ -10,6 +10,7 @@ import { showContentContextMenu } from '@main/core/context-menu/content-context-
 import { defaultDownloadPath } from '@main/core/download-path';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
+import { revealFile } from './file-handlers';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
@@ -287,7 +288,7 @@ class AppService implements IInitializable, IDisposable {
 
   async showItemInFolder(rawPath: string): Promise<void> {
     const realPath = await resolveHomeJailedPath(rawPath);
-    shell.showItemInFolder(realPath);
+    await revealFile(realPath);
   }
 
   /**
@@ -412,9 +413,9 @@ class AppService implements IInitializable, IDisposable {
       // ⚠️ `shell.openPath(文件)` 是「用系统默认程序打开这个文件」,不是「在文件管理器里显示」。
       // 目录传进去恰好会打开文件管理器,所以这条以前只喂目录时看着是对的;文件面板开始把**文件**
       // 路径传进来之后就暴露了:owner 点「Finder」,macOS 按 .json 的默认程序开了 Cursor。
-      // 目录 → 打开它本身;文件 → 在所在目录里选中它(showItemInFolder,三端都有)。
+      // 目录 → 打开它本身;文件 → 在所在目录里选中它(revealFile,三端都有)。
       // ❌ 别退回「一律 openPath」:那等于把这一项变成「用默认程序打开」,而它的标签写的是 Finder。
-      // 一个不在这台电脑上的路径说出来(PathNotOnThisComputer),❌ 交给 showItemInFolder 静默什么都不做。
+      // 一个不在这台电脑上的路径说出来(PathNotOnThisComputer),❌ 交给文件管理器 静默什么都不做。
       // 一个程序(macOS 的 .app 是能运行的文件夹,经符号链接也算)只选中、❌ 打开:openPath 会运行它。
       if (!isAbsolute(target)) throw new Error('Path must be absolute');
       const real = await realpath(target).catch((error: NodeJS.ErrnoException) => {
@@ -425,7 +426,7 @@ class AppService implements IInitializable, IDisposable {
         if (errorMessage) throw new Error(errorMessage);
         return;
       }
-      shell.showItemInFolder(target);
+      await revealFile(target);
       return;
     }
 
@@ -490,7 +491,8 @@ class AppService implements IInitializable, IDisposable {
     }
     const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      properties: ['openDirectory'],
+      // createDirectory is macOS-only: without it the panel has no "New Folder" button.
+      properties: ['openDirectory', 'createDirectory'],
       message: args.message,
       defaultPath: args.defaultPath,
     });

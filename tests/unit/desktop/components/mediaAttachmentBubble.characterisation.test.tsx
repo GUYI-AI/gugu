@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentEnvelope, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
 import { MediaAttachmentBubble } from '@/components/chat/MediaAttachmentBubble'
+import { adoptSentFile, forgetSentFiles, holdSentFile, replaceSentFile } from '@/lib/sentFileCopies'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const state = vi.hoisted(() => ({
@@ -177,6 +178,30 @@ it('registers the ready thumbnail and opens it from the picture button', async (
   expect(state.openImage).toHaveBeenCalledExactlyOnceWith(image)
   await view.render(null)
   expect(unregister).toHaveBeenCalledOnce()
+})
+
+it('keeps the same picture on screen when a photo is delivered as its smaller copy, and draws another one once the file is replaced', async () => {
+  const item = (size_bytes: number, sha256: string): ParsedAttachment => ({ ...photo, fileName: 'preview.jpg', mimeType: 'image/jpeg', sizeBytes: size_bytes, source: { kind: 'item', itemId: 'photo' },
+    fileMetadata: { status: 'ready', revision: { source: 'managed-object', item_id: 'photo', file_name: 'preview.jpg', content_type: 'image/jpeg', size_bytes, sha256 } } })
+  const image = () => view.container.querySelector('img')
+  const draw = (meta: ParsedAttachment) => renderWithAppProviders(view, <MediaAttachmentBubble meta={meta} message={sent('compressed')} isMine />)
+  state.localCopy.mockReturnValue(new Blob())
+  state.image.mockReturnValue({ status: 'ready', objectUrl: 'blob:whole', retry: vi.fn() })
+  holdSentFile('compressed', new File(['the whole photo'], 'preview.png', { type: 'image/png' }), 'blob:whole', undefined, () => {})
+  await draw({ ...photo, sizeBytes: 15, source: { kind: 'url', url: 'blob:whole' } })
+  const sending = image()
+  expect(sending).not.toBeNull()
+  replaceSentFile('compressed', new File(['small'], 'preview.jpg', { type: 'image/jpeg' }))
+  const sha256 = 'a'.repeat(64)
+  // Its row may come before the receipt does, and stays the same one after it.
+  await draw(item(5, sha256))
+  expect(image()).toBe(sending)
+  adoptSentFile('compressed', { ...sent('compressed'), content_type: 'attachment', file_item_id: 'photo', content: attachmentEnvelope('preview.jpg', 5, 'image/jpeg') } as MessageItem, sha256)
+  await draw(item(5, sha256))
+  expect(image()).toBe(sending)
+  await draw(item(9, 'b'.repeat(64)))
+  expect(image()).not.toBe(sending)
+  forgetSentFiles()
 })
 
 it('keeps an expired original’s image preview and explains when it is clicked', async () => {

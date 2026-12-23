@@ -18,6 +18,7 @@ import { Unknown } from '../ui/Unknown'
 
 interface ChatHeaderActionsProps {
   chatId?: string
+  hideApps?: boolean
   isGroupChat: boolean
   isRoomChat: boolean
   infoShown: boolean
@@ -43,7 +44,7 @@ interface ChatHeaderActionsProps {
 }
 
 export const ChatHeaderActions = observer(function ChatHeaderActions({
-  chatId, isGroupChat, isRoomChat, infoShown, showHeaderMenu, mobile, membersInMenu, room, moreButtonRef,
+  chatId, hideApps, isGroupChat, isRoomChat, infoShown, showHeaderMenu, mobile, membersInMenu, room, moreButtonRef,
   onSearch, onCreateAgent, createInMenu, onOpenFolder, onOpenInfo, onCloseInfo, onToggleHeaderMenu, onCloseHeaderMenu,
 }: ChatHeaderActionsProps) {
   const { t } = useTranslation('messaging')
@@ -61,9 +62,9 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   const toggleMembers = () => infoShown ? onCloseInfo() : onOpenInfo('members')
   const folded = density === 'menu'
   const labeled = density === 'labeled' || (density === undefined && !narrow)
-  const showApps = !!activeChatId && !folded && (density !== undefined || !narrow)
+  const showApps = !hideApps && !!activeChatId && !folded && (density !== undefined || !narrow)
   const membersInMore = hasMembers && (folded || membersInMenu)
-  const appsInMore = folded && !!activeChatId
+  const appsInMore = !hideApps && folded && !!activeChatId
   const hasFoldedItems = folded && (membersInMore || appsInMore)
   const actionSize = density ? 'sm' : 'md'
   return <Popover.Root open={popup.kind === 'apps' && !mobile} modal={false} onOpenChange={(open) => open ? openPopup('apps') : closePopup()}>
@@ -88,7 +89,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       open={showHeaderMenu} onOpenChange={(open) => open ? onToggleHeaderMenu() : onCloseHeaderMenu()}
       onSearch={onSearch} onOpenFolder={onOpenFolder} onOpenInfo={() => isGroupChat ? onOpenInfo('main') : onOpenInfo()}
       onCreateAgent={createInMenu ? onCreateAgent : undefined}
-      onOpenApps={activeChatId && density === undefined && narrow ? () => openPopup('apps') : undefined}
+      onOpenApps={!hideApps && activeChatId && density === undefined && narrow ? () => openPopup('apps') : undefined}
     >
       {membersInMore ? <MenuItem data-pane-opener="" icon={<Users size={16} />} onClick={toggleMembers}>
         {t('header.memberList')}{memberCount == null ? '' : ` (${memberCount})`}
@@ -96,7 +97,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       {appsInMore && <MenuItem icon={<LayoutGrid size={16} />} onClick={() => openPopup('apps')}>{t('header.apps')}</MenuItem>}
       {hasFoldedItems && !mobile && <MenuSeparator />}
     </ChatHeaderMenu>
-    {activeChatId && popup.kind === 'apps' && <ChatAppsPicker chatId={activeChatId} onOpen={(app) => openApp(app.extensionId, activeChatId)} mobile={mobile} anchor={showApps ? appsButton : moreButtonRef} onClose={closePopup} />}
+    {!hideApps && activeChatId && popup.kind === 'apps' && <ChatAppsPicker chatId={activeChatId} onOpen={(app) => openApp(app.extensionId, activeChatId)} mobile={mobile} anchor={showApps ? appsButton : moreButtonRef} onClose={closePopup} />}
   </Popover.Root>
 })
 

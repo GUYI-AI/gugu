@@ -1,9 +1,9 @@
-import { projectionInput, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput } from '@shared/extensions/projection-protocol';
-import { ProjectionInputQueue, ProjectionInputNotSent } from './projection-input-queue';
+import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import { ProjectionInputNotSent } from './projection-input-queue';
 import type { ProjectionHost } from './projection-source';
 import { ProjectionPresentationState, type ProjectionPresentation, type ProjectionPicture } from '@shared/extensions/projection-presentation';
 
-/** Renderers ACK after paint, not after receiving bytes. No queued input survives a lost generation. */
+/** Renderers ACK after paint, not after receiving bytes. Input goes out at once, in order. */
 export async function projectionClient(host: ProjectionHost, id: string, options: {
   paint(frame: ProjectionFrame, current: () => boolean): Promise<void>;
   state?(state: 'connecting' | 'live' | 'closed', reason?: string): void;
@@ -24,18 +24,14 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   let presentation = new ProjectionPresentationState(id, value => options.presentation?.(value));
   const shown = (frame: ProjectionPicture | null) => { presentation.painted(frame); options.painted?.(frame); };
   /**
-   * The host admits input only on the picture it was told is shown. Input on a painted picture therefore goes out once
-   * that picture's ACK is through, and the ACK of a newer picture waits until all input on older pictures is answered,
-   * sent or still queued: over a slow link (another computer), or while pictures keep coming, input is held for a
-   * moment instead of being overtaken by the next ACK and refused.
+   * Input is sent the moment it happens, each after the one before, and never waits for a picture or for an earlier
+   * input's answer, as screencast viewers (DevTools, steel-browser, neko) send it. Holding it until the picture it was on
+   * was acknowledged made a slow page fill a 64-input queue in seconds, and the rest was thrown away.
    */
-  const acks = new Map<string, Promise<unknown>>();
-  const held = new Set<{ frame: number; answered: Promise<unknown> }>();
-  const inputs = new ProjectionInputQueue(
-    packet => (acks.get(`${packet.generation}:${packet.frame}`) ?? Promise.resolve()).then(
-      () => bridge.send({ watchId, packet }),
-      () => { throw new Error('The picture this input was on was not shown'); }),
-    () => reset());
+  const send = async (packet: Extract<ProjectionViewerPacket, { type: 'input' }>): Promise<ProjectionInputOutcome> => {
+    try { return await bridge.send({ watchId, packet }) ?? { status: 'applied' }; }
+    catch { return { status: 'unknown', reason: PROJECTION_UNCONFIRMED }; }
+  };
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => {
     ready = value === 'live';
     if (!ready) { paintEpoch++; shown(null); }
@@ -49,7 +45,6 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     }
     if (packet.type === 'state') {
       if (packet.state === 'connecting') {
-        inputs.clear();
         generation = packet.generation;
         presentation.close();
         presentation = new ProjectionPresentationState(packet.sourceId ?? id, value => options.presentation?.(value));
@@ -57,7 +52,6 @@ export async function projectionClient(host: ProjectionHost, id: string, options
         painted = sequence = 0;
         state('connecting');
       } else if (packet.generation === generation && packet.state === 'closed') {
-        inputs.clear();
         generation = '';
         presentation.close();
         painted = 0;
@@ -85,13 +79,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     painting = work.then(() => {}, () => {});
     try {
       if (!await work) return;
-      const key = `${packet.generation}:${packet.frame.sequence}`;
-      const acked = Promise.allSettled([...held].filter(input => input.frame < packet.frame.sequence).map(input => input.answered))
-        .then(() => bridge.send({ watchId, packet: { type: 'ack', generation: packet.generation, frame: packet.frame.sequence } }));
-      for (const old of acks.keys()) if (!old.startsWith(`${packet.generation}:`)) acks.delete(old);
-      acks.set(key, acked);
-      void acked.finally(() => { if (acks.size > 8) acks.delete(acks.keys().next().value!); }).catch(() => undefined);
-      await acked;
+      await bridge.send({ watchId, packet: { type: 'ack', generation: packet.generation, frame: packet.frame.sequence } });
       if (!closed && packet.generation === generation && paintEpoch === epoch) state('live');
     } catch (error) {
       if (closed || packet.generation !== generation || paintEpoch !== epoch) return;
@@ -109,7 +97,6 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   function reset() {
       if (closed) return Promise.reject(new Error('Projection is closed'));
       if (resetting) return resetting;
-      inputs.clear();
       generation = '';
       presentation.close();
       painted = sequence = 0;
@@ -123,22 +110,19 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   return Object.freeze({
     reset,
     input(raw: ProjectionInput, sent?: () => void) {
-      // The painted picture is what the person acts on; its ACK may still be on the way (see `acks`).
+      // The painted picture is what the person acts on; its ACK went out before this input.
       if (closed || !generation || !painted) return Promise.reject(new ProjectionInputNotSent('Projection is not ready for input'));
       let input: ProjectionInput;
       try { input = projectionInput(raw); }
       catch (error) { return Promise.reject(new ProjectionInputNotSent(error instanceof Error ? error.message : String(error))); }
-      const sending = inputs.push({ type: 'input', generation, frame: painted, sequence: ++sequence, input }, sent);
-      const entry = { frame: painted, answered: sending };
-      held.add(entry);
-      void sending.finally(() => held.delete(entry)).catch(() => undefined);
+      const sending = send({ type: 'input', generation, frame: painted, sequence: ++sequence, input });
+      sent?.();
       return sending;
     },
     async close() {
       if (closed) return;
       closed = true;
       presentation.close();
-      inputs.clear();
       ready = false;
       off();
       try { await bridge.unwatch({ watchId }); }

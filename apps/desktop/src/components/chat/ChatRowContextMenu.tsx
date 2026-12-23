@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../../store/chatContext'
 import { useContactsStore } from '../../store/contactsContext'
 import { useToast } from '../toastContext'
+import { markChatUnread } from '@/lib/messages/unreadReminder'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction } from '@renderer/lib/conversation-row-menu'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
@@ -55,6 +56,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   const scope = chatsInReadScope(chats, chat.id)
   const onAction = (action: PersonalConversationAction) => {
     if (action === 'mark-read') markRead(chat.id)
+    else if (action === 'mark-unread') markChatUnread(chat.id)
     else if (action === 'pin') onPin()
     else if (action === 'unpin-from-sidebar') onUnpinFromSidebar!()
     else if (action === 'leave-split') onLeaveSplit!()

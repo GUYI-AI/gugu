@@ -16,7 +16,7 @@ import { unknownMemberName } from '../memberFallbackName'
 import { sendGroupPreview } from '../sendGroupPreview'
 import { chatPreviewText } from '../systemNoticeText'
 import type { Announced } from './listRead'
-import { optionalCount, optionalText } from './wire'
+import { optionalCount, optionalText } from '@gugu/core/shared/chat-list/wire'
 
 const log = rendererLogger('chat-notification')
 /** #3416 How long a banner waits for its pictures before going out without them (they are then refreshed, silently). */

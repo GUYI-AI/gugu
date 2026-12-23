@@ -1,4 +1,4 @@
-import { appendFile, lstat, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, mkdtemp, open, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,8 @@ const { timelineArchiveFile, timelineTurnsDir } = await import('./archive-store'
 const FIXTURE = fileURLToPath(new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/claude-session.jsonl', import.meta.url));
 const PROVIDER_SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
 
+const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
 let record: SessionRecordLocator;
 beforeEach(async () => {
   mocks.userData = await mkdtemp(join(tmpdir(), 'journal-convert-'));
@@ -34,7 +36,11 @@ beforeEach(async () => {
   await writeFile(join(root, '-work-repo', `${PROVIDER_SESSION}.jsonl`), await readFile(FIXTURE));
   record = { harness: 'claude', providerSessionId: PROVIDER_SESSION, roots: [root] };
 });
-afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  Object.defineProperty(process, 'platform', platform);
+  await rm(mocks.userData, { recursive: true, force: true });
+});
 
 const dir = () => join(mocks.userData, 'session-journal');
 const request = () => ({ sessionId: 'S', locator: record, journal: journal.journalLocator('S'), checkpoint: timelineArchiveFile('S')!, turns: timelineTurnsDir('S')! });
@@ -115,6 +121,48 @@ it('converts a v1 journal to references into the record, checks it folds the sam
   // The host's own scans of the journal read it from the conversion too (its turns by their own ids).
   expect((await journal.journalTurns('S')).map((turn) => turn.id)).toEqual([...before.map((turn) => turn.id.replace(/@\d+$/, '')), later.id]);
   expect(await journal.journalConversion('S')).toBeNull();
+});
+
+/** As on Windows: a file can be flushed, a folder cannot. */
+const refuseToFlushFolders = async () => {
+  const probe = await open(mocks.userData, 'r');
+  const handle = Object.getPrototypeOf(probe) as typeof probe;
+  await probe.close();
+  vi.spyOn(handle, 'sync').mockImplementation(async function (this: typeof probe) {
+    if ((await this.stat()).isDirectory()) throw Object.assign(new Error('EPERM: operation not permitted, fsync'), { code: 'EPERM', syscall: 'fsync' });
+  });
+};
+
+// GUYI-AI/gugu-dev#2902: on Windows every conversion failed after its journal had been switched, its v1 file left behind.
+it('switches to the conversion and deletes the v1 file on Windows, where a folder cannot be flushed', async () => {
+  await writeV1();
+  const before = await read(request());
+  const conversion = (await journal.journalConversion('S'))!;
+  await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
+  await refuseToFlushFolders();
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  expect(await journal.switchToBase('S', conversion)).toBe(true);
+  await journal.deleteV1('S');
+  await expect(stat(conversion.v1)).rejects.toThrow();
+  await drawnOnce(texts(before));
+});
+
+it('lets the v1 file of such a switched journal go on the next start, every turn kept, those written since too', async () => {
+  await writeV1();
+  const before = await read(request());
+  const conversion = (await journal.journalConversion('S'))!;
+  await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
+  await refuseToFlushFolders();
+  // Not told it is on Windows, the switch ends as it did there: the new file is in place, and the v1 file still too.
+  await expect(journal.switchToBase('S', conversion)).rejects.toThrow('EPERM');
+  expect((await stat(conversion.v1)).size).toBe(conversion.size);
+  const later = [rolledBack(before, 1), rolledBack(before, 2)];
+  for (const turn of later) await journal.appendJournalTurn('S', turn);
+  await drawnOnce(texts([...before, ...later]));
+
+  expect(await journal.journalConversion('S')).toBeNull();
+  await expect(stat(conversion.v1)).rejects.toThrow();
+  await drawnOnce(texts([...before, ...later]));
 });
 
 it('keeps the v1 file, and does not try again, when the conversion folds differently', async () => {

@@ -1,8 +1,9 @@
 // @@@transfer-full: one table says a used-up transfer allowance, wherever it surfaces.
 import { expect, it } from 'vitest'
-import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { AttachmentsError, retryableAttachmentError } from '@gugu/core/cloud/attachmentsApi'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
+import { failureWords } from '@/lib/failureWords'
 import { messageForUser } from '@/lib/userFacingError'
 import { chatSendFailureReason } from '@/components/chat/chatSendFailureNotice'
 import { uploadFailureReason } from '@/components/chat/uploadFailureReason'
@@ -43,4 +44,22 @@ it('an App is told `unavailable`, with which allowance in its detail, on reads a
   expect(bridgeFailure(downloadFull())).toEqual({ code: 'unavailable', message: downloadFull().message, detail: { reason: 'transfer-full', scope: 'account', kind: 'download' } })
   expect(refusalCode(storageFull())).toBe('unavailable')
   expect(refusalDetail(storageFull())).toEqual({ reason: 'transfer-full', scope: 'group', kind: 'storage' })
+})
+
+it('explains a missing transfer configuration without retrying it as an outage', () => {
+  const error = new AttachmentsError('upload', 503, 'not_configured', 'File transfer is not configured')
+  const explanation = '服务器尚未配置文件传输，请联系管理员完成配置。'
+  expect(chatSendFailureReason(error, t)).toBe(explanation)
+  expect(failureWords('file_transfer_not_configured')).toBe(explanation)
+  expect(uploadFailureReason('file_transfer_not_configured', t)).toBe(explanation)
+  expect(messageForUser(new Error('wrapped', { cause: { hint: 'file_transfer_not_configured' } }))).toBe(explanation)
+  expect(transferBudgetText({ code: 'not_configured' })).toBeNull()
+  expect(retryableAttachmentError(error)).toBe(false)
+  expect(retryableAttachmentError(new AttachmentsError('upload', 503, 'busy', 'Try later'))).toBe(true)
+})
+
+it('does not call an ambiguous legacy storage outage a missing transfer setting', () => {
+  const temporary = new AttachmentsError('upload', 503, 'not_configured', 'Supabase attachment storage request failed')
+  expect(transferBudgetText(temporary)).toBeNull()
+  expect(retryableAttachmentError(temporary)).toBe(true)
 })

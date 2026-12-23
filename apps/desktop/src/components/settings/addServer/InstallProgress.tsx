@@ -13,6 +13,7 @@ import { useAuth } from '../../../store/auth'
 import { Button } from '../../ui/Button'
 import { Collapse } from '../../ui/Collapse'
 import { CommandBlock } from './CommandBlock'
+import { SelfHostingGuide } from './SelfHostingGuide'
 import { InlineAction } from './InlineAction'
 import { MachineLimitNotice } from './MachineLimitNotice'
 import { SshHostKeyChanged } from './SshHostKeyChanged'
@@ -57,6 +58,9 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'timeout',
   'connectTimeout',
 ])
+
+/** A retry hits the same refusal: another account holds the machine, or the download site serves another backend. */
+const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'noDownloadSite'])
 
 export function InstallProgress({
   state,
@@ -165,6 +169,7 @@ export function InstallProgress({
           ) : (
             t(`devices.addServer.reasons.${failure.reason}`)
           )}
+          {(failure.reason === 'otherBackend' || failure.reason === 'noDownloadSite') && <>{' '}<SelfHostingGuide /></>}
           {onSwitchToTunnel && TUNNEL_FALLBACK_REASONS.has(failure.reason) && (
             <>
               {' '}
@@ -279,7 +284,7 @@ export function InstallProgress({
       <div className="flex justify-end gap-2">
         {!finished && <Button size="sm" onClick={onCancel}>{t('devices.cancel')}</Button>}
         {finished && failure && <Button size="sm" onClick={onBack}>{t('devices.addServer.back')}</Button>}
-        {finished && failure && failure.reason !== 'accountMismatch' && (
+        {finished && failure && !RETRY_UNCHANGED.has(failure.reason) && (
           <Button size="sm" variant="primary" onClick={onRetry}>{t('devices.retry')}</Button>
         )}
         {finished && !failure && (

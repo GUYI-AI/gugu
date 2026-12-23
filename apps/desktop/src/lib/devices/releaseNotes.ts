@@ -5,7 +5,7 @@
 //
 // ❗ 应用里**没有**更新说明的内容,也没有画它的那套东西(owner 2026-09-18:「之前硬编码一拖还不改吗」)。
 // 内容的家是官网仓的 content/release-notes/,渲染成
-// gugu.nextmind.space/help/release-notes/<端>/ 那一页 —— 有配图、有目录、能搜能分享。
+// <网站>/help/release-notes/<端>/ 那一页(网站见 siteOrigin.ts,默认官网;没有网站的构建没有更新说明)—— 有配图、有目录、能搜能分享。
 // 应用要做的只有一件事:把人带到那一页上他这一版的那一条。
 //
 // 这里还取一次那一页的 feed,但**不是为了拿内容**,是为了回答两个问题:
@@ -13,6 +13,7 @@
 import { Capacitor } from '@capacitor/core'
 import { platform } from '../../platform'
 import { replica } from '../replica'
+import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 
 declare const __GUGU_CHANGELOG_URLS__: { android: string; ios: string }
 
@@ -162,6 +163,8 @@ async function fetchChangelog(): Promise<ChangelogEntry[]> {
   //  当时下载站一个 Access-Control-Allow-Origin 都不发,失败表现为 TypeError: Failed to fetch。)
   // @@@5813 搬到官网之后那个头有了(nginx 对那一支发 `*`),但这条路仍然只走主进程:
   // gugu-app:// 这种自定义 scheme 在跨源请求里本就是个不稳的前提,而主进程那条路不依赖任何前提。
+  // Release notes live on the build's site; a build without one (a community backend) has none to show.
+  if (!siteOrigin()) return []
   const viaHost = platform.fetchChangelog
   if (viaHost) {
     const raw = await viaHost()

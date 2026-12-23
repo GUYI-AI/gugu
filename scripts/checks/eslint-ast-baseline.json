@@ -621,11 +621,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/assistant-ui/tool-fallback.aui.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/chat/AgentQuestionCard.tsx",
     "count": 1
   },
@@ -1333,11 +1328,6 @@
     "rule": "complexity",
     "file": "packages/core/src/cloud/declaredUploads.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/core/src/cloud/deviceRuntime.ts",
-    "count": 1
   },
   {
     "rule": "complexity",

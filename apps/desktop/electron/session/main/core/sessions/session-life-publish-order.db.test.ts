@@ -24,7 +24,7 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 let blocker: Database.Database;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
   fixture.sqlite.pragma('busy_timeout=1');
   blocker = new Database(fixture.sqlite.name);
 });
@@ -48,7 +48,7 @@ function rig() {
       views.push(view);
       places.hold(lifeInserts(view), null, view.pending.items.filter(row => waitingMessage(row, view.hold)).map(row => row.messageId));
     },
-    removed: () => {}, failed, now: Date.now });
+    removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
   return { owner, dispatch, failed, views, places,
     idle: () => agent!(false),
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };

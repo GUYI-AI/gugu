@@ -1,9 +1,10 @@
 import { useState, type RefObject } from 'react'
+import { DesktopFileMenu } from './DesktopFileMenu'
 import { MoreHorizontal } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
 import { messageMenuModel, type MessageMenuCapabilities } from '@gugu/core/shared/ui/messageMenuModel'
 import { DropdownMenu, Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
-import { DeferredEmojiQuickPicker } from './messageActionModules'
+import { EmojiQuickPicker } from './EmojiQuickPicker'
 import { messageActionItems, type MessageActionItem, type MessageActionTarget } from './messageActionItems'
 import { PhoneMessageMenu } from './PhoneMessageMenu'
 import { useMessageStarActions } from './useMessageStarActions'
@@ -47,11 +48,13 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
   )
   const body = (
       <div className={showReactions ? 'w-[min(358px,calc(100vw-24px))]' : 'min-w-40'} data-testid="message-action-menu">
-        {showReactions && <DeferredEmojiQuickPicker menu disabled={isRetracted} onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />}
+        {showReactions && <EmojiQuickPicker menu disabled={isRetracted} onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />}
         {!expanded && <>
           {showReactions && <MenuSeparator />}
-          {top.map(row)}
-          {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
+          <DesktopFileMenu source={isRetracted ? undefined : actions.fileSource} close={onClose} items={top}>{items => <>
+            {items.map(row)}
+            {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
+          </>}</DesktopFileMenu>
         </>}
       </div>
   )

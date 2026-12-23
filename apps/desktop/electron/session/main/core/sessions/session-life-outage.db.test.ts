@@ -2,6 +2,8 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
+import { START_RETRIES } from '@gugu/core/local/session-life/step';
+import { displayStatus } from '@shared/core/sessions/session-life';
 import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
 import type { LegAdapter } from './session-life-adapter';
 import { SessionLife } from './session-life';
@@ -13,7 +15,7 @@ import { lifeStore } from './session-pending';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
@@ -33,7 +35,7 @@ function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy 
       }, dispatch, teardown,
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   return { owner, dispatch, teardown, idle: () => agent(false), platform: (next: () => Promise<void>) => { platform = next; },
     workspace: (next: () => Promise<void>) => { workspace = next; },
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
@@ -247,6 +249,46 @@ it('does not retry on its own a start that only a person can resolve', async () 
   } finally { vi.useRealTimers(); }
 });
 
+it('retries a start that keeps failing START_RETRIES times, then waits: a new delivery starts it once, with no retries anew', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let starts = 0;
+    r.platform(async () => { starts++; throw new Error('account unavailable'); });
+    r.send('first'); await r.owner.quiescent('s');
+    // 30 s, 1, 2, 4, 8 and 16 min: six retries; then a day passes with none.
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(1 + START_RETRIES);
+    r.send('second'); await r.owner.quiescent('s');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(2 + START_RETRIES);
+    expect(r.owner.read('s').kind).toBe('failed');
+    await r.owner.signOut();
+  } finally { vi.useRealTimers(); }
+});
+
+it('a person\'s stop on a failed start ends its retries, and nothing but the person starts it again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let starts = 0;
+    r.platform(async () => { starts++; throw new Error('account unavailable'); });
+    r.send('first'); await r.owner.quiescent('s');
+    await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+    expect(r.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
+    // It reads as the writer says once the stop settled its error (idle), not as the failure it was.
+    expect(displayStatus(r.owner.status('s'), 'idle')).toBe('idle');
+    expect(displayStatus(r.owner.status('s'), 'error')).toBe('error');
+    r.send('delivered-after-stop'); await r.owner.quiescent('s');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(1);
+    r.platform(async () => {});
+    r.owner.start('s'); await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('ready');
+    await r.owner.signOut();
+  } finally { vi.useRealTimers(); }
+});
+
 it('drops a failed start\'s pending retry when its account signs out', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -263,7 +305,7 @@ it('drops a failed start\'s pending retry when its account signs out', async () 
 
 it('restarts the sessions the outage failed a bounded few at a time, the next once one of them is up', async () => {
   const ids = ['s1', 's2', 's3', 's4', 's5'];
-  fixture.sqlite.exec(ids.map(id => `INSERT INTO sessions(id,project_id,title) VALUES ('${id}','p','${id}')`).join(';'));
+  fixture.sqlite.exec(ids.map(id => `INSERT INTO sessions(id,project_id,title,runtime) VALUES ('${id}','p','${id}','acp')`).join(';'));
   let down = true;
   const gates = new Map<string, PromiseWithResolvers<void>>();
   const starting = new Set<string>(); let most = 0;
@@ -281,7 +323,7 @@ it('restarts the sessions the outage failed a bounded few at a time, the next on
       }, dispatch, teardown: async () => {},
       onExit: () => () => {}, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
   await owner.signIn('A');
   for (const id of ids) owner.enqueue({ sessionId: id, messageId: `m-${id}`, text: 'hi', kind: 'ordinary' });
   for (const id of ids) await owner.quiescent(id);

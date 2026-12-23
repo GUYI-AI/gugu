@@ -30,7 +30,6 @@ const HOST_CATALOG = {
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
-      keychainUnavailable: '这台电脑没有可用的系统钥匙串，咕咕无法安全保管这个账号的密钥，所以不会在这台电脑上运行它的任务。在 Linux 上请安装并解锁 GNOME Keyring 或 KWallet，然后重新打开咕咕。',
     },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
@@ -73,6 +72,11 @@ const HOST_CATALOG = {
       copy: '复制', cite: '引用', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
+    fileActions: {
+      finder: '在访达中显示', explorer: '在文件资源管理器中显示', manager: '在文件管理器中显示',
+      download: '下载', saveAs: '另存为…', open: '打开方式', path: '复制本机路径',
+      unavailable: '暂时无法读取这份文件', changed: '文件已变化，请重新打开菜单',
+    },
     /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
     resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
@@ -90,6 +94,9 @@ const HOST_CATALOG = {
       maximize: '最大化',
       restore: '还原',
       close: '关闭',
+    },
+    album: {
+      saved: '已保存到相册',
     },
     barcodeScan: {
       hint: '将二维码放入框内',
@@ -126,6 +133,23 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
+      /** 密码卡的结果,咕咕系统交给发起请求的 agent;会话里人也看得到。id 不进正文(放投递的上下文格)。 */
+      passwordRequest: {
+        filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
+        unavailable: '代填没有完成：页面可能已经变了。确认标签页还在那个页面后，需要时重新发起。',
+        approved: '你的代填请求已获本人批准。',
+        rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
+        expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
+        invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
+        cancelled: '你的代填请求已取消。这次请求已结束，不要继续使用；需要时重新发起。',
+      },
+      passwordSave: {
+        saved: '你的密码保存请求有结果了：本人已保存。以后用 password_credentials 里的这条 credentialId；保存的值不会返回给你。',
+        rejected: '你的密码保存请求有结果了：本人拒绝保存。不要再次请求，除非本人主动要求。',
+        expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
+        invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
+      },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -231,7 +255,6 @@ const HOST_CATALOG = {
     teamPaymentTitle: 'Team credit payment',
     accountProcess: {
       title: "This account's tasks could not start",
-      keychainUnavailable: "This computer has no system keychain available, so Gugu cannot keep this account's key safe and will not run its tasks here. On Linux, install and unlock GNOME Keyring or KWallet, then reopen Gugu.",
     },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
@@ -272,6 +295,11 @@ const HOST_CATALOG = {
       copy: 'Copy', cite: 'Cite', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
     },
+    fileActions: {
+      finder: 'Show in Finder', explorer: 'Show in File Explorer', manager: 'Show in File Manager',
+      download: 'Download', saveAs: 'Save As…', open: 'Open With', path: 'Copy Local Path',
+      unavailable: 'This file is unavailable', changed: 'The file changed. Open its menu again.',
+    },
     resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {
       closeToTray: {
@@ -288,6 +316,9 @@ const HOST_CATALOG = {
       maximize: 'Maximize',
       restore: 'Restore',
       close: 'Close',
+    },
+    album: {
+      saved: 'Saved to your photo album',
     },
     barcodeScan: {
       hint: 'Place the QR code inside the frame',
@@ -311,6 +342,22 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      finderFailed: 'Could not reveal the file. Check that Finder can open.',
+      passwordRequest: {
+        filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
+        unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
+        approved: 'Your fill request was approved.',
+        rejected: 'Your fill request was declined. It is closed; request again if needed.',
+        expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
+        invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
+        cancelled: 'Your fill request was cancelled. It is closed; request again if needed.',
+      },
+      passwordSave: {
+        saved: 'Your request to save a password was accepted: it is saved. Use its credentialId from password_credentials from now on; the saved values are not returned to you.',
+        rejected: 'Your request to save a password was declined. Do not ask again unless the person asks you to.',
+        expired: 'Your request to save a password expired without an answer. Request again if needed.',
+        invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
+      },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',

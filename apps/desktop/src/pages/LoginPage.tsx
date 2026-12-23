@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, useRef } from 'react'
+import { useEffect, useState, useSyncExternalStore, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
@@ -6,7 +6,7 @@ import { authService } from '../lib/auth'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
-import loginIllustration from '@/assets/illustrations/new-task.png'
+import loginIllustration from '@/assets/illustrations/buddy-48.svg'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
@@ -14,6 +14,7 @@ import { GoogleMark } from './login/GoogleMark'
 import { AuthDivider } from './login/AuthDivider'
 import { AuthEmailField } from './login/AuthEmailField'
 import { AuthAccountLink } from './login/AuthAccountLink'
+import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
 import { LoginError } from './login/LoginError'
@@ -27,6 +28,11 @@ import { useCapabilityAnswer } from '@/lib/installationCapabilities'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
 import { usePhoneViewport } from '@/mobile/usePhoneViewport'
+import { sitePage } from '@gugu/core/shared/siteOrigin'
+
+/** The terms and privacy pages live on the build's site; a build without one (a community backend) shows no legal line. */
+const legalTerms = sitePage('zh/terms.html'), legalPrivacy = sitePage('zh/privacy.html')
+const legal = legalTerms && legalPrivacy ? { terms: legalTerms, privacy: legalPrivacy } : null
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
@@ -81,6 +87,9 @@ export function LoginPage() {
     void otpSend.send(address, intent)
   }
   const otpRequestPending = useSyncExternalStore(subscribeLoginOtpRequests, loginOtpRequestPending)
+  const otpInput = useRef<HTMLInputElement>(null)
+  // Each sent code, first or resent, puts the caret in the code field.
+  useEffect(() => { if (step === 'otp' && otpSend.phase === 'sent') otpInput.current?.focus() }, [step, otpSend.phase])
   const verifying = useRef(false)
   const reduceMotion = usePrefersReducedMotion()
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
@@ -173,7 +182,7 @@ export function LoginPage() {
           {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: otpSend.email })}
         </p>
         <label htmlFor="gugu-auth-otp" className="gugu-auth-label">{t('auth.otpLabel')}</label>
-        <input id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
+        <input ref={otpInput} id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
           value={otpCode} autoComplete="one-time-code" placeholder={t('auth.otpPlaceholder')}
           onChange={(event) => { setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearErrors() }} />
       </>}
@@ -199,10 +208,11 @@ export function LoginPage() {
         otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('')
       }}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
-    <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
-      terms: <a href="https://gugu.nextmind.space/zh/terms.html" target="_blank" rel="noreferrer" />,
-      privacy: <a href="https://gugu.nextmind.space/zh/privacy.html" target="_blank" rel="noreferrer" />,
-    }} /></p>
+    {step === 'email' && <HelpImproveCheck />}
+    {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
+      terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
+      privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
+    }} /></p>}
     {invitation.invalid && <p role="alert" className="gugu-auth-error">{tTeam('invitationInvalid')}</p>}
     {invitation.pending && teamOffered === false && <p role="alert" className="gugu-auth-error">{tTeam('teamUnavailable')}</p>}
     {invitation.pending && teamOffered && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}

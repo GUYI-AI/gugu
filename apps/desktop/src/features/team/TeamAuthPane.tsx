@@ -21,13 +21,13 @@ import { readRegionalInvitation } from './invitation-region'
 import { teamInvitation } from './invitation'
 import '@/pages/login/login.css'
 
-export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneSignInBrand }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null; phoneSignInBrand?: ReactNode }) {
+export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneSignInBrand, initialMode = 'sign_in', initialEmail }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null; phoneSignInBrand?: ReactNode; initialMode?: 'sign_in' | 'create'; initialEmail?: string }) {
   const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
   const { t: tMain } = useTranslation('main')
   const invitationToken = invitationLink?.token
   const verifiedLink = useRef<TeamInvitationLink | null>(null)
-  const [mode, setMode] = useState<'sign_in' | 'create'>('sign_in'), [step, setStep] = useState<'email' | 'otp' | 'choice'>('email')
-  const [email, setEmail] = useState(''), [name, setName] = useState(''), [code, setCode] = useState('')
+  const [mode, setMode] = useState<'sign_in' | 'create'>(initialMode), [step, setStep] = useState<'email' | 'otp' | 'choice'>('email')
+  const [email, setEmail] = useState(() => initialEmail ?? ''), [name, setName] = useState(''), [code, setCode] = useState('')
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [choices, setChoices] = useState<TeamChoice[]>([])
   const [googlePending, setGooglePending] = useState(false)
   const [invitation, setInvitation] = useState<TeamInvitationInfo | null>(null), [invitationLoading, setInvitationLoading] = useState(Boolean(invitationToken))
@@ -69,7 +69,10 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneS
     if (!alive.current) return
     if (cause instanceof TeamApiError && cause.code === 'context_required' && cause.teams?.length) {
       setChoices(cause.teams); setStep('choice')
-    } else setError(teamErrorCopy(cause, t))
+    } else {
+      if (cause instanceof TeamApiError && cause.code === 'no_team_membership') reset()
+      setError(teamErrorCopy(cause, t))
+    }
     if (cause instanceof TeamApiError && cause.retry_after_seconds) { setRetryAt(Date.now() + cause.retry_after_seconds * 1000); setNow(Date.now()) }
     if (cause instanceof TeamApiError && ['verification_expired', 'verification_required', 'invalid_code'].includes(cause.code)) {
       receipt.current = null

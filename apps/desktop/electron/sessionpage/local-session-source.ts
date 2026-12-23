@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
+import { agentHomesHome } from '@gugu/session-core/agents/plugins'
 import { localOsErrorFields, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
@@ -86,7 +87,7 @@ export function transcriptScanOptions(
       const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
       const managed = bundle && resolveAgentHome({
         providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-        guguHome: env.GUGU_HOME ?? '', osHomeDir, sourceEnv: env,
+        guguHome: agentHomesHome(env), osHomeDir, sourceEnv: env,
       })
       managedHomes[source] = managed ? [managed.configRoot] : []
     } catch (error) {

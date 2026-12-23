@@ -8,7 +8,8 @@ Store accounts, messages and attachments in your own Supabase project, run the c
 
 - Git, the Node version in [`.node-version`](../../.node-version), and the pnpm version in [`package.json`](../../package.json).
 - On macOS, Xcode command line tools to compile native modules.
-- A new, dedicated Supabase project under your own account, and an SMTP service for sign-in codes.
+- On Linux, install `make`, `g++`, Python 3 and `curl`. Leave memory available for type checking. One build ran out of memory in a 7 GB container. Actual requirements depend on the checkout and concurrent jobs.
+- A dedicated Supabase Cloud project or a [Linux server with Docker](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md). Use SMTP for sign-in codes outside local testing.
 - An installed and authenticated Agent CLI, such as Claude Code or Codex, or your own model API configuration.
 
 ## Install the community backend
@@ -20,7 +21,7 @@ git clone --branch dev https://github.com/GUYI-AI/gugu.git
 git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
 ```
 
-Follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
+For Docker, run the [Linux installer](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md) with `--client-dir ../gugu`, then continue with client setup. For Cloud, follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
 
 ```sh
 cd gugu-supabase
@@ -43,9 +44,83 @@ Run `rebuild:native` after each dependency installation to compile native module
 
 After signing in and completing onboarding, use your local CLI login or connect your credentials under Settings → Subscriptions, then create a local Agent.
 
+### Connect another computer
+
+Every computer builds its own client. Clone the client there and copy `.envs/local.env` from the first computer into the same place. It holds only public connection settings, so you can send it to the people who use your backend. Then follow [Start the client](#start-the-client).
+
+The address in that file must be reachable from the other computer:
+
+- With HTTPS configured for your Docker backend, or with Supabase Cloud, the file works as it is.
+- A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
+
+With a certificate from a private authority, install its root certificate in the system store and also start the client with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
+
+When the backend address changes, run setup again, copy the new file to every computer and restart the clients. Accounts and messages stay on the backend.
+
+## Headless servers
+
+In Settings → Devices → Add a machine, choose Remote SSH to install automatically or Remote tunnel to copy a command to the other machine. Both methods require a Gugu server package built for the same backend as the desktop app. The installer checks the backend URL before activation and sign-in. A mismatch stops the installation and leaves the current version in place.
+
+The official download site only serves packages for the official backends. If your self-hosted desktop has no download site configured, Remote tunnel shows setup instructions. Follow these steps to build and host your packages.
+
+1. Choose a static HTTPS location for them, for example `https://downloads.example.com/gugu/server`, and export it when you build the client: `export GUGU_SERVER_DOWNLOAD_BASE=https://downloads.example.com/gugu/server`. The build bakes it next to your backend URL. The desktop installs from there, and the installed server takes its own updates from there.
+2. Build with your backend: `GUGU_DB_TARGET=local pnpm build:app`.
+3. On each platform you want to serve (Linux x64, Linux arm64, macOS), run `node scripts/build/build-gugu-server.mjs` in that built checkout. It writes `release/server/gugu-server-<version>-<os>-<arch>.tar.gz` and its `.sha256`. Native modules are compiled for the machine it runs on, so build each platform on that platform.
+4. Publish them under the base. A build for any backend other than the official production one uses the `beta` channel:
+
+   ```text
+   <base>/install.sh                           scripts/gugu-server/install.sh for Remote tunnel
+   <base>/beta/install.sh                      copy of the same script for Remote SSH
+   <base>/beta/<os>-<arch>.txt                 one line: <version> <sha256> <package URL>
+   <base>/<version>/<os>-<arch>.txt            the same line, pinned to this version
+   <base>/<version>/gugu-server-<version>-<os>-<arch>.tar.gz
+   ```
+
+   `<os>-<arch>` is `linux-x64`, `linux-arm64` or `darwin-arm64`. To release a new version, upload its files and then replace the channel line; installed servers pick it up from there.
+
+Update both copies of the installer from current sources and start the rebuilt desktop app. Both the curl and wget commands pass your download site (`GUGU_SERVER_DOWNLOAD_BASE`) and desktop backend URL (`GUGU_SERVER_BACKEND`) to the installer. The target machine needs access to your backend and, for manual installation, your download site. The installer refuses older packages that lack a backend identity.
+
+To approve `gugu-server login`, copy the complete link from the terminal. In the signed-in Gugu desktop app connected to the same backend, open **Settings → Devices → Add a machine → Remote tunnel** and paste it under the install command. Check the machine name and short code, then choose **Allow** only if you just started this request. Keep the link private. Some Supabase gateways prevent web forms from submitting or [display them as plain text](https://supabase.com/docs/guides/functions/limits). In-app approval works without a separate website.
+
+## Your website (share links, Google sign-in, legal pages)
+
+Share and QR links, the Google sign-in return page, the terms and privacy pages, release notes and the billing dashboard all live on one website, set at build time with `GUGU_SITE_ORIGIN`, next to your backend URL. Unset, it is the official site. For a backend without a website of its own, set it to empty in `.envs/local.env`:
+
+```sh
+GUGU_SITE_ORIGIN=
+```
+
+A build with no site shows no terms or privacy line, no release notes and no Google sign-in (email codes work as before). Share and QR links use the App's own link form (`gugu://open/j/?<code>`): the in-app scanner and a paste read them, and a phone with the App opens them. No invite code goes to a website.
+
+If you host a site, set `GUGU_SITE_ORIGIN=https://your.site` (an https origin, no path). It must serve `/j/` for share links and `/zh/terms.html`, `/zh/privacy.html` and `/en/privacy.html`. Google sign-in additionally needs both of these: the handoff page at `/zh/auth/callback/`, which passes the code to the App (see the official site's page for its behavior), and Google enabled in your Supabase project with that URL allowed as a redirect. The login page decides this from the build, not from a request to your backend, so it shows on the first frame (#5209).
+
+## Optional remote-tunnel relay
+
+Without a relay, a machine added through Remote tunnel can chat. For remote terminals, browsers and forwarded ports, operate an `frps` server for your backend. Export `GUGU_RELAY_URL` in the build environment before building the desktop client and the server it installs. Rebuild both when changing the relay.
+
+- Use `frp+wss://<token>@<host>` behind a WebSocket reverse proxy on port 443. You can specify a different port.
+- For a private test, `frp://<token>@<host>:<port>` uses the frps TCP port.
+
+The relay token ships in the builds. Use a dedicated value and keep it out of version control. Never supply an administrative credential. See [the example environment](../../.envs/example.env).
+
+## Android debug build
+
+Use JDK 21 and Android SDK Platform 36. Set `JAVA_HOME` and `ANDROID_HOME`. The [mobile runtime](../../apps/mobile/runtime/README.md) also needs ICU tools (`icupkg`, `derb`, `genrb`, `uconv`) and LLVM tools (`clang`, `ld.lld`, `llvm-readelf`, `llvm-objcopy`) on `PATH`.
+
+Use HTTPS for a remote backend. For a local emulator test with `http://127.0.0.1:18000` configured in `.envs/local.env`, forward that port to the development computer and build from the repository root. Replace `<serial>` with your emulator's serial and match the port to your installation.
+
+```sh
+adb -s "<serial>" reverse tcp:18000 tcp:18000
+GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android:build
+```
+
+The opt-in only applies to local debug builds and the loopback hosts `localhost`, `127.0.0.1`, `[::1]` and the [Android emulator's host alias](https://developer.android.com/studio/run/emulator-networking-address) `10.0.2.2`. Release and published builds require HTTPS. Install the resulting `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` on your test emulator.
+
 ## Files and optional services
 
-Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md).
+Attachments use your own Supabase Storage. If the server does not offer `collab_files`, you can still read Markdown documents in chat folders. Live editing requires the backend's [document service](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md). Restart the client after enabling it.
+
+The client connects to the backend's `/files` endpoint by default. To use a separate document service, set `VITE_GUGU_FILES_URL` to its public HTTPS endpoint in the selected backend's `.envs/local.env` before building. The desktop main process and the mobile host use the same build setting. Set `GUGU_FILES_URL` at desktop launch to override it for that process.
 
 A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
 

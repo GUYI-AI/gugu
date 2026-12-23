@@ -1,3 +1,4 @@
+import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { agentReaderUserId } from '@gugu/core/shared/ui/messageState'
 import type {
   MessageDeliveryRefusalReason,
@@ -51,8 +52,6 @@ export interface MessageOverlayRows {
 // it was fetched and have no realtime: an edit rewrites content/content_type, a retract stamps
 // retracted_at. A delete (global or delete-for-me) removes the id from the view entirely — that case
 // is reported via `presentIds` below, not here.
-// @@@overlay-in-chunked — see git history for full context.
-const OVERLAY_IN_CHUNK = 64
 
 async function fetchOverlayRows<T>(
   table: 'message_reactions' | 'message_deliveries' | 'message_agent_delivery_blocks',
@@ -61,20 +60,15 @@ async function fetchOverlayRows<T>(
   /** Set for facts the caller cannot do without: a failed read throws with this message instead of coming back short. */
   unavailable?: string,
 ): Promise<T[]> {
-  const rows: T[] = []
-  for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
-    const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
+  return fetchInChunks(messageIds, async (chunk) => {
     const { data, error } = await chatDb.from(table).select(columns).in('message_id', chunk)
     if (error) {
       if (unavailable) throw new Error(`${unavailable}: ${error.message}`)
-      console.warn(
-        `[chat] ${table} overlay fetch failed (offset ${i}/${messageIds.length}): ${error.message}`
-      )
-      continue
+      console.warn(`[chat] ${table} overlay fetch failed (${chunk.length} of ${messageIds.length} ids): ${error.message}`)
+      return []
     }
-    if (data) rows.push(...(data as T[]))
-  }
-  return rows
+    return (data ?? []) as T[]
+  })
 }
 
 /**
@@ -83,9 +77,9 @@ async function fetchOverlayRows<T>(
  * read on in pages until it holds as many rows as the server counted.
  */
 async function fetchWakeRows(messageIds: readonly string[]): Promise<{ message_id: string; agent_user_id: string }[]> {
-  const rows: { message_id: string; agent_user_id: string }[] = []
-  for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
-    const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
+  // Chunks side by side; a chunk's pages one after another (each goes on from the one before).
+  return fetchInChunks(messageIds, async (chunk) => {
+    const rows: { message_id: string; agent_user_id: string }[] = []
     // The first answer's count is the chunk's: one that is not a count, that changes between pages (an agent removed
     // meanwhile), or a page that is empty or runs past it, refuses the whole read before anything is stored.
     for (let read = 0, total: number | null = null; total === null || read < total;) {
@@ -101,8 +95,8 @@ async function fetchWakeRows(messageIds: readonly string[]): Promise<{ message_i
       rows.push(...page)
       read += page.length
     }
-  }
-  return rows
+    return rows
+  })
 }
 /** One page of wake rows asked for: the server may answer fewer (its own cap), and the read goes on from there. */
 const WAKE_PAGE = 1000

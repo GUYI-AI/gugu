@@ -7,6 +7,7 @@ import { fileOriginPath, forgetOpenedOrigin, recordFileOrigin } from '@gugu/core
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { fileRefKey, type FileContext } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
 
 export async function fileSha256(path: string): Promise<string> {
@@ -20,6 +21,35 @@ const missing = (error: unknown) => { if (code(error) === 'ENOENT') return null;
 const inspect = (path: string) => lstat(path, { bigint: true }).catch(missing)
 const stamp = (file: BigIntStats) => [file.dev, file.ino, file.birthtimeNs, file.mtimeNs, file.size].join(':')
 const receipt = (home: string, path: string) => requireAgentFileAccess(join(home, 'file-opened', createHash('sha256').update(path).digest('hex')))
+
+// An explicit save belongs to one reader and entry. Unlike a managed copy it never authorizes a later overwrite.
+function saveReceipt(home: string, { actor, ref }: FileContext) {
+  const key = JSON.stringify([actor.accountId, actor.actorId, fileRefKey(ref)])
+  return requireAgentFileAccess(join(home, 'file-saved', createHash('sha256').update(key).digest('hex')))
+}
+
+export async function rememberSave(home: string, context: FileContext, sha: string, path: string) {
+  const file = await inspect(path)
+  if (!file?.isFile()) return
+  await atomicWriteText(await saveReceipt(home, context), JSON.stringify({ path, sha, stamp: stamp(file) }))
+}
+
+export async function savedCopy(home: string, context: FileContext, sha: string): Promise<string | null> {
+  // A receipt is only evidence for Reveal. Losing it or access to its destination cannot prevent a new save.
+  try {
+    const text = await readFile(await saveReceipt(home, context), 'utf8').catch(missing)
+    if (!text) return null
+    const saved = JSON.parse(text) as { path: string; sha: string; stamp: string } | null
+    if (saved?.sha !== sha || typeof saved.path !== 'string' || !isAbsolute(saved.path)) return null
+    const file = await inspect(saved.path)
+    if (!file?.isFile() || stamp(file) !== saved.stamp) return null
+    await requireAgentFileAccess(saved.path)
+    return saved.path
+  } catch (error) {
+    coreLogger('open-file').warn({ code: code(error) }, 'Cannot verify the last saved copy')
+    return null
+  }
+}
 
 // Origins also include uploads. Only an external open that linked its own staged inode issues a receipt.
 async function writtenAt(home: string, path: string) {

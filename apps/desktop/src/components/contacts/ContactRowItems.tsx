@@ -48,7 +48,7 @@ export function PersonContactRow({
         leading={
           <>
             {selectionMode ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="sm" />
+            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent={false} />
           </>
         }
         title={displayName(contact)}
@@ -89,7 +89,7 @@ export function GroupSectionRow({
         selected={selected}
         pinned={pinned}
         emphasis={facts.calls > 0 || facts.news}
-        leading={<AvatarUnread calls={facts.calls} news={facts.news}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
+        leading={<AvatarUnread calls={facts.calls} news={facts.news} marked={facts.marked}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
         title={groupDisplayName(group)}
         meta={facts.activityAt ? formatCalendarDay(facts.activityAt) : undefined}
         subtitle={<GroupMembersLine facts={facts} />}

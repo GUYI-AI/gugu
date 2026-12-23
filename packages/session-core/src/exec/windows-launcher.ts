@@ -7,6 +7,7 @@ import { windowsSystemProgram } from '../../../core/src/local/childProcess.ts';
 // 无扩展名的值导入在那边解析不到,桥当场 exit 1(类型导入会被擦掉,所以从前没事)。
 import { readShimEnv, type WindowsShimReader } from './windows-node-entry.ts';
 import cmdEscape from 'cross-spawn/lib/util/escape.js';
+import { PathLookupIncompleteError } from './path-lookup-error.ts';
 
 /**
  * Windows 上「已经解析出一个程序路径，现在要直接把它 spawn 起来」这件事的**唯一一份**做法。
@@ -128,8 +129,17 @@ export function planDirectSpawn(
 
 // ── 在 PATH 上找程序 ─────────────────────────────────────────────────────────
 
-/** 与 probe 的 `WHICH_TIMEOUT_MS` 同一个量级:PATH 里一个失效的网络盘,每次 stat 都要卡到 SMB 超时。 */
+/** PATH 里一个失效的网络盘,stat 要卡到 SMB 超时(实测 8–21 s 一段);等它的上限。 */
 const WINDOWS_LOOKUP_TIMEOUT_MS = 5_000;
+
+type WindowsLookupOptions = {
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  isFile?: (candidate: string) => Promise<boolean> | boolean;
+  isDirectory?: (candidate: string) => Promise<boolean> | boolean;
+  /** 等一个 PATH 目录回话的上限;到点没回话的目录跳过。 */
+  timeoutMs?: number;
+};
 
 /**
  * Windows 上「这个命令在哪」的进程内做法,替代解析 `where` 的输出。
@@ -143,55 +153,78 @@ const WINDOWS_LOOKUP_TIMEOUT_MS = 5_000;
  * 带路径的命令(`C:\x\codex.cmd`)只在它那个目录里找 —— `where dir:pattern` 的语义。
  * 命令里的 `%VAR%` 按 env 展开(厂商固定安装位置 `%LOCALAPPDATA%\…`);有一个展不开 = 没有,❌ 拿字面量去碰。
  * 不带扩展名的同名文件(npm 给 POSIX 留的那份壳)不算:Windows 跑不了它。
+ *
+ * @@@unreachable-path-dir — PATH 里一个连不上的网络盘(`\\server\share\bin`,用户 118926 的真实配置)不能拖垮整次查找。
+ * 所有目录同时去问在不在,`timeoutMs` 到点还没回话的目录跳过:它里面的程序此刻谁也跑不了;后来回的是「不在」的,
+ * 记下来一段时间不再问(`@@@unreachable-dir-cache`)。
+ * 回话的目录里一个都没找到、又有目录没回话 ⇒ 抛 `PathLookupIncompleteError`(「不知道」),❌ 返回 [] 冒充「没装」。
+ * 从前是逐段问、整次 5 s 到点返回 null,调用方退回 `where` —— `where` 同样一段段卡 SMB 超时(实测 143 s),
+ * 5 s 被杀,读成「没装」,会话 spawn_failed。
  */
-export async function findWindowsCommandPaths(
-  command: string,
-  options: {
-    env?: NodeJS.ProcessEnv;
-    cwd?: string;
-    isFile?: (candidate: string) => Promise<boolean> | boolean;
-    isDirectory?: (candidate: string) => Promise<boolean> | boolean;
-    /** 整次查找的上限;到点返回 null,调用方退回 `where`(它跑在带超时的子进程里)。 */
-    timeoutMs?: number;
-  } = {}
-): Promise<string[] | null> {
+export async function findWindowsCommandPaths(command: string, options: WindowsLookupOptions = {}): Promise<string[]> {
+  const isFile = options.isFile ?? defaultIsFile;
+  const isDirectory = options.isDirectory ?? defaultIsDirectory;
+  const waitMs = options.timeoutMs ?? WINDOWS_LOOKUP_TIMEOUT_MS;
+  const plan = windowsLookupPlan(command, options.env ?? process.env, options.cwd ?? process.cwd());
+  if (!plan) return [];
+  const { name, names, directories } = plan;
+
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), options.timeoutMs ?? WINDOWS_LOOKUP_TIMEOUT_MS);
+  const deadline = new Promise<'no-answer'>((resolve) => {
+    timer = setTimeout(() => resolve('no-answer'), waitMs);
   });
   try {
-    return await Promise.race([searchWindowsCommandPaths(command, options), timeout]);
+    // 每个目录先看一次在不在,一起问:不在(或是失效的盘)就整段跳过,❌ 对它逐个扩展名再 stat 十几次。
+    const answers = directories.map((directory) => {
+      if (knownUnreachable(directory)) return false;
+      const asked = Promise.resolve().then(() => isDirectory(directory)).catch(() => false);
+      const answer = Promise.race([asked, deadline]);
+      void answer.then((first) => {
+        if (first === 'no-answer') void asked.then((late) => { if (late !== true) rememberUnreachable(directory); });
+      });
+      return answer;
+    });
+    const found: string[] = [];
+    const unanswered: string[] = [];
+    const seen = new Set<string>();
+    for (const [index, directory] of directories.entries()) {
+      const answer = await answers[index];
+      if (answer === 'no-answer') unanswered.push(directory);
+      if (answer !== true) continue;
+      for (const candidate of names) {
+        const full = path.win32.join(directory, candidate);
+        const key = full.toLowerCase();
+        if (seen.has(key) || !(await isFile(full))) continue;
+        seen.add(key);
+        found.push(full);
+      }
+    }
+    if (found.length === 0 && unanswered.length > 0) throw new PathLookupIncompleteError(name, unanswered, waitMs);
+    return found;
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function searchWindowsCommandPaths(
+/** 要找的名字、按 PATHEXT 展开的文件名、按次序要问的目录;命令里有展不开的 `%VAR%` 或没有文件名 = null(没有)。 */
+function windowsLookupPlan(
   command: string,
-  options: {
-    env?: NodeJS.ProcessEnv;
-    cwd?: string;
-    isFile?: (candidate: string) => Promise<boolean> | boolean;
-    isDirectory?: (candidate: string) => Promise<boolean> | boolean;
-  }
-): Promise<string[]> {
-  const env = options.env ?? process.env;
-  const isFile = options.isFile ?? defaultIsFile;
-  const isDirectory = options.isDirectory ?? defaultIsDirectory;
-  const cwd = options.cwd ?? process.cwd();
+  env: NodeJS.ProcessEnv,
+  cwd: string
+): { name: string; names: string[]; directories: string[] } | null {
   let unresolved = false;
   command = command.replace(/%([^%\r\n]+)%/g, (literal, name: string) => {
     const value = windowsEnvValue(env, name);
     if (value === undefined) unresolved = true;
     return value ?? literal;
   });
-  if (unresolved) return [];
+  if (unresolved) return null;
   const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'));
   const name = command.slice(separator + 1);
-  if (!name) return [];
+  if (!name) return null;
   // A bare name resolves only through absolute PATH entries: ❌ the current directory, ❌ relative PATH entries
   // (cmd.exe's order would run a `codex.cmd` committed to the project instead of the installed one).
-  const directories = separator >= 0
+  const entries = separator >= 0
     ? [command.slice(0, separator + 1)]
     : (windowsEnvValue(env, 'PATH') ?? '').split(';').filter((entry) => path.win32.isAbsolute(entry.trim().replace(/^"(.*)"$/, '$1')));
   const extensions = (windowsEnvValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC')
@@ -199,28 +232,51 @@ async function searchWindowsCommandPaths(
     .map((extension) => extension.trim().toLowerCase())
     .filter((extension) => extension.startsWith('.'));
   const names = [...(path.win32.extname(name) ? [name] : []), ...extensions.map((extension) => name + extension)];
-
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of directories) {
-    const entry = raw.trim().replace(/^"(.*)"$/, '$1');
-    if (!entry) continue;
+  const directories = entries
+    .map((raw) => raw.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(Boolean)
     // 显式相对路径 `.\bin\x`:按这次查找的 cwd 解析(`where` 跑在 exec 的 cwd 里,打印绝对路径)。
-    const directory = path.win32.resolve(cwd, entry);
-    // 每个目录先看一次在不在:不在(或是失效的盘)就整段跳过,❌ 对它逐个扩展名再 stat 十几次。
-    if (!(await isDirectory(directory))) continue;
-    for (const candidate of names) {
-      const full = path.win32.join(directory, candidate);
-      const key = full.toLowerCase();
-      if (seen.has(key) || !(await isFile(full))) continue;
-      seen.add(key);
-      found.push(full);
-    }
-  }
-  return found;
+    .map((entry) => path.win32.resolve(cwd, entry));
+  return { name, names, directories };
 }
 
-async function defaultIsDirectory(candidate: string): Promise<boolean> {
+/**
+ * @@@unreachable-dir-cache - 一个目录到点没回话、后来回的是「不在」(失效的网络盘:stat 实测 8–21 s,比上限长),
+ * 之后 `UNREACHABLE_DIR_TTL_MS` 内直接当它不在,不再问 ⇒ 这段时间里的查找是确定的答案(没装就是没装),
+ * ❌ 每次都等到点、每次都「查不完」。到期再问一次:盘恢复了就又找得到。只记到点没回话的,回得快的「不在」不记。
+ */
+const UNREACHABLE_DIR_TTL_MS = 5 * 60_000;
+const unreachableUntil = new Map<string, number>();
+
+function knownUnreachable(directory: string): boolean {
+  const key = directory.toLowerCase();
+  const until = unreachableUntil.get(key);
+  if (until === undefined) return false;
+  if (Date.now() < until) return true;
+  unreachableUntil.delete(key);
+  return false;
+}
+
+function rememberUnreachable(directory: string): void {
+  unreachableUntil.set(directory.toLowerCase(), Date.now() + UNREACHABLE_DIR_TTL_MS);
+}
+
+/**
+ * 同一个目录同一时刻只问一次:卡在 SMB 超时上的 stat 占着 libuv 线程池的一个线程(默认 4 个),
+ * 每次查找都再问一遍,几次查找就把线程池占满,本进程的读盘与 DNS 跟着停。
+ */
+const pendingDirectoryStats = new Map<string, Promise<boolean>>();
+
+function defaultIsDirectory(candidate: string): Promise<boolean> {
+  const key = candidate.toLowerCase();
+  const pending = pendingDirectoryStats.get(key);
+  if (pending) return pending;
+  const asked = statIsDirectory(candidate).finally(() => pendingDirectoryStats.delete(key));
+  pendingDirectoryStats.set(key, asked);
+  return asked;
+}
+
+async function statIsDirectory(candidate: string): Promise<boolean> {
   try {
     return (await statAsync(candidate)).isDirectory();
   } catch {

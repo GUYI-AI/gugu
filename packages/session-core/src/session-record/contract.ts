@@ -158,7 +158,7 @@ export type RecordBoundary = { messageId?: string } & (
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
    */
-  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -442,7 +442,7 @@ export type TimelineInsert = {
 
 /**
  * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
- * person chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * person retries or chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
  * is the host's own words; the page says them to the person. An item without it is a message delivered.
  */
 export type InsertDelivery =
@@ -708,7 +708,8 @@ export interface SessionTimeline {
    * 提问的结果已经进了记录(`resultRecorded`)时,放掉认领就是这条已经不需要回答了(`cancelled`),❌ 放回可答。
    */
   releaseSettlement(itemId: string): void;
-  dispose(): void;
+  /** Settles once the timeline's fold writes nothing more to the session's archive. */
+  dispose(): Promise<void>;
   /**
    * The fold's checkpoint as it stands (@@@one-fold), for the next fold to read on from; null when the record cannot be
    * read on from here (that is only slower).
@@ -864,7 +865,7 @@ export type SessionpageSessionOptionsRequest = {
 export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
-export type SessionpageSessionCancelRequest = { conversationId: string };
+export type SessionpageSessionCancelRequest = { conversationId: string; turnId?: string };
 export type SessionpageSessionDeleteRequest = { conversationId: string };
 /** 三格都可选,给了哪格改哪格;`archived: true` 只归档(手机上不列归档的,取消归档在桌面做)。 */
 export type SessionpageSessionUpdateRequest = {
@@ -876,7 +877,7 @@ export type SessionpageSessionUpdateRequest = {
 };
 export type SessionpageSessionUpdateResult = { title: string; isPinned: boolean; archived: boolean };
 /** `cancelled=false` = 这条会话此刻没有在飞的东西可停(引擎不在 / 终端腿没起),不是失败。 */
-export type SessionpageSessionCancelResult = { cancelled: boolean };
+export type SessionpageSessionCancelResult = { cancelled: boolean; alreadyEnded?: true };
 
 export type SessionpageSessionSetOptionRequest = {
   conversationId: string;

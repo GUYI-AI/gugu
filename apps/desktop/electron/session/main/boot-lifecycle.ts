@@ -7,8 +7,8 @@ import { sessionLifeSources } from '@main/core/sessions/session-life-host'
 import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
 import { createPtyLegAdapter } from '@main/core/sessions/session-life-pty'
-import { sessionRuntime } from '@main/core/sessions/session-row-readers'
-import { forkStore, runtimeFork, runtimeForks, runtimeForksOf } from '@main/core/sessions/session-life-forks'
+import { forkStore, runtimeFork, runtimeForks, runtimeForksOf, sessionLeg } from '@main/core/sessions/session-life-forks'
+import { assertSessionInHome } from '@main/core/sessions/session-name'
 import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeView } from '@shared/core/sessions/session-life'
@@ -18,13 +18,6 @@ import { warmBundledMise } from '@main/core/dependencies/mise-installer'
 import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
 
-/** Life runs persisted sessions only: one it is handed that is not in the table is a fault, said loudly. */
-function persistedRuntime(sessionId: string) {
-  const runtime = sessionRuntime(sessionId)
-  if (runtime === null) throw new Error(`Session ${sessionId} not found`)
-  return runtime
-}
-
 export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeView) => void,
   migrateAgentHomes: boolean, priorProfile: Parameters<typeof initializeAgentHomeUpgrade>[0],
 ): void {
@@ -32,8 +25,8 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
   installSessionLife({
     sessions: lifeSessions,
     store: sessionId => runtimeFork(sessionId) ? forkStore : lifeStore,
-    // A side chat (runtime fork) is always the ACP leg; a persisted session's leg is its runtime.
-    adapter: sessionId => runtimeFork(sessionId) || persistedRuntime(sessionId) === 'acp'
+    // The same leg the stores' pending views read (sessionLeg): it throws for a session that is not in the table.
+    adapter: sessionId => sessionLeg(sessionId) === 'acp'
       ? createAcpLegAdapter(sessionId, runtimeFork(sessionId)) : createPtyLegAdapter(sessionId),
     forks: runtimeForksOf,
     allForks: runtimeForks,
@@ -49,6 +42,7 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
     },
     removed: sessionId => log.info('session-life: session removed', { sessionId }),
     failed: (sessionId, error) => log.error('session-life: failure', { sessionId, error: String(error) }),
+    refuseOutsideHome: assertSessionInHome,
     logger: log,
     now: Date.now,
   })

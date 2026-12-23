@@ -18,8 +18,10 @@ import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/build/obfuscat
 import { deterministicModuleSideEffects } from './scripts/build/deterministic-module-side-effects.mjs'
 import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-node-externals.mjs'
 import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
-import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
+import { activateDbEnv, hasOfficialServerPackages, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
 import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
+import { siteOriginSetting } from './scripts/build/site-origin.mts'
+import { OFFICIAL_SITE_ORIGIN } from './packages/core/src/shared/siteOrigin'
 import { rendererNodeBuiltinGuard } from './scripts/build/renderer-node-builtin-guard.mts'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import solid from 'vite-plugin-solid'
@@ -77,11 +79,7 @@ const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER
 // 单点仍在 apps/desktop/electron/updateFeeds.json,与 electron 侧读同一个值,改域名不会漂。
 const updateFeeds = JSON.parse(
   readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
-) as { site: string; market: string }
-const changelogUrls = {
-  android: new URL('help/release-notes/android/changelog.json', updateFeeds.site).toString(),
-  ios: new URL('help/release-notes/ios/changelog.json', updateFeeds.site).toString(),
-}
+) as { market: string }
 // The App market's base URL for the page (phoneApps.ts), baked from the same file so the renderer never imports it.
 const marketUrl = updateFeeds.market
 const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
@@ -116,7 +114,20 @@ const bakedSupabaseDefine = {
   ...(bakedSupabaseAnonKey ? { __GUGU_DEFAULT_SUPABASE_ANON_KEY__: JSON.stringify(bakedSupabaseAnonKey) } : {}),
   // 远程隧道的中转(一库一中转,packages/core/src/cloud/remoteTunnel.ts):与库地址一起按目标烘进去。
   ...(process.env.GUGU_RELAY_URL ? { __GUGU_RELAY_URL__: JSON.stringify(process.env.GUGU_RELAY_URL) } : {}),
+  // 这套库的网站(packages/core/src/shared/siteOrigin.ts):分享与二维码链接、登录回跳页、条款、发布说明都在它上面。
+  // 不设 = 正式站;设成空 = 没有网站(自建后端),那些链接一律不出。
+  ...(process.env.GUGU_SITE_ORIGIN !== undefined ? { __GUGU_SITE_ORIGIN__: JSON.stringify(siteOriginSetting(process.env.GUGU_SITE_ORIGIN)) } : {}),
+  // 给别的机器装的 server 包放在哪(apps/desktop/electron/server/server-download.ts):一个包只连构建它的库,
+  // 所以下载站也跟着库烘进去;不设就是正式站。
+  ...(process.env.GUGU_SERVER_DOWNLOAD_BASE ? { __GUGU_SERVER_DOWNLOAD_BASE__: JSON.stringify(process.env.GUGU_SERVER_DOWNLOAD_BASE) } : {}),
 }
+// 发布说明在这套库的网站上(GUGU_SITE_ORIGIN,见下);没有网站的构建烘空串,手机端就不取。
+const changelogSite = process.env.GUGU_SITE_ORIGIN === undefined ? OFFICIAL_SITE_ORIGIN : siteOriginSetting(process.env.GUGU_SITE_ORIGIN)
+const changelogUrls = {
+  android: changelogSite ? new URL('help/release-notes/android/changelog.json', `${changelogSite}/`).toString() : '',
+  ios: changelogSite ? new URL('help/release-notes/ios/changelog.json', `${changelogSite}/`).toString() : '',
+}
+
 const workspaceAliases = {
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
@@ -155,6 +166,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
   },
@@ -177,7 +189,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
       // 找自己的文件,打进主进程包会断;根 dependencies 声明两者,electron-builder 原样带进包。
       // sharp draws image previews in the plain-Node server (core local/files/nodeImagePreview); never loaded in Electron.
       // The desktop-only Cursor reader ships as an npm dependency with its license and uses the same native SQLite module.
-      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'classic-level', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
+      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
       output: {
         paths: id => id.replaceAll('\\', '/').endsWith('/server-boot.cjs') ? './server-boot.cjs' : id,
         // Electron 28 = Node 18:`globalThis.crypto` 不是全局,会话页 runtime 裸用

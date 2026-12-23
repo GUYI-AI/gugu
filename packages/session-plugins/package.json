@@ -31,7 +31,7 @@
     "generate:acp-fixture": "tsx tooling/fixtures/create-acp-transcript.ts"
   },
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "npm:@gugu-acp/claude-agent-acp@1.7.5",
+    "@agentclientprotocol/claude-agent-acp": "npm:@gugu-acp/claude-agent-acp@1.7.7",
     "@agentclientprotocol/sdk": "1.9.0",
     "@gugu/session-core": "workspace:*",
     "@gugu/session-shared": "workspace:*",

@@ -1,3 +1,7 @@
+import { useSelect } from '@/lib/selectStore';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
+import { sessionStreams } from '@/components/session-watch/timeline-cache';
+import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
@@ -308,8 +312,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    * ⚠️ 它 ❌ 不进转录条目:条件消失这一行就该消失(装好引擎之后不许还留着一句「没装」),
    * 所以写的是视图那一格 `session.setCondition`,不是 `transcript`。
    */
-  // 会话还在起这件事 ❌ 不进这一格(behavior session-page「打开速度」):首条消息下面那一行自己写「启动中」,计时从发出算;
-  // 「正在打开引擎会话」一类的启动步骤对用户不存在。要人做的事(登录、会员)照常在下面说。
+  // 会话还在起这件事 ❌ 不进这一格(behavior session-page「打开速度」):首条消息下方显示投递状态,开轮后才计时。
+  // 当前启动步骤也写在同一条投递状态里。要人做的事(登录、会员)照常在下面说。
   // 「重来」在途:按钮停下,❌ 连点各投一遍首轮。
   const [restarting, setRestarting] = useState(false);
   const birthGroup = useBirthGroupJoin(store?.sessionId);
@@ -317,6 +321,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // The line to the machine this session is on, said as the page before it and the sidebar dot say it: while it is not
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
+  const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
+    && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   useEffect(() => {
     if (store?.loadError) log.error('Session condition failure', { sessionId: store.sessionId, error: store.loadError });
   }, [store, store?.loadError]);
@@ -511,7 +517,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
+          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
@@ -616,6 +622,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null;
         return readConversationFile(!machine, machine ?? '', request);
       };
+      const page = store ? { kind: 'session' as const, projectId: store.projectId, sessionId: store.sessionId } : null;
       return ({
       ...outputMenu.commands,
       onHeldShown: (itemId) => store?.fillHeldTurn(itemId),
@@ -631,7 +638,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
-      onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
+      onOpenLink: (href) => followConversationLink(href, page),
+      conversationPage: () => page,
       onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
       onUnopenableLink: () => refuseLink(null),
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
@@ -864,6 +872,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
+      {/* The existing composer layer follows the bottom edge. Keep the indicator out of scroll measurements. */}
+      {syncing && composerSlot && createPortal(
+        <div data-testid="session-history-sync" role="status" className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-1">
+          <span className="flex items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
+            <LoadingIndicator size="inline" />
+            {translate('session.syncingHistory')}
+          </span>
+        </div>,
+        composerSlot
+      )}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

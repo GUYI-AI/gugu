@@ -9,6 +9,7 @@
 //   urls   → signed links for items or whisper messages.
 import { EgressError, egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
+import { TRANSFER_NOT_CONFIGURED } from './transferBudget'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
@@ -99,6 +100,12 @@ export class AttachmentsError extends Error {
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
     readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
+    // Older functions also returned not_configured for temporary storage failures. Only the database's
+    // exact missing-row message is unambiguous on those versions. Newer ones preserve its hint.
+    if (status === 503 && code === 'not_configured' &&
+      (details === TRANSFER_NOT_CONFIGURED || (details === undefined && reason === 'File transfer is not configured'))) {
+      this.code = TRANSFER_NOT_CONFIGURED
+    }
   }
 }
 
@@ -941,9 +948,11 @@ export async function placeAttachment(endpoint: AttachmentsEndpoint, args: Place
 }
 
 /**
- * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
- * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
- * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and from now on
+ * is what any upload of them makes it, by the one upload classifier (`workspaceUpload`): text within the live-text limit a
+ * live document, anything else a stored file; the same content either way (its stamp and read-only unchanged). Only the
+ * account of the device that keeps the file settles it, with the bytes it published; settled again, it answers the file
+ * as it is.
  */
 export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
   const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }

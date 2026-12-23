@@ -8,10 +8,11 @@ import { sendMessage } from '@main/core/sessions/sendMessage';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { makeRoomForInsert } from './conversation-queue';
 import { nativePersonalInputContext } from '@main/core/sessions/native-publication-host';
-import type { Session } from '@shared/core/sessions/sessions';
+import type { LifecycleSession } from '@shared/core/sessions/sessions';
 import {
   remoteSettlementGap,
   type QuestionAnswer,
+  type SessionpageSessionCancelResult,
   type Settlement,
   type SettlementQuestion,
 } from '@gugu/session-core/session-record/contract';
@@ -36,11 +37,12 @@ export class SessionWriteError extends Error {
 }
 
 /**
- * 写侧目标就是一条**完整的** `Conversation`。
+ * 写侧目标就是一条**完整的** `Conversation`,只少它的名字:写入是生命周期,这个 GUGU_HOME 叫不出名字的会话也照样投递
+ * (`LifecycleSession`,@@@session-outside-home)。
  * ❌ 不收「够用的那几个字段」再 `as Conversation` —— 注入路径读的是这个类型，
  * 它哪天多读一个字段，投影版给出的是 undefined 而类型说它在。
  */
-export type SessionWriteTarget = Session;
+export type SessionWriteTarget = LifecycleSession;
 
 function errorMessage(error: unknown): string {
   return (error as { message?: string } | null)?.message ?? String(error);
@@ -64,23 +66,25 @@ export function setSessionWake(wake: SessionWake | null): void {
 }
 
 /**
- * 「停掉当前这一轮」:桌面端的 `cancelEmdashTurn`(embedded-boot)—— ACP 腿走协议 cancel,
+ * 「停掉当前这一轮」:桌面端的 `cancelSessionTurn`(embedded-boot)—— ACP 腿走协议 cancel,
  * 终端腿按这家 descriptor 声明的中断键写 pty(没声明就 fail loud,❌ 回落 Ctrl-C)。
  * 同样注入(成环理由同上)。没注入如实报 `cancel_unavailable`。
  */
-type SessionCancel = (sessionId: string, personStop?: true) => Promise<boolean>;
+type SessionCancel = (sessionId: string, personStop?: true, turnId?: string) => Promise<SessionpageSessionCancelResult>;
 let sessionCancel: SessionCancel | null = null;
 export function setSessionCancel(cancel: SessionCancel | null): void {
   sessionCancel = cancel;
 }
 
-export async function deliverSessionCancel(target: SessionWriteTarget): Promise<{ cancelled: boolean }> {
+export async function deliverSessionCancel(target: SessionWriteTarget, turnId?: string): Promise<SessionpageSessionCancelResult> {
   if (!sessionCancel) {
     throw new SessionWriteError('cancel_unavailable', '主进程还没接上「停止」这条通道');
   }
+  // A stale voice request must never retire the next turn's insert or approval.
+  if (turnId !== undefined) return sessionCancel(target.id, true, turnId);
   // Retire insert cancellation attempts just as a local Stop does.
   sessionLife().stopTurn(target.id);
-  return { cancelled: await sessionCancel(target.id, true) };
+  return sessionCancel(target.id, true);
 }
 
 /**

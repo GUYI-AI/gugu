@@ -13,6 +13,7 @@ import type { ShellNavigation } from '../hooks/useShellNavigation'
 import { IconButton } from './ui/IconButton'
 import { DropdownMenu, MenuItem, MenuSeparator } from './ui/Menu'
 import type { DesktopWindowBridge } from './WindowControls'
+import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 import './WindowTitleBar.css'
 
 /**
@@ -162,9 +163,10 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
           {feedback && <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
             {t('shell.titlebar.items.feedback')}
           </MenuItem>}
-          <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}>
+          {/* 更新说明在网站上;没有网站的构建(siteOrigin.ts)不出这一项。 */}
+          {siteOrigin() && <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}>
             {t('shell.titlebar.items.releaseNotes')}
-          </MenuItem>
+          </MenuItem>}
           <MenuSeparator />
           <MenuItem onClick={() => onOpenSettings('about')}>{t('shell.titlebar.items.about')}</MenuItem>
         </TitlebarMenu>

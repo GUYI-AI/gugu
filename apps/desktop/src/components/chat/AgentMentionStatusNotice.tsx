@@ -2,7 +2,7 @@ import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
 import type { MentionCandidate } from '@/lib/mention'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
-import { useGroupBot } from './useGroupBots'
+import { useShownGroupBot } from './useGroupBots'
 import { Chip } from '../ui/Chip'
 import { groupBotMentionHint } from '../../lib/groups/groupBots'
 
@@ -17,7 +17,7 @@ export function AgentMentionOptionLabel({
 }) {
   const { t } = useTranslation('messaging')
   // gugu-dev#2745 A group bot: 「机器人」 by its name, and a line when it is off, never came, or has not come for an hour.
-  const bot = useGroupBot(member.type === 'agent' ? chatId : null, member.id)
+  const bot = useShownGroupBot(member.type === 'agent' ? chatId : null, member.id)
   const botHint = bot ? groupBotMentionHint(t, bot, Date.now()) : null
   // #7199 住在收回着的云端宿主上的 agent 读数是离线,但消息照收、有事宿主自己醒 —— ❌ 说它不在线 / 在休息(owner 10-17)。
   const shownStatus = useShownAgentStatus().status(member.id, status)
