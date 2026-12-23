@@ -65,8 +65,8 @@ function ConnectorInstallError({ failure }: { failure: ConnectorInstallFailure }
     );
   }
   if (failure.status === 'runtime-failed') {
-    const reason = NETWORK.test(failure.error) ? translate('apps.directory.networkLost') : failure.error.split('\n')[0]!;
-    return <p className="line-clamp-2 text-sm text-destructive" role="alert">{translate('apps.directory.runtimeFailed', { reason })}</p>;
+    const key = NETWORK.test(failure.error) ? 'apps.directory.networkLost' : 'apps.directory.runtimeFailed';
+    return <p className="text-sm text-destructive" role="alert">{translate(key)}</p>;
   }
   const said = (why: LibraryMcpFailure | undefined) => why?.said
     ?? (why?.kind === 'command-not-found' ? translate('apps.directory.commandNotFound', { command: why.command ?? '' })
@@ -76,7 +76,7 @@ function ConnectorInstallError({ failure }: { failure: ConnectorInstallFailure }
   return (
     <div role="alert">
       <p className="text-sm text-destructive">{translate('apps.directory.startFailed')}</p>
-      {detail && <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-foreground-muted">{detail}</p>}
+      <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-foreground-muted">{detail ?? translate('apps.directory.noReason')}</p>
     </div>
   );
 }

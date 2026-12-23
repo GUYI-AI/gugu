@@ -127,7 +127,9 @@ export class McpLibraryService {
         try {
           ready = { ...entry, command: await installRuntime(runtime, (receivedBytes, totalBytes) => step({ step: 'runtime', receivedBytes, totalBytes })) };
         } catch (error) {
-          return { status: 'runtime-failed', runtime, error: error instanceof Error ? error.message : String(error) };
+          const why = error instanceof Error ? error.message : String(error);
+          log.warn('connector runtime install failed', { server: entry.name, runtime, error: why });
+          return { status: 'runtime-failed', runtime, error: why };
         }
         step({ step: 'connect' });
       }
