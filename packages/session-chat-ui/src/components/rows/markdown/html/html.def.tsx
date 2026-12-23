@@ -28,7 +28,7 @@ import { useViewShown } from '@session-chat/view-visibility';
 import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
 import { applyBodyType, holdPictures, htmlBlockClass, measureHtml } from './layout';
-import { drawPictures } from './pictures';
+import { drawPictures, pictureKey } from './pictures';
 
 const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
 type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -84,12 +84,12 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         for (const button of root.querySelectorAll('[data-gg-copy]')) button.setAttribute('aria-label', translate('transcript.copyCode'));
         const figure = untrack(() => props.node.layout.raw.figure);
         if (figure?.kind === 'pictures') {
-          holdPictures(root, untrack(() => caches.htmlRenderHeight(figure.source, root.clientWidth)));
+          const key = pictureKey(id, figure.source);
+          holdPictures(root, untrack(() => caches.htmlRenderHeight(key, root.clientWidth)));
           onCleanup(drawPictures(root, {
-            // The message, not the block: a block's number is another once the whole reply is parsed.
-            key: `${id.slice(0, id.lastIndexOf('#'))} ${figure.source}`,
+            key,
             read: (path) => commands().readOutputImage?.({ kind: 'file', path }) ?? Promise.resolve(null),
-            report: (height) => caches.setHtmlRenderHeight(figure.source, root.clientWidth, height),
+            report: (height) => caches.setHtmlRenderHeight(key, root.clientWidth, height),
             view: commands().onViewAttachment && (({ path, name, url, thumb }) => commands().onViewAttachment?.({ attachment: { id: `${id}:${path}`, name, kind: 'image', dataUrl: url }, itemId: id, source: 'tool-output', thumb })),
           }));
         } else if (figure) {
@@ -197,7 +197,8 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
     const width = Math.max(1, ctx.width);
     // A reactive read: the block is measured again when its page reports its height.
     const figure = block.figure;
-    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' || figure?.kind === 'pictures' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
+    const reported = figure?.kind === 'pictures' ? pictureKey(block.id, figure.source) : figure?.kind === 'html-render' ? figure.source : undefined;
+    const metrics = measureHtml(block, width, ctx.theme, reported === undefined ? undefined : ctx.caches.htmlRenderHeight(reported, width));
     // A diagram and a page fill the row; a figure and text are as wide as they are.
     const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {

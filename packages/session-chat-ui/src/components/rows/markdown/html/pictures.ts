@@ -17,6 +17,13 @@ type Drawn = { image: HTMLImageElement; url: string } | null;
 const leaving = new Set<{ key: string; pictures: Drawn[] }>();
 const release = (pictures: readonly (Drawn | undefined)[]) => pictures.forEach((picture) => picture && URL.revokeObjectURL(picture.url));
 
+/**
+ * One message's paragraph of these files: the drawn pictures and their height are kept under it. A later message can
+ * show the same path at another size. The message, not the block: a block's number is another once the whole reply is
+ * parsed.
+ */
+export const pictureKey = (blockId: string, source: string) => `${blockId.slice(0, blockId.lastIndexOf('#'))} ${source}`;
+
 export type PictureHost = {
   /** The same for a row and the one built in its place. */
   key: string;
