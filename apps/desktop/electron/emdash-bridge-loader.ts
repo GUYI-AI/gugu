@@ -95,7 +95,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       emdashBridge.setNotificationWindow(input => callWindow('appNotification', input))
       emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
       emdashBridge.setPageLink(request => callWindow('appBridge', request))
+      emdashBridge.setAppLinkWindow(input => callWindow('appLink', input))
       onWindowAttached(() => {
+        emdashBridge.resumePageLinks()
         void emdashBridge.flushPendingAppStorage().catch((error: unknown) => {
           createLogger('apps').error({ err: error }, 'Failed to clear pending App storage')
         })

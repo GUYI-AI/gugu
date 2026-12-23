@@ -5,7 +5,6 @@ import { log } from '@main/lib/logger';
 import { windowAppSelection } from './apps-root';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { hearOn } from './app-surface-events';
-
 import type { BridgeCaller } from './app-bridge-types';
 
 export type PageCall = {
@@ -20,7 +19,7 @@ type PageRequest =
   | { kind: 'closed'; pageId: number; document: string }
   | { kind: 'event'; pageId: number; document: string; event: ExtensionHostEvent }
   | { kind: 'broadcast'; appId: string; event: ExtensionHostEvent }
-  | { kind: 'views' };
+  | { kind: 'views' | 'reconnected' };
 const documents = new Map<number, { id: string; closed: PromiseWithResolvers<void> }>();
 
 export function releasePageDocument(pageId: number): void {
@@ -65,6 +64,9 @@ export async function answerPageLink(params: unknown, account: string): Promise<
     }
     case 'event':
       return documents.get(request.pageId)?.id === request.document && hearOn(request.pageId)(request.event);
+    case 'reconnected':
+      await refreshWindowGrants(account);
+      return null;
     case 'views':
       return [...bindings].map(([pageId, { extensionId }]) => ({ pageId, extensionId, document: documentOf(pageId).id }));
     case 'broadcast': {
@@ -73,6 +75,27 @@ export async function answerPageLink(params: unknown, account: string): Promise<
     }
     default: throw new Error('Unknown App bridge request');
   }
+}
+
+// A grant change or disable may have happened while the local link was disconnected.
+// Re-read only live partitions. Never replay a user's action or reload an unchanged page.
+async function refreshWindowGrants(account: string): Promise<void> {
+  const selection = windowAppSelection();
+  const [{ configuredAppSessions }, { appsService }, { answerAppWindow }] = await Promise.all([
+    import('../app-pages/partitions'), import('./apps-root'), import('./app-window'),
+  ]);
+  if (!selection || selection !== windowAppSelection() || selection.accountId !== account) return;
+  const service = appsService();
+  await Promise.all([...configuredAppSessions].map(async ([appId, { bundle }]) => {
+    if (!service.isInstalled(appId) || !service.isEnabled(appId)) {
+      await answerAppWindow({ kind: 'disable', appId }, account);
+      return;
+    }
+    const hosts = service.grantedHosts(appId);
+    if (hosts.length !== bundle.networkHosts.length || hosts.some(host => !bundle.networkHosts.includes(host))) {
+      await answerAppWindow({ kind: 'permissions', appId }, account);
+    }
+  }));
 }
 
 type Send = (request: PageRequest) => Promise<unknown>;
@@ -95,7 +118,37 @@ export async function windowPages(): Promise<[number, { extensionId: string; doc
   }
 }
 
-const watched = new Map<number, string>();
+// A local link replacement is not a navigation. Keep the subscriptions until the window confirms
+// that the document ended. The new link answers immediately for a document that has already gone.
+const watched = new Map<number, { document: string; listen(): void }>();
+
+export function resumePageLinks(): void {
+  postToWindow({ kind: 'reconnected' });
+  for (const watch of watched.values()) watch.listen();
+}
+
+function followPage(window: Send, pageId: number, document: string, stopWatches: (pageId: number) => void) {
+  const prior = watched.get(pageId);
+  if (prior?.document === document) return;
+  if (prior) stopWatches(pageId);
+  const stop = () => {
+    if (watched.get(pageId) !== watch) return;
+    watched.delete(pageId);
+    stopWatches(pageId);
+  };
+  const watch = {
+    document,
+    listen() {
+      void window({ kind: 'closed', pageId, document }).then(stop, (error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code === 'window_absent') return;
+        log.warn('App document no longer reachable', { error });
+        stop();
+      });
+    },
+  };
+  watched.set(pageId, watch);
+  watch.listen();
+}
 
 export async function servePageCall(call: PageCall): Promise<ExtensionBridgeResponse> {
   const window = send;
@@ -104,18 +157,6 @@ export async function servePageCall(call: PageCall): Promise<ExtensionBridgeResp
   const { pageId } = call.binding;
   const document = call.document;
   const hear = (event: ExtensionHostEvent) => postToWindow({ kind: 'event', pageId, document, event });
-  if (watched.get(pageId) !== document) {
-    if (watched.has(pageId)) stopPageWatches(pageId);
-    watched.set(pageId, document);
-    const stop = () => {
-      if (watched.get(pageId) !== document) return;
-      watched.delete(pageId);
-      stopPageWatches(pageId);
-    };
-    void window({ kind: 'closed', pageId, document }).then(stop, (error: unknown) => {
-      log.warn('App page link closed before navigation', { error });
-      stop();
-    });
-  }
+  followPage(window, pageId, document, stopPageWatches);
   return answerBoundPage(call.binding, call.gesture, call.method, call.args, hear, call.chat);
 }

@@ -21,8 +21,10 @@ import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
 export { setNotificationWindow } from '@main/core/apps/app-notification-window'
+import { answerAppLink } from '@main/core/apps/app-link-events'
+export { setAppLinkWindow } from '@main/core/apps/app-link-events'
 import { answerPageLink } from '@main/core/apps/app-page-link'
-export { setPageLink } from '@main/core/apps/app-page-link'
+export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
 import { answerAppWindow } from '@main/core/apps/app-window'
 export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
@@ -242,6 +244,7 @@ export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state
 // @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
   if (method === 'appNotification') return answerNotificationWindow(params, account)
+  if (method === 'appLink') return answerAppLink(params, account)
   if (method === 'appBridge') return answerPageLink(params, account)
   if (method === 'appPage') return answerAppWindow(params, account)
   if (method === 'appIcon') return answerAppIconCall(params)
