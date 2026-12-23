@@ -76,6 +76,7 @@ const FAILING: ReadonlySet<HardcodedCjkCategory> = new Set(['user-visible', 'eng
 
 export const DEFAULT_ROOTS = [
   'apps/desktop/src',
+  'apps/desktop/edition-team',
   'packages/session-ui/src',
   'packages/session-chat-ui/src',
   'apps/desktop/shared/host-localization.ts',
@@ -136,7 +137,10 @@ const CATALOGS: readonly CatalogFile[] = [
     translation: /^zhCN/,
   },
   { file: /^packages\/session-chat-ui\/src\/localization\.tsx$/, english: /^fallbackMessages$/ },
-  { file: /^apps\/desktop\/src\/features\/team\/catalog\.ts$/, english: /^en$/, translation: /^zh$/ },
+  { file: /^apps\/desktop\/edition-team\/ui\/catalog\.ts$/, english: /^en$/, translation: /^zh$/ },
+  { file: /^apps\/desktop\/edition-team\/ui\/locales\/en-US\//, english: 'file' },
+  { file: /^apps\/desktop\/edition-team\/ui\/locales\/zh-CN\//, translation: 'file' },
+  { file: /^apps\/desktop\/edition-team\/shared\.ts$/, english: /^en-US$/, translation: /^zh-CN$/ },
   { file: /^apps\/desktop\/shared\/locale-subtables\.ts$/, english: /^enUS/, translation: /^zhCN/ },
 ]
 

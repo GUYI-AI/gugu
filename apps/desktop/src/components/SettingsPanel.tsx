@@ -158,7 +158,7 @@ export function SettingsPanel({
   }
 
   // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);组织页写组织自己的名字。
-  const sectionTitle = activeSection === 'organization' && organizationName ? organizationName
+  const sectionTitle = activeSection === 'organization' ? organizationName || t(edition.settings.organizationLabelKey)
     : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (

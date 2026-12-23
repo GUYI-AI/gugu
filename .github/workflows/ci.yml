@@ -284,6 +284,7 @@ jobs:
           fi
           node scripts/checks/frozen-file-statements.mts "${args[@]}"
       - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
+      - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/edition-team
       - run: pnpm typecheck
       # The product must build without the edition that is moving out, and an edition may import only edition-api.
       - run: node scripts/edition/check.mjs apps/desktop/edition

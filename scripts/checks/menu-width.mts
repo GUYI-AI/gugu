@@ -10,7 +10,7 @@ const pendingPanels = new Map([
 ])
 
 export function isMenuWidthSource(path: string): boolean {
-  return path.startsWith('apps/desktop/src/') && /\.[jt]sx$/.test(path)
+  return (path.startsWith('apps/desktop/src/') || path.startsWith('apps/desktop/edition-team/')) && /\.[jt]sx$/.test(path)
     && !/\.(?:test|stories)\.[jt]sx$/.test(path) && path !== 'apps/desktop/src/components/ui/Menu.tsx'
 }
 
