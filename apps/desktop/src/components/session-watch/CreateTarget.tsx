@@ -31,6 +31,8 @@ export type CreationConfiguration = {
   onChange: (next: CreateSelection, modelPicked?: boolean) => void
   models: SessionpageSessionCreateModels | null; modelsState: 'idle' | 'loading' | 'ready' | 'failed'
   onOpenModels?: () => void
+  /** Opens the same sheet as the Agent key, for the words that name the agent and model beside the place. */
+  openSheet?: RefObject<(() => void) | null>
 }
 
 /**
@@ -77,6 +79,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     if (existingSession) existingModel?.onOpen?.()
     else configuration?.onOpenModels?.()
   }
+  useImperativeHandle(configuration?.openSheet, () => () => setView('device'))
   useImperativeHandle(existingModel?.workView, () => view => {
     if (!Object.keys((view === 'model' ? existingModel?.options : existingModel?.effortOptions) ?? {}).length) setView('device')
     else if (view === 'model') openModels()
