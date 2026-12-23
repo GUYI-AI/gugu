@@ -15,8 +15,8 @@ describe('quitCaller', () => {
     ].join('\n'))).toBe('Timeout.somebodyQuits [as _onTimeout] (main.js:7:34) < main.js:9:95')
   })
 
-  it('says so when nothing of the app asked: a signal reaches the listener on an empty stack', () => {
+  it('says so when no code of the app asked: the native Quit item and a signal reach the listener on an empty stack', () => {
     expect(quitCaller('Error\n    at App.<anonymous> (file:///opt/gugu/main.js:3:77)\n    at App.emit (node:events:514:28)'))
-      .toBe('not from the app: a signal, the debugging port or the session ending')
+      .toBe('no code of the app asked: ⌘Q / the app menu\'s Quit, a signal, the debugging port or the session ending')
   })
 })
