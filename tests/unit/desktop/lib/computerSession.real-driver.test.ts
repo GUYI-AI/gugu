@@ -76,7 +76,9 @@ describe.skipIf(!driver || process.platform !== 'darwin')('working real software
     computer = createComputerSession({ list: async () => [] } as never, use, new AbortController().signal)
 
     before = front()
-    execFileSync('open', ['-g', '-n', path.join(dir, 'Controls.app'), '--args', log])
+    mkdirSync(path.join(dir, 'files'))
+    writeFileSync(path.join(dir, 'files/a.txt'), 'a')
+    execFileSync('open', ['-g', '-n', path.join(dir, 'Controls.app'), '--args', log, path.join(dir, 'files')])
     await effect('ready')
     await ok("var app = await cua.getApp({ windowId: (await cua.getState()).apps.find(one => one.app === 'Controls').windowId })")
   }, 120_000)
@@ -129,12 +131,23 @@ describe.skipIf(!driver || process.platform !== 'darwin')('working real software
     await effect(/^scroll:[1-9]/)
   })
 
-  it('closes a system menu the app opened, with Escape', async () => {
-    // The press does not return while the menu is up, so the click itself may be reported as failed.
-    await js(`await app.click(${num('app', '"System menu"')})`)
+  it('picks in a system menu the app opened', async () => {
+    await ok(`await app.click(${num('app', '"System menu"')})`)
     await effect('system-menu-open')
+    await ok(`await app.click(${num('app', 'AXMenuItem "Archive"')})`)
+    await effect('system-menu:Archive')
+  })
+
+  it('closes a system menu with Escape', async () => {
+    await ok(`await app.click(${num('app', '"System menu"')})`)
     await ok("await app.pressKey(null, 'Escape')")
-    await effect('system-menu-closed')
+    await vi.waitFor(() => expect(logged().filter(line => line === 'system-menu-closed')).toHaveLength(2), { timeout: 5000 })
+  })
+
+  it('either opens a pop-up button or says to set its value', async () => {
+    const run = await js(`await app.click(${num('app', 'AXPopUpButton')})`)
+    if (run.error) expect(run.error).toContain('setValue()')
+    else await ok("await app.pressKey(null, 'Escape')")
   })
 
   it('either works a context menu or says that nothing was sent', async () => {
@@ -145,6 +158,51 @@ describe.skipIf(!driver || process.platform !== 'darwin')('working real software
     }
     await ok(`await app.click(${num('app', 'AXMenuItem "Pin"')})`)
     await effect('system-menu:Pin')
+  })
+
+  it('opens a file from the system Open panel by number, and sends nothing to it by point', async () => {
+    await ok(`await app.click(${num('app', '"Open file"')})`)
+    const open = () => ok('await app.getAXState({ disableDiffing: true })')
+    await vi.waitFor(async () => expect(await open()).toContain('a.txt'), { timeout: 8000 })
+    const by = await js('await app.click([200, 130])')
+    expect(by.error).toContain('nothing was sent')
+    await ok(`await app.click(${num('app', 'AXTextField = "a.txt"')})`)
+    await ok(`await app.click(${num('app', 'AXButton "Open"')})`)
+    await effect('open:a.txt')
+  })
+
+  it('sends nothing by point to the system Save panel either', async () => {
+    await ok(`await app.click(${num('app', '"Save file"')})`)
+    await vi.waitFor(async () => expect(await ok('await app.getAXState({ disableDiffing: true })')).toContain('system file panel'), { timeout: 8000 })
+    expect((await js('await app.click([200, 130])')).error).toContain('nothing was sent')
+    await ok(`await app.click(${num('app', 'AXButton "Cancel"')})`)
+    await effect('save:cancel')
+  })
+
+  it('answers a sheet of the app by point', async () => {
+    await ok(`await app.click(${num('app', '"Delete note"')})`)
+    await vi.waitFor(async () => expect(await ok('await app.getAXState({ disableDiffing: true })')).toContain('A sheet is open'), { timeout: 8000 })
+    await effect(/^keep-at:/)
+    const [x, y, width] = logged().find(line => line.startsWith('keep-at:'))!.slice(8).split(',').map(Number) as [number, number, number]
+    const { scale } = await picture('app', width)
+    await ok(`await app.click([${x * scale}, ${y * scale}])`)
+    await effect('alert:Keep')
+  })
+
+  it('keeps what is typed on its own window while another window of the app has a panel open', async () => {
+    await ok(`await app.click(${num('app', '"Other document"')})`)
+    await ok("var other = await cua.getApp({ windowId: (await cua.getState()).apps.find(one => one.title === 'Other document').windowId })")
+    await vi.waitFor(async () => expect(await ok('await other.getAXState({ disableDiffing: true })')).toContain('system file panel'), { timeout: 8000 })
+    expect(await ok('await app.getAXState({ disableDiffing: true })')).not.toContain('panel is open')
+    await ok(`await app.click(${num('app', 'AXTextField')})`)
+    await ok("await app.typeText(null, 'mine')")
+    await effect(/^field:.*mine/)
+    await ok("await app.pressKey(null, 'Return')")
+    expect(logged().filter(line => line.startsWith('other:'))).toEqual([])
+    // The completion list the typing opened is a window of the app too: close it before working the other window.
+    await ok("await app.pressKey(null, 'Escape')")
+    await ok(`await other.click(${num('other', 'AXButton "Cancel"')})`)
+    await effect('other:cancel')
   })
 
   describe.skipIf(!chrome)('a page in the person’s Chrome', () => {

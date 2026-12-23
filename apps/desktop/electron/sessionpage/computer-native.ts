@@ -55,17 +55,24 @@ const listedIn = (result: CallToolResult) => (result.structuredContent as { wind
 const windowsIn = (result: CallToolResult) => listedIn(result).filter(window => !window.layer)
 /**
  * @@@app-popups - A menu, popup or dialog is often a window of its own above the normal level (macOS: 8 is a modal panel,
- * 101 and up menus and popups; Telegram draws its menus at 1000). It is not one of the windows a person names, and the
- * picture of the window under it does not have it, so while it is open it is what the target shows and works. Floating
- * panels stay below 101; a tooltip is above it, and is lower than any menu.
+ * 101 and up menus and popups; Telegram draws its menus at 1000). A sheet (an Open or Save panel is one) is a normal
+ * window in front of its parent. None of them is in the picture or the parts of the window under it, so while one is open
+ * it is what the target shows and works. Floating panels stay below 101; a tooltip is above it, and is lower than any menu.
+ * These are the windows that may be one, the front one first.
  */
-function popupOver(windows: Window[], windowId: number) {
-  const own = windows.find(one => one.window_id === windowId)?.bounds
+function mayBeOver(windows: Window[], windowId: number) {
+  const own = windows.find(one => one.window_id === windowId)
   const near = (a: Bounds, b: Bounds) => a.x < b.x + b.width + 40 && b.x < a.x + a.width + 40 && a.y < b.y + b.height + 40 && b.y < a.y + a.height + 40
-  if (!own) return undefined
-  return windows.filter(one => (one.layer === 8 || (one.layer ?? 0) >= 101) && one.is_on_screen && one.on_current_space !== false
-    && one.bounds && one.bounds.height >= 40 && near(one.bounds, own))
-    .sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0))[0]
+  if (!own?.bounds) return []
+  return windows.filter(one => (one.layer === 8 || (one.layer ?? 0) >= 101 || (!one.layer && (one.z_index ?? 0) > (own.z_index ?? 0)))
+    && one.is_on_screen && one.on_current_space !== false && one.bounds && one.bounds.height >= 40 && near(one.bounds, own.bounds!))
+    .sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0))
+}
+const placeOf = ({ x, y, width, height }: Bounds) => [x, y, width, height].map(Math.round).join()
+/** A window's first part says when it is a sheet, or the system's file panel: another process draws that one, and points do not reach it. */
+function shapeOf(result: CallToolResult) {
+  const root = textOf(result).match(/^- \[0\] .*$/m)?.[0]
+  return root === undefined ? undefined : { sheet: root.startsWith('- [0] AXSheet'), filePanel: /\bid=(open|save)-panel\b/.test(root) }
 }
 
 /** What is open in this computer's own software, or why that cannot be said. */
@@ -92,7 +99,35 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
   let snapshot: { id: string; window: number } | undefined
   /** The window of the last read: the window itself, or the popup over it. An [x, y] is a place in that picture. */
   let seen = target.window_id
-  const popup = async (signal: AbortSignal) => popupOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)
+  const shapes = new Map<number, NonNullable<ReturnType<typeof shapeOf>>>()
+  /** Asked once for a window: another read would replace the numbers the agent holds. */
+  async function shape(window_id: number, signal: AbortSignal) {
+    const known = shapes.get(window_id) ?? shapeOf(await use('get_window_state', { pid: target.pid, window_id, include_screenshot: false, max_elements: 1 }, signal))
+    if (known) shapes.set(window_id, known)
+    return known
+  }
+  /** Whose a sheet is, asked once for where it stands: a window's own parts hold its sheets, at their places on the screen. */
+  const sheets = new Map<number, { at: string; ours: boolean }>()
+  async function ours(sheet: Window, signal: AbortSignal) {
+    const at = placeOf(sheet.bounds!)
+    const known = sheets.get(sheet.window_id)
+    if (known?.at === at) return known.ours
+    const read = await said(use('get_window_state', { pid: target.pid, window_id: target.window_id, include_screenshot: false, tree_format: 'elements', query: 'AXSheet' }, signal))
+    // That read replaced the numbers the agent held for the window.
+    if (snapshot?.window === target.window_id) snapshot = undefined
+    const parts = (read.structuredContent as { elements?: { role?: string; frame?: { x: number; y: number; w: number; h: number } }[] } | undefined)?.elements ?? []
+    const found = parts.some(({ role, frame }) => role === 'AXSheet' && frame && placeOf({ ...frame, width: frame.w, height: frame.h }) === at)
+    sheets.set(sheet.window_id, { at, ours: found })
+    return found
+  }
+  async function popup(signal: AbortSignal) {
+    for (const one of mayBeOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)) {
+      // Another normal window of the app, in front, is only over this one when it is this window's own sheet: the app's
+      // other windows have sheets too, and what is typed here must not reach theirs.
+      if (one.layer || (await shape(one.window_id, signal))?.sheet && await ours(one, signal)) return one
+    }
+    return undefined
+  }
   const current = async (signal: AbortSignal) => (await popup(signal))?.window_id ?? target.window_id
 
   async function outline(full: boolean, signal: AbortSignal) {
@@ -105,8 +140,12 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     if (host !== undefined) result = await read(host, {})
     const id = (result.structuredContent as { snapshot_id?: string } | undefined)?.snapshot_id ?? snapshot?.id
     snapshot = id ? { id, window: seen } : undefined
+    const shaped = host === undefined ? shapeOf(result) : undefined
+    if (shaped) shapes.set(seen, shaped)
     const parts = outlineOf(result) || ('since' in since ? 'No changes.' : 'This window names none of its parts. Look with getScreenshot() and work it by [x, y]: click([x, y]), then typeText(null, text) or pressKey(null, key) at the cursor.')
     if (seen === target.window_id) return parts
+    if (shapes.get(seen)?.filePanel) return `A system file panel is open over the window. Work it by the numbers here and by keys: input by [x, y] does not reach it.\n${parts}`
+    if (shapes.get(seen)?.sheet) return `A sheet is open over the window. This is the sheet:\n${parts}`
     return `A popup of this app is open over the window. ${host === undefined ? 'This is the popup:' : 'It is a system menu: click its items by their numbers here, not by [x, y].'}\n${parts}`
   }
 
@@ -125,6 +164,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     const shown = async () => {
       if (seen !== target.window_id && await current(signal) !== seen) throw new Error('That popup has closed or changed; nothing was sent. Look again with getScreenshot().')
+      if (shapes.get(seen)?.filePanel) throw new Error('Input by [x, y] does not reach a system file panel; nothing was sent. Read getAXState() and use the numbers there.')
       return { pid: target.pid, window_id: seen }
     }
     const at = async (place: number | [number, number]) => {
@@ -133,10 +173,10 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       return { element_token: `${snapshot.id}:${place}` }
     }
     // Input with no place goes where the focus is. A menu or list takes none: the driver refuses keys sent to it, and
-    // the window under it hears them (Escape closes the menu, typing goes on in the field). A modal panel takes it.
+    // the window under it hears them (Escape closes the menu, typing goes on in the field). A modal panel or sheet takes it.
     const cursor = async () => {
       const over = await popup(signal)
-      return { pid: target.pid, window_id: over?.layer === 8 ? over.window_id : target.window_id }
+      return { pid: target.pid, window_id: over && (over.layer ?? 0) < 101 ? over.window_id : target.window_id }
     }
     const on = async (index: number | [number, number] | null) => index === null ? cursor() : at(index)
     const key = (said: string) => {
@@ -145,6 +185,9 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     }
     const run = async (tool: string, args: Record<string, unknown>) => {
       let result = await use(tool, args, signal)
+      // A press that opens a menu does not return while the menu is up, and is reported as failed though it worked.
+      if (result.isError && tool.endsWith('click') && /AXUIElementPerformAction/.test(textOf(result)) && await current(signal) !== seen)
+        return 'The click opened a menu or popup of the app. Read it with getAXState().'
       if (result.isError) result = await onCover(tool, args, (result.structuredContent ?? {}) as Covered, signal) ?? result
       if (result.isError && UNREACHABLE.test(textOf(result))) {
         const listed = (await said(use('list_windows', { pid: target.pid }, signal))).structuredContent as { windows?: unknown } | undefined
