@@ -1076,11 +1076,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/create-session-modal/use-create-session-state.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/commit-card.tsx",
     "count": 1
   },
