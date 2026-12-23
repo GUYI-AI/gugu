@@ -55,3 +55,11 @@ it('in the window, runs what the shown account named, and starts them again when
   showWindowBackgrounds('A', []);
   expect(h.opened[1]!.destroyed).toBe(true);
 });
+
+it('in the window, loads the pages anew when the account’s process is another one', () => {
+  showWindowBackgrounds('C', ['demo'], 'first');
+  showWindowBackgrounds('C', ['demo'], 'first');
+  expect(h.opened).toHaveLength(1);
+  showWindowBackgrounds('C', ['demo'], 'second');
+  expect([h.opened.length, h.opened[0]!.destroyed, h.opened[1]!.destroyed]).toEqual([2, true, false]);
+});
