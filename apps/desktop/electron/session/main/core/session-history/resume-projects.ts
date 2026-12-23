@@ -87,10 +87,21 @@ async function isImportable({ engine, filePath, providerSessionId, cwd, title }:
   return scan.status === 'ready' && scan.rows.length > 0;
 }
 
+/** Words without their Markdown: a card draws plain text, ❌ link targets, marks or the source of a drawn block. */
+function plainWords(markdown: string): string {
+  return markdown
+    .replace(/^ {0,3}(```|~~~)[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, ' ')
+    .replace(/^ *\|? *:?-{3,}[-:| ]*$/gm, '')
+    .replace(/^ *\|.*$/gm, (row) => row.replaceAll('|', ' '))
+    .replace(/^ {0,3}(?:#{1,6}|>|[-*+]|\d+[.)]) +/gm, '')
+    .replace(/!?\[([^\]]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, '$1')
+    .replace(/(\*\*|~~|`)(?=\S)([\s\S]*?\S)\1/g, '$2');
+}
+
 function lastWords({ head, tail }: Pick<LocalSessionPreview, 'head' | 'tail'>, by: 'user' | 'assistant'): string | null {
   const said = [...head, ...tail]
     .filter(({ role }) => role === by)
-    .map(({ content }) => content.replace(/\s+/g, ' ').trim())
+    .map(({ content }) => plainWords(content).replace(/\s+/g, ' ').trim())
     // A bare command (`/compact`, `/exit`) says nothing about the work.
     .filter((content) => content && !/^\/[\w:-]+$/.test(content))
     .at(-1);

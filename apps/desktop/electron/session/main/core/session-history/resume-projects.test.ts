@@ -82,6 +82,16 @@ describe('resumeProjects', () => {
     expect(projects.map(({ lastReply }) => lastReply)).toEqual(['ok', 'hello', null]);
   });
 
+  it('says a reply in plain words: no link targets, marks, table rules or drawn blocks', async () => {
+    said.s = { head: [user('改 `index.html` 里的价格表')], tail: [agent([
+      '## 结果', '已将 [index.html](/Users/me/my site/index.html) 改成 **三档**。',
+      '```html-render', '<div>chart</div>', '```', '- 中杯、大杯', '| 美式 | 18 |', '|---|---|',
+    ].join('\n'))] };
+    rows = [folder('/w/a', [session('s', '/w/a')])];
+    const [project] = (await ask()).projects;
+    expect([project.lastPrompt, project.lastReply]).toEqual(['改 index.html 里的价格表', '结果 已将 index.html 改成 三档。 中杯、大杯 美式 18']);
+  });
+
   it('stops reading at the number asked for', async () => {
     rows = Array.from({ length: 10 }, (_, i) => folder(`/w/${i}`, [session(`s${i}`, `/w/${i}`)]));
     expect((await ask(2)).projects).toHaveLength(2);
