@@ -234,9 +234,10 @@ export const MessageBubble = memo(function MessageBubble({
     ? (memberProfiles?.[msg.to_user_ids[0]]?.displayName ?? null)
     : null
 
-  // @@@2017 owner 终版 — 路由真源 → 高亮名单(backedNames)+ 兜底徽标名单(fallbackLabels),单重显示(见 hook)。
-  // A file's words are its caption, addressed as the row that carries it: its @ are drawn as a text's (@@@caption-mentions).
-  const mentionRender = useMentionRender(msg.content_type === 'attachment' ? { ...(words?.row ?? msg), content: words?.caption ?? '' } : msg, isGroup, memberProfiles, msg.is_mine ? undefined : user?.id)
+  // Only the words the sender contributed can carry their mentions. Keep the album caption's own recipients.
+  const replyText = msg.content_type === 'text' && parseQuotedContent(msg.content ?? '')?.replyText
+  const addressed = msg.content_type === 'attachment' ? { ...(words?.row ?? msg), content: words?.caption ?? '' } : replyText ? { ...msg, content: replyText } : msg
+  const mentionRender = useMentionRender(addressed, isGroup, memberProfiles, addressed.is_mine ? undefined : user?.id)
   useEffect(() => { reportUnreadableMessage(msg) }, [msg])
 
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
@@ -262,7 +263,7 @@ export const MessageBubble = memo(function MessageBubble({
   const phoneFailed = compactMobile && msg.is_mine && !msg.retracted_at && sendState === 'failed'
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
-  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !parseQuotedContent(msg.content ?? '')?.replyText)
+  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !replyText)
   const timestamp = messageTimestamp(msg, streaming)
   // A reply that is itself retracted or unreadable shows no quote: its placeholder stands alone (owner to decide).
   const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null

@@ -89,6 +89,18 @@ describe('a group mention of the signed-in reader', () => {
     expect(badge()).toBeNull()
   })
 
+  it.each([true, false])('marks only the new reply after a quote (source link: %s)', async linked => {
+    const source = linked ? { reply_to_message_id: 'source', reply_to_content: '@Lin previous words', reply_to_sender_user_id: 'bob' } : {}
+    await show(message({ ...source, content: '> [Bob]: @Lin previous\n\n@Lin look', to_user_ids: ['lin'] }))
+    expect(self()).toEqual(['@Lin'])
+    expect(harness.container.textContent).toContain('@Lin previous')
+    expect(harness.container.textContent).not.toContain('#ggm-')
+    expect(badge()).toBeNull()
+    await show(message({ ...source, content: '> [Bob]: @Lin previous\n\nOK', to_user_ids: ['lin'] }))
+    expect(self()).toEqual([])
+    expect(badge()?.textContent).toContain('Lin')
+  })
+
   it('keeps the fallback badge when the only occurrence is in code', async () => {
     await show(message({ content: '`@Lin`', to_user_ids: ['lin'] }))
     expect(self()).toEqual([])
