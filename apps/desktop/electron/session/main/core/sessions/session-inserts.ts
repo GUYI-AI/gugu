@@ -9,7 +9,8 @@ import { sessionRuntime } from './session-row-readers';
 
 /**
  * Where the messages sent to each session stand among what its agent wrote (session-core `inserts.ts`): decided here,
- * by the host, the moment it holds one, against the turn that runs then (`running-turns.ts` tells it). Every timeline
+ * by the host, the moment it holds one, against the turn that runs then (`running-turns.ts` tells it), or when the turn
+ * that opens over it does. Every timeline
  * of the session draws from this, and a turn that ends is written to the journal as drawn with it, so the place a
  * message got is the place it has on every later read.
  */
@@ -50,8 +51,13 @@ export function onSessionInserts(listener: (sessionId: string) => void): () => v
 
 /** The turn a session runs, as far as its runtime streamed it; null when it runs none. */
 export function runningTurnIs(sessionId: string, turn: TranscriptTurn | null): void {
-  if (turn && !turn.outcome && turn.endedAt === undefined) running.set(sessionId, turn);
-  else running.delete(sessionId);
+  if (!turn || turn.outcome || turn.endedAt !== undefined) {
+    running.delete(sessionId);
+    return;
+  }
+  running.set(sessionId, turn);
+  // What waited when it opened gets its place now, before anything sent later does.
+  if (places.get(sessionId)?.opened(turn)) for (const listener of listeners) listener(sessionId);
 }
 
 /** `turn` as the journal keeps it: drawn with the messages that stand in it, without where their delivery stood. */
