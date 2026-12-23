@@ -1,5 +1,6 @@
 import { updateOwnSettingsKey } from './ownSettings'
 import { withOccupation, type Occupation } from '@gugu/core/shared/firstRun'
+import { serverNow } from '@gugu/core/shared/serverClock'
 import { identityDb } from './supabase'
 import { readOwnOnboardedAt } from './identityReadAdapter'
 
@@ -24,7 +25,7 @@ const NEW_ACCOUNT_WINDOW_MS = 10 * 60_000
  */
 export async function enterFirstRun(userId: string): Promise<{ firstTime: boolean; newAccount: boolean }> {
   const onboardedAt = await readOwnOnboardedAt(userId)
-  if (onboardedAt) return { firstTime: false, newAccount: Date.now() - Date.parse(onboardedAt) < NEW_ACCOUNT_WINDOW_MS }
+  if (onboardedAt) return { firstTime: false, newAccount: serverNow() - Date.parse(onboardedAt) < NEW_ACCOUNT_WINDOW_MS }
   const { data, error } = await identityDb.rpc('finish_first_run')
   if (error) throw new Error(error.message)
   if (typeof data !== 'string' || !data) throw new Error('finish_first_run returned no timestamp')
