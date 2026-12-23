@@ -1,15 +1,15 @@
 import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, session, type ClearDataOptions } from 'electron';
+import { app } from 'electron';
 import { log } from '@main/lib/logger';
-import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX, type BrowsingDataKind } from '@shared/browser';
+import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
 
 const PERSIST_PREFIX = 'persist:';
 const CURRENT_DIR_PREFIX = BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 const LEGACY_DIR_PREFIX = LEGACY_BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 
-export function defaultPartitionsDir(): string {
+function defaultPartitionsDir(): string {
   return join(app.getPath('userData'), 'Partitions');
 }
 
@@ -76,52 +76,4 @@ export async function listPersistedBrowserPartitions(
       entry.name.startsWith(`${prefix}-`)
     )
   ).map((entry) => `${PERSIST_PREFIX}${entry.name}`);
-}
-
-// Only an explicit clear can touch a retired Electron profile. No page opens in it.
-const SITE_DATA_CLEAR_DATA_TYPES = [
-  'backgroundFetch',
-  'cacheStorage',
-  'fileSystems',
-  'indexedDB',
-  'localStorage',
-  'serviceWorkers',
-  'webSQL',
-] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
-
-/**
- * The old Electron partition behind a standalone profile is cleared with it: its logins are what the first open of the
- * profile migrates (electron-login-migration.ts), so a cleared profile must not get them back. No directory, nothing to clear.
- */
-export async function clearOldElectronPartition(
-  partition: string,
-  kind: BrowsingDataKind,
-  partitionsDir: string = defaultPartitionsDir()
-): Promise<void> {
-  if (!partition.startsWith(PERSIST_PREFIX) || !existsSync(join(partitionsDir, partition.slice(PERSIST_PREFIX.length)))) return;
-  await clearPartitionBrowsingData(partition, kind);
-}
-
-export async function clearPartitionBrowsingData(
-  partition: string,
-  kind: BrowsingDataKind
-): Promise<void> {
-  const partitionSession = session.fromPartition(partition);
-  switch (kind) {
-    case 'all':
-      // No options clears every data type, more thoroughly than clearStorageData.
-      await partitionSession.clearData();
-      return;
-    case 'cookies':
-      await partitionSession.clearData({ dataTypes: ['cookies'] });
-      return;
-    case 'siteData':
-      await partitionSession.clearData({
-        dataTypes: SITE_DATA_CLEAR_DATA_TYPES,
-      });
-      return;
-    case 'cache':
-      await partitionSession.clearData({ dataTypes: ['cache'] });
-      return;
-  }
 }

@@ -3,7 +3,7 @@ import { sessionBootTasks } from './core/boot-tasks'
 // submodule (owner #43), NOT a set of gugu subsystems: it exposes exactly ONE boot entry here, and gugu
 // (the host) invokes it + bridges IPC — the host never reaches into the session backend's DB / pty /
 // services individually. `bootEmdashModule` runs the session backend's [SUBSYSTEM] init sequence inside
-// the host's already-ready electron-28 main, then registers this host's rpcRouter (rpc.ts hostRpcRouter) on the host ipcMain.
+// the host's already-ready electron-28 main, then registers the complete rpcRouter on the host ipcMain.
 //
 // Every [APP-BOOTSTRAP] / [SHARED-CONFLICT] step is deliberately NOT imported and NOT called — the host
 // owns them:  app-identity/userData repoint · app:// protocol scheme · application menu · main window ·
@@ -82,7 +82,7 @@ import '@main/core/apps/app-agent-actions' // load order only: used by ./core/ap
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { hostRpcRouter, rpcRouter } from '@main/rpc' // ← every controller; hostRpcRouter adds what this host's entry provides
+import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import '@main/db/maintenance-activity' // load order only: used by ./boot-services
@@ -422,7 +422,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
-  registerRPCRouter(hostRpcRouter(), app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
+  registerRPCRouter(rpcRouter, app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
 
   startSessionHostReconciliation()
 

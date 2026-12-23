@@ -16,7 +16,7 @@ vi.mock('@gugu/core/local/childProcess', async importOriginal => ({
   spawn: vi.fn(),
 }))
 
-async function crash(stderrChunks: string[], traceProfile?: string, desktop = traceProfile !== undefined) {
+async function crash(stderrChunks: string[]) {
   const profile = await mkdtemp(join(tmpdir(), 'gugu-task-browser-trace-'))
   const stderr = new PassThrough()
   const requests = new PassThrough()
@@ -29,7 +29,7 @@ async function crash(stderrChunks: string[], traceProfile?: string, desktop = tr
     signalCode: null as NodeJS.Signals | null,
   })
   const executable = { path: '/fixture-chrome', version: 'Chromium 158.0.8127.36' }
-  if (!desktop) version.mockResolvedValueOnce({ stdout: executable.version, stderr: '' })
+  version.mockResolvedValueOnce({ stdout: executable.version, stderr: '' })
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess)
   requests.on('data', (chunk: Buffer) => {
     const command = JSON.parse(chunk.toString().slice(0, -1))
@@ -42,8 +42,7 @@ async function crash(stderrChunks: string[], traceProfile?: string, desktop = tr
     queueMicrotask(() => replies.write(JSON.stringify({ id: command.id, result }) + '\0'))
   })
   const log = { info: vi.fn(), warn: vi.fn() }
-  const browser = createServerSessionBrowser({ binary: () => executable.path, profile,
-    standalone: desktop ? { executable, traceProfile } : undefined, log })
+  const browser = createServerSessionBrowser({ binary: () => executable.path, profile, log })
   try {
     await browser.pageFor('tab', undefined, new AbortController().signal)
     for (const chunk of stderrChunks) stderr.write(chunk)
@@ -58,57 +57,10 @@ async function crash(stderrChunks: string[], traceProfile?: string, desktop = tr
 }
 
 describe('task browser exit diagnostics', () => {
-  it('keeps traced crash details and strips URL, path, and credentials before writing the log', async () => {
-    const log = await crash([
-      '[42:ERROR:chrome/browser/private-source.cc:73] Crashpad failed (EACCES)\n',
-      'Request failed: https://user:pw@private.', // A URL can span stderr chunks.
-      'invalid/secret?q=hidden\n',
-      'Profile failed: /Users/test-user/Application Support/private-profile\n',
-      'Fallback: "C:\\Users\\test-user\\Private Chrome\\state"\n',
-      'Relative: ../profiles/private-relative\n',
-      'Paths=none,\\\\private-network\\test-share\n',
-      'Could not read the file: permission denied\n',
-      'Cookie: example=sensitive-cookie\n',
-      'password=private-password\n',
-      'Segmentation fault (11)\n',
-    ], 'fixture-profile')
-    const exit = log.info.mock.calls.map(([, fields]) => fields).find(fields => fields.event === 'exit')
-    expect(exit).toMatchObject({ profile: 'fixture-profile', pid: 120, code: null, signal: 'SIGABRT' })
-    expect(exit.stderr).toContain(':73] Crashpad failed (EACCES)')
-    expect(exit.stderr).toContain('Segmentation fault (11)')
-    expect(exit.stderr).toContain('Could not read the file: permission denied')
-    expect(exit.stderr).toContain('[REDACTED_URL]')
-    expect(exit.stderr).toContain('[REDACTED_PATH]')
-    expect(exit.stderr).not.toMatch(/chrome\/browser|private|test-user|hidden|sensitive-cookie|user:pw|Application Support/)
-  })
-
-  it('drops a clipped first line even when the complete tail is short', async () => {
-    const log = await crash([
-      'file:///Users/test-user/' + 'a'.repeat(3500) + 'VERY_PRIVATE_TAIL',
-      '\nChromium exited unexpectedly\n',
-    ], 'fixture-profile')
-    const exit = log.info.mock.calls.map(([, fields]) => fields).find(fields => fields.event === 'exit')
-    expect(exit.stderr).toBe('Chromium exited unexpectedly')
-  })
-
-  it('keeps at most the last 500 characters after redaction', async () => {
-    const completeTail = 'z'.repeat(600) + ' exit detail'
-    const log = await crash([completeTail + '\n'], 'fixture-profile')
-    const exit = log.info.mock.calls.map(([, fields]) => fields).find(fields => fields.event === 'exit')
-    expect(exit.stderr).toBe(completeTail.slice(-500))
-  })
-
-  it('redacts desktop stderr even without a trace profile', async () => {
-    const log = await crash(['Request failed https://private.fixture/?secret=private-token\n', 'Crash detail\n'], undefined, true)
+  it('logs how Chrome exited, with the tail of what it printed', async () => {
+    const log = await crash(['x'.repeat(600), ' server crash detail\n'])
     expect(log.warn).toHaveBeenCalledWith('Task browser exited', {
-      code: null,
-      signal: 'SIGABRT',
-      stderr: 'Request failed [REDACTED_URL]\nCrash detail',
+      code: null, signal: 'SIGABRT', stderr: ('x'.repeat(600) + ' server crash detail').slice(-500),
     })
-  })
-
-  it('keeps the existing warning for browsers without a trace profile', async () => {
-    const log = await crash(['server crash detail\n'])
-    expect(log.warn).toHaveBeenCalledWith('Task browser exited', { code: null, signal: 'SIGABRT', stderr: 'server crash detail' })
   })
 })

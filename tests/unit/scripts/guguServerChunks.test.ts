@@ -27,7 +27,7 @@ describe('serverChunks', () => {
       'git-status.js': 'require("./worker-d4.js");\n',
       'shared-a1.js': 'module.exports = 1;\n',
       'desktop-b2.js': 'require("./leveldb-e5.js");\n',
-      'leveldb-e5.js': 'const root = require$1.resolve("classic-level");\n',
+      'leveldb-e5.js': 'const root = require$1.resolve("better-sqlite3");\n',
       'lazy-c3.js': 'Promise.resolve().then(() => require("./later-f6.js"));\n',
       'later-f6.js': '\n',
       'worker-d4.js': '\n',

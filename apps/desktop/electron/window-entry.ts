@@ -7,9 +7,4 @@ process.env.GUGU_DEVICE_KIND = 'desktop'
 // Only the window gives an account's process the machine's home (account-processes.ts): one inherited from whatever
 // started this app (an agent's terminal) is another installation's.
 delete process.env.GUGU_MACHINE_HOME
-// @@@desktop-browser-host - Only this entry provides the desktop's browser procedures (Chrome install, login import, data
-// clearing); the server's entry loads the same main without them, so its package never carries that code.
-void import('./sessionpage/host-api/desktop-browser').then(({ provideDesktopBrowser }) => {
-  provideDesktopBrowser()
-  return import('./main')
-})
+void import('./main')

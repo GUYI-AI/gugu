@@ -11,12 +11,12 @@ import { installAppBridgeRelay } from './core/apps/app-bridge-relay';
 import { selectWindowApps } from './core/apps/apps-root';
 import { releaseAppSession } from './core/apps/app-session';
 import { configuredAppIds } from './core/app-pages/partitions';
-import { hostRpcRouter, type RpcRouter } from './rpc';
+import { rpcRouter } from './rpc';
 
 type RouterTree = Record<string, Record<string, unknown>>;
 
 /** A row for every procedure of the routed namespaces: a procedure added to one of them does not compile without its side. */
-const routesOfRouter: { readonly [Namespace in RoutedNamespace]: { readonly [Procedure in keyof RpcRouter[Namespace]]: ChannelSide } } =
+const routesOfRouter: { readonly [Namespace in RoutedNamespace]: { readonly [Procedure in keyof (typeof rpcRouter)[Namespace]]: ChannelSide } } =
   NAMESPACE_ROUTES;
 
 /** The procedures of `router` at `channels`, in the router's shape; a channel naming no procedure throws. */
@@ -50,5 +50,5 @@ export function bootWindowHost(ipcMain: IpcMain): void {
   setupPreviewProtocol();
   installAppBridgeRelay();
   registerAppBridge();
-  registerRPCRouter(windowRouter(hostRpcRouter(), windowChannels(routesOfRouter)), hostIpc.ipcMain);
+  registerRPCRouter(windowRouter(rpcRouter, windowChannels(routesOfRouter)), hostIpc.ipcMain);
 }
