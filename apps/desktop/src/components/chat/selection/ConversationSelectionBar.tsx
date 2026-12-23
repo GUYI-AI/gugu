@@ -1,0 +1,125 @@
+import { useLayoutEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
+import { ChevronDown, X } from '@/lib/icons'
+import { Button } from '../../ui/Button'
+import { IconButton } from '../../ui/IconButton'
+import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { menuTableIcon } from '../../menuTablePresentation'
+import { BatchModelMenu } from './BatchModelMenu'
+import { partialCount } from './batchActions'
+import type { BatchConversationActions } from './useBatchConversationActions'
+import './conversation-selection.css'
+
+type BarAction = { id: string; label: string; icon: ReactNode; count?: number; disabled: boolean; run?: () => void }
+
+/** The bar's buttons in the draft's order; each is off when nothing selected takes it. */
+function useBarActions(batch: BatchConversationActions, iconSize: number): BarAction[] {
+  const { t } = useTranslation('messaging')
+  const { actions, selected } = batch
+  const icon = (name: Parameters<typeof menuTableIcon>[0]) => { const Icon = menuTableIcon(name); return <Icon size={iconSize} aria-hidden="true" /> }
+  const count = (applies: number) => partialCount(applies, selected)
+  return [
+    { id: 'read', label: t(actions.read.mark === 'read' ? 'chatList.markRead' : 'chatList.markUnread'), icon: icon(actions.read.mark),
+      count: count(actions.read.ids.length), disabled: actions.read.ids.length === 0, run: batch.toggleRead },
+    { id: 'pin', label: t(actions.pin.pinned ? 'chatList.pin' : 'chatList.unpin'), icon: icon(actions.pin.pinned ? 'pin' : 'unpin'),
+      count: count(actions.pin.ids.length), disabled: actions.pin.ids.length === 0, run: batch.togglePin },
+    { id: 'notifications', label: t(actions.notifications.muted ? 'chatList.disableNotifications' : 'chatList.enableNotifications'), icon: icon('bell'),
+      count: count(actions.notifications.ids.length), disabled: actions.notifications.ids.length === 0, run: batch.toggleNotifications },
+    { id: 'hide', label: t('chatList.hide'), icon: icon('hide'),
+      count: count(actions.hide.length), disabled: actions.hide.length === 0, run: batch.hide },
+    { id: 'model', label: t('chatList.switchModel'), icon: icon('model'),
+      count: count(actions.models.length), disabled: actions.models.length === 0 },
+    { id: 'archive', label: t('chatList.archiveAgents'), icon: icon('archive'),
+      count: count(actions.archive.length), disabled: actions.archive.length === 0, run: batch.archive },
+  ]
+}
+
+const badge = (count: number | undefined) => count === undefined ? null : <span className="gg-batch-count">{count}</span>
+
+/** The model button opens its menu; every other button runs. */
+function ActionButton({ action, batch, button }: { action: BarAction; batch: BatchConversationActions; button: ReactElement }) {
+  if (action.id !== 'model') return button
+  return <BatchModelMenu agents={batch.actions.models} disabled={action.disabled} trigger={button} />
+}
+
+/** Where the desktop bar floats: centred over the pane right of the list, just above the composer there. */
+function useBarPlacement(listRef: RefObject<HTMLElement | null>) {
+  const frameRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const update = () => {
+      const frame = frameRef.current
+      if (!frame) return
+      const left = listRef.current?.getBoundingClientRect().right ?? 0
+      const tops = [...document.querySelectorAll<HTMLElement>('[data-chat-composer], [data-chat-composer-host], [data-testid="prompt-editor"]')]
+        .map((element) => element.getBoundingClientRect())
+        .filter((rect) => rect.height > 0 && rect.left >= left - 1)
+        .map((rect) => rect.top)
+      frame.style.left = `${Math.round(left)}px`
+      frame.style.bottom = `${tops.length ? Math.round(window.innerHeight - Math.min(...tops)) + 8 : 24}px`
+    }
+    update()
+    const resizes = new ResizeObserver(update)
+    resizes.observe(document.body)
+    if (listRef.current) resizes.observe(listRef.current)
+    window.addEventListener('resize', update)
+    // The pane under the bar changes with the open conversation, which moves its composer without resizing anything watched.
+    const mutations = new MutationObserver(update)
+    mutations.observe(document.body, { childList: true, subtree: true })
+    return () => { resizes.disconnect(); mutations.disconnect(); window.removeEventListener('resize', update) }
+  }, [listRef])
+  return frameRef
+}
+
+/** The desktop bar: the count, 全选, the actions and ✕, floating above the composer. */
+export function ConversationSelectionBar({ batch, listRef, onSelectAll, onExit }: {
+  batch: BatchConversationActions
+  listRef: RefObject<HTMLElement | null>
+  onSelectAll: () => void
+  onExit: () => void
+}) {
+  const { t } = useTranslation('messaging')
+  const actions = useBarActions(batch, 14)
+  const frameRef = useBarPlacement(listRef)
+  const container = useUiPortalContainer()
+  return createPortal(
+    <div ref={frameRef} className="gg-batch-bar-frame">
+      <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-bar" data-testid="conversation-batch-bar">
+        <span className="gg-batch-selected">{t('chatList.selectedCount', { count: batch.selected })}</span>
+        <Button variant="ghost" size="md" onClick={onSelectAll}>{t('chatList.selectAll')}</Button>
+        <span className="gg-batch-divider" aria-hidden="true" />
+        {actions.map((action) => (
+          <ActionButton key={action.id} action={action} batch={batch} button={
+            <Button variant="ghost" size="md" className="gg-batch-action" data-testid={`conversation-batch-${action.id}`} disabled={action.disabled} onClick={action.run}>
+              {action.icon}{action.label}{action.id === 'model' ? <ChevronDown size={12} aria-hidden="true" /> : null}
+              {badge(action.count)}
+            </Button>
+          } />
+        ))}
+        <span className="gg-batch-divider" aria-hidden="true" />
+        <IconButton size="md" aria-label={t('chatList.exitSelection')} title={t('chatList.exitSelection')} onClick={onExit}><X /></IconButton>
+      </div>
+    </div>,
+    container ?? document.body,
+  )
+}
+
+/** The phone's actions: six in a grid where the tab bar was. */
+export function PhoneConversationSelectionActions({ batch }: { batch: BatchConversationActions }) {
+  const { t } = useTranslation('messaging')
+  const actions = useBarActions(batch, 20)
+  const container = useUiPortalContainer()
+  return createPortal(
+    <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-grid" data-testid="conversation-batch-bar">
+      {actions.map((action) => (
+        <ActionButton key={action.id} action={action} batch={batch} button={
+          <Button variant="ghost" className="gg-batch-cell" data-testid={`conversation-batch-${action.id}`} disabled={action.disabled} onClick={action.run}>
+            <span className="gg-batch-cell-icon">{action.icon}{badge(action.count)}</span>
+            <span>{action.label}</span>
+          </Button>
+        } />
+      ))}
+    </div>,
+    container ?? document.body,
+  )
+}

@@ -217,6 +217,18 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "多选",
+    "selectedCount": "已选 {{count}} 个",
+    "selectAll": "全选",
+    "exitSelection": "退出多选",
+    "switchModel": "换模型",
+    "archiveAgents": "归档智能体",
+    "nameSeparator": "、",
+    "modelSwitched": "{{name}}已换成 {{model}}",
+    "modelsSwitched": "{{count}} 个智能体已换成 {{model}}",
+    "modelSwitchFailed": "{{count}} 个智能体没有换成",
+    "modelListFailed": "读不到 {{names}} 的模型列表",
+    "batchFailed": "{{count}} 个没有改成",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
     "createAgent": "新建智能体",

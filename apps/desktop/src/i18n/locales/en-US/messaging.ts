@@ -217,6 +217,18 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "Select",
+    "selectedCount": "{{count}} selected",
+    "selectAll": "Select all",
+    "exitSelection": "Exit selection",
+    "switchModel": "Change model",
+    "archiveAgents": "Archive agents",
+    "nameSeparator": ", ",
+    "modelSwitched": "{{name}} now uses {{model}}",
+    "modelsSwitched": "{{count}} agents now use {{model}}",
+    "modelSwitchFailed": "{{count}} agents were not changed",
+    "modelListFailed": "Couldn’t read the models for {{names}}",
+    "batchFailed": "{{count}} could not be changed",
     "unpinFromSidebar": "Unpin from sidebar",
     "hide": "Hide from list",
     "createAgent": "Create agent",
