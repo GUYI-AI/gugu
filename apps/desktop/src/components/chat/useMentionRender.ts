@@ -21,6 +21,7 @@ export function useMentionRender(
   msg: Pick<MessageItem, 'to_user_ids' | 'is_whisper' | 'content' | 'reply_to_sender_user_id'>,
   isGroup: boolean,
   memberProfiles: Record<string, MemberProfileCardModel> | undefined,
+  viewerId?: string,
 ): MentionRender {
   const { resolvedLocale: locale } = useLocale()
   return useMemo(() => {
@@ -28,8 +29,8 @@ export function useMentionRender(
     const model = cachedMentionRender(msg.content ?? '', msg.to_user_ids, {
       nameOf: (id) => memberProfiles?.[id]?.displayName,
       excludeIds: msg.reply_to_sender_user_id ? [msg.reply_to_sender_user_id] : [],
-      locale,
+      viewerId, locale,
     })
     return { content: model.content, mentionMarker: model.marker, fallbackLabels: model.fallbackLabels }
-  }, [isGroup, msg.is_whisper, msg.to_user_ids, msg.content, msg.reply_to_sender_user_id, memberProfiles, locale])
+  }, [isGroup, msg.is_whisper, msg.to_user_ids, msg.content, msg.reply_to_sender_user_id, memberProfiles, viewerId, locale])
 }

@@ -236,7 +236,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   // @@@2017 owner 终版 — 路由真源 → 高亮名单(backedNames)+ 兜底徽标名单(fallbackLabels),单重显示(见 hook)。
   // A file's words are its caption, addressed as the row that carries it: its @ are drawn as a text's (@@@caption-mentions).
-  const mentionRender = useMentionRender(msg.content_type === 'attachment' ? { ...(words?.row ?? msg), content: words?.caption ?? '' } : msg, isGroup, memberProfiles)
+  const mentionRender = useMentionRender(msg.content_type === 'attachment' ? { ...(words?.row ?? msg), content: words?.caption ?? '' } : msg, isGroup, memberProfiles, msg.is_mine ? undefined : user?.id)
   useEffect(() => { reportUnreadableMessage(msg) }, [msg])
 
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。

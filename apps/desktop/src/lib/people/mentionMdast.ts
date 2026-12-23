@@ -25,9 +25,20 @@ type MdNode = {
 // @@@2017 019f64ea 二审:@提及标记链接的 url 前缀。**完整 marker = 前缀 + 每个完整渲染模型的随机nonce**(见 mentionRenderModel
 // 由crypto.randomUUID在接收端生成，精确模型缓存可跨挂载复用)。为什么带 nonce:固定 marker(旧 `#gg-mention`)是用户可在正文
 // 手打的 markdown 串 → `[@X](#gg-mention)` 能伪造 data-mention、绕过 to_user_ids 背书(019 抓到的破口①)。nonce 在接收端
-// 渲染时才生成,发消息者写正文时无从预知 → 无法伪造。components.a 仅当 href===本次 nonce marker 才渲 mention;其余
+// 渲染时才生成,发消息者写正文时无从预知 → 无法伪造。只有本次 nonce 或其本人标记才渲成提及;其余
 // `#ggm-*`(非本 nonce / 陈旧 / 伪造)一律中和成纯文本。纯 # 片段,过 rehype-sanitize。
 export const MENTION_MARKER_PREFIX = '#ggm-'
+
+// Both the fallback decision and the HTML renderer must recognize exactly the same links.
+export function mentionKind(url: unknown, marker: string | undefined) {
+  if (!marker) return null
+  if (url === marker) return 'member'
+  return url === selfMarker(marker) ? 'self' : null
+}
+
+function selfMarker(marker: string) {
+  return marker + '-self'
+}
 
 /** 该 url 是否是内部 mention marker 家族(本次 nonce `#ggm-*`,或旧固定 marker `#gg-mention`)——components.a 用于识别+中和。 */
 export function isMentionMarkerUrl(url: string | undefined): boolean {
@@ -102,21 +113,21 @@ export function displayAgentReferences(content: string, addressed?: (id: string,
 // @@@2017 把被背书的 @token 就地包成标记链接 `[@Name](marker)`(marker = 本次渲染唯一 nonce),交给 Streamdown 前完成
 // → 缓存安全(不同寻址模型的随机nonce令内容不同，不串味)+ 免疫 markdown 对昵称的拆解 + 不可伪造(用户不知 nonce)。
 // 倒序 splice 保留靠前区间偏移。names 空 / 无命中 → 原样返回(零改动、零开销)。
-export function injectBackedMentions(content: string, names: readonly string[], marker: string): string {
+export function injectBackedMentions(content: string, names: readonly string[], marker: string, selfName?: string): string {
   const spans = findInjectableMentionSpans(content, names)
   if (spans.length === 0) return content
   let out = content
   for (let i = spans.length - 1; i >= 0; i--) {
     const s = spans[i]
     const token = out.slice(s.start, s.end)
-    out = out.slice(0, s.start) + `[${markdownLiteral(token)}](${marker})` + out.slice(s.end)
+    out = out.slice(0, s.start) + `[${markdownLiteral(token)}](${s.name === selfName ? selfMarker(marker) : marker})` + out.slice(s.end)
   }
   return out
 }
 
 // @@@2017 019f64ea 二审「判定 ≡ 渲染」的关键:把**注入后的最终内容**按渲染同一份方言(parseMarkdown)再解析一遍,
 // 收集真正**存活为本次 nonce-marker link** 的名字(@token 去掉前导 @)。这就是渲染真相——`components.a` 也是对同一份
-// 内容解析后、按 href===marker 渲 mention。故「会不会高亮」= 本函数结论,`\@X` 这类注入后被转义(`\[` 破坏 link)的
+// 内容解析后、按 mentionKind 渲 mention。故「会不会高亮」= 本函数结论,`\@X` 这类注入后被转义(`\[` 破坏 link)的
 // case 两侧同为「不存活」→ 判定不误判可高亮 → 走兜底,不再静默丢。只认本次 marker,伪造的 `#gg-mention`/其它 nonce 不计。
 export function survivingMarkedNames(injectedContent: string, marker: string): Set<string> {
   const found = new Set<string>()
@@ -126,7 +137,7 @@ export function survivingMarkedNames(injectedContent: string, marker: string): S
   const walk = (node: MdNode): void => {
     if (!node.children) return
     for (const child of node.children) {
-      if (child.type === 'link' && child.url === marker) {
+      if (child.type === 'link' && mentionKind(child.url, marker)) {
         const text = textOf(child) // = 注入时的 `@name`(解码后)
         if (text.startsWith('@')) found.add(text.slice(1))
       } else {

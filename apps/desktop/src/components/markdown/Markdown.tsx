@@ -21,7 +21,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
 import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
-import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
+import { displayAgentReferences, isMentionMarkerUrl, mentionKind } from '../../lib/mentionMdast'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
 import { rehypeWholeNames } from './wholeNames'
@@ -104,7 +104,8 @@ function rehypeMemberMentions(marker: string | undefined) {
         visit(child)
         const href = child.tagName === 'a' && typeof child.properties.href === 'string' ? child.properties.href : undefined
         if (!isMentionMarkerUrl(href)) return [child]
-        return marker && href === marker ? [{ type: 'element', tagName: 'span', properties: { dataMention: 'true' }, children: child.children }] : child.children
+        const kind = mentionKind(href, marker)
+        return kind ? [{ type: 'element', tagName: 'span', properties: { dataMention: kind === 'self' ? 'self' : 'true' }, children: child.children }] : child.children
       })
     }
     visit(tree)

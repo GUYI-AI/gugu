@@ -632,6 +632,8 @@
   --popover:  #191919;
   --sidebar:  var(--page);
   --fg:       #fafafa;
+  --mention-self-ink: #d7df8e;
+  --mention-self-fill: rgb(229 246 47 / 13%);
   --muted:    #282828; /* 填充面(分段底、输入底):比 --card 高一档,卡片里也分得出 */
   --menu-bg: var(--muted); /* 菜单比对方气泡(#1f1f1f)高一档:同色或更深时像气泡上的一个洞。只动菜单这一格,❌ 动 --popover:浮层里的 --muted 填充会融进底色 */
   /* 次级文字:对 --card 6.76、对 --muted 5.72(过 AA 4.5)。 */
@@ -860,6 +862,8 @@
   --popover:  #ffffff;
   --menu-bg: var(--popover);
   --sidebar:  var(--page);
+  --mention-self-ink: #444920;
+  --mention-self-fill: rgb(222 244 12 / 22%);
   --fg:       #0a0a0a; /* 亮色前景 */
   --muted:    #f5f5f5; /* 填充面 */
   /* 次级文字:对 --bg 5.5、对 --page 5.22、对 --muted 5.04(都过 AA 4.5)。 */
@@ -1463,6 +1467,16 @@ body.barcode-scanner-active #root {
   }
 }
 
+
+/* Mark only the addressed name. Horizontal ink overspill does not change line wrapping. */
+.gg-md [data-mention="self"] {
+  color: var(--mention-self-ink);
+  background: var(--mention-self-fill);
+  border-radius: 2px;
+  box-shadow: 2px 0 var(--mention-self-fill), -2px 0 var(--mention-self-fill);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 
 /* @@@1708 「来源消息」跳转：主列表定位到被点消息后闪一下高亮，帮用户在长列表里对齐视线。
    1.4s 由 product spec 拍板(旧值 1.8s),与 hooks/useSourceMessageReveal.ts 里清 flashMessageId 的定时器一致。
