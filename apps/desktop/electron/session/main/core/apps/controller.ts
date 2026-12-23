@@ -10,12 +10,11 @@ import {
   captureWidgetSurface,
   retargetAppSurface,
   invokeAppCommand,
-  deliverToSessionFilePage,
   setInstalledAppView,
   setPickedDevices,
   updateAppSurfaceLayout,
 } from '@main/core/apps/app-bridge';
-import { deliverToChatFilePage } from './app-surface-events';
+import { sendAppLink } from './app-link-events';
 import {
   appDataRoot,
   appsService,
@@ -24,7 +23,7 @@ import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
 import { events, log, readAppSkills } from '../session-extension-services';
-import { placeFor, placeLink } from '@shared/extensions/file-openers';
+import { placeFor } from '@shared/extensions/file-openers';
 import { bridgeFailure, type ExtensionDevice } from '@shared/extensions/bridge-protocol';
 import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
@@ -308,7 +307,10 @@ export const appsController = createRPCController({
       const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
-      if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
+      if (place) await sendAppLink({
+        kind: 'chatFile', appId: place.candidate.extensionId, tabKind: place.candidate.tabKind,
+        at: place.at, chatId: target.chatId, itemId: target.itemId,
+      });
       const images = await among(target, choice);
       return { success: true as const, data: { ...target, choice, ...(images.length ? { among: images } : {}) } };
     } catch (error) {
@@ -325,8 +327,10 @@ export const appsController = createRPCController({
   sessionFilePlace: async (args: { sessionId: string; filePath: string; extensionId: string; tabKind: string; at: Record<string, string> }) => {
     try {
       const at = Object.fromEntries(Object.entries(args?.at ?? {}).filter(([, value]) => typeof value === 'string'));
-      const candidate = { extensionId: String(args?.extensionId ?? ''), tabKind: String(args?.tabKind ?? '') };
-      if (Object.keys(at).length > 0) await deliverToSessionFilePage(candidate, at, String(args?.sessionId ?? ''), String(args?.filePath ?? ''));
+      if (Object.keys(at).length > 0) await sendAppLink({
+        kind: 'sessionFile', appId: String(args?.extensionId ?? ''), tabKind: String(args?.tabKind ?? ''), at,
+        sessionId: String(args?.sessionId ?? ''), filePath: String(args?.filePath ?? ''),
+      });
       return { success: true as const };
     } catch (error) {
       log.warn('Failed to hand a working-copy file link\'s place to its App:', error);
