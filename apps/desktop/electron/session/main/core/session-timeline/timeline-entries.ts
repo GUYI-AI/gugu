@@ -36,6 +36,11 @@ import { summaryRuntime } from '../sessions/session-row-readers';
 export { entries } from './timeline-entry-cache';
 export type { TimelineEntry } from './timeline-entry-cache';
 
+/**
+ * How long an entry nobody reads stays open. Its other cost: a timeline opened again is a new instance with a new
+ * `RecordCursor.epoch` (`defaultNewEpoch` in session-core `timeline.ts`), so every reader then gets a whole snapshot,
+ * not the turns after its cursor. A shorter time saves memory and costs a full resend on each reopen.
+ */
 const IDLE_DISPOSE_MS = 60_000;
 
 // A session holding a turn for what its record may lack keeps its timeline open until the fold settles it (`@@@journal-fill`).

@@ -205,7 +205,7 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     notify({ key: 'install', title: 'Codex install failed', ongoing: true })
     expect(persistentNotices.read()).toMatchObject([{ key: 'install', deferred: false }])
     // The bell keeps the one entry it wrote when the card was put off, as it was then.
-    expect(entries('install')).toMatchObject([{ kind: 'card', title: 'Installing Codex', detail: '10%', read: false }])
+    expect(entries('install')).toMatchObject([{ kind: 'card', title: 'Installing Codex', read: false }])
   })
 
   it('✕ = 看过了:收进铃铛、已读;同一状态往前走仍已读,换了状态回到卡片叠、未读;「以后再说」仍是未读', () => {
@@ -257,16 +257,10 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     dismissNotice('later')
   })
 
-  it('同一个 key 的事件 toast 出两次,铃铛里是两条:每一次是它自己的一次', () => {
-    notify({ key: 'sync', title: 'Sync failed', tier: 'error' })
-    notify({ key: 'sync', title: 'Sync failed', tier: 'error' })
-    expect(readEntries().filter(item => item.kind === 'event' && item.title === 'Sync failed')).toHaveLength(2)
-  })
-
-  it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
+  it('事件 toast(error / warning)当场已经说了,不进铃铛', () => {
     notify({ title: 'Upload failed', tier: 'error' })
-    notify({ title: 'Copied', tier: 'success' })
-    expect(readEntries().map(item => [item.kind, item.title, item.read])).toEqual([['event', 'Upload failed', true]])
+    notify({ title: 'Disk almost full', tier: 'warning' })
+    expect(readEntries()).toEqual([])
     expect(unreadCount()).toBe(0)
   })
 

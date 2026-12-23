@@ -54,4 +54,27 @@ describe('bell error groups (@@@bell-error-groups)', () => {
     expect(keys(readOnOpen(items[1]!))).toEqual(['a2', 'a1'])
     expect(keys(readOnOpen(items[2]!))).toEqual(['l1'])
   })
+  it('the same agent failing again much later is still one line, at its newest (was: only within the window)', () => {
+    const shown = [of('air', 'a2', T), wait('w', T - 1000), of('air', 'a1', T - 100 * GROUP_WINDOW_MS)]
+    expect(shape(bellItems(shown, new Set()))).toEqual(['a2 x2', 'w'])
+  })
+  it('two sessions waiting are two lines; one session waiting twice is one', () => {
+    const again: NotificationEntry = { ...wait('w', T - 2000), key: 'w-earlier' }
+    expect(shape(bellItems([wait('w', T), wait('v', T - 1000), again], new Set()))).toEqual(['w x2', 'v'])
+  })
+  it('messages not delivered in one chat are one line', () => {
+    const lost = (key: string, chatId: string, at: number): NotificationEntry => ({ key, kind: 'event', chatId, title: chatId, at, read: false })
+    expect(shape(bellItems([lost('m3', 'c', T), lost('n1', 'd', T - 1), lost('m1', 'c', T - GROUP_WINDOW_MS * 9)], new Set()))).toEqual(['m3 x2', 'n1'])
+  })
+  it('the cards of one key are one line, its newest; a card sent without a key is its own', () => {
+    const card = (key: string, at: number): NotificationEntry => ({ key, kind: 'card', title: key, at, read: false })
+    const shown = [card('card:agent-operation:codex@3.3', T), card('card:notice#1@2.2', T - 1), card('card:notice#1@1.1', T - 2), card('card:agent-operation:codex@0.0', T - 3)]
+    expect(shape(bellItems(shown, new Set()))).toEqual(['card:agent-operation:codex@3.3 x2', 'card:notice#1@2.2', 'card:notice#1@1.1'])
+  })
+  it('an open group keeps its name when one of its agents fails again', () => {
+    const before = [of('lead', 'l1', T - 1000), of('air', 'a1', T - 2000)]
+    const open = new Set(['group:a1'])
+    expect(shape(bellItems([of('air', 'a2', T), ...before], open))).toEqual(['group[a2,l1,a1] 2 agents', '  a2 x2', '  l1'])
+  })
+
 })

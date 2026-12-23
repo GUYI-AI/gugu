@@ -190,22 +190,22 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   const failure = { ...sessionRow('error-a', 'error'), lastInteractedAt: hoursAgo(1) }
   const wait = { ...sessionRow('approval', 'needs_user', false), lastInteractedAt: hoursAgo(2) }
   state.sessions = [failure, wait]
-  const mark = (id: string) => { const line = row(id)!; return { badge: line.querySelector('.gg-list-row-trailing [data-shape="count"]')?.textContent ?? null, muted: !!line.querySelector('.gg-list-row-title .text-\\[var\\(--muted-fg\\)\\]'), status: !!line.querySelector('.av-status') } }
+  const mark = (id: string) => { const line = row(id)!; return { badge: line.querySelector('.gg-list-row-trailing [data-shape="count"]')?.textContent ?? null, bold: line.hasAttribute('data-emphasis'), status: !!line.querySelector('.av-status') } }
   await mount(mobile); await open()
   await see('error-a'); await see('approval')
   expect(markSeen, 'looking at the list is not reading the task').not.toHaveBeenCalled()
   expect(rows().map(line => line.querySelector('.gg-list-row-subtitle')?.textContent), 'the second line says why, not the name again').toEqual(['出错了', '待批准'])
   // A wait needs you even when its task was already seen on the host: it is unread and counted until it is over.
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('2')
-  expect(rows().map(line => line.dataset.emphasis)).toEqual(['true', 'true'])
+  expect(rows().map(line => line.hasAttribute('data-emphasis'))).toEqual([true, true])
   // The status mark in the avatar's corner says it needs you; there is no count beside it (owner 11-24).
-  expect([mark('error-a'), mark('approval')], 'unread rows carry the status mark, not a count').toEqual([{ badge: null, muted: false, status: true }, { badge: null, muted: false, status: true }])
+  expect([mark('error-a'), mark('approval')], 'unread rows carry the status mark, not a count').toEqual([{ badge: null, bold: true, status: true }, { badge: null, bold: true, status: true }])
   // The host read bit lands (the task was opened); the person closes the bell and opens it again.
   state.sessions = [{ ...failure, unseen: false }, wait]
   await mount(mobile); await act(async () => toggle()!.click()); await open()
   expect(rows().map(line => line.dataset.sessionLine), 'a read failure is still a failure: it stays listed where it was, the newest first').toEqual(['error-a', 'approval'])
-  expect(mark('error-a'), 'a read row is muted, with no badge and no status mark: its state stays in words').toEqual({ badge: null, muted: true, status: false })
-  expect(mark('approval')).toEqual({ badge: null, muted: false, status: true })
+  expect(mark('error-a'), 'a read row is not bold, with no badge and no status mark: its state stays in words').toEqual({ badge: null, bold: false, status: false })
+  expect(mark('approval')).toEqual({ badge: null, bold: true, status: true })
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
   // Over (a new turn): the notification is what happened then; it is not rewritten (shuxue 12-17: append-only).
@@ -214,8 +214,9 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   expect(rows().map(line => line.dataset.sessionLine)).toEqual(['error-a', 'approval'])
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
 })
-// shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own notification; a read one stays read.
-it('a failure marked read stays read when the same agent fails again; the new failure is its own notification at its own time', async () => {
+// shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own entry and a read one stays read; the
+// list draws one agent's failures as one line (yangchichi 12-23), unread while any of them is.
+it('a failure marked read stays read when the same agent fails again: one line that says twice, unread for the new one only', async () => {
   const first = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
   state.sessions = [first]
   await mount(); await open()
@@ -224,7 +225,8 @@ it('a failure marked read stays read when the same agent fails again; the new fa
   state.sessions = [{ ...first, lastInteractedAt: hoursAgo(1) }]
   await mount()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
-  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread'])
+  expect(lines[0]!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了，2 次')
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
 })
 it('the host seeing a session reads only the failure it is still in, not the ones before', async () => {
@@ -238,7 +240,8 @@ it('the host seeing a session reads only the failure it is still in, not the one
   state.sessions = [{ ...failing, lastInteractedAt: second, unseen: false }]
   await mount(); await open()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
-  expect(lines.map(line => line.dataset.read ?? 'unread'), 'the newest first: the second failure, read; the first, still unread').toEqual(['true', 'unread'])
+  expect(lines.map(line => line.dataset.read ?? 'unread'), 'one line, still unread for the first failure').toEqual(['unread'])
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent, 'the second one is read').toBe('1')
 })
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
   state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]

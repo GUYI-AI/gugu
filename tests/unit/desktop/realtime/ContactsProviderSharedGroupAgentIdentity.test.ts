@@ -396,7 +396,7 @@ const invitation = () => ({
   owner_will_join: false, message: 'Come along', status: 'pending' as const, created_at: new Date().toISOString(),
 })
 
-it('puts received friend requests and group invitations in the bell, unread, with the note; my own requests stay out', async () => {
+it('puts received friend requests and group invitations in the bell, unread, saying what each asks; my own requests stay out', async () => {
   readPeopleMock.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, display_name: id, avatar: null, type: 'human' })))
   contactsServiceMock.getPendingRequests.mockResolvedValue([
     friendRequest({ message: '  Hello, it is me  ' }),
@@ -407,11 +407,13 @@ it('puts received friend requests and group invitations in the bell, unread, wit
   try {
     await flushReact()
     expect(requestEntries()).toMatchObject([
-      { key: 'friend-request:fr-1', title: 'sender-human', detail: 'Hello, it is me', read: false },
-      { key: 'group-invitation:inv-1', title: 'Inviter', read: false },
+      { key: 'friend-request:fr-1', title: 'sender-human', from: { id: 'sender-human', isAgent: false }, read: false },
+      { key: 'group-invitation:inv-1', title: 'Inviter', from: { id: 'inviter-1', isAgent: false }, read: false },
     ])
+    // The line says what is asked of me; the sender's note is read on 「新的请求」.
+    expect(requestEntries().map(entry => entry.detail)).not.toContainEqual(expect.stringContaining('Hello'))
     expect(requestEntries()[1]!.detail).toContain('Invited group')
-    expect(requestEntries()[1]!.detail).toContain('Come along')
+    expect(requestEntries()[1]!.detail).not.toContain('Come along')
     // The answered ones are read with them, once, at the start: ❌ a read of their own where 「新的请求」 opens.
     expect(contactsServiceMock.getDecidedRequests).toHaveBeenCalledOnce()
   } finally { harness.cleanup() }

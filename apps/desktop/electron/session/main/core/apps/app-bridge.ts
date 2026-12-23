@@ -71,7 +71,7 @@ import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
 import type { BridgeCaller } from './app-bridge-types';
 import { pageCaller, agentOf, handedFileOf } from './app-page-caller';
-import { handPageCall, pageLink, postToWindow, releasePageDocument, windowPages } from './app-page-link';
+import { handBackgroundCall, handPageCall, pageLink, postToWindow, releasePageDocument, windowPages } from './app-page-link';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { bindingDispatchHandlers } from './app-bridge-bindings';
@@ -2353,6 +2353,27 @@ export async function answerBoundPage(
   return answerCall({ ...pageCaller(page, page.pageId, gesture, drawnIn), hear }, method, args);
 }
 
+/** From the background page this process runs. With its account in a process of its own, most of it is answered there. */
+async function backgroundPageCall(
+  appId: string, webContentsId: number, method: string, args: Record<string, unknown>,
+): Promise<ExtensionBridgeResponse> {
+  if (!accountProcessModeOn() || Object.hasOwn(windowHandlers, method)) {
+    return answerCall(backgroundCaller(appId, webContentsId), method, args);
+  }
+  try { return await handBackgroundCall(appId, method, args); }
+  catch (error) { return failure(appId, method, error); }
+}
+
+/** In an account's process: a call from the background page the window runs for it (app-background.ts). */
+export async function answerBackgroundCall(
+  appId: string, method: string, args: Record<string, unknown>,
+): Promise<ExtensionBridgeResponse> {
+  const id = appBackgroundWebContentsId(appId);
+  if (id === null) return denied('This App is not active');
+  if (Object.hasOwn(windowHandlers, method)) return denied('This action belongs to the drawing window');
+  return answerCall(backgroundCaller(appId, id), method, args);
+}
+
 function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
   if (Object.hasOwn(dispatchHandlers, method)) return dispatchHandlers[method](caller, args);
   return unimplementedDispatch(method);
@@ -2593,7 +2614,7 @@ async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: E
   // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
   // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
   if (appBackgroundWebContentsId(appId) === event.sender.id) {
-    return await answerCall(backgroundCaller(appId, event.sender.id), method, args);
+    return await backgroundPageCall(appId, event.sender.id, method, args);
   }
   // A person's task shortcut belongs to the binding at admission. Runtime startup
   // calls may wait below; a click must never borrow a task bound after it arrived.

@@ -37,6 +37,8 @@ interface NoticeBase {
   tier?: ToastTier
   /** @deprecated 用 `tier`。留着是为了不把 80 多处调用堵在一个 PR 里,迁完即删。 */
   variant?: 'default' | 'destructive'
+  /** A standing notice's line in the bell, when it is not Gugu's own: whose it is and what happened (its title otherwise). */
+  bell?: { name: string; what: string }
   /** This decision is already visible at its point of use. Keep it available from the notification list. */
   shownInline?: boolean
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
@@ -151,7 +153,6 @@ function showToast(notice: Notice): string | number {
   }
 
   logIfRead({ key, title, description, tier, variant })
-  recordEvent({ key, title, description, tier, variant })
 
   // 没显式给档位的调用行为一字不变。
   if (tier) return SONNER_BY_TIER[tier](title ?? '', { ...options, duration: duration ?? TOAST_DWELL_MS[tier] })
@@ -223,8 +224,8 @@ export function closeNotice(key: string): Promise<void> {
 }
 
 /** 用户读到的失败 / 告警原样落盘(只是本机日志):日志里的错误行说不清用户当时看见了哪一句。 */
-/** An event the person should be able to find again: error, warning and the older destructive variant. It is logged and,
- * shown as a toast, kept in the notification centre as read (lib/notification-center.ts). Receipts are neither. */
+/** A failure or a warning, the older destructive variant included: logged, and a card of one is drawn as such in the bell.
+ * A toast is said where it happens and is not kept in the bell. Receipts are neither. */
 function isEvent({ tier, variant }: Pick<Notice, 'tier' | 'variant'>): boolean {
   return tier === 'error' || tier === 'warning' || (!tier && variant === 'destructive')
 }
@@ -234,16 +235,6 @@ function logIfRead({ key, title, description, tier, variant }: Pick<Notice, 'key
     const words = noticeText(description)
     noticeLog.warn({ tier: tier ?? 'error', key, title: noticeText(title), description: typeof words === 'string' ? words : undefined }, 'notice shown')
   }
-}
-
-let eventSeq = 0
-function recordEvent({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
-  if (!isEvent({ tier, variant })) return
-  const words = noticeText(description)
-  // Every toast shown is its own occurrence, however often its key comes again.
-  const at = Date.now()
-  addEntry({ key: `event:${key ?? ''}#${at}-${++eventSeq}`, kind: 'event', at, title: noticeText(title) ?? '',
-    detail: typeof words === 'string' ? words : undefined, tone: 'error', tier: tier ?? 'error', read: true })
 }
 
 function dismissToast(key: string): void {
@@ -335,9 +326,9 @@ function putInBell(key: string, read: boolean): void {
   if (!notice) return
   const at = Date.now()
   const entryKey = `card:${key}@${at}.${++cardSeq}`
-  const words = noticeText(notice.description)
-  addEntry({ key: entryKey, kind: 'card', at, read, title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
-    tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
+  const { bell } = notice
+  addEntry({ key: entryKey, kind: 'card', at, read, title: bell?.name ?? noticeText(notice.title) ?? '',
+    detail: bell?.what, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
   setOffDeck(key, entryKey)
   refresh()
 }
