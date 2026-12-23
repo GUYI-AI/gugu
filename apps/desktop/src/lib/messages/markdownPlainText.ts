@@ -17,7 +17,7 @@ export function markdownPlainText(text: string, { chartLabel, resolveLink, chatI
     if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
     return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
   }, text)
-  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel)
+  return withoutTableSyntax(withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel))
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -39,6 +39,14 @@ function withoutFencedBlocks(text: string, chartLabel?: string): string {
     if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
   });
   return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
+}
+
+/** A table is its cells here. A cut preview can hold half a row, so a pipe at either edge marks one. */
+function withoutTableSyntax(text: string): string {
+  return text.split('\n').flatMap(line => {
+    if (!/^\s*\||(?<!\\)\|\s*$/.test(line)) return [line]
+    return /^[\s|:-]*-[\s|:-]*$/.test(line) ? [] : [line.replace(/(?<!\\)\|/g, ' ').replace(/ {2,}/g, ' ').trim()]
+  }).join('\n')
 }
 
 function replaceInlineLinks(text: string): string {

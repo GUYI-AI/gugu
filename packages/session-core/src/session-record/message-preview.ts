@@ -1,4 +1,5 @@
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
+import { fencedLineMask } from '@gugu/core/shared/markdownFences';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
@@ -103,6 +104,16 @@ function stateOfTool(node: ToolNode): MessagePreviewStateKey {
   }
 }
 
+/** The last words of a reply. A cut inside a code block opens it again, so the closing fence is not read as an opening one. */
+function tailOfReply(text: string): string {
+  const cut = Math.max(0, text.length - MESSAGE_PREVIEW_TEXT_LIMIT);
+  const head = text.slice(0, cut);
+  let fence = '';
+  const open = fencedLineMask(`${head}\nx`, index => { fence = /`{3,}|~{3,}/.exec(head.split('\n')[index])![0]; }).at(-1);
+  const tail = sliceWholeCharacters(text, cut, text.length);
+  return open ? `${fence}\n${tail}` : tail;
+}
+
 function pushItemEntries(
   item: TranscriptItem,
   turn: TranscriptTurn,
@@ -118,9 +129,10 @@ function pushItemEntries(
   } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
     // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
     if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
-    const text = item.text.replace(/\s+/g, ' ').trim();
+    // Line breaks stay: the card needs them to tell Markdown's headings, lists and tables from the words.
+    const text = item.text.replace(/[^\S\n]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
     push({ kind: 'text', id: item.id,
-      text: sliceWholeCharacters(text, Math.max(0, text.length - MESSAGE_PREVIEW_TEXT_LIMIT), text.length),
+      text: tailOfReply(text),
       truncated: text.length > MESSAGE_PREVIEW_TEXT_LIMIT, at: item.at ?? null, ...activity(item) });
   } else if (isToolNode(item)) {
     push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });

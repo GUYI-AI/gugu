@@ -10,6 +10,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../store/chatContext'
 import { useDevicesStore } from '../store/devicesContext'
 import { messageById } from '../lib/messageById'
+import { markdownPlainText } from '../lib/markdownPlainText'
 import { subscribeMessageGone } from '../lib/messageGone'
 import { useReplicas } from '../lib/replica'
 import { Avatar } from './Avatar'
@@ -114,7 +115,9 @@ function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) 
     } else if (entry.kind === 'tool') {
       appendToolBlock(blocks, entry)
     } else {
-      blocks.push({ kind: 'text', id: entry.id, text: entry.truncated ? `…${entry.text}` : entry.text })
+      // A reply that is only code has no words once the Markdown is gone: its lines are what there is to show.
+      const text = markdownPlainText(entry.text) || entry.text.replace(/^ {0,3}(`{3,}|~{3,}).*$/gm, '').trim()
+      blocks.push({ kind: 'text', id: entry.id, text: entry.truncated ? `…${text}` : text })
     }
   }
   return blocks

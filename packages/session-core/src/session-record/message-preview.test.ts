@@ -196,7 +196,7 @@ describe('预览投影', () => {
     ]);
   });
 
-  it('多行长话:压成一段、只留尾部,卡片看到的一定是最近那几句', () => {
+  it('多行长话:只留尾部,卡片看到的一定是最近那几句', () => {
     const input = user(envelope('207974'));
     const long = `- 第一步读完了代码
 - 第二步${'改了很多东西'.repeat(20)}
@@ -206,9 +206,16 @@ describe('预览投影', () => {
     expect(entry).toMatchObject({ kind: 'text', truncated: true });
     if (entry?.kind !== 'text') throw new Error('expected text');
     expect(entry.text.endsWith('最后:测试全绿,准备提交')).toBe(true);
-    expect(entry.text).not.toMatch(/\n/);
     expect(entry.text.length).toBeLessThanOrEqual(70);
   });
+});
+
+it('keeps the line breaks of a reply and reopens a code block the tail cuts into', () => {
+  const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
+  expect(entry('## 结论\n\n| 门店 |  跌幅 |\n')).toMatchObject({ text: '## 结论\n| 门店 | 跌幅 |' });
+  const code = 'select *\n'.repeat(20);
+  expect(entry(`~~~~sql\n${code}~~~~\n查完了`)).toMatchObject({ text: expect.stringMatching(/^~~~~\n[\s\S]*\n~~~~\n查完了$/) });
+  expect(entry(`\`\`\`\n${code}\`\`\`\n${'好'.repeat(80)}`)).toMatchObject({ text: '好'.repeat(70) });
 });
 
 it('starts the 70-unit message tail on a whole character', () => {
