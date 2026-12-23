@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { MessagePreviewEntry, MessagePreviewPayload } from '@gugu/session-core/session-record/message-preview'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
+import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { useChatStore } from '../store/chatContext'
 import { useDevicesStore } from '../store/devicesContext'
 import { messageById } from '../lib/messageById'
@@ -41,7 +43,7 @@ button.mp-hd{width:100%;border:0;border-radius:0;font:inherit;color:inherit;text
 .mp-prompt[data-preview-prompt=elsewhere] .mp-prompt-body,.mp-prompt[data-preview-prompt=failed] .mp-prompt-body{color:var(--text-secondary)}
 `
 
-type PromptMessage = Pick<MessageItem, 'id' | 'sender_user_id' | 'content' | 'retracted_at'>
+type PromptMessage = Pick<MessageItem, 'id' | 'sender_user_id' | 'content' | 'content_type' | 'retracted_at'>
 
 /**
  * prompt 正文按 id 以我自己的身份取(messageById,走 RLS):已经在手里的那几条(当前线 / 话题里的消息)直接用。
@@ -120,6 +122,13 @@ function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) 
   return blocks
 }
 
+/** A card or widget message stores JSON; what it says is its `text`. */
+function promptWords(message: PromptMessage, unknown: string) {
+  if (message.content_type === 'card') return parseComposerCard(message.content)?.text ?? unknown
+  if (message.content_type === 'widget') return parseWidgetMessage(message.content)?.text ?? unknown
+  return message.content
+}
+
 function BlockView({ block, senderName }: { block: Block; senderName: (id: string | null) => string }) {
   const { t } = useTranslation('agents')
   if (block.kind === 'activity') return <div className="mp-mono" data-preview-entry="activity">{block.text}</div>
@@ -129,7 +138,7 @@ function BlockView({ block, senderName }: { block: Block; senderName: (id: strin
     return (
       <div className="mp-prompt" data-preview-entry="prompt" data-preview-prompt={failed ? 'failed' : message ? undefined : 'elsewhere'}>
         {message && !failed && <span className="mp-prompt-who">{senderName(message.sender_user_id)}</span>}
-        <div className="mp-prompt-body">{failed ? t('runtime.messagePreview.promptFailed') : message?.content ?? t('runtime.messagePreview.promptElsewhere')}</div>
+        <div className="mp-prompt-body">{failed ? t('runtime.messagePreview.promptFailed') : message ? promptWords(message, t('messaging:forward.preview.card')) : t('runtime.messagePreview.promptElsewhere')}</div>
         {!failed && <RefreshFailed error={block.failed} />}
       </div>
     )
