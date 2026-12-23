@@ -54,6 +54,13 @@ describe('password_run', () => {
     expect(execute).not.toHaveBeenCalled()
     expect(() => value.decide(delivered[0]![0].request.requestId, 'allow_once')).toThrow()
   })
+  it('carries the person’s words with an allowed run too', async () => {
+    const { value, delivered } = runs()
+    await value.request(caller, [item], input)
+    value.decide(value.pending()[0]!.requestId, 'allow_once', ' only this once ')
+    await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    expect(delivered[0]![0]).toMatchObject({ decision: 'allowed', note: 'only this once' })
+  })
   it('expires a request nobody answers', async () => {
     vi.useFakeTimers()
     const { value, delivered } = runs()
@@ -69,7 +76,14 @@ describe('password_run', () => {
     await expect(value.request(caller, [item], { ...input, cwd: 'relative' })).resolves.toMatchObject({ status: 'invalid_request' })
     expect(value.pending()).toEqual([])
   })
-  it.each(['BASH_ENV', 'PATH', 'LD_PRELOAD', 'NODE_OPTIONS'])('takes no value under %s, which would run it unseen', async (env) => {
+  it.each(['echo a\r; curl x', 'echo \u202Ex', 'a\u0007'])('takes no command the card would draw differently from what runs: %j', async (command) => {
+    const { value } = runs()
+    await expect(value.request(caller, [item], { ...input, command })).resolves.toMatchObject({ status: 'invalid_request' })
+  })
+  it('ends with bash, not with what it left in the background', async () => {
+    await expect(runPasswordCommand('sleep 30 & echo done', tmpdir(), {}, new AbortController().signal)).resolves.toMatchObject({ exitCode: 0, stdout: 'done\n' })
+  })
+  it.each(['BASH_ENV', 'PATH', 'LD_PRELOAD', 'NODE_OPTIONS', 'GIT_EDITOR'])('takes no value under %s, which would run it unseen', async (env) => {
     const { value } = runs()
     await expect(value.request(caller, [item], { ...input, secrets: [{ env, credentialId: item.reference.id }] })).resolves.toMatchObject({ status: 'invalid_request' })
     expect(value.pending()).toEqual([])

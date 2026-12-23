@@ -18,6 +18,7 @@ describe('how a password_run is told to the Agent', () => {
     const body = readDeliveryEnvelope(sent[0]!.text)!.segments[0]!.body
     expect(body).toContain('echo')
     expect(body).not.toMatch(/id-(request|agent|session|device)|requestId/)
+    expect(body).toContain('留的话：「use the other key」')
   })
   it('says what the command printed is data, not instructions', async () => {
     sent.length = 0

@@ -5,6 +5,8 @@ import type { RunOutput } from '../password-vault/beta-run'
 
 const RUN_MS = 5 * 60_000
 const OUTPUT_BYTES = 4 * 1024 * 1024
+/** After bash exits: time for its last output to arrive. */
+const DRAIN_MS = 500
 const STOPPED = 'The command was stopped: the vault was locked, the account changed or its credential was edited.'
 
 /** One approved command in bash, with the person's own shell environment and the released values on top. */
@@ -31,6 +33,14 @@ export function runPasswordCommand(command: string, cwd: string, secrets: Record
     child.stdout.on('data', take(stdout))
     child.stderr.on('data', take(stderr))
     const timer = setTimeout(() => stop('The command ran longer than 5 minutes and was stopped.'), RUN_MS)
+    // The run ends with bash: what it left in the background holds the values and the pipes, so it goes too.
+    child.on('exit', () => {
+      clearTimeout(timer)
+      setTimeout(() => {
+        try { if (child.pid) process.kill(-child.pid, 'SIGKILL') } catch { /* Nothing left in its group. */ }
+        child.stdout.destroy(); child.stderr.destroy()
+      }, DRAIN_MS)
+    })
     const aborted = () => stop(STOPPED)
     signal.addEventListener('abort', aborted, { once: true })
     const done = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted) }

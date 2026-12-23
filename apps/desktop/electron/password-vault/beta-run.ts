@@ -7,14 +7,16 @@ import { openPasswordRequest } from './beta-messages'
 
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
-const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|GIT_(SSH|SSH_COMMAND|EXEC_PATH|EXTERNAL_DIFF|CONFIG.*))$/
+const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|EDITOR|VISUAL|PAGER|GIT_(SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|CONFIG.*))$/
+/** Characters that draw a command differently from how bash reads it (a lone \r, direction overrides). */
+const HIDES = /[^\P{Cc}\t\n]|[\p{Bidi_Control}\u2028\u2029]/u
 
 export interface RunInput { name: string; description: string; command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
 /** How a request ended, with the request as this process holds it. */
 export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
 type Source = { env: string; reference: CredentialReference; key: string }
-type Run = { view: PasswordRunRequest; sources: Source[]; status: 'pending' | 'running' | 'ended'; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
+type Run = { view: PasswordRunRequest; sources: Source[]; status: 'pending' | 'running' | 'ended'; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
 
 export interface BetaRunHost {
   deviceId: string
@@ -60,6 +62,7 @@ export class BetaPasswordRuns {
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
     if (open) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
     if (process.platform === 'win32') return { status: 'not_available' as const, retry: false, error: 'password_run is not available on Windows yet.' }
+    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove control and text-direction characters (such as \\r): the card could not show the command as it runs.')
     const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
     if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
     if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
@@ -82,18 +85,19 @@ export class BetaPasswordRuns {
     run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
     run.timer.unref?.()
     this.runs.set(requestId, run)
-    try { await openPasswordRequest(view, () => this.decide(requestId, 'reject')) }
+    try { await openPasswordRequest(view, () => this.decide(requestId, 'reject'), () => run.status === 'pending') }
     catch (error) { clearTimeout(run.timer); this.runs.delete(requestId); throw error }
     this.host.changed()
     return { status: 'pending' as const }
   }
 
-  /** The person's answer on the card. `note`: what they wrote with a refusal, for the Agent. */
+  /** The person's answer on the card. `note`: what they wrote with either answer, for the Agent and the card. */
   decide(requestId: string, decision: 'allow_once' | 'reject', note?: string): void {
     const run = this.runs.get(requestId)
     if (!run || run.status !== 'pending') throw new Error('password_run_unavailable')
     clearTimeout(run.timer)
-    if (decision === 'reject') return this.end(run, 'rejected', note?.trim().slice(0, 2000))
+    run.note = note?.trim().slice(0, 2000)
+    if (decision === 'reject') return this.end(run, 'rejected')
     run.status = 'running'
     this.host.changed()
     void this.execute(run)
@@ -122,14 +126,14 @@ export class BetaPasswordRuns {
     } catch (error) {
       output = { error: maskValues(error instanceof Error ? error.message : String(error), values) }
     }
-    this.end(run, 'allowed', undefined, output)
+    this.end(run, 'allowed', output)
   }
 
-  private end(run: Run, decision: PasswordRunResult['decision'], note?: string, output?: RunOutput | { error: string }): void {
+  private end(run: Run, decision: PasswordRunResult['decision'], output?: RunOutput | { error: string }): void {
     if (run.status === 'ended') return
     clearTimeout(run.timer)
     run.status = 'ended'
-    void this.host.deliver({ request: run.view, decision, ...(note ? { note } : {}) }, output).catch(() => {})
+    void this.host.deliver({ request: run.view, decision, ...(run.note ? { note: run.note } : {}) }, output).catch(() => {})
     this.host.changed()
   }
 }

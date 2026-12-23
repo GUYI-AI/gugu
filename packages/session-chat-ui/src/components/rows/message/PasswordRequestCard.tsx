@@ -238,7 +238,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     if (busy()) return
     setBusy(true); setFailed(false)
     try {
-      const reply = await ui()?.invoke({ type: 'decide', requestId: props.request.requestId!, decision, ...(decision === 'reject' && note().trim() ? { note: note().trim() } : {}) })
+      const reply = await ui()?.invoke({ type: 'decide', requestId: props.request.requestId!, decision, ...(note().trim() ? { note: note().trim() } : {}) })
       if (reply?.ok) await refresh()
       else setFailed(true)
     } catch { setFailed(true) }
@@ -248,7 +248,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   const status = () => {
     const ended = props.result
     if (ended) {
-      if (ended.decision === 'allowed') return t('transcript.password.runAllowed')
+      if (ended.decision === 'allowed') return [t('transcript.password.runAllowed'), ended.note].filter(Boolean).join('  ')
       if (ended.decision === 'rejected') return [t('transcript.password.rejected'), ended.note].filter(Boolean).join('  ')
       return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
     }
