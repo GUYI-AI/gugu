@@ -42,9 +42,14 @@ for (const mobile of [false, true]) for (const scenario of cases) {
     expect(a.left, 'the quote stays inside the bubble').toBeGreaterThanOrEqual(b.left + parseFloat(style.paddingLeft) - 0.5)
     expect(a.right).toBeLessThanOrEqual(b.right - parseFloat(style.paddingRight) + 0.5)
     const name = reply.querySelector<HTMLElement>('[data-message-sender-name]')
-    expect(a.top, 'under the sender\'s name when there is one, else first in the bubble').toBeGreaterThanOrEqual((name?.getBoundingClientRect().bottom ?? b.top + parseFloat(style.paddingTop)) - 0.5)
-    const line = a.height + 2 // its margin below
+    // The approved bubble design stands the quote 4 off what is above it and 4 off the words. A sender's name brings
+    // some of the 4 above as its own bottom margin (the two collapse), so it adds less to the bubble there.
+    const above = name?.getBoundingClientRect().bottom ?? b.top + parseFloat(style.paddingTop)
+    expect(a.top - above, 'one step under the sender\'s name when there is one, else first in the bubble').toBeCloseTo(4, 0)
+    const line = 4 - (name ? parseFloat(getComputedStyle(name).marginBottom) : 0) + a.height + 4
     expect(reply.getBoundingClientRect().height - control.getBoundingClientRect().height, 'the quote adds its own line and nothing else').toBeCloseTo(line + (parseFloat(style.rowGap) || 0), 0)
+    const words = reply.querySelector<HTMLElement>('.gg-md')!
+    expect(words.getBoundingClientRect().top - a.bottom, 'the words start one step under the quote').toBeCloseTo(4 + (parseFloat(style.rowGap) || 0), 0)
     expect(reply.querySelector('[data-message-time] button'), 'the time row holds no reply mark').toBeNull()
   })
 }
