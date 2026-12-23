@@ -292,6 +292,48 @@ describe('the js tool’s session', () => {
     expect((await js('await app.click(1)')).error).toBeFalsy()
   })
 
+  it('reports a press that failed inside a popup which then closed', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 500, width: 88, height: 58 } }
+    let opened = true
+    const use = vi.fn<ComputerUse>(async (tool, args) => {
+      if (tool === 'click') {
+        opened = false
+        return { isError: true, content: [{ type: 'text', text: 'AX action failed: AXUIElementPerformAction(AXPress) returned -25204' }] }
+      }
+      return { content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' } : { windows: 'pid' in args && opened ? [main, menu] : [main] } }
+    })
+    const { js } = session(undefined, use)
+    await js('var app = await cua.getApp("Notes"); await app.getAXState()')
+    expect((await js('await app.click(1)')).error).toContain('-25204')
+  })
+
+  it('takes neither of two sheets at one place, and the front one of a sheet on a sheet', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 452 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'A', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const panel = { ...main, window_id: 9, title: 'Save', z_index: 1, bounds: { x: 255, y: 521, width: 370, height: 210 } }
+    const frame = ({ bounds: at }: typeof panel) => ({ role: 'AXSheet', frame: { x: at.x, y: at.y, w: at.width, h: at.height } })
+    const run = async (over: (typeof panel)[], held: (typeof panel)[]) => {
+      const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id !== 3 ? `- [0] AXSheet of ${args.window_id}` : `- [0] AXWindow "${args.window_id}"` }],
+        structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: held.map(frame) } : {}) } : { windows: 'pid' in args ? [main, ...over] : [main] } }))
+      const { js } = session(undefined, use)
+      const outline = said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))
+      await js('await app.pressKey(null, "Return")')
+      return [outline, use.mock.calls.find(([tool]) => tool === 'press_key')![1].window_id] as const
+    }
+    // Another window exactly behind this one has a panel of the same size.
+    const theirs = { ...panel, window_id: 10, z_index: 2 }
+    const [twins, sentTo] = await run([panel, theirs], [panel])
+    expect(twins).toContain('AXWindow "3"')
+    expect(sentTo).toBe(3)
+    // "Replace?" over the Save panel: both are the window's own, and the front one is the one to answer.
+    const alert = { ...panel, window_id: 11, title: '', z_index: 2, bounds: { x: 310, y: 560, width: 260, height: 180 } }
+    const [nested, answered] = await run([panel, alert], [panel, alert])
+    expect(nested).toContain('AXSheet of 11')
+    expect(answered).toBe(11)
+  })
+
   it('takes a point under an app’s own dropdown to the dropdown', async () => {
     const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click' && args.window_id === 3
       ? { isError: true, content: [{ type: 'text', text: 'Background pointer press refused' }], structuredContent: { code: 'target_occluded', covering_window: 9, covering_bounds: { x: 199, y: 125, width: 738, height: 218 }, screen_point: [384, 205] } }
