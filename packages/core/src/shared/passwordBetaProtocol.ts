@@ -63,7 +63,7 @@ export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: str
  * did: `waiting` for the login to go through, `kept` in the vault, or `dropped` (it did not go through).
  */
 export interface PasswordFillOutcome { requestId: string; result: string; keep?: 'waiting' | 'kept' | 'dropped' }
-export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; candidates: PasswordGrantCandidate[]; sync?: PasswordSyncView
+export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; sync?: PasswordSyncView
   outcomes?: PasswordFillOutcome[] }
 /** A value the person added on a card under a name of theirs, to keep with the credential. */
 export interface PasswordExtraValue { name: string; value: string; secret: boolean }

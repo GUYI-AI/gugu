@@ -14,7 +14,7 @@ import '@renderer/index.css';
 
 const credential = { reference: { id: 'test-credential', version: 1, epoch: 'test' }, name: 'Example login', origin: 'https://example.test',
   maskedAccount: 't***', accountSecret: true, hasPassword: true, fields: [], grants: [], sites: [] };
-const snapshot = (sync: PasswordSyncView): PasswordSnapshot => ({ items: [credential], approvals: [], saves: [], candidates: [], sync });
+const snapshot = (sync: PasswordSyncView): PasswordSnapshot => ({ items: [credential], approvals: [], saves: [], sync });
 const ready = (): PasswordSnapshot => snapshot({ state: 'ready', devices: [], requests: [], recovery: 'set' });
 let current: PasswordSnapshot;
 let harness: ReturnType<typeof createReactHarness>;

@@ -945,6 +945,8 @@ registerAccountSessionIpcHandlers({
   pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
+  serverMode: SERVER_MODE,
+  handleShellChannel,
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })

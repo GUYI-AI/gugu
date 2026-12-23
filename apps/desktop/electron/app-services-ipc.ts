@@ -4,7 +4,7 @@ import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { RENDERER_LOG_CHANNEL, type createLogger } from './lib/logger'
 import type { createRendererLogForwarder } from './local-renderer-diagnostics'
 import type { collectFeedbackAttachments } from './lib/feedback-bundle'
-import type { FeedbackContext } from '../shared/feedback-attachments'
+import type { FeedbackContext, SessionFeedbackReading } from '../shared/feedback-attachments'
 import type { UpdateChecks } from './update-check'
 import type { OpenedLinkMailbox } from './opened-link-mailbox'
 import { googleAuthorizationUrl, googleIdentityLinkUrl } from '../shared/google-authorization-url'
@@ -32,10 +32,10 @@ export function registerAppServicesIpcHandlers(deps: AppServicesIpcDeps): void {
   ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => deps.forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
 
   // What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.
-  ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => {
+  ipcMain.handle('feedback:collect', (event, context: FeedbackContext, session: SessionFeedbackReading) => {
     // The bundle carries session transcripts: only the main window's own page may ask, not an App's webview or a subframe.
     if (event.sender !== deps.mainWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Feedback attachments are only collected for the main window')
-    return deps.collectFeedbackAttachments(event.sender, context ?? {})
+    return deps.collectFeedbackAttachments(event.sender, context ?? {}, session)
   })
 
   ipcMain.handle('updates:check', () => deps.updateChecks().check())

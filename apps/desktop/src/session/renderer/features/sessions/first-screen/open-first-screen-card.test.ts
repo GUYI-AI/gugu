@@ -18,7 +18,7 @@ const { composerDrafts } = await import('../composer-drafts');
 const { FIRST_SCREEN_EXAMPLES } = await import('./examples');
 
 const card = { example: FIRST_SCREEN_EXAMPLES[0]! };
-const open = (draftKey: string) => openFirstScreenCard(card, { draftKey, deviceId: 'd', translate: () => 'example words' });
+const open = (draftKey: string) => openFirstScreenCard(card, { draftKey, deviceId: 'd', locale: 'zh-CN', translate: () => 'example words' });
 const note = [{ chip: { id: 'a', name: 'private.txt' }, file: {} }] as never;
 
 beforeEach(() => prepare.mockReset().mockResolvedValue({ folder: '/Gugu/sample-sales', file: 'sales.csv' }));
@@ -73,4 +73,13 @@ it('leaves a team hand-off to go when the person adds a file', () => {
   draft.setHandoff({ hiddenContext: '', sendWhenReady: true, picked: {} as never });
   draft.setPending(note);
   expect(draft.handoff?.sendWhenReady).toBe(true);
+});
+
+it('words the example in the language its files were made in, whatever the app turns to meanwhile', async () => {
+  const { translateSessionMessage } = await import('@renderer/localization/locale-store');
+  const { i18n } = await import('@/i18n/runtime');
+  await i18n.changeLanguage('zh-CN');
+  prepare.mockImplementation(async () => { await i18n.changeLanguage('en-US'); return { folder: '/Gugu/sample-sales', file: '示例销售表.csv' }; });
+  await openFirstScreenCard(card, { draftKey: 'switched', deviceId: 'd', locale: 'zh-CN', translate: translateSessionMessage });
+  expect(composerDrafts.forKey('switched').prompt).toMatch(/^看 示例销售表\.csv：/);
 });
