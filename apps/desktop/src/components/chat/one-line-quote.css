@@ -67,12 +67,10 @@ button.gg-one-line-quote-open { cursor: pointer; }
 [data-phone-chat-bubble] .gg-one-line-quote[data-variant='inline'] { color: var(--muted-fg); }
 .gg-one-line-quote[data-variant='inline'] .gg-one-line-quote-bar { align-self: stretch; height: auto; background: var(--bubble-quote-bar-other); }
 .gg-one-line-quote[data-variant='inline'][data-mine] .gg-one-line-quote-bar { background: var(--bubble-quote-bar-mine); }
-.gg-one-line-quote[data-variant='inline'] .gg-one-line-quote-sender {
-  /* A bubble is only as wide as it needs: 40% of the bubble at its widest, not of a short line, or a short quote cuts the name. */
-  max-width: calc(0.4 * (100cqw - var(--gg-msg-actions-w, 0px)));
-  color: var(--fg);
-  font-weight: 600;
-}
+/* A bubble is only as wide as it needs, so the name has no fixed share to stop at: when the line is too short for both, the
+   name takes 2 parts to the words' 3, and either one takes what the other leaves. */
+.gg-one-line-quote[data-variant='inline'] .gg-one-line-quote-sender { flex: 2 1 0; max-width: max-content; color: var(--fg); font-weight: 600; }
+.gg-one-line-quote[data-variant='inline'] .gg-one-line-quote-words { flex: 3 1 0; max-width: max-content; }
 /* A quoted picture in a `bar` line, between the bar and the sender. */
 .gg-one-line-quote-thumb { flex: none; width: 20px; height: 20px; overflow: hidden; border-radius: 4px; background: var(--muted); }
 .gg-one-line-quote-thumb > img { display: block; width: 100%; height: 100%; object-fit: cover; }
