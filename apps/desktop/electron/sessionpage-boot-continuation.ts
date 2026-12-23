@@ -113,6 +113,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const link = createDeviceLinkHost({
         userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
         createHandlers: () => createPrimaryDeviceRpcHandlers(),
+        answerApp: emdash.accountAppWorkspace,
         warn: (message) => createLogger('server/link').warn({}, message),
         // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
         onActivity: () => noteTunnelActivity(),

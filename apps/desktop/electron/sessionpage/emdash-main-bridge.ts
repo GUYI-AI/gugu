@@ -19,6 +19,14 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './pa
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
+export { setNotificationWindow } from '@main/core/apps/app-notification-window'
+import { answerAppLink } from '@main/core/apps/app-link-events'
+export { setAppLinkWindow } from '@main/core/apps/app-link-events'
+import { answerPageLink } from '@main/core/apps/app-page-link'
+export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
+import { answerAppWindow } from '@main/core/apps/app-window'
+export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
@@ -228,11 +236,17 @@ export {
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // @@@window-host 账号各在自己进程里时,窗口只答 account-process-routes.ts 里归窗口的那几条(window-host-boot.ts)。
-export { bootWindowHost } from '@main/window-host-boot'
+export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
+export { accountAppWorkspace } from '@main/core/session-timeline/app-workspace'
+export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
 // @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
 // @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
+  if (method === 'appNotification') return answerNotificationWindow(params, account)
+  if (method === 'appLink') return answerAppLink(params, account)
+  if (method === 'appBridge') return answerPageLink(params, account)
+  if (method === 'appPage') return answerAppWindow(params, account)
   if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
 }
