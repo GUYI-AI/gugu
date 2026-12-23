@@ -380,7 +380,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   return (<>
     {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
     <Popover.Root open={open} onOpenChange={setMenuOpen}>
-      <MeTrigger rail={rail} open={open} face={face(36)} name={name} dot={pendingContactsCount > 0 || unread} />
+      <MeTrigger rail={rail} open={open} face={face(40)} name={name} dot={pendingContactsCount > 0 || unread} />
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
         {/* @@@me-menu-flat - my menu is a menu (shuxue 12-18, plan A): the menu surface and rows, three groups split by
             the menu's line — my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}

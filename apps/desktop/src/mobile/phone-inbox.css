@@ -18,6 +18,8 @@
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-header[data-mobile] {
   min-height: calc(var(--phone-header-height) - var(--phone-header-inset));
   padding-bottom: 0;
+  /* The round edge of the last button lines up with the times in the rows below. */
+  padding-inline-end: 12px;
 }
 [data-phone-shell] .gg-phone-inbox-title {
   display: flex;
@@ -25,7 +27,9 @@
   align-items: baseline;
   gap: 8px;
 }
-[data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
+/* The title takes the height of the running button's hit area whether or not the button is there: ❌ only when it is
+   (the title jumped up by 12px while an agent ran). */
+[data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; margin-block: calc((var(--phone-header-hit-size) - 1lh) / 2); }
 [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down {
   min-inline-size: 10px;
   font-size: calc(var(--phone-meta) * .9);
