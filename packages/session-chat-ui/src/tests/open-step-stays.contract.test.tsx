@@ -44,6 +44,21 @@ function mount() {
   return { host, set, toggle };
 }
 
+/** The words are drawn where the reader sees them: inside the steps' viewport, not scrolled out of it. */
+function expectInView(host: HTMLElement, words: string) {
+  const viewport = host.querySelector<HTMLElement>('[data-slot="conversation-process-steps"]')!.getBoundingClientRect();
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node && !node.textContent?.includes(words)) node = walker.nextNode();
+  expect(node, `"${words}" is drawn`).not.toBeNull();
+  const range = document.createRange();
+  range.selectNodeContents(node!);
+  const box = range.getBoundingClientRect();
+  expect(box.height).toBeGreaterThan(0);
+  expect(box.top).toBeGreaterThanOrEqual(viewport.top - 1);
+  expect(box.bottom).toBeLessThanOrEqual(viewport.bottom + 1);
+}
+
 describe('a step opened while the reply runs', () => {
   it('stays open and in view when a remark splits its group and more steps arrive', async () => {
     const { host, set, toggle } = mount();
@@ -56,7 +71,24 @@ describe('a step opened while the reply runs', () => {
     await set(8);
     expect(host.textContent).toContain('echo five');
     expect(toggle('echo two')?.getAttribute('aria-expanded')).toBe('true');
-    expect(host.textContent).toContain('two printed');
+    expectInView(host, 'two printed');
+  });
+
+  it('stays open and in view when the group was closed and opened again before it splits', async () => {
+    const { host, set, toggle } = mount();
+    await set(5);
+    await until('the group is listed', () => !!toggle('3 commands'));
+    toggle('3 commands')!.click();
+    await until('the step is listed', () => !!toggle('echo two'));
+    toggle('echo two')!.click();
+    await until('the step opens', () => host.textContent?.includes('two printed') === true);
+    toggle('3 commands')!.click();
+    await until('the group closes', () => !toggle('echo two'));
+    toggle('3 commands')!.click();
+    await until('the step is listed again, still open', () => host.textContent?.includes('two printed') === true);
+    await set(8);
+    expect(toggle('echo two')?.getAttribute('aria-expanded')).toBe('true');
+    expectInView(host, 'two printed');
   });
 
   it('leaves the group closed when the reader closed it again', async () => {
