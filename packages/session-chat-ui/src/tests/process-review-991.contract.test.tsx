@@ -87,6 +87,24 @@ describe('process review boundaries', () => {
     }
   });
 
+  it('opens a command whose output sits only in its terminal capture, as it does while the reply runs', async () => {
+    for (const status of ['done', 'error'] as const) {
+      const v = mount([{ ...bash('ls'), terminalId: 'term', status }, reply()]);
+      v.state.session.setTerminals([{ terminalId: 'term', owner: 'agent', canKill: false, command: 'ls', args: [], cwd: '/',
+        output: status === 'done' ? 'src\ntests' : 'Exit code 1\nls: tests: No such file or directory', truncated: false, exitStatus: null }]);
+      // The running turn, as it arrives: the step has no output of its own yet.
+      v.state.transcript.history.seed([]);
+      v.state.transcript.activeTurn.set({ id: 'live', seq: 0, initiator: 'user', startedAt: 1000, items: [{ ...bash('ls'), terminalId: 'term', status }] });
+      await until('the summary appears', () => v.host.querySelector('[data-slot="tool-run"]') !== null);
+      v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
+      await until('the command appears', () => !!v.host.querySelector('[data-slot="tool-call-trigger"], [data-conversation-step="work"]'));
+      v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!.click();
+      const box = status === 'done' ? 'tool-call-result' : 'tool-call-error';
+      await until('the output opens under the row', () => !!v.host.querySelector(`[data-slot="${box}"]`));
+      expect(v.host.querySelector(`[data-slot="${box}"]`)!.textContent).toContain('tests');
+    }
+  });
+
   it('hangs a wrapped failure line under its text, not back at the marker', async () => {
     const reason = `cat: ${'no-such-directory/ '.repeat(30)}no-such-file.txt: No such file or directory`;
     const v = mount([{ ...bash('cat no-such-file.txt'), status: 'error' as const, outputText: `Exit code 1\n${reason}` }, reply()]);

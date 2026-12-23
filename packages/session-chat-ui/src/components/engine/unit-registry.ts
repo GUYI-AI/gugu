@@ -188,27 +188,32 @@ function stepData(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentC
 
 type ToolStep = Exclude<ToolNode, { kind: 'tool-group' }>;
 
+/** While a reply runs, what a command printed is in its terminal capture, not on the step: read it as the command row does. */
+const commandOutput = (tool: ToolStep, ctx: SegmentCtx) => tool.kind !== 'execute-tool-call' ? undefined
+  // A settled turn is segmented without row state, and its record carries the output itself.
+  : ctx.settled ? tool.outputText : executeFromItem(tool, ctx).outputText;
+
 /** A finished command that printed something opens onto its output, in the row a failed one already uses. */
-const ranWithOutput = (tool: ToolStep) => tool.kind === 'execute-tool-call' && tool.status === 'done'
-  && !tool.backgroundTaskId && !!(tool.outputText ?? '').trim();
+const ranWithOutput = (tool: ToolStep, ctx: SegmentCtx) => tool.kind === 'execute-tool-call' && tool.status === 'done'
+  && !tool.backgroundTaskId && !!(commandOutput(tool, ctx) ?? '').trim();
 
 /** A call that opens onto what came back: the shared tool row, saying what the step did. A command reads as a shell. */
 function disclosedStep(tool: ToolStep, ctx: SegmentCtx): ToolPresentationData & Pick<ToolPayloadItem, 'shell'> {
-  const detail = toolStepDetail(tool);
-  return { ...toolFromItem(tool, ctx), name: stepData(tool, ctx).actionLabel,
+  const detail = toolStepDetail(tool), output = commandOutput(tool, ctx);
+  return { ...toolFromItem(tool, ctx), ...(output ? { result: output } : {}), name: stepData(tool, ctx).actionLabel,
     ...(detail ? { inputSummary: shownDetail(tool), request: detail.trim() } : {}), ...(tool.kind === 'execute-tool-call' ? { shell: 'command' } : {}) };
 }
 
 /** The conversation layout's step for one call; undefined leaves it to the shared rows below. */
 function conversationToolUnits(tool: ToolStep, ctx: SegmentCtx) {
   if (tool.kind === 'mcp-tool-call') return undefined;
-  if (ranWithOutput(tool)) return [projectedToolUnit('tool', tool, disclosedStep, ctx)];
+  if (ranWithOutput(tool, ctx)) return [projectedToolUnit('tool', tool, disclosedStep, ctx)];
   if (isQuestionOrPlanToolName(toolCallName(tool))) return undefined;
   // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
   // error mark at the end and the reason under it are one component, ❌ a second drawing in the step row. The row
   // keeps the step's words: what it did, and the command or argument it did it with.
   if (tool.status === 'error') {
-    const result = 'toolCallId' in tool ? tool.outputText ?? tool.rawOutput : undefined;
+    const result = 'toolCallId' in tool ? commandOutput(tool, ctx) || (tool.outputText ?? tool.rawOutput) : undefined;
     if (toolFailureText({ id: tool.id, status: tool.status, result })) return [projectedToolUnit('tool', tool, disclosedStep, ctx)];
   }
   // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
