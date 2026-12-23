@@ -21,6 +21,9 @@
 .gg-room-faces { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 16px -10px; }
 .gg-room-faces > div { width: 52px; min-width: 0; }
 .gg-room-faces span { line-height: 1rem; }
+/* On a phone faces and names start on the text line, and a cell widens with its name. */
+[data-phone-details] .gg-room-faces { gap: 12px; margin-inline-start: 0; }
+[data-phone-details] .gg-room-faces > div { width: auto; min-width: 52px; max-width: 100%; }
 
 [data-phone-details] .gg-room-row,
 .gg-room-page-head ~ * :is(.gg-room-row, .gg-room-setting) {
@@ -43,6 +46,11 @@
 }
 /* What ends a row (›, a switch, a pencil) ends on one line: each is pulled out by the blank in its own box. */
 :is([data-phone-details], .gg-room-page-head ~ *) { --settings-row-weight: 500; }
+/* The shell too: a bot's form is a dialog, outside the settings pages. */
+:is([data-phone-shell], [data-phone-details], .gg-room-page-head ~ *) {
+  --settings-note-size: var(--font-size-sm);
+  --settings-note-line: calc(20px * var(--text-scale, 1));
+}
 :is([data-phone-details], .gg-room-page-head ~ *) .gg-room-chevron { flex: none; }
 :is([data-phone-details], .gg-room-page-head ~ *) [data-slot='switch'] { margin-block: 2px 0 !important; margin-inline-end: -6px; }
 .gg-room-notification { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 48px; gap: 4px 12px; }
@@ -347,10 +355,10 @@
 .gg-phone-topic-members-head { display: flex; align-items: center; min-width: 0; }
 .gg-phone-topic-members-head > .gg-room-row { flex: 1; min-width: 0; }
 .gg-phone-topic-member-preview {
-  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; list-style: none; margin: 4px -20px 0; padding: 0 10px;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; list-style: none; margin: 4px -20px 0; padding: 0 20px;
 }
 .gg-phone-topic-member-preview > li {
-  display: flex; flex: 0 0 52px; min-width: 0; flex-direction: column; align-items: center; gap: 4px;
+  display: flex; flex: 0 0 68px; min-width: 0; flex-direction: column; align-items: flex-start; gap: 4px;
   font-size: var(--font-caption); line-height: var(--lh-caption);
 }
 .gg-phone-topic-member-preview > li > span:last-child {

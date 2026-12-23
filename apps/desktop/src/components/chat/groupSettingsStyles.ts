@@ -30,8 +30,9 @@ export const settingsRowTitleStyle: CSSProperties = {
 }
 /** A row's words: as heavy as the details page's own rows (400); the phone's rows set the variable to 500. */
 export const settingsRowLabelStyle: CSSProperties = { ...settingsRowTitleStyle, fontWeight: 'var(--settings-row-weight, 400)' }
+/** A row's small print: 12/18; the phone's pages set the variables to 14/20. */
 export const settingsRowSubtitleStyle: CSSProperties = {
-  fontSize: 'var(--font-caption)', color: 'var(--muted-fg)', marginTop: 2, lineHeight: 'var(--lh-caption)',
+  fontSize: 'var(--settings-note-size, var(--font-caption))', color: 'var(--muted-fg)', marginTop: 2, lineHeight: 'var(--settings-note-line, var(--lh-caption))',
 }
 export const settingsReadOnlyBoxStyle: CSSProperties = {
   border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', padding: 13,

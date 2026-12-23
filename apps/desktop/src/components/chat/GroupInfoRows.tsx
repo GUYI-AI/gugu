@@ -150,7 +150,7 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
   // and text-end keeps that edge where field-sizing is missing. A label: clicking the pencil edits; on a phone it
   // reaches the row's full tap height.
   const input = (
-    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 gap-2 py-3' : 'gap-1'}`}>
+    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 w-full justify-end gap-2 py-3' : 'gap-1'}`}>
       <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
         className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'gg-room-alias-input text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
       <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)]`} />

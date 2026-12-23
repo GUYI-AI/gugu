@@ -508,6 +508,9 @@ it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participan
     const faces = [...details.querySelectorAll('.gg-room-faces button')]
     expect(faces).toHaveLength(2)
     expect(faces.map(face => face.getBoundingClientRect().width)).toEqual([32, 32])
+    // Face and name both start on the text line, 20 px in.
+    const cell = faces[0].closest('.gg-room-faces > div')!
+    expect([faces[0], cell.lastElementChild!].map(item => item.getBoundingClientRect().x - details.getBoundingClientRect().x)).toEqual([20, 20])
   }
   await captureLaneB(flow)
 })
@@ -613,6 +616,7 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(at('.gg-phone-topic-members-head'), 'member row').toBe(144)
   expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(196)
   expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(232)
+  expect(['li > :first-child', 'li > span[title]'].map(part => details.querySelector(`.gg-phone-topic-member-preview > ${part}`)!.getBoundingClientRect().x)).toEqual([20, 20])
   expect(at('.gg-room-notification > span'), 'notification label').toBe(318)
   expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
   expect(at('.gg-room-pin > span'), 'pin label').toBe(366)

@@ -169,7 +169,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
           {mobile ? <div className="gg-room-section-heading" style={PHONE_FIRST_HEADING}>{t('chatArea.settings.members')}</div> : <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>}
           <div className="gg-room-faces">
             {shownMembers.map((m, index) => (
-              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: mobile ? 'flex-start' : 'center', gap: 4 }}>
                 <MemberProfileAvatarButton
                   member={m}
                   testId={AUTOMATION_TEST_IDS.chatDrawerProfileButton}
@@ -183,7 +183,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
               </div>
             ))}
             {overflow > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: mobile ? 'flex-start' : 'center', gap: 4 }}>
                 <div
                   style={{
                     width: 32,
