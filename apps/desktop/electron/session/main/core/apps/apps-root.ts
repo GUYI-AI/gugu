@@ -15,21 +15,26 @@ import { appDataDir } from './app-data';
  * [APP-BOOTSTRAP] (see embedded-boot.ts), so reading it at module load would
  * capture the pre-repoint path. Refs #2374.
  */
-let windowAccount: string | null | undefined = accountProcessModeOn() ? null : undefined;
+let windowAccount: { accountId: string } | null | undefined = accountProcessModeOn() ? null : undefined;
 let service: AppsService | null = null;
+
+/** A selection lasts until a different account is shown, even if the same person returns later. */
+export function windowAppSelection(): { accountId: string } | null {
+  return windowAccount ?? null;
+}
 
 /** Only the desktop drawing another process's Apps selects a directory. A session host already runs there. */
 export function selectWindowApps(accountId: string | null): boolean {
-  if (windowAccount === accountId) return false;
+  if (windowAccount !== undefined && (windowAccount?.accountId ?? null) === accountId) return false;
   service = null;
-  windowAccount = accountId;
+  windowAccount = accountId === null ? null : { accountId };
   return true;
 }
 
 function appUserData(): string {
   const data = app.getPath('userData');
   if (windowAccount === null) throw new Error('No account is showing Apps in this window');
-  return windowAccount === undefined ? data : sessionDataDirFor(data, windowAccount);
+  return windowAccount === undefined ? data : sessionDataDirFor(data, windowAccount.accountId);
 }
 
 export function appsRoot(): string {

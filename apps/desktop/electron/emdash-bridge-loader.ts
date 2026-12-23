@@ -19,6 +19,7 @@ import { callWindow } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
   APP_RESOLVE_FOLDER_METHOD,
+  APP_ACCOUNT_WORKSPACE_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
@@ -174,6 +175,11 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       },
     })
     if (accountProcessModeOn()) {
+      emdashBridge.setWindowWorkspaceRequest(async (request) => {
+        const win = mainWindow()
+        if (!win || win.isDestroyed()) throw new Error('Renderer not ready')
+        return invokeRendererApps(APP_ACCOUNT_WORKSPACE_METHOD, request, win.webContents.id)
+      })
       emdashBridge.setWindowFolderResolver(async (deviceId, path) => {
         const win = mainWindow()
         if (!win || win.isDestroyed()) throw new Error('Renderer not ready')

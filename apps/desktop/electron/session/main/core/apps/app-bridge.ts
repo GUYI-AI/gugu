@@ -14,7 +14,7 @@ import { resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
-import { appsService } from '@main/core/apps/apps-root';
+import { appsService, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -998,7 +998,9 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   const sessionId = workspaceSession({ workspace: id });
   if (!sessionId) return await appFolderWorkspace(id, mayReachWorkspace);
   // A session on another machine: where it is, and what that machine's list says of it. Its path is that machine's.
+  const selection = windowAppSelection();
   const elsewhere = await sessionMachineOf(sessionId);
+  if (selection !== windowAppSelection()) throw new Error('The account changed while identifying the session');
   if (elsewhere) {
     return {
       id,
@@ -1009,16 +1011,15 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
   }
-  const [facts, agents] = await Promise.all([
-    import('@main/core/apps/app-agent-context').then(({ agentSessionContext }) => agentSessionContext(sessionId)),
-    appAgentRoster(process.env),
-  ]);
-  const agentId = agents.get(sessionId);
+  const { agentSessionContext } = await import('./app-agent-context');
+  const facts = await agentSessionContext(sessionId, true);
+  if (selection !== windowAppSelection()) throw new Error('The account changed while reading the session');
+  const agentId = facts?.agentId;
   return {
     id,
     sessionId,
     ...(agentId ? { agentId } : {}),
-    ...sessionFactsOf(facts?.projectId, (await (await import('@main/core/sessions/session-birth-group')).sessionBirthGroup(sessionId))?.chatId),
+    ...sessionFactsOf(facts?.projectId, facts?.birthChatId),
     ...(mayReachWorkspace && facts?.workspaceRoot ? { root: facts.workspaceRoot } : {}),
   };
 }

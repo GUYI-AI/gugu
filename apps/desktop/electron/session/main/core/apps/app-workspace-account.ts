@@ -1,0 +1,36 @@
+import type { AppWorkspaceRequest } from '@shared/extensions/host-actions';
+import type { AgentSessionContext } from './app-agent-context';
+import { windowAppSelection } from './apps-root';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
+
+type Request = (request: AppWorkspaceRequest) => Promise<unknown>;
+let request: Request | null = null;
+
+/** Installed only by the desktop window whose session database belongs to another process. */
+export function setWindowWorkspaceRequest(send: Request | null): void {
+  request = send;
+}
+
+/** Capture the selection before locating the file. A → B → A also invalidates the old page's request. */
+export function windowWorkspaceRequest() {
+  if (!accountProcessModeOn()) return null;
+  const selection = windowAppSelection();
+  const send = request;
+  if (!selection || !send) throw new Error('No account is serving App workspaces');
+  const { accountId } = selection;
+  const check = () => {
+    if (windowAppSelection() !== selection) throw new Error('The account changed while opening the workspace');
+  };
+  const ask = async (input: AppWorkspaceRequest) => {
+    check();
+    const result = await send(input);
+    check();
+    return result;
+  };
+  return {
+    session: (sessionId: string, includeAgent: boolean) =>
+      ask({ kind: 'session', accountId, sessionId, includeAgent }) as Promise<AgentSessionContext | null>,
+    draft: (workspace: string, id: string, text: unknown) =>
+      ask({ kind: 'draft', accountId, workspace, id, ...(text === undefined ? {} : { text: text === null ? null : String(text) }) }) as Promise<string | null | void>,
+  };
+}

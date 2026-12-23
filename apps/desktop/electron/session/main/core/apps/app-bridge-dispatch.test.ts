@@ -152,6 +152,7 @@ vi.mock('./app-workspace-location', async (load) => ({
   localRootOf: hooks.localRootOf,
 }));
 vi.mock('./apps-root', () => ({
+  windowAppSelection: () => null,
   appsService: () => ({
     get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
@@ -524,7 +525,7 @@ describe('workspace details in App context', () => {
     const workspace = sessionWorkspace(SESSION);
     hooks.agentSessionContext.mockResolvedValue({
       sessionId: SESSION, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID,
-      workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
+      workspaceId: 'notebook-copy', workspaceRoot, agentId: `user:${AGENT}`, model: null, modelLabel: null,
     });
     await bind(PAGE, { workspace });
     const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, taskHome: true };
@@ -542,12 +543,12 @@ describe('workspace details in App context', () => {
   it('names the chat a local task was created in', async () => {
     const workspace = sessionWorkspace(SESSION);
     hooks.agentSessionContext.mockResolvedValue({
-      sessionId: SESSION, projectId: 'local-row', workspaceId: 'w', workspaceRoot: canonicalPath('/workspace/w'), model: null, modelLabel: null,
+      sessionId: SESSION, birthChatId: 'group-chat', projectId: 'local-row', workspaceId: 'w', workspaceRoot: canonicalPath('/workspace/w'), model: null, modelLabel: null,
     });
-    hooks.birthGroup.mockResolvedValue({ chatId: 'group-chat', asTask: true });
+    hooks.birthGroup.mockRejectedValue(new Error('The window has no session database'));
     await bind(PAGE, { workspace });
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, chatId: 'group-chat' } } });
-    expect(hooks.birthGroup).toHaveBeenCalledWith(SESSION);
+    expect(hooks.birthGroup).not.toHaveBeenCalled();
   });
 
   it('gives a remote task the machine roster facts and the chat it was created in', async () => {

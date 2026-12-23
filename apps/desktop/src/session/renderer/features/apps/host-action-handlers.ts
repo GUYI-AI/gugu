@@ -37,6 +37,7 @@ import {
   APP_APPROVE_SCRIPTS_METHOD,
   APP_CHOOSE_DEVICE_METHOD,
   APP_RESOLVE_FOLDER_METHOD,
+  APP_ACCOUNT_WORKSPACE_METHOD,
   type AppApproveScriptsAsk,
   type AppChooseDeviceAsk,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
@@ -264,6 +265,10 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const listed = remoteHostsStore.listedProject(sessionId);
     if (listed || typeof deviceId !== 'string') return listed;
     return remoteHostsStore.reachProject(sessionId, deviceId, typeof projectId === 'string' ? projectId : undefined);
+  },
+  [APP_ACCOUNT_WORKSPACE_METHOD]: async (params: unknown) => {
+    const { accountWorkspace } = await import('./account-workspace');
+    return accountWorkspace(params);
   },
   [APP_RESOLVE_FOLDER_METHOD]: async (params: unknown) => {
     const { deviceId, path } = (params ?? {}) as { deviceId?: unknown; path?: unknown };

@@ -67,6 +67,7 @@ import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import type { HandedFile } from '@main/core/apps/working-copy-files';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
+import { windowWorkspaceRequest } from './app-workspace-account';
 import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
@@ -557,8 +558,10 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
  */
 export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown; text?: unknown }): Promise<string | null | void> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
+  const window = windowWorkspaceRequest();
   const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...(args.text === undefined ? {} : { text: args.text }) });
   if (there.there) return there.value as string | null;
+  if (window) return window.draft(ref.workspace, ref.id, args.text);
   return draftHere(ref, args.text);
 }
 
