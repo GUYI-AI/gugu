@@ -40,7 +40,7 @@ describe('what adding an entry asks for and writes', () => {
     expect(directoryServer(entry({ url: 'https://{host}/mcp' }), { host: 'a.example' }).url).toBe('https://a.example/mcp')
     const local = entry({ command: ['npx', '-y', 'pkg', '{directory}'] })
     expect(directoryNeeds(local)).toBe('config')
-    expect(directoryServer(local, { directory: '/tmp/w' })).toMatchObject({ command: 'npx', args: ['-y', 'pkg', '/tmp/w'] })
+    expect(directoryServer(local, { directory: '/work/notes' })).toMatchObject({ command: 'npx', args: ['-y', 'pkg', '/work/notes'] })
   })
 
   it('passes a container the variables that were filled, and only those', () => {
