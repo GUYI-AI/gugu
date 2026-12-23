@@ -491,7 +491,7 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
       // A group stands for its calls; it goes when none of them is drawn.
       return children.length ? [{ ...shell, children } as TranscriptItem] : [];
     }
-    const found = ref.r.startsWith('message:') ? messageOf(shell, ref, index.message(ref)) : callOf(shell, index.item(ref));
+    const found = foundIn(index, shell, ref, settled || !!ref.final);
     if (found && !found.short) return [found.item];
     const name = ref.t ? `${ref.r}/${ref.t}` : ref.r;
     if (!ref.final && !missing.includes(name)) missing.push(name);
@@ -510,6 +510,16 @@ type Found = { item: TranscriptItem; short?: true; had?: number };
 function callOf(shell: TranscriptItem, found: TranscriptItem | undefined): Found | undefined {
   const title = (shell as { title?: unknown }).title;
   return found ? { item: { ...found, id: shell.id, seq: shell.seq, ...(typeof title === 'string' ? { title } : {}) } as TranscriptItem } : undefined;
+}
+
+/**
+ * What a reference is drawn from. A compaction's shell holds all of it (`shellOf`), so a record that names it otherwise
+ * loses nothing: the id an adapter without `_claude/transcriptUuid` gives is in no record (gugu-dev#2927). Once the record
+ * has had its say (`done`), it is drawn as the runtime drew it.
+ */
+function foundIn(index: RecordIndex, shell: TranscriptItem, ref: JournalRef, done: boolean): Found | undefined {
+  if (ref.r.startsWith('message:')) return messageOf(shell, ref, index.message(ref));
+  return callOf(shell, index.item(ref)) ?? (done && ref.r.startsWith('compaction:') ? { item: shell } : undefined);
 }
 
 function textOf(item: TranscriptItem): string {

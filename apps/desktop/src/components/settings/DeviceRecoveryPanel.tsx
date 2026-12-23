@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useConversationVisibility } from '../chat/useConversationVisibility'
-import { showSshStatusInPlace } from '@/lib/sshLinkNotice'
+import { showSshStatusInPlace, useSshAsking } from '@/lib/sshLinkNotice'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/Button'
 import { ChevronRight } from '@/lib/icons'
@@ -42,6 +42,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
     if (shown && promptTarget.current) return showSshStatusInPlace(deviceId, null, promptTarget.current)
   }, [deviceId, shown])
   const [pending, setPending] = useState(false)
+  const asking = useSshAsking(deviceId)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [error, setError] = useState('')
   const [verified, setVerified] = useState(false)
@@ -156,7 +157,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
     </div>}
     <div ref={promptTarget} />
     {error && <p role="alert">{!inSession && (error === 'manualTrust' || error === 'failed') ? t('devices.facts.' + error) : key(error)}</p>}
-    {primary && <div className="gg-recovery-actions">
+    {primary && !asking && <div className="gg-recovery-actions">
       <Button size="sm" variant={state === 'connected' ? 'secondary' : 'primary'} disabled={pending || (!!hostKey && (!hostKey.fingerprint || !verified))}
         onClick={() => void act()} data-testid="device-recovery-primary">{pending ? key('busy') : primary}</Button>
       {state === 'connected' && <Button size="sm" variant="ghost" onClick={() => void disconnectSshDevice(deviceId).catch(() => setError('failed'))}>{key('pause')}</Button>}

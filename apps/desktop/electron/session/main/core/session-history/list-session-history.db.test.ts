@@ -239,6 +239,21 @@ describe('listSessionHistory', () => {
     expect(l2.providerId).toBe('codex');
   });
 
+  it('within: a folder and the sections inside it, never a neighbour whose name starts the same', async () => {
+    fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p3', 'Inner', '/code/tool/inner')`).run();
+    mocks.repoRoots = { '/code/tool': '/code/tool' };
+    mocks.localRows = [
+      local({ providerSessionId: 'root', cwd: '/code/tool' }),
+      local({ providerSessionId: 'inner', cwd: '/code/tool/inner' }),
+      local({ providerSessionId: 'neighbour', cwd: '/code/tool-old' }),
+      local({ providerSessionId: 'nowhere', cwd: null }),
+    ];
+    const under = await listSessionHistory({ status: 'not-imported', within: '/code/tool' });
+    expect(under.rows.map((row) => row.local?.providerSessionId).sort()).toEqual(['inner', 'root']);
+    // The premise: the inner folder is a section of its own, so `directory` alone would lose it.
+    expect((await listSessionHistory({ status: 'not-imported', directory: '/code/tool' })).matched).toBe(1);
+  });
+
   it('没有目录的会话:`directory: null` 只取它们,目录候选里也有它们一档', async () => {
     mocks.localRows = [...mocks.localRows, local({ providerSessionId: 'L4', title: 'Nowhere', cwd: null, updatedAt: T('2026-09-01T00:00:00Z') })];
     const page = await listSessionHistory({ directory: null });
