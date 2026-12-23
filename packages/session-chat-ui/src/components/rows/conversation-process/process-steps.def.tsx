@@ -13,7 +13,8 @@ import { processChildTheme, PROCESS_CHILD_X, PROCESS_TEXT_X, surfaceOf, PROCESS_
 
 type ProcessSteps = { id: string; live: boolean; units: readonly RenderUnit[] };
 type Registry = Record<string, UnitDef<unknown, Record<string, number>>>;
-const widthRatio = .86;
+/** The window is as wide as the reply under it (conversationColumnWidth). */
+const widthRatio = (ctx: MeasureCtx) => ctx.theme.layout.phone ? 1 : .86;
 const followThreshold = 24;
 /** A hook's card under the row above it, measured from that row's text. */
 const CARD_GAP = 8;
@@ -25,8 +26,8 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
   /** A compaction is a line of the tally's own level: same edge. */
   const insetOf = (unit: RenderUnit) => unit.kind === 'compaction-step' ? ROW_INSET_X : unit.chrome?.insetX ?? 0;
   const childContext = (unit: RenderUnit, ctx: MeasureCtx): MeasureCtx => isChild(unit)
-    ? { ...ctx, theme: processChildTheme(ctx), width: Math.max(0, ctx.width * widthRatio - PROCESS_CHILD_X[surfaceOf(ctx)]) }
-    : { ...ctx, width: Math.max(0, ctx.width * widthRatio - 2 * insetOf(unit)) };
+    ? { ...ctx, theme: processChildTheme(ctx), width: Math.max(0, ctx.width * widthRatio(ctx) - PROCESS_CHILD_X[surfaceOf(ctx)]) }
+    : { ...ctx, width: Math.max(0, ctx.width * widthRatio(ctx) - 2 * insetOf(unit)) };
   const gapOf = (unit: RenderUnit, ctx: MeasureCtx) => isChild(unit) ? unit.kind === 'message' ? CARD_GAP - runLogType(ctx.theme.layout.phone).rowPadY : PROCESS_CHILD_GAP[surfaceOf(ctx)] : unit.gapBefore;
   const varsOf = (unit: RenderUnit, def: UnitDef<unknown, Record<string, number>>, ctx: MeasureCtx) => {
     if (!isChild(unit) || !def.vars) return def.vars ?? {};
@@ -123,7 +124,7 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
         });
       });
       onCleanup(() => { disposed = true; });
-      return <div class={styles.root}>
+      return <div class={styles.root} style={{ width: `${widthRatio(ctx()) * 100}%` }}>
         <div ref={viewport} class={styles.viewport} data-slot="conversation-process-steps" data-process-id={props.data.id} data-live={props.data.live}
           style={{ height: `${total()}px` }} onScroll={remember} on:wheel={{ passive: true, handleEvent: resume }} on:touchmove={{ passive: true, handleEvent: resume }} on:click={{ capture: true, handleEvent: noteOpened }}>
           <div ref={el => { const seen = new ResizeObserver(() => { revealOpened(); remember(); }); seen.observe(el); onCleanup(() => seen.disconnect()); }}>

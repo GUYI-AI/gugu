@@ -9,6 +9,7 @@
   min-block-size: var(--phone-header-height);
   padding: var(--phone-header-inset) 12px;
   border: 0;
+  border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
   grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }

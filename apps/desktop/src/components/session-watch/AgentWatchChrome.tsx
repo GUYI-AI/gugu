@@ -51,7 +51,8 @@ export function AgentWatchScreen({
   /** 滚动体的节点:列表页要读 / 还原滚动位置、滚到某一行。 */
   bodyRef?: Ref<HTMLDivElement>
   centeredHeader?: boolean
-  phoneHeaderRow?: boolean
+  /** 'session': the header of a conversation (or of an App opened from it), on the conversation's own edge. */
+  phoneHeaderRow?: boolean | 'session'
 }) {
   const { t } = useTranslation('main')
   return (
