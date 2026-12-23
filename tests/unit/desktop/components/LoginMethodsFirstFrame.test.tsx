@@ -18,8 +18,8 @@ vi.mock('@/lib/googleLogin', () => {
   const idle = { phase: 'idle', busy: false }
   return { googleLogin: { get available() { return fixture.available }, getSnapshot: () => idle, subscribe: () => () => undefined } }
 })
-vi.mock('@/features/team/context', () => { const api = {}; return { useTeamApi: () => api } })
-vi.mock('@/features/team/invitation', () => {
+vi.mock('../../../../apps/desktop/edition-team/ui/context', () => { const api = {}; return { useTeamApi: () => api } })
+vi.mock('../../../../apps/desktop/edition-team/ui/invitation', () => {
   const idle = { version: 0, pending: false, invalid: false }
   return { teamInvitation: { getSnapshot: () => idle, subscribe: () => () => undefined, readLink: () => null } }
 })

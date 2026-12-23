@@ -14,7 +14,7 @@ import { opensInImageViewer } from '../lib/imageViewer'
 import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import type { QrScanRoute } from '../lib/qrScanRoute'
-import { teamInvitation } from '../features/team/invitation'
+import { edition } from '@gugu/edition/renderer'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
@@ -102,7 +102,7 @@ function routeLinkRequest(
     case 'session': return Promise.resolve(undefined)
     case 'server-login': return openServerLoginTarget(target)
     case 'share': state.openShareRoute(target.route); return Promise.resolve(undefined)
-    case 'team-invitation': teamInvitation.receive(target.link); return Promise.resolve(undefined)
+    case 'account-link': edition.links.open(target.link); return Promise.resolve(undefined)
     case 'chat': return openChatTarget(target, state, isCurrent, request.closes)
     default: return Promise.reject(new Error('This target is not available in the chat shell'))
   }

@@ -1,8 +1,8 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SkyDust, SkyFlow } from '@/features/team/TeamSkyDrawing';
-import '@/features/team/team-sky.css';
+import { SkyDust, SkyFlow } from '../../../../../edition-team/ui/TeamSkyDrawing';
+import '../../../../../edition-team/ui/team-sky.css';
 import { Avatar } from '@/components/Avatar';
 import { RunningTokenBar } from '@/components/RunningTokenBar';
 import { ANIMATION_WINDOW_SEEN_EVENT, isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';

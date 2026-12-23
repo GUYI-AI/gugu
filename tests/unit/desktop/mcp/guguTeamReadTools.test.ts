@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { teamCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-team-tools'
+import { teamCatalogTools } from '../../../../apps/desktop/edition-team/main/tools'
 
 const own = '10000000-0000-4000-8000-000000000001'
 const peer = '10000000-0000-4000-8000-000000000002'

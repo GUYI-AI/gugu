@@ -12,8 +12,8 @@ import { act } from 'react'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const teamMenu = vi.hoisted(() => ({ current: null as null | { label: string; balance: string; note: null } }))
-vi.mock('../../../../apps/desktop/src/features/team/menuCredits', () => ({ useTeamMenuCredits: () => teamMenu.current }))
-import '../../../../apps/desktop/src/features/team/catalog'
+vi.mock('../../../../apps/desktop/edition-team/ui/menuCredits', () => ({ useTeamMenuCredits: () => teamMenu.current }))
+import '../../../../apps/desktop/edition-team/ui/catalog'
 const dock = vi.hoisted(() => ({ apps: [] as { extensionId: string; name: string; kind: string; iconDataUrl: null }[] }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async original => ({
   ...await original<object>(),
@@ -142,7 +142,7 @@ describe('the independent team destination', () => {
   it('opens the organization chart from Team and My usage from View usage, not the removed Settings team page', async () => {
     teamMenu.current = { label: '团队积分', balance: '1,236', note: null }
     const events: unknown[] = [], settings = vi.fn(), onTeam = (event: Event) => events.push((event as CustomEvent).detail)
-    window.addEventListener('gugu:open-team', onTeam)
+    window.addEventListener(UI_EVENTS.openOrganization, onTeam)
     window.addEventListener(UI_EVENTS.openSettings, settings)
     const { harness } = await renderMe()
     try {
@@ -157,7 +157,7 @@ describe('the independent team destination', () => {
       expect(events).toEqual([{ section: 'organization' }, { section: 'usage' }])
       expect(settings).not.toHaveBeenCalled()
     } finally {
-      harness.cleanup(); window.removeEventListener('gugu:open-team', onTeam); window.removeEventListener(UI_EVENTS.openSettings, settings)
+      harness.cleanup(); window.removeEventListener(UI_EVENTS.openOrganization, onTeam); window.removeEventListener(UI_EVENTS.openSettings, settings)
     }
   })
 })

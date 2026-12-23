@@ -1,4 +1,7 @@
-const SCHEMES = new Set(['gugu:', 'gugu-beta:', 'gugu-dev:'])
+import { buildLinkScheme } from '@gugu/edition-api/shared'
+
+/** The schemes the service emits, and whatever this build's own tier answers to (a separately named build). */
+const isInviteScheme = (protocol: string) => ['gugu:', 'gugu-beta:', 'gugu-dev:', `${buildLinkScheme()}:`].includes(protocol)
 export interface TeamInvitationLink { readonly token: string; readonly region: 'cn' | 'hk' }
 
 /** The site's invitation page (`https://<site>/team/invite?…#…`, what 「复制邀请」 copies) carries the App link's capability. */
@@ -14,7 +17,7 @@ function appForm(raw: string): string {
 export function parseTeamInvitationLink(raw: string): TeamInvitationLink | null {
   try {
     const url = new URL(appForm(raw))
-    if (!SCHEMES.has(url.protocol) || url.host !== 'team' || url.pathname !== '/invite'
+    if (!isInviteScheme(url.protocol) || url.host !== 'team' || url.pathname !== '/invite'
       || url.username || url.password || url.port) return null
     const regions = url.searchParams.getAll('region')
     if ([...url.searchParams.keys()].length !== 1 || regions.length !== 1
@@ -26,7 +29,7 @@ export function parseTeamInvitationLink(raw: string): TeamInvitationLink | null 
 }
 export function isTeamInvitationLink(link: string): boolean {
   const raw = appForm(link)
-  if (!SCHEMES.has(raw.slice(0, raw.indexOf(':') + 1))) return false
+  if (!isInviteScheme(raw.slice(0, raw.indexOf(':') + 1))) return false
   // Recognize the capability even when an invalid authority/port makes URL parsing fail.
   const hash = raw.indexOf('#')
   if (hash !== -1 && new URLSearchParams(raw.slice(hash + 1)).has('invitation_token')) return true

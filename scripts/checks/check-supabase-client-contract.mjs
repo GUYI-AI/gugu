@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { clientDataSourceRoots, extractClientDataContract, extractClientRpcContract } from './supabase-client-contract.mjs'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
-const sourceRoots = [join(repoRoot, 'apps/desktop/src'), join(repoRoot, 'packages/core/src')]
+const sourceRoots = [join(repoRoot, 'apps/desktop/src'), join(repoRoot, 'packages/core/src'), join(repoRoot, 'apps/desktop/edition-team')]
 
 const failures = []
 for (const [kind, read] of [

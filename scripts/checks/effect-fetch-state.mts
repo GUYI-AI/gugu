@@ -26,12 +26,16 @@ import { join } from 'node:path'
 import ts from 'typescript'
 
 export const SOURCE_ROOT: string = 'apps/desktop/src'
+/** Renderer code an edition keeps beside the shell; its exemptions are listed as `edition-team/…`. */
+const EDITION_ROOT = 'apps/desktop/edition-team'
+const listedAs = (path: string) => path.startsWith(`${SOURCE_ROOT}/`) ? path.slice(SOURCE_ROOT.length + 1) : path.slice('apps/desktop/'.length)
+const sourceOf = (listed: string) => listed.startsWith('edition-') ? `apps/desktop/${listed}` : `${SOURCE_ROOT}/${listed}`
 
 const isTest = (path: string) => /\.(test|spec)\.tsx?$/.test(path) || /\/(tests|__tests__)\//.test(path)
 
-/** The files the rules read: non-test `.ts` / `.tsx` sources under SOURCE_ROOT, declaration files aside. */
+/** The files the rules read: non-test `.ts` / `.tsx` sources under the two roots, declaration files aside. */
 export const isRuleSource = (path: string) =>
-  path.startsWith(`${SOURCE_ROOT}/`) && /\.tsx?$/.test(path) && !path.endsWith('.d.ts') && !isTest(path)
+  (path.startsWith(`${SOURCE_ROOT}/`) || path.startsWith(`${EDITION_ROOT}/`)) && /\.tsx?$/.test(path) && !path.endsWith('.d.ts') && !isTest(path)
 
 /**
  * The exemption categories, a closed list so an exemption is a reason a reviewer can check. Each: what it takes, and what it
@@ -87,10 +91,10 @@ export function exemptionProblems(found: Record<ExemptionKind, Record<string, nu
     listed.set(`${path}: ${kind}`, (listed.get(`${path}: ${kind}`) ?? 0) + 1)
   }
   const keys = new Set(listed.keys())
-  for (const [kind, hits] of Object.entries(found)) for (const path of Object.keys(hits)) keys.add(`${path.slice(SOURCE_ROOT.length + 1)}: ${kind}`)
+  for (const [kind, hits] of Object.entries(found)) for (const path of Object.keys(hits)) keys.add(`${listedAs(path)}: ${kind}`)
   for (const key of [...keys].sort()) {
     const [path, kind] = key.split(': ') as [string, ExemptionKind]
-    const lines = found[kind][`${SOURCE_ROOT}/${path}`] ?? [], count = listed.get(key) ?? 0
+    const lines = found[kind][sourceOf(path)] ?? [], count = listed.get(key) ?? 0
     if (lines.length > count) problems.push(`${key} at line ${lines.join(', ')}: ${lines.length} found, ${count} listed (${FINDING[kind]})`)
     if (lines.length < count) problems.push(`${key}: ${count} listed, ${lines.length} found: remove the stale entry`)
   }

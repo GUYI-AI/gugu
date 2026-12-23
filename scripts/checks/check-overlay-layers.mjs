@@ -17,7 +17,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const ROOTS = ['apps/desktop/src', 'packages/session-ui/src']
+const ROOTS = ['apps/desktop/src', 'apps/desktop/edition-team', 'packages/session-ui/src']
 const BASELINE = 'scripts/checks/check-overlay-layers-baseline.json'
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules', 'dist', 'dist-electron', 'build', 'coverage', 'out', 'tests', '__screenshots__'])
 const FLOOR = 50

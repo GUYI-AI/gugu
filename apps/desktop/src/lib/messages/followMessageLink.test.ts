@@ -102,8 +102,8 @@ it('hands a team invitation of this app to the invitation inbox, and leaves anot
     expect(followMessageLink('gugu-dev://team/invite?region=cn#invitation_token=short')).toBe(true)
     expect(followMessageLink(`https://example.com/team/invite?region=cn#invitation_token=${'d'.repeat(64)}`)).toBe(false)
     expect(asked).toEqual([
-      { kind: 'team-invitation', link: page },
-      { kind: 'team-invitation', link: 'gugu-dev://team/invite?region=cn#invitation_token=short' },
+      { kind: 'account-link', link: page },
+      { kind: 'account-link', link: 'gugu-dev://team/invite?region=cn#invitation_token=short' },
     ])
     expect(extensionsOpenLink).not.toHaveBeenCalled()
   } finally { window.removeEventListener('gugu:open-link-target', take) }

@@ -25,7 +25,7 @@ import { readTreeBlobs, repoRoot, treeFiles } from './git-tree-blobs.mts'
  * 纯数字 hex 只在颜色语境(`:` `=` `(` `,` 空白或引号之后)里算。
  */
 
-const DEFAULT_ROOTS = ['apps/desktop/src', 'packages/session-ui/src', 'packages/session-chat-ui/src']
+const DEFAULT_ROOTS = ['apps/desktop/src', 'apps/desktop/edition-team', 'packages/session-ui/src', 'packages/session-chat-ui/src']
 const DEFAULT_BASELINE = 'scripts/checks/theme-color-baseline.json'
 const EXTENSIONS = new Set(['.css', '.ts', '.tsx'])
 // 测试、stories 与它们的脚手架(stories/ 目录、story-layout)、对拍用的假数据(mock-*.ts):不是产品样式。
@@ -36,6 +36,7 @@ const SKIPPED = /\.(?:test|spec|stories)\.[^/]+$|\/__tests__\/|\/tests\/|\/stori
  */
 export const ALLOWED_FILES = [
   { re: /(?:^|\/)styles\/tokens\.css$/, why: '主题 token 的定义处:颜色值本来就写在这里' },
+  { re: /apps\/desktop\/edition-team\/ui\/team-sky\.css$/, why: '组织星图的主题 token 与画法:定义处随版本目录走,明暗两套取值写在文件头' },
   { re: /\/theme\/__generated__\//, why: 'session-ui 由主题源生成的变量表' },
   { re: /\/theme\/themes\/[^/]+\.theme\.ts$/, why: 'session-ui 各主题的取值表' },
   { re: /session-ui\/src\/theme\/core\/generate\//, why: 'session-ui 主题生成器:由主题源算出取值(色域换算、缺档补齐),产物就是上面的 __generated__' },
