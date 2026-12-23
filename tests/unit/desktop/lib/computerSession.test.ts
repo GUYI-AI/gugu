@@ -123,7 +123,7 @@ describe('the js tool’s session', () => {
     expect(said(await js('(await cua.getState()).apps'))).toContain("[ { app: 'Notes', title: 'Shopping', windowId: 3 } ]")
     expect((await js('var notes = await cua.getApp("Notes"); await notes.click(5)')).error).toMatch(/Read getAXState/)
     await js('await notes.getAXState(); await notes.click(5); await notes.pressKey(null, "Meta+Enter"); await notes.typeText(6, "tea"); await notes.getAXState()')
-    expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
+    expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
       ['launch_app', { name: 'Notes' }], ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false }],
       ['click', { element_token: 's7:5' }], ['hotkey', { pid: 44, window_id: 3, keys: ['cmd', 'return'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
       ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
@@ -156,7 +156,7 @@ describe('the js tool’s session', () => {
     await js('var chat = await cua.getApp("WeChat"); await chat.typeText("hi"); await chat.typeText([10, 20], "there"); await chat.pressKey([10, 20], "Enter"); await chat.paste(undefined, "end"); await chat.pressKey("Escape")')
     const target = { pid: 44, window_id: 3 }
     // A point goes with the input in one call: the driver types only where its click took the focus.
-    expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
+    expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
       ['type_text', { ...target, text: 'hi' }],
       ['type_text', { ...target, x: 10, y: 20, text: 'there' }],
       ['press_key', { ...target, x: 10, y: 20, key: 'return' }],
@@ -180,6 +180,54 @@ describe('the js tool’s session', () => {
     expect(text).toContain('Sent (unverified) 3 char(s) via CGEvent.')
     expect(text).not.toMatch(/delivery_mode|re-call/)
     expect(text).toMatch(/Never bring the window forward or work it with osascript, System Events/)
+  })
+
+  it('works an app’s own popup while it is open, and the window again after', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Telegram', title: 'Telegram', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 1000, z_index: 1, is_on_screen: true, bounds: { x: 216, y: 480, width: 202, height: 132 } }
+    let popups: object[] = [menu, { ...menu, window_id: 11, layer: 1000, z_index: 2, bounds: { ...menu.bounds, height: 18 } }, { ...menu, window_id: 12, layer: 3, z_index: 3 }]
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: tool === 'get_window_state' ? [{ type: 'text', text: `part of ${args.window_id}` }, { type: 'image', data: 'cG5n', mimeType: 'image/png' }] : [{ type: 'text', text: tool }],
+      structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}` } : { windows: 'pid' in args ? [main, ...popups] : [main] } }))
+    const { js } = session(undefined, use)
+    const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id ?? args.element_token, args.x])
+    await js('var app = await cua.getApp("Telegram")')
+    // The tooltip and the floating panel are not what the app is asking about; the menu is.
+    expect(said(await js('await app.getAXState()'))).toBe('A popup of this app is open over the window. This is the popup:\npart of 9')
+    await js('await app.getScreenshot(); await app.click([60, 49]); await app.click(2)')
+    expect(sent()).toEqual([['get_window_state', 9, undefined], ['get_window_state', 9, undefined], ['click', 9, 60], ['click', 's9:2', undefined]])
+    popups = []
+    use.mockClear()
+    // A point read off the popup is not a point of the window.
+    expect((await js('await app.click([60, 49])')).error).toMatch(/popup has closed; nothing was sent/)
+    expect(said(await js('await app.getAXState()'))).toBe('part of 3')
+    await js('await app.click([60, 49])')
+    expect(sent()).toEqual([['get_window_state', 3, undefined], ['click', 3, 60]])
+    expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')![1]).not.toHaveProperty('since')
+  })
+
+  it('reads a system menu’s items from the window that holds them', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 720, width: 88, height: 82 } }
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id === 3 ? '- [7] AXMenuItem "Pin"' : '' }],
+      structuredContent: tool !== 'get_window_state' ? { windows: 'pid' in args ? [main, menu] : [main] } : args.window_id === 9 ? { ax_host_window_id: 3 } : { snapshot_id: 's4' } }))
+    const { js } = session(undefined, use)
+    const text = said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))
+    expect(text).toMatch(/system menu[\s\S]*\[7\] AXMenuItem "Pin"/)
+    await js('await app.click(7)')
+    expect(use.mock.calls.at(-1)!.slice(0, 2)).toEqual(['click', { element_token: 's4:7' }])
+  })
+
+  it('takes a point under an app’s own dropdown to the dropdown', async () => {
+    const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click' && args.window_id === 3
+      ? { isError: true, content: [{ type: 'text', text: 'Background pointer press refused' }], structuredContent: { code: 'target_occluded', covering_window: 9, covering_bounds: { x: 199, y: 125, width: 738, height: 218 }, screen_point: [384, 205] } }
+      : { content: [{ type: 'text', text: `${tool} ${args.window_id}` }], structuredContent: tool === 'get_window_state' ? { screenshot_width: 1476 } : { windows: [{ window_id: 3, pid: 44, title: 'A page', is_on_screen: true }] } })
+    const { js } = session(undefined, use)
+    expect(said(await js('var page = await cua.getApp("Google Chrome"); await page.click([284, 105])'))).toContain('click 9')
+    expect(use.mock.calls.filter(([tool]) => tool === 'get_window_state' || tool === 'click').map(([tool, args]) => [tool, args.window_id, args.x, args.y])).toEqual([
+      ['click', 3, 284, 105], ['get_window_state', 9, undefined, undefined], ['click', 9, 370, 160],
+    ])
   })
 
   it('tells the person how to let a closed, hidden or far window be worked from behind', async () => {
