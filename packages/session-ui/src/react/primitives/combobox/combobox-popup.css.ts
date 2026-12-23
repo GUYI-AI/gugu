@@ -6,10 +6,13 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 // 这里只写这个弹层自己的排法。它由 TipTap 的 suggestion 插件按光标位置定位,没有 Base UI 的
 // `--available-height`,所以列表自己封一个高度(240px)。
 
+/** The list's width; its placement keeps the same room for it (`popupPlacement`). */
+export const popupWidth = 360;
+
 export const popupRoot = style({
   zIndex: 'var(--z-menu, 50)',
   // One width, whatever the rows say: a list that follows its longest row changes width with every letter typed.
-  width: 'min(360px, calc(100vw - 16px))',
+  width: `min(${popupWidth}px, calc(100vw - 16px))`,
   // The list below scrolls; the surface itself does not.
   overflow: 'hidden',
   padding: 0,

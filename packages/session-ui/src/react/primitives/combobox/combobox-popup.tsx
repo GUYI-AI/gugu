@@ -147,8 +147,8 @@ function popupPlacement(anchorRect: DOMRect, docked: boolean, doc: Document): Re
     position: 'fixed',
     ...(docked
       ? { left: anchorRect.left, width: anchorRect.width }
-      // At the caret, or as far left of it as the widest list (340px) needs to end 8px inside the window.
-      : { left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - 348px))` }),
+      // At the caret, or as far left of it as the list needs to end 8px inside the window.
+      : { left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - ${styles.popupWidth + 8}px))` }),
     ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
   };
 }
