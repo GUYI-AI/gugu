@@ -61,6 +61,9 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
     retry() { const intent = read(); if (!intent) throw new TeamCheckoutError('not_found'); return perform(intent) },
   }
 }
+/** The payment page opens in a window the desktop app owns (electron/team-payment-host.ts): phones and web have none. */
+export const canOpenTeamPayment = () => Boolean(window.electronAPI?.invoke)
+
 export const openTeamPayment: OpenTeamPayment = async (intent, action) => {
   const invoke = window.electronAPI?.invoke
   if (!invoke) throw new TeamCheckoutError('payment_unavailable')

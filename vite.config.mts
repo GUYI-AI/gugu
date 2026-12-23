@@ -668,6 +668,8 @@ export default defineConfig(({ command }) => ({
     // 数组形式:顺序有意义。会话页的精确子路径别名必须排在咕咕的 '@' 之前。
     alias: [
       ...sessionAliases,
+      // @@@edition — without these the renderer falls back to tsconfig paths and ignores GUGU_EDITION_DIR.
+      ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
       { find: '@gugu/core', replacement: workspaceAliases['@gugu/core'] },
       { find: '@', replacement: workspaceAliases['@'] },
     ],

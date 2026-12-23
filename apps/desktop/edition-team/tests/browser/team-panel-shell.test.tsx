@@ -29,7 +29,7 @@ beforeEach(async () => {
   await page.viewport(1440, 900); document.documentElement.dataset.theme = 'light'; await i18n.changeLanguage('zh-CN')
   for (const key of Object.keys(localStorage)) if (key.startsWith('gugu:team-invite:') || key.startsWith('gugu:team-disable:')) localStorage.removeItem(key)
 })
-afterEach(() => { harness?.cleanup(); queryClient.clear() })
+afterEach(() => { harness?.cleanup(); queryClient.clear(); vi.unstubAllGlobals() })
 async function mount(api = mockTeamApi('superadmin'), node = <TeamPanel initialSection="members" onClose={() => {}} />) {
   harness = createReactHarness(); teamApiDouble.current = api
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>{node}</TeamAccessGate></TeamProvider>, { auth: teamUser })
@@ -68,6 +68,8 @@ async function pagedApi(count: number) {
 }
 
 it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted destinations and team credits for %s', async role => {
+  // The desktop bridge: recharge is offered only where the app can open the payment window.
+  vi.stubGlobal('electronAPI', { invoke: vi.fn() })
   const base = mockTeamApi(role), members = vi.fn(base.members), topupOrders = vi.fn(base.topupOrders), usage = vi.fn(base.memberUsageBatch)
   await mount({ ...base, members, topupOrders, memberUsageBatch: usage }, <TeamPanel initialSection={role === 'member' ? 'credits' : 'members'} onClose={() => {}} />)
   const admin = role !== 'member'

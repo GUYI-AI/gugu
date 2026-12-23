@@ -22,6 +22,7 @@ import { MemberDepartmentSummary } from './TeamDepartmentMembership'
 import { RosterFilterControl } from './TeamRosterFilters'
 import { useSeat } from './seatLookup'
 import { TeamTopupDialog } from './TeamTopupDialog'
+import { canOpenTeamPayment } from './topup-checkout'
 import { TopupRows, TopupHistoryDialog } from './TeamTopupHistory'
 import './team.css'
 
@@ -58,8 +59,9 @@ function TeamCreditsPage({ phone, onDrawerChange }: { phone: boolean; onDrawerCh
   return <div className="gg-team-page" data-testid="team-page" data-section="credits">
     <section className="gg-team-credit-summary">
       <div className="gg-team-balance"><div><span>{t('teamCredits')}</span>
-        {summary ? <Button variant="ghost" aria-label={t('recharge')} onClick={() => setTopup(true)}><strong>{formatCredits(summary.team_balance_credits)}</strong></Button>
-          : <TeamReadingState reading={poolReading} />}
+        {!summary ? <TeamReadingState reading={poolReading} />
+          : canOpenTeamPayment() ? <Button variant="ghost" aria-label={t('recharge')} onClick={() => setTopup(true)}><strong>{formatCredits(summary.team_balance_credits)}</strong></Button>
+            : <strong>{formatCredits(summary.team_balance_credits)}</strong>}
       </div></div>
       <section className="gg-team-recent-topups"><header><h3>{t('recentTopups')}</h3><Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button></header>
         {orders.state !== 'value' ? <TeamReadingState reading={orders} /> : <><RefreshFailed reading={orders} />

@@ -5,9 +5,12 @@ import { log } from '@main/lib/logger';
 import { windowAppSelection } from './apps-root';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { hearOn } from './app-surface-events';
+import { appBackgroundWebContentsId } from './app-background-registry';
 import type { BridgeCaller } from './app-bridge-types';
 
-export type PageCall = {
+/** A page the window draws, or the background page it runs for an App (app-background.ts @@@window-backgrounds). */
+export type PageCall = BoundPageCall | { background: string; method: string; args: Record<string, unknown> };
+type BoundPageCall = {
   chat?: BridgeCaller['drawnIn'];
   binding: SurfaceBinding;
   gesture: boolean;
@@ -19,6 +22,7 @@ type PageRequest =
   | { kind: 'closed'; pageId: number; document: string }
   | { kind: 'event'; pageId: number; document: string; event: ExtensionHostEvent }
   | { kind: 'broadcast'; appId: string; event: ExtensionHostEvent }
+  | { kind: 'background'; appId: string; event: ExtensionHostEvent }
   | { kind: 'views' | 'reconnected' };
 const documents = new Map<number, { id: string; closed: PromiseWithResolvers<void> }>();
 
@@ -53,6 +57,14 @@ export async function handPageCall(
   return answer as ExtensionBridgeResponse;
 }
 
+export async function handBackgroundCall(
+  appId: string, method: string, args: Record<string, unknown>,
+): Promise<ExtensionBridgeResponse> {
+  const account = windowWorkspaceRequest();
+  if (!account) throw new Error('No account serves this App page');
+  return await account.page({ background: appId, method, args }) as ExtensionBridgeResponse;
+}
+
 export async function answerPageLink(params: unknown, account: string): Promise<unknown> {
   if (windowAppSelection()?.accountId !== account) throw new Error('This account is not showing');
   const request = params as PageRequest;
@@ -69,6 +81,10 @@ export async function answerPageLink(params: unknown, account: string): Promise<
       return null;
     case 'views':
       return [...bindings].map(([pageId, { extensionId }]) => ({ pageId, extensionId, document: documentOf(pageId).id }));
+    case 'background': {
+      const id = appBackgroundWebContentsId(request.appId);
+      return id !== null && hearOn(id)(request.event);
+    }
     case 'broadcast': {
       const { deliverWindowEvent } = await import('./app-bridge');
       return deliverWindowEvent(request.appId, request.event);
@@ -153,6 +169,7 @@ function followPage(window: Send, pageId: number, document: string, stopWatches:
 export async function servePageCall(call: PageCall): Promise<ExtensionBridgeResponse> {
   const window = send;
   if (!window) throw new Error('Only a desktop account can serve App pages');
+  if ('background' in call) return (await import('./app-bridge')).answerBackgroundCall(call.background, call.method, call.args);
   const { answerBoundPage, stopPageWatches } = await import('./app-bridge');
   const { pageId } = call.binding;
   const document = call.document;
