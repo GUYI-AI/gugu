@@ -23,7 +23,7 @@ export function AgentHomeSkippedFiles({ issues }: { issues: Issues }) {
   for (const issue of issues) {
     const parts = issue.path.replaceAll('\\', '/').split('/')
     const key = issue.reason === 'historyLimit' ? 'history-limit' : parts[0] === 'skills' && parts[1] ? 'skills/' + parts[1] : parts[0] || issue.path
-    const name = key.startsWith('skills/') ? parts[1]! : ['rules', 'agents', 'plugins', 'models'].includes(key)
+    const name = key.startsWith('skills/') ? parts[1]! : ['rules', 'agents', 'models'].includes(key)
       ? t(`agentHome.groups.${key}`) : key
     const group = groups.get(key) ?? { name, issues: [] }
     if (!group.issues.some((item) => item.path === issue.path && item.reason === issue.reason)) group.issues.push(issue)

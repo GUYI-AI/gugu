@@ -96,13 +96,19 @@ export const claudeSessionBundleDescriptor = {
     ...CLAUDE_NATIVE_HOME,
     credentialPaths: [{ path: '.credentials.json', evidence: 'Claude file credential store; macOS uses a root-specific keychain item.' }],
     importGroups: [
-      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'] }, { path: 'settings.local.json', omitKeys: ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
       { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/hooks#configuration' },
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
       { id: 'agents', paths: ['agents/', 'commands/'], evidence: 'https://code.claude.com/docs/en/sub-agents' },
-      { id: 'plugins', paths: ['plugins/'], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: plugins load from plugins/cache and plugins/marketplaces; neither is reinstalled when missing.' },
+      { id: 'plugins', paths: [
+        ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins' }, { path, entries: 'extraKnownMarketplaces' }]),
+        { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'] },
+        { path: 'plugins/known_marketplaces.json', entries: '' },
+        { path: 'plugins/cache/', directories: { depth: 2, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at' } },
+        { path: 'plugins/marketplaces/', directories: { depth: 1, ignore: ['__pycache__'] } },
+      ], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: a plugin is its installed_plugins.json record, its enabledPlugins entry and plugins/cache/<marketplace>/<plugin>; without cache and marketplaces nothing loads and nothing is reinstalled. plugins/data, store and synced are runtime state.' },
     ],
     historySession: (path: string) => {
       const parts = path.split('/');

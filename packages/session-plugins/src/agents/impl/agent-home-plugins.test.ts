@@ -1,39 +1,171 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
-import { importAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
-import { antigravitySessionBundleDescriptor } from './antigravity/session-bundle';
+import * as toml from 'smol-toml';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
+import { diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { claudeSessionBundleDescriptor } from './claude/session-bundle';
 import { codexSessionBundleDescriptor } from './codex/session-bundle';
-import { kimiSessionBundleDescriptor } from './kimi/session-bundle';
-import { qwenSessionBundleDescriptor } from './qwen/session-bundle';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-// An installed plugin is files under the harness's root; the enablement in its settings loads nothing without them.
-it.each([
-  { providerId: 'codex', descriptor: codexSessionBundleDescriptor, files: [
-    'plugins/cache/market/tool/1.0.0/.codex-plugin/plugin.json', 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md', 'plugins/data/tool-market/state.json',
-  ], left: ['plugins/.marketplace-plugin-source-staging/partial', '.tmp/marketplaces/market/marketplace.json'] },
-  { providerId: 'claude', descriptor: claudeSessionBundleDescriptor, files: [
-    'plugins/installed_plugins.json', 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md', 'plugins/marketplaces/market/.claude-plugin/marketplace.json',
-  ], left: ['cache/changelog.md'] },
-  { providerId: 'kimi', descriptor: kimiSessionBundleDescriptor, files: ['plugins/tool/plugin.json'], left: ['cache/index'] },
-  { providerId: 'qwen', descriptor: qwenSessionBundleDescriptor, files: ['extensions/tool/qwen-extension.json', 'extension-store/state.json'], left: ['tmp/index'] },
-  { providerId: 'antigravity', descriptor: antigravitySessionBundleDescriptor, files: ['config/plugins/tool/plugin.json', 'config/import_manifest.json'], left: ['antigravity-cli/log/cli.log'] },
-])('brings $providerId plugins with the plugins group', async ({ providerId, descriptor, files, left }) => {
+async function agentHome(providerId: 'claude' | 'codex'): Promise<ResolvedAgentHome> {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-plugins-'));
   roots.push(root);
-  const home = resolveAgentHome({ providerId, injectionMode: descriptor.injectionMode, configRoot: descriptor.configRoot,
+  const descriptor = providerId === 'claude' ? claudeSessionBundleDescriptor : codexSessionBundleDescriptor;
+  return resolveAgentHome({ providerId, injectionMode: descriptor.injectionMode, configRoot: descriptor.configRoot,
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
-  for (const path of [...files, ...left]) {
-    await mkdir(dirname(join(home.userConfigRoot, path)), { recursive: true });
-    await writeFile(join(home.userConfigRoot, path), '{}');
+}
+async function put(root: string, path: string, content: unknown) {
+  await mkdir(dirname(join(root, path)), { recursive: true });
+  await writeFile(join(root, path), typeof content === 'string' ? content : JSON.stringify(content));
+}
+const text = (root: string, path: string) => readFile(join(root, path), 'utf8');
+const json = async (root: string, path: string) => JSON.parse(await text(root, path));
+const exists = (root: string, path: string) => access(join(root, path)).then(() => true, () => false);
+
+/** What automatic sync and Refresh do: take what was added or changed only in the terminal. */
+async function follow(home: ResolvedAgentHome) {
+  const entries = (await diffAgentHome(home)).entries.filter(({ state }) => state === 'userAdded' || state === 'userChanged');
+  await reimportAgentHome(home, new Set(entries.map(({ id }) => id)), new Map(entries.map(({ id, revision }) => [id, revision])));
+}
+const pluginStates = async (home: ResolvedAgentHome) => Object.fromEntries((await diffAgentHome(home)).entries
+  .filter(({ group }) => group === 'plugins').map(({ path, state }) => [path, state]));
+const everything = { groups: new Set(['settings', 'plugins'] as const) };
+
+/** One Claude plugin as `claude plugin install` leaves it: enablement, record, files. */
+async function claudePlugins(root: string, plugins: Record<string, string>) {
+  const installed: Record<string, unknown> = {}, enabled: Record<string, boolean> = {};
+  for (const [name, version] of Object.entries(plugins)) {
+    const [plugin, market] = name.split('@') as [string, string];
+    const directory = `plugins/cache/${market}/${plugin}/${version}`;
+    installed[name] = [{ scope: 'user', installPath: join(root, directory), version }];
+    enabled[name] = true;
+    await put(root, `${directory}/skills/use/SKILL.md`, `${name} ${version}`);
   }
-  const { marker, issues } = await importAgentHome(home, { groups: new Set(['plugins']) });
-  expect(issues).toEqual([]);
-  expect(Object.keys(marker.files).sort()).toEqual([...files].sort());
-  for (const path of files) expect(await readFile(join(home.configRoot, path), 'utf8')).toBe('{}');
+  await put(root, 'settings.json', { theme: 'dark', enabledPlugins: enabled });
+  await put(root, 'plugins/installed_plugins.json', { version: 2, plugins: installed });
+}
+
+describe('plugins are one import item each', () => {
+  it('brings a Claude plugin as record, files and enablement, pointing into Gugu', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot;
+    await claudePlugins(user, { 'tool@market': '1.0.0' });
+    const outside = join(dirname(user), 'my-marketplace');
+    await put(user, 'plugins/known_marketplaces.json', {
+      market: { source: { source: 'github', repo: 'example/market' }, installLocation: join(user, 'plugins/marketplaces/market') },
+      mine: { source: { source: 'directory', path: outside }, installLocation: outside },
+    });
+    await put(user, 'plugins/marketplaces/market/.claude-plugin/marketplace.json', { name: 'market' });
+    const left = ['plugins/cache/market/tool/1.0.0/.in_use/12', 'plugins/store/state.json', 'plugins/.last_inuse_sweep',
+      'plugins/data/tool-market/state.json', 'plugins/cache/market/unrecorded/1.0.0/SKILL.md'];
+    for (const path of left) await put(user, path, '{}');
+
+    const { marker, issues } = await importAgentHome(home, everything);
+
+    expect(issues).toEqual([]);
+    expect(Object.keys(marker.files).sort()).toEqual(['#{"plugin":"market"}', '#{"plugin":"mine"}', '#{"plugin":"tool@market"}', expect.stringContaining('settings.json#')]);
+    const managed = home.configRoot;
+    expect(await json(managed, 'settings.json')).toEqual({ theme: 'dark', enabledPlugins: { 'tool@market': true } });
+    expect((await json(managed, 'plugins/installed_plugins.json'))).toEqual({ version: 2, plugins: {
+      'tool@market': [{ scope: 'user', installPath: join(managed, 'plugins/cache/market/tool/1.0.0'), version: '1.0.0' }] } });
+    const markets = await json(managed, 'plugins/known_marketplaces.json');
+    expect(markets.market.installLocation).toBe(join(managed, 'plugins/marketplaces/market'));
+    expect(markets.mine).toEqual({ source: { source: 'directory', path: outside }, installLocation: outside });
+    expect(await text(managed, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md')).toBe('tool@market 1.0.0');
+    expect(await exists(managed, 'plugins/marketplaces/market/.claude-plugin/marketplace.json')).toBe(true);
+    for (const path of left) expect(await exists(managed, path), path).toBe(false);
+    // Claude marks the versions its sessions use; that is not a change to the plugin.
+    await put(managed, 'plugins/cache/market/tool/1.0.0/.in_use/99', '{}');
+    expect(await pluginStates(home)).toEqual({ market: 'unchanged', mine: 'unchanged', 'tool@market': 'unchanged' });
+  });
+
+  it('registers the terminal plugins beside the ones Gugu already has', async () => {
+    const home = await agentHome('claude');
+    await claudePlugins(home.configRoot, { 'own@gugu': '1.0.0' });
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '1.0.0' });
+    const both = async () => {
+      expect(Object.keys((await json(home.configRoot, 'plugins/installed_plugins.json')).plugins).sort()).toEqual(['own@gugu', 'tool@market']);
+      expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'own@gugu': true, 'tool@market': true });
+      expect(await exists(home.configRoot, 'plugins/cache/gugu/own/1.0.0/skills/use/SKILL.md')).toBe(true);
+    };
+    await importAgentHome(home, everything);
+    await both();
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '2.0.0' });
+    await follow(home);
+    await both();
+  });
+
+  it.each(['claude', 'codex'] as const)('follows a terminal upgrade by replacing the whole %s plugin', async (providerId) => {
+    const home = await agentHome(providerId), user = home.userConfigRoot;
+    const install = async (version: string) => {
+      if (providerId === 'claude') {
+        // Claude keeps the version it replaced, marked, for the sessions still using it.
+        if (version === '0a000000') await put(user, 'plugins/cache/market/tool/f0000000/.orphaned_at', '1');
+        return claudePlugins(user, { 'tool@market': version });
+      }
+      await rm(join(user, 'plugins/cache/market/tool'), { recursive: true, force: true });
+      await put(user, 'config.toml', 'model = "m"\n[plugins."tool@market"]\nenabled = true\n');
+      await put(user, `plugins/cache/market/tool/${version}/skills/use/SKILL.md`, version);
+    };
+    await install('f0000000');
+    await importAgentHome(home, everything);
+    await install('0a000000');
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'userChanged' });
+    await follow(home);
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/0a000000/skills/use/SKILL.md')).toBe(true);
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/f0000000')).toBe(false);
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'unchanged' });
+  });
+
+  it('keeps a plugin Gugu holds differently, whole and unrecorded, and asks', async () => {
+    const home = await agentHome('codex');
+    await put(home.configRoot, 'config.toml', '[plugins."tool@market"]\nenabled = false\n');
+    await put(home.configRoot, 'plugins/cache/market/tool/9.0.0/plugin.json', 'gugu');
+    await put(home.userConfigRoot, 'config.toml', '[plugins."tool@market"]\nenabled = true\n[marketplaces.market]\nsource = "x"\n');
+    await put(home.userConfigRoot, 'plugins/cache/market/tool/1.0.0/plugin.json', 'terminal');
+
+    const { marker, issues } = await importAgentHome(home, everything);
+
+    expect(issues).toEqual([{ path: 'tool@market', reason: 'kept' }]);
+    expect(marker.files).not.toHaveProperty(['#{"plugin":"tool@market"}']);
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/1.0.0')).toBe(false);
+    expect(toml.parse(await text(home.configRoot, 'config.toml'))).toEqual({
+      plugins: { 'tool@market': { enabled: false } }, marketplaces: { market: { source: 'x' } } });
+    expect((await pluginStates(home))['tool@market']).toBe('bothChanged');
+    const entry = (await diffAgentHome(home)).entries.find(({ path }) => path === 'tool@market')!;
+    await reimportAgentHome(home, new Set([entry.id]), new Map([[entry.id, entry.revision]]));
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/9.0.0')).toBe(false);
+    expect(await text(home.configRoot, 'plugins/cache/market/tool/1.0.0/plugin.json')).toBe('terminal');
+  });
+
+  it('leaves Gugu its copy when the plugin is uninstalled in the terminal', async () => {
+    const home = await agentHome('claude');
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '1.0.0' });
+    await importAgentHome(home, everything);
+    await claudePlugins(home.userConfigRoot, {});
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'userDeleted' });
+    await follow(home);
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md')).toBe(true);
+  });
+
+  // An import made before plugins were items: the settings came with their enablement, the plugin itself did not.
+  it('completes a plugin whose enablement an earlier import brought', async () => {
+    const home = await agentHome('claude');
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '1.0.0' });
+    await put(home.configRoot, 'settings.json', await text(home.userConfigRoot, 'settings.json'));
+    const { marker } = await importAgentHome(home, { groups: new Set(['settings']) });
+    // The record as that import wrote it: settings without their hooks, enablement included.
+    const recorded = createHash('sha256').update('{"enabledPlugins":{"tool@market":true},"theme":"dark"}').digest('hex');
+    await put(home.shadowHome, '.gugu-agent-home.json', { ...marker, files: { 'settings.json#{"omitKeys":["hooks"]}': recorded } });
+
+    expect((await readAgentHomeMarker(home))!.groups).toContain('plugins');
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'userAdded' });
+    await follow(home);
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md')).toBe(true);
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'unchanged' });
+  });
 });

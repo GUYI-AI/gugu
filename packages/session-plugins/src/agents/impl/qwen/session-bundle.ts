@@ -71,7 +71,6 @@ export const qwenSessionBundleDescriptor = {
         evidence: 'Qwen reads the global QWEN.md and stores user memory in Storage.getGlobalMemoryFilePath.' },
       { id: 'skills', paths: ['skills/'],
         evidence: 'Qwen Storage.getUserSkillsDirs includes the skills directory under QWEN_HOME.' },
-      { id: 'plugins', paths: ['extensions/', 'extension-store/'], evidence: 'Qwen Code 0.31.0 `extensions install` writes the extension under QWEN_HOME/extensions and its activation under extension-store.' },
     ],
     credentialPaths: [
       { path: 'oauth_creds.json', evidence: 'Qwen OAuth credentials rotate under a per-home lock and require a separate sign-in.' },
