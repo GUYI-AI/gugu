@@ -62,8 +62,8 @@ import { DeviceFileUploadControl } from './FileStorageSection'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
-import { DeviceRenameField } from '../devices/DeviceRenameField'
-import { useDeviceRename } from '../../hooks/useDeviceRename'
+import { InlineNameInput } from '../ui/InlineNameInput'
+import { useDevicesStore } from '../../store/devicesContext'
 
 async function saveDevicePermission(channel: string, args: unknown): Promise<void> {
   const ipc = desktopIpc()
@@ -130,18 +130,19 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
   const selected = configurations?.find(version => version.device_id === selectedVersionId) ?? device
   const selectedIsThisDevice = selected.device_id === device.device_id ? isThisDevice : selected.is_current_device === true
   const versions = <DeviceMachineConfigurations devices={configurations} actions={configurationActions} selectedDeviceId={selected.device_id} onSelect={version => selectVersion(version.device_id)} />
-  const deviceRename = useDeviceRename()
+  const { rename } = useDevicesStore()
+  const [renaming, setRenaming] = useState(false)
+  const [renameFailed, setRenameFailed] = useState('')
   if (selectedIsThisDevice && ipc) return <ThisDeviceActions onBack={onBack} panelNavigation={panelNavigation}>{versions}</ThisDeviceActions>
-  const renaming = deviceRename.editingId === device.device_id
-  const renameFailed = deviceRename.failedFor(device.device_id)
   return (
     <SettingsPage data-testid="settings-device-actions">
       {!embedded && <PageHeader panelNavigation={panelNavigation}
         title={renaming
-          ? <DeviceRenameField label={device.label} onSave={(next) => void deviceRename.save(device, next)} onCancel={deviceRename.cancel} />
+          ? <InlineNameInput name={device.label} label={t('devices.menu.rename')} testId="device-rename-input" onCommit={next => rename(device.device_id, next)}
+              onFailed={setRenameFailed} onClose={() => { setRenameFailed(''); setRenaming(false) }} />
           : t('devices.deviceActions.otherTitle', { name: device.label })}
-        trailing={renaming ? undefined : (
-          <IconButton size="sm" aria-label={t('devices.menu.rename')} title={t('devices.menu.rename')} data-testid="settings-device-actions-rename" onClick={() => deviceRename.start(device)}>
+        trailing={(
+          <IconButton size="sm" className={renaming ? 'invisible' : undefined} aria-label={t('devices.menu.rename')} title={t('devices.menu.rename')} data-testid="settings-device-actions-rename" onClick={() => setRenaming(true)}>
             <Pencil />
           </IconButton>
         )}

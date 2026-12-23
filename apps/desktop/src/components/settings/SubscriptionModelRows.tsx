@@ -7,7 +7,7 @@ import { useState, type ReactNode } from 'react';
 import { RowMoreMenu } from './RowMoreMenu';
 import { AccountMark } from './AccountMark';
 import { signInAccount } from './sign-in-accounts';
-import { InlineConnectionName } from './InlineConnectionName';
+import { InlineNameInput } from '../ui/InlineNameInput';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useConnectionDetails } from '@renderer/features/settings/subscriptions/listed-connections';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
@@ -33,9 +33,20 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
   </>;
 }
 
+/** An account's name; Rename in the row's ••• makes it editable where it stands. */
+function ConnectionName({ name, renaming, onRename, onFailed, onEnd }: {
+  name: string; renaming: boolean; onRename: (name: string) => Promise<void>; onFailed: (message: string) => void; onEnd: () => void;
+}) {
+  const { translate } = useSessionMessages();
+  return renaming
+    ? <InlineNameInput name={name} label={translate('session.rename')} maxLength={80} onCommit={onRename} onFailed={onFailed} onClose={onEnd} />
+    : <span className="gg-model-name truncate" title={name}>{name}</span>;
+}
+
 function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRemove, removable, onSelect, onRename, multiple }: Omit<Parameters<typeof SubscriptionModelRows>[0], 'connections' | 'error' | 'onRetry' | 'notice'> & { connection: HarnessConnection; multiple: boolean }) {
   const { translate } = useSessionMessages();
   const [renaming, setRenaming] = useState(false);
+  const [renameFailed, setRenameFailed] = useState('');
   const reading = useConnectionDetails(machine, agent.id, connection.id);
   const details = reading.state === 'value' ? reading.value : undefined;
   const { auth } = useAgentAuthStatus(agent.id, { machine, probe: false });
@@ -49,16 +60,18 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const signedOut = status?.kind === 'unauthenticated';
   const expired = signedOut && status.reason === 'expired';
   const choosable = multiple || native || provider === 'antigravity';
-  const description = refreshFailure(reading)
+  const description = renameFailed
+    ? <span role="alert" className="subscription-error block">{renameFailed}</span>
+    : refreshFailure(reading)
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
     // An unnamed row is titled by its plan (defaultName): the line then says only the product, not the plan twice.
     : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
       current={choosable && !!connection.current && !signedOut && !paysOutsidePlan} signedOut={signedOut} expired={expired} />;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
     account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && !paysOutsidePlan}>
-    {(quota, brand) => <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`} data-coding-provider={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} leading={<AccountMark agent={agent.id} />}
-      title={<InlineConnectionName name={connection.name || defaultName(brand)} busy={busy} editing={renaming} setEditing={setRenaming}
-        onRename={name => onRename(connection.id, name)} />}
+    {(quota, brand) => { const name = connection.name || defaultName(brand); return <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`} data-coding-provider={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} leading={<AccountMark agent={agent.id} />}
+      title={<ConnectionName name={name} renaming={renaming} onRename={next => onRename(connection.id, next)}
+        onFailed={setRenameFailed} onEnd={() => { setRenameFailed(''); setRenaming(false); }} />}
       description={description}
       control={<div className="gg-model-row-actions">
         {quota}
@@ -69,10 +82,10 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
           : choosable && !connection.current && <Button size="sm" variant="outline" disabled={busy} data-testid={`model-switch-${connection.id}`} onClick={() => onSelect(connection.id)}>
             {translate('subscriptions.connections.switchAction')}</Button>}
         <RowMoreMenu testId={`model-more-${connection.id}`} actions={[
-          { label: translate('session.rename'), onSelect: () => setRenaming(true), disabled: busy, testId: `model-rename-${connection.id}` },
+          { label: translate('session.rename'), onSelect: () => setRenaming(true), movesFocus: true, disabled: busy, testId: `model-rename-${connection.id}` },
           ...removable(connection) ? [{ label: translate('customModels.remove'), onSelect: () => onRemove(connection), danger: true, disabled: busy, testId: `model-remove-${connection.id}` }] : [],
         ]} />
-      </div>} />}</SubscriptionModelQuota>;
+      </div>} />; }}</SubscriptionModelQuota>;
   function defaultName(brand: string) {
     if (provider === 'antigravity') return signedIn?.account || plan?.plan || agent.name;
     if (plan?.plan) return plan.plan.toLowerCase().includes(brand.toLowerCase()) ? plan.plan : `${brand} ${plan.plan}`;

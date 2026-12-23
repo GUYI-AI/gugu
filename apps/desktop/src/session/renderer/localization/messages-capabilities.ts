@@ -338,8 +338,6 @@ export const enUSCapabilityMessages = {
   'browserSettings.profilesDescription':
     'Each profile keeps its own cookies and logins, shared across agents.',
   'browserSettings.renameProfileLabel': 'Rename {name} browser profile',
-  'browserSettings.saveProfileNameLabel': 'Save {name} browser profile name',
-  'browserSettings.cancelRenameLabel': 'Cancel renaming {name} browser profile',
   'browserSettings.profileActionsLabel': '{name} browser profile actions',
   'browserSettings.rename': 'Rename',
   'browserSettings.clearStorage': 'Clear storage',
@@ -1312,8 +1310,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'browserSettings.profilesDescription':
     '每个配置保留各自的 cookie 和登录状态，并在智能体之间共享。',
   'browserSettings.renameProfileLabel': '重命名浏览器配置 {name}',
-  'browserSettings.saveProfileNameLabel': '保存浏览器配置 {name} 的名称',
-  'browserSettings.cancelRenameLabel': '取消重命名浏览器配置 {name}',
   'browserSettings.profileActionsLabel': '浏览器配置 {name} 的操作',
   'browserSettings.rename': '重命名',
   'browserSettings.clearStorage': '清除存储',

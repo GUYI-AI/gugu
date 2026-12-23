@@ -20,7 +20,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessag
 vi.mock('./subscription-queries', () => ({ errorText: String }));
 vi.mock('@/lib/icons', () => ({ Trash2: () => <svg /> }));
 vi.mock('@renderer/lib/components/app-icon', () => ({ AppIcon: () => <span /> }));
-vi.mock('@/components/settings/InlineConnectionName', () => ({ InlineConnectionName: ({ name }: { name: string }) => <span>{name}</span> }));
+vi.mock('@/components/ui/InlineNameInput', () => ({ InlineNameInput: () => null }));
 vi.mock('@/components/settings/SettingsPrimitives', () => ({ SettingsNote: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
   SettingsRow: ({ title, description, control, ...props }: { title?: ReactNode; description?: ReactNode; control?: ReactNode }) => <div {...props}>{title}{description}{control}</div> }));
 vi.mock('@/components/settings/SubscriptionModelQuota', () => ({
@@ -88,7 +88,7 @@ it('does not offer an OAuth re-login action for an API-key connection', () => {
 it.each(['ChatGPT Plus', 'Plus'])('shows the saved plan %s with the brand exactly once', plan => {
   fixture.plan = plan;
   const { html } = render('account');
-  expect(html).toContain('<span>ChatGPT Plus</span>');
+  expect(html).toContain('>ChatGPT Plus</span>');
   expect(html).not.toContain('ChatGPT ChatGPT');
 });
 
