@@ -12,12 +12,14 @@
 
 import { MENTION_ALL_USER_ID, mentionAllName, mentionAllBadge } from '../mention'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
-import { displayAgentReferences, injectBackedMentions, survivingMarkedNames, MENTION_MARKER_PREFIX } from '../mentionMdast'
+import { displayAgentReferences, findInjectableMentionSpans, injectBackedMentions, type InjectableMentionSpan, survivingMarkedNames, MENTION_MARKER_PREFIX } from '../mentionMdast'
 
 /** 一条消息的渲染模型:注入 nonce marker 后的正文 + 兜底徽标名单。 */
 interface MentionRenderModel {
   /** 交给 Markdown 渲染的正文(已把被路由 @token 注入为本次 nonce marker link)。 */
   content: string
+  /** Original offsets for replies whose text is displayed literally. */
+  selfSpans?: InjectableMentionSpan[]
   /** 路由有、但正文里没有一个能真正渲成高亮的 @token 的对象(兜底徽标:displayName / 「全员」)。 */
   fallbackLabels: string[]
 }
@@ -45,7 +47,8 @@ function buildMentionRender(
     }
   }
 
-  const content = displayAgentReferences(injectBackedMentions(body, candidateNames, opts.marker, opts.selfName), (id, label) =>
+  const spans = findInjectableMentionSpans(body, candidateNames)
+  const content = displayAgentReferences(injectBackedMentions(body, spans, opts.marker, opts.selfName), (id, label) =>
     ids.includes(id) ? `[${markdownLiteral(`@${nameOfId(id)}`)}](${opts.marker})` : markdownLiteral(`@${label}`))
   const surviving = candidateNames.length === 0 || (content === body && !body.includes('#'))
     ? new Set<string>()
@@ -62,7 +65,8 @@ function buildMentionRender(
     if (!exclude.has(id)) fallbackLabels.push(id === MENTION_ALL_USER_ID ? mentionAllBadge() : name) // 高亮不到 → 兜底
   }
 
-  return { content, fallbackLabels }
+  const selfSpans = opts.selfName && surviving.has(opts.selfName) ? spans.filter(span => span.name === opts.selfName) : undefined
+  return { content, fallbackLabels, selfSpans }
 }
 
 // A cache hit reuses its random nonce only for the exact content, routes, names,

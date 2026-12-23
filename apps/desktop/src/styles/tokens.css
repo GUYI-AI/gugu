@@ -1469,7 +1469,7 @@ body.barcode-scanner-active #root {
 
 
 /* Mark only the addressed name. Horizontal ink overspill does not change line wrapping. */
-.gg-md [data-mention="self"] {
+:is(.gg-md, .gg-plain-reply) [data-mention="self"] {
   color: var(--mention-self-ink);
   background: var(--mention-self-fill);
   border-radius: 2px;

@@ -46,7 +46,7 @@ export function isMentionMarkerUrl(url: string | undefined): boolean {
 }
 
 /** @@@2017 正文里一个可注入的 @token 区间(全局字符偏移 [start,end),含 '@')与其背书名。 */
-interface InjectableMentionSpan {
+export interface InjectableMentionSpan {
   start: number
   end: number
   name: string
@@ -65,7 +65,7 @@ function isBackslashEscaped(content: string, index: number): boolean {
   return bs % 2 === 1
 }
 
-function findInjectableMentionSpans(content: string, names: readonly string[]): InjectableMentionSpan[] {
+export function findInjectableMentionSpans(content: string, names: readonly string[]): InjectableMentionSpan[] {
   if (!content) return []
   const uniq = names.filter((n, i) => Boolean(n) && names.indexOf(n) === i)
   if (uniq.length === 0) return []
@@ -112,9 +112,8 @@ export function displayAgentReferences(content: string, addressed?: (id: string,
 
 // @@@2017 把被背书的 @token 就地包成标记链接 `[@Name](marker)`(marker = 本次渲染唯一 nonce),交给 Streamdown 前完成
 // → 缓存安全(不同寻址模型的随机nonce令内容不同，不串味)+ 免疫 markdown 对昵称的拆解 + 不可伪造(用户不知 nonce)。
-// 倒序 splice 保留靠前区间偏移。names 空 / 无命中 → 原样返回(零改动、零开销)。
-export function injectBackedMentions(content: string, names: readonly string[], marker: string, selfName?: string): string {
-  const spans = findInjectableMentionSpans(content, names)
+// 倒序 splice 保留靠前区间偏移。无命中 → 原样返回(零改动、零开销)。
+export function injectBackedMentions(content: string, spans: readonly InjectableMentionSpan[], marker: string, selfName?: string): string {
   if (spans.length === 0) return content
   let out = content
   for (let i = spans.length - 1; i >= 0; i--) {

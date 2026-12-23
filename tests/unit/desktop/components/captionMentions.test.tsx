@@ -101,6 +101,17 @@ describe('a group mention of the signed-in reader', () => {
     expect(badge()?.textContent).toContain('Lin')
   })
 
+  it('keeps a plain quoted reply literal for its recipient and bystanders', async () => {
+    const reply = '@Lin **literal** @Lin and `@Lin`'
+    const row = message({ content: '> [Bob]: old\n\n' + reply, to_user_ids: ['lin'] })
+    await show(row)
+    expect(self()).toEqual(['@Lin', '@Lin'])
+    expect(harness.container.textContent).toContain(reply)
+    await show(row, 'bob')
+    expect(self()).toEqual([])
+    expect(harness.container.textContent).toContain(reply)
+  })
+
   it('keeps the fallback badge when the only occurrence is in code', async () => {
     await show(message({ content: '`@Lin`', to_user_ids: ['lin'] }))
     expect(self()).toEqual([])

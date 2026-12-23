@@ -17,7 +17,7 @@ import { useLongPress } from '../../hooks/useLongPress'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { MessageMetaRow } from './MessageMetaRow'
-import { useMentionRender } from './useMentionRender'
+import { messageWords, useMentionRender } from './useMentionRender'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem, MessageSendState } from '@gugu/core/shared/types/chat'
@@ -29,12 +29,11 @@ import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
-import { sendWords } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { messageExpression } from './messageStickerPresentation'
 import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
-import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
+import { selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
@@ -170,8 +169,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [showMenu, showMoreMenu, showEmojiPicker])
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
-  const words = msg.content_type === 'attachment' ? sendWords(album ?? [msg]) : undefined
-  const hasWords = msg.content_type === 'text' || !!words
+  const { addressed, hasWords, quotedReply } = messageWords(msg, album)
   const fileHandlers = useMessageFileHandlers()
   const messageActions = (close: () => void, target: MessageMenuTarget) => {
     const { about: fileAbout, copyAttachment, ...fileActions } = mediaAttachment && target.kind === 'file'
@@ -234,9 +232,6 @@ export const MessageBubble = memo(function MessageBubble({
     ? (memberProfiles?.[msg.to_user_ids[0]]?.displayName ?? null)
     : null
 
-  // Only the words the sender contributed can carry their mentions. Keep the album caption's own recipients.
-  const replyText = msg.content_type === 'text' && parseQuotedContent(msg.content ?? '')?.replyText
-  const addressed = msg.content_type === 'attachment' ? { ...(words?.row ?? msg), content: words?.caption ?? '' } : replyText ? { ...msg, content: replyText } : msg
   const mentionRender = useMentionRender(addressed, isGroup, memberProfiles, addressed.is_mine ? undefined : user?.id)
   useEffect(() => { reportUnreadableMessage(msg) }, [msg])
 
@@ -263,7 +258,7 @@ export const MessageBubble = memo(function MessageBubble({
   const phoneFailed = compactMobile && msg.is_mine && !msg.retracted_at && sendState === 'failed'
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
-  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !replyText)
+  const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !quotedReply)
   const timestamp = messageTimestamp(msg, streaming)
   // A reply that is itself retracted or unreadable shows no quote: its placeholder stands alone (owner to decide).
   const replyQuote = msg.reply_to_message_id && showReplyQuote && !placeholder ? <MessageQuote msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : null

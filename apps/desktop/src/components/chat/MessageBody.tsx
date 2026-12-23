@@ -40,7 +40,7 @@ type MessageBodyProps = {
   /** Cards render their own timestamp and its actions. */
   time: ReactNode
   star?: ReactNode
-  mention?: Pick<MentionRender, 'content' | 'mentionMarker'>
+  mention?: Pick<MentionRender, 'content' | 'mentionMarker' | 'selfSpans'>
   memberProfiles?: Record<string, MemberProfileCardModel>
   onOpenTopic?: (messageId: string) => void
   onOpenFile?: (meta: ParsedAttachment, message?: MessageItem) => void
@@ -93,30 +93,41 @@ function MessageBodyContent({
     const partial = partialQuotedContent(msg)
     const raw = partial?.replyText ?? msg.content ?? ''
     const quoted = partial ? null : parseQuotedContent(raw)
+    // Size the quote and reply separately so a long quote cannot stretch the reply's bubble.
+    if (quoted && quoted.replyText) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+          <div className="gg-plain-reply" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}><PlainReply text={quoted.replyText} spans={mention?.selfSpans} /></div>
+          <MessageQuoteFrame mine={msg.is_mine} head={quoted.senderName} text={quoted.quoteText} />
+        </div>
+      )
+    }
     // #1515 段内软换行渲成 <br>:人手打的和 agent 发的一样(agent 群消息是给人在手机上看的,换行都是有意分行;与会话 transcript 一致)。
     // @@@2017 群内定向消息:渲染注入 nonce marker 后的正文(mention.content),并把本次 marker 传下 →
     // 只有被 to_user_ids 背书的 @Name 才渲成 mention;非群/whisper → content=undefined 用原始 raw、marker 空。
-    const renderText = (content: string) => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks wholeNames={compact} messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
+    return <MessageReferenceContent content={mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks wholeNames={compact} messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
       const link = classifyFileLink(href)
       if (link.kind !== 'workspace-file') return false
       if (onOpenWorkspaceFile) onOpenWorkspaceFile(link)
       else if (msg.sender_user_id) openSenderFile(msg.sender_user_id, isGroup ? msg.chat_id : undefined, link)
       else return false
       return true
-    }} />
-    // Size the quote and reply separately so a long quote cannot stretch the reply's bubble.
-    if (quoted && quoted.replyText) {
-      return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{mention?.content && mention.content !== quoted.replyText
-            ? renderText(mention.content)
-            : <InlineFluentText text={quoted.replyText} />}</div>
-          <MessageQuoteFrame mine={msg.is_mine} head={quoted.senderName} text={quoted.quoteText} />
-        </div>
-      )
-    }
-    return <MessageReferenceContent content={mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={renderText} />
+    }} />} />
   })()}</div>
+}
+
+// A reply without a source link is plain text, including punctuation that would be Markdown elsewhere.
+function PlainReply({ text, spans }: { text: string; spans: MentionRender['selfSpans'] }) {
+  if (!spans?.length) return <InlineFluentText text={text} />
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const { start, end } of spans) {
+    if (start > cursor) parts.push(<InlineFluentText key={cursor} text={text.slice(cursor, start)} />)
+    parts.push(<span key={start} data-mention="self"><InlineFluentText text={text.slice(start, end)} /></span>)
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(<InlineFluentText key={cursor} text={text.slice(cursor)} />)
+  return parts
 }
 
 function VoiceAttachmentBubble({
