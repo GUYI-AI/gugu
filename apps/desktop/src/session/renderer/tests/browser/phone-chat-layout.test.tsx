@@ -912,16 +912,15 @@ it('Lane B F37: opens the existing scoped conversation search', async () => {
   await page.getByTestId(ids.chatHeaderMoreButton).click()
   await page.getByTestId(ids.chatHeaderSearchButton).click()
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
-  expect(document.querySelector('[data-phone-conversation-search] [data-testid="global-search"]')).toBeTruthy()
-  const location = (selector: string) => query.element().querySelector(selector)!.getBoundingClientRect().top
-  const query = page.getByTestId('global-search')
-  const quick = '[data-testid="global-search-quick"]'
-  expect(location(`${quick} [data-quick="date"]`)).toBeLessThan(location(`[data-slot="section-label"]:has(+ ${quick})`))
-  expect(location(`[data-slot="section-label"]:has(+ ${quick})`)).toBeLessThan(location(`${quick} [data-quick="media"]`))
+  const panel = '[data-phone-message-search] [data-testid="global-search"]'
+  expect(document.querySelector(`${panel}[data-global-search-scope="conversation"]`)).toBeTruthy()
+  // In one conversation: its member and date conditions, then the types; no who/where, they are already answered.
+  expect([...document.querySelectorAll<HTMLElement>(`${panel} [data-quick]`)].map(button => button.dataset.quick))
+    .toEqual(['member', 'date', 'media', 'file', 'link', 'mention', 'starred'])
   await captureLaneB('F37')
-  const removeChip = document.querySelector<HTMLElement>('[data-phone-conversation-search] [data-testid="global-search"] > :first-child > div > span button[aria-label]')!
+  const removeChip = document.querySelector<HTMLElement>(`${panel} > :first-child > div > span button[aria-label]`)!
   await userEvent.click(removeChip)
-  await until('conversation chrome removed with the scope chip', () => !document.querySelector('[data-phone-conversation-search]'))
+  await until('searching everywhere once the scope chip is gone', () => !!document.querySelector(`${panel}[data-global-search-scope="everywhere"]`))
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
 })
 
