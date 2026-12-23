@@ -47,6 +47,18 @@ describe('desktop closure auth mutation', () => {
     expect(f.accountChanged).toHaveBeenCalledOnce()
   })
 
+  // A page reload or the hourly renewal writes the same account again, through `undefined` (runtime-auth-provider.ts write).
+  it('does not have them follow the moment between two tokens, but does a sign-out', () => {
+    const f = setup(false, true)
+    const seen: unknown[] = []
+    f.accountChanged.mockImplementation(async () => { seen.push(f.state.pushedHumanAuth) })
+    f.hooks.set({ userId: 'a', accessToken: '1' })
+    f.hooks.set(undefined)
+    f.hooks.set({ userId: 'a', accessToken: '2' })
+    f.hooks.set(null)
+    expect(seen).toEqual([{ userId: 'a', accessToken: '1' }, { userId: 'a', accessToken: '2' }, null])
+  })
+
   it('enters the desktop fence after boot and verifies the next owner before writing', async () => {
     const f = setup()
     const result = f.mutate('next', f.operation)

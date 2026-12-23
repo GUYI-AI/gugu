@@ -896,8 +896,10 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     state.humanAuthRevision += 1
     errorSummaryConsent.identityChanged()
     // The account processes follow the window's identity the moment it changes, not once it is written to disk. Never
-    // rejects: a start that fails is shown on the window by the host itself.
-    void accountProcessHost?.accountChanged()
+    // rejects: a start that fails is shown on the window by the host itself. `undefined` is no identity to follow: every
+    // write passes through it on the way to the next token (a page reload, the hourly renewal), and following it told the
+    // page its account's process was gone, so the page left the local link for the cloud.
+    if (auth !== undefined) void accountProcessHost?.accountChanged()
   },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
