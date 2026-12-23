@@ -61,11 +61,17 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
       /** The reader is on a row they opened: new steps wait below until they close it or scroll on. */
       let reading = false;
       const resume = () => { opened = undefined; reading = false; };
+      let readingId = '';
+      let readingTop = 0;
+      const readingRow = () => viewport.querySelector<HTMLElement>(`[data-collapse-id="${CSS.escape(readingId)}"]`);
+      const topOf = (row: HTMLElement) => row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
       const noteOpened = (event: MouseEvent) => {
         const toggle = (event.target as HTMLElement).closest<HTMLElement>('[data-collapse-id]');
         const row = toggle?.closest<HTMLElement>('[data-process-step]');
         if (!row) return;
         reading = toggle!.getAttribute('aria-expanded') !== 'true';
+        readingId = toggle!.dataset.collapseId!;
+        readingTop = topOf(toggle!);
         opened = reading ? { id: toggle!.dataset.collapseId!, bottom: row.offsetTop + row.offsetHeight, height: viewport.scrollHeight } : undefined;
       };
       const revealOpened = () => {
@@ -89,6 +95,8 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
         const memory = ctx().caches.processScrollPositions;
         memory.set(memoryKey(), { top: viewport.scrollTop,
           atEnd: !reading && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < followThreshold });
+        const row = reading && readingRow();
+        if (row) readingTop = topOf(row);
         setScrolled(viewport.scrollTop > 0);
         setMore(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 1);
       };
@@ -103,7 +111,13 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
         // Child DOM and the capped height must update before writing scrollTop.
         queueMicrotask(() => {
           if (disposed || !viewport?.isConnected || key !== memoryKey()) return;
-          if (reading) return remember();
+          if (reading) {
+            // What lands above the row being read moves the list under it, not the row.
+            const row = readingRow();
+            const moved = row && !opened ? topOf(row) - readingTop : 0;
+            if (Math.abs(moved) > 1) viewport.scrollTop += moved;
+            return remember();
+          }
           viewport.scrollTop = live && (!previous || previous.atEnd) ? viewport.scrollHeight : previous?.top ?? 0;
           remember();
         });
