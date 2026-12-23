@@ -24,3 +24,13 @@ it('says why there is none: a refusal, or a process that is not connected (never
   await expect(readSessionFeedback({})).resolves.toEqual({ unavailable: expect.stringContaining('not connected') })
   expect(invoke).not.toHaveBeenCalled()
 })
+
+it('a process that stalls is given up on, so the form opens', async () => {
+  vi.useFakeTimers()
+  try {
+    host(() => new Promise(() => {}))
+    const reading = readSessionFeedback({ sessionId: 's1' })
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(reading).resolves.toEqual({ unavailable: expect.stringContaining('did not answer') })
+  } finally { vi.useRealTimers() }
+})

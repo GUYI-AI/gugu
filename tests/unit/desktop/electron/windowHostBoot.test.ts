@@ -5,6 +5,9 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
+const setupPreviewProtocol = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/electron/session/main/core/files/preview-protocol', () => ({ setupPreviewProtocol }))
+
 const handled = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
 const pickFolder = vi.fn(async () => '/picked/folder')
 const listApps = vi.fn()
@@ -50,13 +53,17 @@ hostDesktopBrowser(async () => ({ browserDesktopController: { kernelStatus } }) 
 
 describe('window host (accounts in their own processes)', () => {
   it('answers picking a folder and every other request the table gives the window, and none of the account\'s', async () => {
+    setupPreviewProtocol.mockClear()
     bootWindowHost(ipcMain as never)
+    expect(setupPreviewProtocol).toHaveBeenCalledTimes(1)
     expect([...handled.keys()].sort()).toEqual(windowChannels(NAMESPACE_ROUTES).sort())
     const sender = { id: 1, once: vi.fn(), on: vi.fn() }
     const options = { title: 'Add a folder', message: 'Pick one' }
     await expect(handled.get('app.openSelectDirectoryDialog')!({ sender }, options)).resolves.toBe('/picked/folder')
     expect(pickFolder).toHaveBeenCalledWith(options)
     expect(handled.has('extensions.list')).toBe(false)
+    expect(handled.has('app.openInMenu')).toBe(false)
+    expect(handled.has('app.rememberOpenIn')).toBe(false)
     expect(handled.has('app.getSessionHomeDir')).toBe(false)
     expect(handled.has('viewState.restoreNavigation')).toBe(false)
   })
