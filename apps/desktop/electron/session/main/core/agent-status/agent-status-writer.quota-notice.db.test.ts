@@ -1,5 +1,7 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lifeInserts, type LifeView } from '@shared/core/sessions/session-life';
+import { publishedStatusOf } from '@gugu/core/cloud/deviceRuntimeSweep';
 import type { AppDb } from '@main/db/client';
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, sqlite: undefined as unknown }));
@@ -37,6 +39,8 @@ const { agentHookService } = await import('../agent-hooks/agent-hook-service');
 const { statusWritesSettled } = await import('./_support/status-writes-settled');
 const { agentStatusWriter } = await import('./agent-status-writer');
 
+const { publishSessionLifeView } = await import('../sessions/host-session-feeds');
+
 describe('acknowledged persistent quota errors', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   beforeEach(async () => {
@@ -53,6 +57,34 @@ describe('acknowledged persistent quota errors', () => {
   }
   const weekly = "You've hit your weekly limit · resets Nov 15, 7am (America/Los_Angeles)";
   async function fail(message = weekly, id = 'c1', modelId = 'model-a') { await event('start', undefined, id, modelId); await event('error', message, id, modelId); }
+  it('clears the running mark on a failed platform start and keeps the first input for retry', async () => {
+    const pending = { count: 1, items: [{ seq: 1, messageId: 'first', preview: 'hi', text: 'hi', kind: 'ordinary', state: 'queued', failure: null }] } as const;
+    const view: LifeView = { sessionId: 'c1', version: 1, kind: 'starting', stage: null, hold: null, failure: null, pending,
+      lastExit: null, nativeSession: null };
+    const message = 'gugu-models:team-credits-exhausted';
+    const failed: LifeView = { ...view, version: 2, kind: 'failed', hold: 'start-failed',
+      failure: { at: 'platform', message, cause: { name: 'Error', message } } };
+    const states: string[] = [];
+    const off = agentStatusWriter.on('agent:status', ({ reading }) => { states.push(publishedStatusOf(reading).activityStatus); });
+    try {
+      fixture.sqlite.exec("UPDATE sessions SET agent_status='working', agent_status_detail='running' WHERE id='c1'");
+      await agentStatusWriter.birth({ id: 'c1', projectId: 'p1', agentStatus: 'working', agentStatusDetail: 'running' });
+      publishSessionLifeView(view);
+      await statusWritesSettled(agentStatusWriter, 'c1');
+      expect(agentStatusWriter.currentReading('c1')).toMatchObject({ status: 'working', running: true });
+      publishSessionLifeView(failed);
+      await statusWritesSettled(agentStatusWriter, 'c1');
+      expect(row()).toMatchObject({ status: 'error' });
+      expect(agentStatusWriter.currentReading('c1')).toMatchObject({ status: 'error', detail: null, running: false });
+      expect(lifeInserts(failed)).toMatchObject([{ id: 'first', text: 'hi', delivery: { state: 'awaiting-choice' } }]);
+      publishSessionLifeView({ ...failed, version: 3 });
+      await event('start');
+      publishSessionLifeView({ ...view, version: 4, kind: 'ready' });
+      await statusWritesSettled(agentStatusWriter, 'c1');
+      expect(states).toEqual(['running', 'idle', 'running']);
+      expect(row()).toMatchObject({ status: 'working' });
+    } finally { off(); }
+  });
   it('opening acknowledges the error durably, repeated retries retain error with no new unread, and another session still notifies', async () => {
     await fail(); expect(row()).toEqual({ status: 'error', seen: 0 });
     await agentStatusWriter.markSeen('c1'); expect(row()).toEqual({ status: 'error', seen: 1 });
