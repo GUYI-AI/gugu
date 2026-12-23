@@ -158,6 +158,7 @@ vi.mock('./apps-root', () => ({
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
+    isInstalled: () => true,
     isEnabled: () => hooks.enabled,
     agentReach: () => hooks.reach,
     approvedScripts: () => hooks.approved,
@@ -237,7 +238,7 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
+  answerCall, answerBoundPage, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
   unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
@@ -935,6 +936,21 @@ describe('extension host method routing', () => {
     expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
     expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a bound desktop page in the account, retaining permissions and delegating native operations', async () => {
+    await bind();
+    const page = appSurfaceBindingForTests(PAGE)!;
+    const ask = (method: string) => answerBoundPage(page, false, method, {}, vi.fn());
+    expect(await ask('listAgents')).toMatchObject({ ok: false, code: 'denied' });
+    expect(hooks.agents.list).not.toHaveBeenCalled();
+    hooks.capabilities.add('agents:read');
+    const agents = [{ agentId: 'local-agent', deviceId: null }];
+    hooks.agents.list.mockResolvedValue({ agents, unreached: [] });
+    expect(await ask('listAgents')).toEqual(ok(agents));
+    expect(await ask('getContext')).toBe('window');
+    hooks.enabled = false;
+    expect(await ask('getContext')).toMatchObject({ ok: false, code: 'denied' });
   });
 
   it('returns agent rows or the observation report requested by the caller', async () => {

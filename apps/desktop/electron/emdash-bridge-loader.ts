@@ -15,10 +15,11 @@ import {
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
 import { deviceKind } from '../shared/device-kind'
-import { callWindow } from './server/window-calls'
+import { callWindow, onWindowAttached } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
   APP_ACCOUNT_WORKSPACE_METHOD,
+  APP_PICK_DISPATCH_TARGET_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
@@ -91,6 +92,12 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
     if (deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1') {
       emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
+      emdashBridge.setPageLink(request => callWindow('appBridge', request))
+      onWindowAttached(() => {
+        void emdashBridge.flushPendingAppStorage().catch((error: unknown) => {
+          console.error('[apps] Failed to clear pending App storage', error)
+        })
+      })
     }
     emdashBridge.setSystemNotificationsUsable(() => notificationGate.usable())
     // @@@2374 — 同理,加载即注入:扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)
@@ -103,7 +110,12 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         if (!crossMachineRequester()) return Promise.reject(new Error('device RPC requester is not ready'))
         return crossMachineRequester()!.call(deviceId, type, payload, options)
       },
-      invokeRendererExtensions: invokeRendererApps,
+      invokeRendererExtensions: (method, params, embedderId) => {
+        if (method === APP_PICK_DISPATCH_TARGET_METHOD && process.env.GUGU_SERVER_MODE === '1' && deviceKind() !== 'server') {
+          return callWindow('appPick', { params, embedderId })
+        }
+        return invokeRendererApps(method, params, embedderId)
+      },
       requestExtensionInstallConsent: (request, options) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) {
           return Promise.reject(new Error('Renderer not ready'))
@@ -136,6 +148,10 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         await invokeRendererApps(APP_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow()!.webContents.id)
       },
       notifyInstalledExtensionsChanged: async () => {
+        if (process.env.GUGU_SERVER_MODE === '1' && deviceKind() !== 'server') {
+          await callWindow('appListChanged', null)
+          return
+        }
         if (!mainWindow() || mainWindow()!.isDestroyed()) return
         await invokeRendererApps(
           APP_INSTALLED_CHANGED_METHOD,

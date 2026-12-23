@@ -28,6 +28,8 @@ export function windowWorkspaceRequest() {
     return result;
   };
   return {
+    page: (id: string) => ask({ kind: 'page', accountId, id }),
+    roster: async () => new Map(await ask({ kind: 'roster', accountId }) as [string, string][]),
     folder: (deviceId: string, path: string) =>
       ask({ kind: 'folder', accountId, deviceId, path }) as Promise<{ projectId: string; workspaceId: string }>,
     session: (sessionId: string, includeAgent: boolean) =>

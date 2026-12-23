@@ -19,8 +19,10 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './pa
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
+import { answerPageLink } from '@main/core/apps/app-page-link'
+export { setPageLink } from '@main/core/apps/app-page-link'
 import { answerAppWindow } from '@main/core/apps/app-window'
-export { setAppWindowCall } from '@main/core/apps/app-window-link'
+export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 export { setAppIconHost } from '@main/core/apps/app-icon'
 import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
@@ -236,6 +238,7 @@ export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account
 export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
 // @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
+  if (method === 'appBridge') return answerPageLink(params, account)
   if (method === 'appPage') return answerAppWindow(params, account)
   if (method === 'appIcon') return answerAppIconCall(params)
   return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)

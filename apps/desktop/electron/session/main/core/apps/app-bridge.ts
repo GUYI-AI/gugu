@@ -71,6 +71,9 @@ import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
 import type { BridgeCaller } from './app-bridge-types';
+import { pageCaller, agentOf, handedFileOf } from './app-page-caller';
+import { handPageCall, pageLink, postToWindow, releasePageDocument, windowPages } from './app-page-link';
+import { windowWorkspaceRequest } from './app-workspace-account';
 import { bindingDispatchHandlers } from './app-bridge-bindings';
 import { bindings, deliver, reportFrom, sayAboutPage, type SurfaceBinding } from '../app-pages/bindings';
 import {
@@ -107,8 +110,6 @@ type BindingChange = { previousWorkspace: string | null };
 /** The session a surface works in: its workspace's, when that is a session's working copy. */
 const sessionOfBinding = (binding: Pick<SurfaceBinding, 'workspace'>): string | null => workspaceSession(binding);
 const bindingChanges = new Map<number, BindingChange>();
-/** The agent a page is worked as (a bare uuid; the operator names it `user:<uuid>`), or null when the person works it. */
-const agentOf = (binding: Pick<SurfaceBinding, 'operator'>): string | null => binding.operator.kind === 'agent' ? binding.operator.id.replace(/^user:/, '') : null;
 function closeNativePageResources(pageId: number): void {
   try { closeAppPageResources(pageId); }
   catch (error) { log.warn('App page resource cleanup failed', { pageId, error: String(error) }); }
@@ -134,35 +135,6 @@ function observeDocument(contents: WebContents): void {
   observedContents.add(contents);
   contents.on('did-navigate', () => newDocument(contents.id));
   contents.once('destroyed', () => unbindAppSurface(contents.id));
-}
-
-function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boolean): BridgeCaller {
-  const filePage = () => ({
-    takeOpening: () => {
-      const opening = binding.opening;
-      delete binding.opening;
-      return opening;
-    },
-    pageId: webContentsId,
-    embedderId: binding.embedderId,
-    extensionId: binding.extensionId,
-    handed: handedFileOf(binding),
-    ...(binding.personOpened ? { personOpened: true as const } : {}),
-    boundChat: binding.resourceChat,
-    ...(agentOf(binding) ? { asAgent: agentOf(binding)! } : {}),
-  });
-  return {
-    extensionId: binding.extensionId,
-    kind: 'page',
-    binding,
-    pageId: webContentsId,
-    // Owner 10-14: a chat's files are opened, written and listed as whoever works the page — an agent through its own
-    // door (`*_as`: its membership, its name on what it makes, its presence), as a program's call for an agent is.
-    filePage,
-    resourcePage: filePage,
-    hear: hearOn(webContentsId),
-    gesture,
-  };
 }
 
 /** Internal host entry, absent from App verbs: derive all scope from this live webContents. */
@@ -292,6 +264,7 @@ function cloudAppOf(caller: BridgeCaller) {
 const workingCopyPages = new Set<number>();
 
 export function stopPageWatches(pageId: number): void {
+  releasePageDocument(pageId);
   for (const stop of cloudWatches.get(pageId)?.values() ?? []) stop();
   cloudWatches.delete(pageId);
   for (const stop of scheduleWatches.get(pageId)?.values() ?? []) stop();
@@ -1049,13 +1022,6 @@ async function sessionMachineOf(sessionId: string): Promise<SessionMachine | nul
   });
 }
 
-/** The file this page was opened for (`ctx.file`), named where it lives. */
-function handedFileOf(binding: SurfaceBinding): (AppFileRef & { id: string }) | null {
-  if (binding.resourceChat && binding.itemId) return { chat: binding.resourceChat, id: binding.itemId };
-  if (binding.workspace && binding.filePath) return { workspace: binding.workspace, id: binding.filePath };
-  return null;
-}
-
 /** Which page a message or a call came from (`ExtensionPageFrom`): the place facts of its context, filled by the host. */
 async function pageFrom(binding: SurfaceBinding): Promise<ExtensionPageFrom> {
   const workspace = await workspaceOf(binding);
@@ -1205,7 +1171,7 @@ export function setInstalledAppView(next: ReportedAppView): void {
   appView = next;
   // The tabs report their sessions; an App sees them by the id it names agents with (F35), read once per view. A newer
   // view that takes over reads its own.
-  appViewNamed = appAgentRoster(process.env)
+  appViewNamed = (windowWorkspaceRequest()?.roster() ?? appAgentRoster(process.env))
     .then(
       (ids) => {
         if (appView !== next) return;
@@ -1274,8 +1240,9 @@ async function flushAgentChanges(changed: string[]): Promise<void> {
   // One visibility computation per (extension, scope), not per page: every page of an App asks the same question.
   const visibleByKey = new Map<string, Map<string, string>>();
   // Every page that may call listAgents hears of the agents it would list — wherever it is, the background page too.
-  const surfaces: [number, { extensionId: string }][] = [
+  const surfaces: [number, { extensionId: string; document?: string }][] = [
     ...bindings,
+    ...await windowPages(),
     ...runningAppBackgrounds().map(([appId, id]): [number, { extensionId: string }] => [id, { extensionId: appId }]),
   ];
   for (const [id, surface] of surfaces) {
@@ -1303,7 +1270,8 @@ async function flushAgentChanges(changed: string[]): Promise<void> {
     // `changed` are sessions; the App hears of them by the id it names agents with (F35).
     const agentIds = [...visible].filter(([, conversationId]) => changed.includes(conversationId)).map(([agentId]) => agentId);
     if (agentIds.length === 0) continue;
-    hearOn(id)({ type: 'agentsChanged', agentIds });
+    if (surface.document) postToWindow({ kind: 'event', pageId: id, document: surface.document, event: { type: 'agentsChanged', agentIds } });
+    else hearOn(id)({ type: 'agentsChanged', agentIds });
   }
 }
 
@@ -1588,16 +1556,9 @@ const pageDispatchHandlers = {
   },
   async broadcastToViews(caller, args) {
     const { extensionId: appId } = caller;
-    let delivered = 0;
-    for (const [webContentsId, page] of bindings) {
-      if (page.extensionId !== appId) continue;
-      const contents = webContents.fromId(webContentsId);
-      if (!contents || contents.isDestroyed()) continue;
-      sendEvent(contents, { type: 'from-background', message: args.message });
-      delivered += 1;
-    }
-    // 如实回「送到了几个」,❌ 不假装成功:一个视图都没开着是常态(后台本来就不依赖视图),
-    // 但后台想据此决定要不要省点活儿,它得看得见这个数。
+    const event: ExtensionHostEvent = { type: 'from-background', message: args.message };
+    const window = pageLink();
+    const delivered = window ? await window({ kind: 'broadcast', appId, event }) : deliverWindowEvent(appId, event);
     return { delivered };
   },
   // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
@@ -2383,17 +2344,37 @@ const machineDispatchHandlers = {
   async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
 } satisfies Record<MachineVerb, DispatchHandler>;
 
+// Page state, file handles, streams and projections are tied to a live document. All other
+// implementations run with the account that owns the programs, agent records and background.
+const { sendToBackground, ...documentHandlers } = pageDispatchHandlers;
+const { taskMessage, showTaskPages, ...projectionHandlers } = surfaceDispatchHandlers;
+const windowHandlers = { ...documentHandlers, ...fileDispatchHandlers, ...projectionHandlers };
 const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
-  ...machineDispatchHandlers,
-  ...surfaceDispatchHandlers,
-  ...fileDispatchHandlers,
-  ...appDispatchHandlers,
-  ...pageDispatchHandlers,
-  ...bindingDispatchHandlers({
-    thePage,
-    watchSchedules,
-  }),
+  ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages,
+  ...bindingDispatchHandlers({ thePage, watchSchedules }),
 };
+
+async function answerPage(page: SurfaceBinding, gesture: boolean, method: string, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  const clicked = method === 'taskMessage' ? { ...page } : page;
+  try {
+    const result = await handPageCall(page, gesture, method, Object.hasOwn(windowHandlers, method) ? {} : args);
+    if (result !== 'window') return result;
+    return await answerCall(pageCaller(clicked, page.pageId, gesture), method, args);
+  } catch (error) {
+    return failure(page.extensionId, method, error);
+  }
+}
+
+export async function answerBoundPage(
+  page: SurfaceBinding, gesture: boolean, method: string, args: Record<string, unknown>, hear: BridgeCaller['hear'],
+): Promise<ExtensionBridgeResponse | 'window'> {
+  const service = appsService();
+  if (!service.isInstalled(page.extensionId) || !service.isEnabled(page.extensionId)) return denied('This App is not active');
+  // Native arguments (including binary uploads) stay in the original window. It calls answerCall with
+  // the unmodified arguments and gesture, so conditional permission checks still use the real inputs.
+  if (Object.hasOwn(windowHandlers, method)) return 'window';
+  return answerCall({ ...pageCaller(page, page.pageId, gesture), hear }, method, args);
+}
 
 function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
   if (Object.hasOwn(dispatchHandlers, method)) return dispatchHandlers[method](caller, args);
@@ -2428,12 +2409,25 @@ export async function deliverProgramNotificationFrom(
   }
 }
 
+export function deliverWindowEvent(appId: string, event: ExtensionHostEvent): number {
+  let delivered = 0;
+  for (const [id, page] of bindings) {
+    if (page.extensionId !== appId) continue;
+    const sessionId = sessionOfBinding(page);
+    if (event.type === 'programNotification' && sessionId && knownSessionMachine(sessionId)) continue;
+    if (hearOn(id)(event)) delivered++;
+  }
+  return delivered;
+}
+
 export function registerAppBridge(): void {
   onAppProgramNotification((appId, server, notification) => {
     const params = notification.params === undefined ? {} : { params: notification.params };
     // This computer's program speaks to the pages of this computer's places: a page drawn in a session on another machine
     // has that machine's program (and hears it through deliverProgramNotificationFrom).
-    deliverToEveryPage(appId, { type: 'programNotification', server, method: notification.method, ...params },
+    const event: ExtensionHostEvent = { type: 'programNotification', server, method: notification.method, ...params };
+    postToWindow({ kind: 'broadcast', appId, event });
+    deliverToEveryPage(appId, event,
       (binding) => { const sessionId = sessionOfBinding(binding); return !sessionId || !knownSessionMachine(sessionId); });
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
     events.emit(appProgramNotifiedChannel, { extensionId: appId, server, method: notification.method, ...params });
@@ -2631,7 +2625,7 @@ async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: E
     if (!atClick || atClick.extensionId !== appId || bindingChanges.has(event.sender.id)) {
       return denied('A task message needs a page bound when the click arrives');
     }
-    return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
+    return answerPage(atClick, request.gesture === true, method, args);
   }
   // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
   // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
@@ -2641,7 +2635,7 @@ async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: E
   if (!binding || binding.extensionId !== appId) {
     return { ok: false, code: 'failed', message: 'This page is not bound yet' };
   }
-  return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
+  return answerPage(binding, request.gesture === true, method, args);
 }
 
 async function answerModalHost(event: IpcMainInvokeEvent, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {

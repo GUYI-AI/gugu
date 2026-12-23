@@ -209,6 +209,11 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
 export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
   return Promise.resolve().then((): Promise<unknown> => {
     const window = requireHostWindow();
+    if (method === 'appListChanged') return window.notifyInstalledExtensionsChanged();
+    if (method === 'appPick') {
+      const { embedderId, params: ask } = params as { embedderId: number; params: DispatchAsk };
+      return pickDispatchTarget(embedderId, ask);
+    }
     if (method === 'act') return window.act(params as AppHostActionCommand);
     if (method === 'listedSession') {
       const { sessionId, hint } = params as { sessionId: string; hint?: { deviceId?: string; projectId?: string } };
