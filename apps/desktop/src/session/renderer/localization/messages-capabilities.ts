@@ -396,6 +396,8 @@ export const enUSCapabilityMessages = {
   'browserSettings.confirmAllTitle': 'Clear all browsing data?',
   'browserSettings.confirmAllDescription':
     'This deletes cookies, cached files, and site data for every in-app browser profile. Open browser tabs will be signed out.',
+  'browserSettings.confirmAllWithEarlierChromeDescription':
+    'This deletes cookies, cached files, and site data for every in-app browser profile. Open browser tabs will be signed out. The Chrome an earlier version downloaded and the sign-ins saved in it are deleted too.',
   'browserSettings.confirmAllAction': 'Clear all data',
   'browserSettings.confirmCookiesTitle': 'Delete cookies?',
   'browserSettings.confirmCookiesDescription':
@@ -1348,6 +1350,8 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'browserSettings.confirmAllTitle': '清除全部浏览数据？',
   'browserSettings.confirmAllDescription':
     '这会删除所有应用内浏览器配置的 cookie、缓存文件和站点数据。已打开的浏览器标签页会退出登录。',
+  'browserSettings.confirmAllWithEarlierChromeDescription':
+    '这会删除所有应用内浏览器配置的 cookie、缓存文件和站点数据。已打开的浏览器标签页会退出登录。旧版本下载的 Chrome 和保存在里面的登录状态也会一起删除。',
   'browserSettings.confirmAllAction': '清除全部数据',
   'browserSettings.confirmCookiesTitle': '删除 Cookie？',
   'browserSettings.confirmCookiesDescription':

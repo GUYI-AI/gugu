@@ -73,6 +73,8 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
     profiles
   );
   const disabled = isSaving;
+  const earlierChrome = useReplica(separateBrowserData, []);
+  const hasEarlierChrome = earlierChrome.state === 'value' && earlierChrome.value.present;
   const browsingDataCategories = browsingDataCategoryList(translate);
 
   const addProfile = (name: string) => {
@@ -123,7 +125,7 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
 
   const clearBrowsingData = (kind: BrowsingDataKind, label: string) => {
     showConfirm({
-      ...browsingDataConfirmation(translate, kind),
+      ...browsingDataConfirmation(translate, kind, hasEarlierChrome),
       variant: 'destructive',
       onSuccess: () => {
         void runClearBrowsingData(kind, label);
@@ -514,13 +516,17 @@ function browsingDataCategoryList(translate: Translate): ReadonlyArray<{
 
 function browsingDataConfirmation(
   translate: Translate,
-  kind: BrowsingDataKind
+  kind: BrowsingDataKind,
+  /** Clearing everything also removes what an earlier separate Chrome left (browser-desktop-controller.ts). */
+  hasEarlierChrome: boolean
 ): { title: string; description: string; confirmLabel: string } {
   switch (kind) {
     case 'all':
       return {
         title: translate('browserSettings.confirmAllTitle'),
-        description: translate('browserSettings.confirmAllDescription'),
+        description: translate(hasEarlierChrome
+          ? 'browserSettings.confirmAllWithEarlierChromeDescription'
+          : 'browserSettings.confirmAllDescription'),
         confirmLabel: translate('browserSettings.confirmAllAction'),
       };
     case 'cookies':
