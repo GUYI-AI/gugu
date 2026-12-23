@@ -28,7 +28,7 @@
     "./acp/inline-file-images": "./src/acp/inline-file-images.ts",
     "./session-record/contract": "./src/session-record/contract.ts",
     "./session-record/spawn-tree-home": "./src/session-record/spawn-tree-home.ts",
-    "./session-record/team-credits": "./src/session-record/team-credits.ts",
+    "./session-record/credit-exhaustion": "./src/session-record/credit-exhaustion.ts",
     "./session-record/window-cache/*": "./src/session-record/window-cache/*.ts",
     "./session-record/personal-conversation": "./src/session-record/personal-conversation.ts",
     "./session-record/preview-activity": "./src/session-record/preview-activity.ts",
