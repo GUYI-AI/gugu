@@ -50,7 +50,7 @@ const computer = (label: string, online = true) => ({ device_id: label, label, h
 const EIGHT = ['build-host-east-1', 'build-host-east-2', 'desk-left', 'desk-right', 'laptop (work)', 'mini', 'studio', 'tower']
 const folder = (deviceId: string, path: string, n = 0) => ({ chatId: 'task', deviceId, path, createdAt: `2026-12-01T00:00:${String(n).padStart(2, '0')}Z` })
 
-let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
+let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0, redraw = () => {}
 beforeEach(() => { fixture.owner = `folder-menu-${++sequence}`; fixture.last = undefined; fixture.mounts = []; fixture.listed = [] })
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; document.documentElement.style.removeProperty('--text-scale') })
 
@@ -71,9 +71,10 @@ async function open(devices: object[], { mounts = [], last, width = 360, height 
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
   root = createRoot(host)
-  root.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale={locale} translate={translateSessionMessage}>
+  redraw = () => root!.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale={locale} translate={translateSessionMessage}>
     <CreateSessionPage agentCardGroup={group} onCreated={() => {}} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
+  redraw()
   await until('the folder control', () => !!part('agent-watch-create-folder'))
 }
 async function openMenu() {
@@ -128,6 +129,15 @@ it('with no computer online the menu does not open and the page says why', async
   await open([computer('laptop (work)', false)])
   await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('No computers are online')
   await expect.element(page.getByTestId('agent-watch-create-folder')).toBeDisabled()
+})
+
+it('a chosen computer that goes offline leaves no model words and no loading slot', async () => {
+  await open([computer('laptop (work)')], { mounts: [folder('laptop (work)', '/home/me/work')], last: { deviceId: 'laptop (work)', path: '/home/me/work' } })
+  await until('the model place beside the folder', () => !!part('phone-task-target-model'))
+  fixture.devices = [computer('laptop (work)', false)]
+  redraw()
+  await until('the page knows it is offline', () => !!part('phone-task-folder-missing'))
+  expect(part('phone-task-target-model')).toBeNull()
 })
 
 it('shows phone setup for a standalone agent when no computer is available', async () => {
