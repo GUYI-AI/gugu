@@ -990,7 +990,6 @@ export default {
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",
     "deliveryTimeout": "Delivery timed out after {{seconds}}s because the network stopped responding",
-    "notDelivered": "A message in “{{chatName}}” was not delivered",
     "chatById": "Conversation {{id}}",
     "recipientMissing": "The recipient is no longer available. The message was not sent.",
     "sendFailed": "Could not send"

@@ -1378,9 +1378,9 @@ export default {
     "recoverBody": "After restoring, this device can use your passwords. The current recovery code stops working and a new one is generated.",
     "unlock": "Unlock",
     "recover": "Restore",
-    "notifySave": "Request to save a password",
-    "notifyUse": "Request to use a password",
-    "notifyDevice": "\"{{name}}\" requests access to your passwords",
+    "bellSave": "Asks to save a password for {{site}}",
+    "bellUse": "Asks to use your password for {{site}}",
+    "bellDevice": "Asks to use your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",
       "cannotUnlock": "Identity verification failed.",

@@ -42,11 +42,15 @@ export function HarnessUpdateNotices() {
         void run({ id, method: step.method, registry: step.registry }).catch(() => undefined)
       },
     }
+    const bell = (what: string) => ({ name, what })
     const notice: NoticeSpec = updating
-      ? { ongoing: true, tier: 'info', waiting: true, title: () => translateSessionMessage('agentsPage.updatingNotice', { name, version }) }
+      ? { ongoing: true, tier: 'info', waiting: true, title: () => translateSessionMessage('agentsPage.updatingNotice', { name, version }),
+        bell: bell(translateSessionMessage('agentsPage.updatingBell', { version })) }
       : failure
-        ? { ongoing: true, tier: 'error', title: () => translateSessionMessage('agentsPage.updateFailedTitle', { name }), description: failure.message, action }
-        : { ongoing: true, tier: 'info', title: () => translateSessionMessage('agentsPage.updateNotice', { name, version }), action }
+        ? { ongoing: true, tier: 'error', title: () => translateSessionMessage('agentsPage.updateFailedTitle', { name }), description: failure.message, action,
+          bell: bell(translateSessionMessage('agentsPage.updateFailedBell', { version })) }
+        : { ongoing: true, tier: 'info', title: () => translateSessionMessage('agentsPage.updateNotice', { name, version }), action,
+          bell: bell(translateSessionMessage('agentsPage.updateBell', { version })) }
     const state = updating ? 'updating' : failure ? `failed:${failure.message}` : 'offered'
     wanted.set(id, { signature: `${version}\n${state}`, notice })
   }

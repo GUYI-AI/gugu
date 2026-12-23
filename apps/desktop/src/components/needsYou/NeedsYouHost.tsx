@@ -39,7 +39,7 @@ import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
 
 const entryRowEstimate = () => 50
-const mobileEntryRowEstimate = () => 72
+const mobileEntryRowEstimate = () => 64
 installShellSlots()
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 const unread = (session: NeedsYouSession) => isNeedsYou(sessionPresentation(session.session, true), session.session.unseen === true)
@@ -91,14 +91,18 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
     if (!known) return
     const now = Date.now()
     for (const request of passwords) {
-      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now,
-        title: t(request.kind === 'save' ? 'passwords.notifySave' : 'passwords.notifyUse'), detail: request.origin })
+      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now, title: request.agentName,
+        agent: { userId: request.agent.replace(/^user:/, ''), deviceId: request.deviceId, sessionId: request.sessionId },
+        detail: t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: siteOf(request.origin) }) })
     }
     for (const device of devices) {
-      addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })
+      addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: device.label || t('passwords.newDevice'),
+        detail: t('passwords.bellDevice') })
     }
   }), [passwords, devices, known, t])
 }
+/** An origin as a person reads a site: without the secure scheme every one of them has. */
+const siteOf = (origin: string) => origin.replace(/^https:\/\//, '')
 /** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
 const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
 
@@ -146,6 +150,8 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
     if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
+    // A message that was not delivered: its chat, where it is sent again.
+    if (entry.chatId) return followLink({ kind: 'chat', chatId: entry.chatId })
     if (entry.kind === 'agent' && entry.agent) {
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)
@@ -176,10 +182,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       else persistentNotices.reopen(noticeKey)
     }
   }
-  // A group is read as one (@@@bell-error-groups): opening it, or opening one of its members, reads all of it, here and on
-  // the hosts, as Mark all read does for its rows.
+  // What one line holds is read as one (@@@bell-lines, and a group's, @@@bell-error-groups): opening it reads all of it,
+  // here and on the hosts, as Mark all read does.
   const readGroup = (entries: readonly NotificationEntry[]) => {
-    for (const entry of entries) markEntryRead(entry.key)
+    batchEntries(() => { for (const entry of entries) markEntryRead(entry.key) })
     const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
     void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
   }
@@ -213,9 +219,8 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       <GrowingList scroller={scroller} count={items.length} getKey={index => { const item = items[index]!; return item.kind === 'group' ? item.key : item.entry.key }} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
         const item = items[index]!
         if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
-        const { entry, folded = [], member } = item
-        const alsoRead = readOnOpen(item).filter(other => other !== entry)
-        return <NotificationRow entry={entry} member={!!member} repeats={folded.length + 1} mobile={mobile} onOpen={() => { if (alsoRead.length) readGroup(alsoRead); openEntry(entry) }} />
+        const { entry, folded, member } = item
+        return <NotificationRow entry={entry} folded={folded} member={!!member} mobile={mobile} onOpen={() => { if (folded.length) readGroup(readOnOpen(item)); openEntry(entry) }} />
       }} />
     </div>}
   </>
@@ -245,7 +250,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     return createPortal(list(
       <Button size="sm" variant="ghost" data-phone-notification-pill="" data-testid="notification-back"
         aria-label={t('chatArea.backToList', { ns: 'messaging' })} title={t('chatArea.backToList', { ns: 'messaging' })} onClick={() => setSidebarNotificationsOpen(false)}>
-        <ChevronLeft size={16} />{t('shell.chats', { ns: 'main' })}
+        <ChevronLeft size={16} />{t('shell.messagesMobile', { ns: 'main' })}
       </Button>), element, key)
   })}</>
 })

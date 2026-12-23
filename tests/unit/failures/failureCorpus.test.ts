@@ -92,12 +92,12 @@ describe('a send that failed says the error as raised', () => {
   })
 })
 
-describe('a chat that did not load says why, and the bell keeps it', () => {
+describe('a chat that did not load says why, where it happened and not in the bell', () => {
   it.each(said('read').map(c => [c.id, c] as const))('%s', async (_, c) => {
     const harness = createReactHarness()
     await harness.render(createNode(MessageLoadFailure, { error: new Error(c.raw), onRetry: async () => undefined, inline: false }))
     expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(c.raw)
-    expect(readEntries().some(entry => entry.tone === 'error' && entry.detail === c.raw)).toBe(true)
+    expect(readEntries()).toEqual([])
     harness.cleanup()
   })
 })

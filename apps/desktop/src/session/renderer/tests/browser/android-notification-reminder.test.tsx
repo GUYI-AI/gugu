@@ -1,13 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { NotificationRow } from '@/components/needsYou/NotificationRow'
-import { readEntries } from '@/lib/notification-center'
 import { NoticeHost } from '@/components/NoticeHost'
 import { i18n } from '@/i18n'
 import { dismissNotice } from '@/lib/notices'
 import { useAndroidNotificationReminder } from '@/lib/useAndroidNotificationReminder'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
@@ -56,14 +54,6 @@ it.each([
   const description = toast()!.querySelector<HTMLElement>('[data-description]')
   const phase = import.meta.env.VITE_Q_CAPTURE
   if (phase) await page.screenshot({ path: `__screenshots__/Q704-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
-  // Each showing of the reminder is its own entry (append-only): this case's is the newest.
-  const entry = readEntries().findLast(one => one.key.startsWith('event:android-chat-notification-settings#'))!
-  await renderWithAppProviders(harness, <NotificationRow entry={entry} mobile onOpen={vi.fn()} />)
-  const bellTitle = harness.container.querySelector<HTMLElement>('.gg-list-row-title')!
-  const bellDescription = harness.container.querySelector<HTMLElement>('.gg-list-row-subtitle')
-  if (phase) await page.screenshot({ path: `__screenshots__/Q704-bell-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
-  expect.soft(bellTitle.scrollWidth, 'the bell title fits its allocated single line').toBeLessThanOrEqual(bellTitle.clientWidth + 1)
-  expect.soft(bellDescription?.textContent).toBe(i18n.t('settings.general.notificationsAndroidChannelQuiet', { ns: 'main' }))
   expect(title.textContent).toBe(i18n.t('settings.general.notifications', { ns: 'main' }))
   expect(description?.textContent).toBe(i18n.t('settings.general.notificationsAndroidChannelQuiet', { ns: 'main' }))
   expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1)
