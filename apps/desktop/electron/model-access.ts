@@ -147,7 +147,7 @@ export class ModelAccessHttpError extends Error {
 
 export type ModelAccessFailureReason = Extract<
   GuguCatalogReason,
-  'signed-out' | 'membership-required' | 'model-unavailable' | 'unreachable' | 'service-unavailable' | 'allowance-reached' | 'shared-credits-exhausted'
+  'signed-out' | 'membership-required' | 'model-unavailable' | 'unreachable' | 'service-unavailable' | 'team-monthly-cap-reached' | 'team-credits-exhausted'
 >
 
 /** 服务端会让界面说话的那几个 `reason`(product spec「被拒时谁说话」);其余都不是说给人听的。 */

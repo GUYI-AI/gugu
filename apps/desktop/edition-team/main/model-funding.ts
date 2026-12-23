@@ -115,7 +115,7 @@ export const funding: EditionFunding = {
   stop(error) {
     const code = teamModelStopReason(error)
     if (!code) return null
-    return { reason: code === 'team_credits_exhausted' ? 'shared-credits-exhausted' : 'allowance-reached', reasonCode: code, message: () => stopMessage(code) }
+    return { reason: code === 'team_credits_exhausted' ? 'team-credits-exhausted' : 'team-monthly-cap-reached', reasonCode: code, message: () => stopMessage(code) }
   },
   refusal(error) {
     const reason = teamModelStopReason(error)

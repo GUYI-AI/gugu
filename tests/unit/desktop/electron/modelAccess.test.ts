@@ -502,7 +502,7 @@ describe('fixed team model funding', () => {
     const error = await issuePlatformModelAccess(request).catch(error => error)
     expect(error.reason_code).toBe('team_credits_exhausted')
     expect(error.message).not.toContain('private diagnostic')
-    expect(modelAccessFailureReason(error)).toBe('shared-credits-exhausted')
+    expect(modelAccessFailureReason(error)).toBe('team-credits-exhausted')
   })
   // The failure benchmark's team refusals (tests/fixtures/failures/corpus.json): the cloud's own body, read as its reason.
   const teamRefusals = (JSON.parse(readFileSync(join(__dirname, '../../../fixtures/failures/corpus.json'), 'utf8')) as { cases: Array<{ id: string; subject: string; expect?: { reason: string }; replay?: { status: number; body: unknown } }> })

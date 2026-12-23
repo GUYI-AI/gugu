@@ -44,8 +44,8 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
     action: 'switch-model',
   },
   'unknown': { copy: 'guguCatalog.reason.unknown', action: 'retry' },
-  'allowance-reached': { copy: 'transcript.teamMonthlyCapReached', action: null },
-  'shared-credits-exhausted': { copy: 'transcript.teamCreditsExhausted', action: null },
+  'team-monthly-cap-reached': { copy: 'transcript.teamMonthlyCapReached', action: null },
+  'team-credits-exhausted': { copy: 'transcript.teamCreditsExhausted', action: null },
   'key-rejected': { copy: 'guguCatalog.reason.key-rejected', action: 'model-settings' },
   'key-missing': { copy: 'customModels.saveRefused.keyMissing', action: 'model-settings' },
 };

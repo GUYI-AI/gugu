@@ -74,7 +74,7 @@ export interface EditionFunding {
   verify(auth: RuntimeAuth, payer: TicketPayer, fetch: (url: string, init: RequestInit) => Promise<Response>,
     within: <T>(work: Promise<T>) => Promise<T>): Promise<void>
   /** A refusal because the payer's allowance ran out, or null for any other failure. */
-  stop(error: unknown): { reason: 'allowance-reached' | 'shared-credits-exhausted'; reasonCode: string; message(): string } | null
+  stop(error: unknown): { reason: 'team-monthly-cap-reached' | 'team-credits-exhausted'; reasonCode: string; message(): string } | null
   /** What the relay answers the harness when a ticket with a payer is refused. */
   refusal(error: unknown): { code: string; reason_code?: string; message: string }
 }
