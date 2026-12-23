@@ -7,7 +7,7 @@ import { engineLabel } from '../../../lib/usage/engineLabel'
 import { rendererLogger } from '../../../lib/log'
 import { messageForUser } from '../../../lib/userFacingError'
 import { shortNameList } from '../../../lib/archiveOwnedAgent'
-import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem } from '../../ui/Menu'
+import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '../../ui/Menu'
 import { readBatchModelMenu, setBatchModel, type BatchModelAgent, type BatchModelChoice, type BatchModelMenuData } from './batchAgentModels'
 
 const log = rendererLogger('chat/batch-model')
@@ -55,26 +55,40 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
       shortNameList(failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`)).join('\n'))
   }
 
-  const names = (rows: readonly BatchModelAgent[]) => shortNameList(rows.map((agent) => agent.name)).join(t('chatList.nameSeparator'))
-
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (open) read() }}>
       <DropdownMenu.Trigger disabled={disabled} render={trigger} />
-      <DropdownMenu.Content side="top" align="center" data-testid="conversation-batch-model-menu">
-        {menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem> : <>
-          {menu.groups.map((group) => (
-            <DropdownMenuGroup key={group.agentType} label={`${engineLabel(group.agentType)} · ${names(group.agents)}`}>
-              {group.choices.map((choice) => (
-                <DropdownMenuItem key={choice.id} onClick={() => void pick(group.agents, choice)}>
-                  {choice.name}
-                  {choice.tag ? <span className="ml-auto pl-3 text-[var(--muted-fg)]">{choice.tag}</span> : null}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          ))}
-          {menu.unread.length > 0 ? <DropdownMenuItem disabled><span className="block max-w-64 whitespace-normal">{t('chatList.modelListFailed', { names: names(menu.unread) })}</span></DropdownMenuItem> : null}
-        </>}
+      <DropdownMenu.Content side="top" align="center" className={searchableMenuClassName} data-testid="conversation-batch-model-menu">
+        {menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem>
+          : <BatchModelList menu={menu} onPick={(targets, choice) => void pick(targets, choice)} />}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
+}
+
+/** The models by group, under a search field once the list is long. It mounts with the menu, so a search starts empty. */
+function BatchModelList({ menu, onPick }: { menu: BatchModelMenuData; onPick: (targets: readonly BatchModelAgent[], choice: BatchModelChoice) => void }) {
+  const { t } = useTranslation('messaging')
+  const rows = menu.groups.flatMap((group) => group.choices.map((choice) => ({ group, choice })))
+  const { search, shown } = useMenuSearch(rows, (row) => row.choice.name)
+  const names = (agents: readonly BatchModelAgent[]) => shortNameList(agents.map((agent) => agent.name)).join(t('chatList.nameSeparator'))
+
+  return <>
+    {search ? <MenuSearch {...search} /> : null}
+    {menu.groups.map((group) => {
+      const choices = shown.filter((row) => row.group === group)
+      if (choices.length === 0) return null
+      return (
+        <DropdownMenuGroup key={group.agentType} label={`${engineLabel(group.agentType)} · ${names(group.agents)}`}>
+          {choices.map(({ choice }) => (
+            <DropdownMenuItem key={choice.id} onClick={() => onPick(group.agents, choice)}>
+              {choice.name}
+              {choice.tag ? <span className="ml-auto pl-3 text-[var(--muted-fg)]">{choice.tag}</span> : null}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      )
+    })}
+    {menu.unread.length > 0 ? <DropdownMenuItem disabled><span className="block max-w-64 whitespace-normal">{t('chatList.modelListFailed', { names: names(menu.unread) })}</span></DropdownMenuItem> : null}
+  </>
 }

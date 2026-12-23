@@ -73,7 +73,8 @@
 /* On the folded sidebar a row is only as wide as its avatar: the tick sits on the avatar's corner. */
 [data-sidebar-rail] .gg-batch-row-leading { position: relative; }
 [data-sidebar-rail] .gg-batch-row-leading > :first-child { position: absolute; top: -4px; left: -4px; z-index: 1; margin: 0 !important; }
-[data-sidebar-rail] .gg-batch-row-leading > :first-child:not(:has(svg)) { background: var(--bg); }
+/* Unticked over an avatar, the faint ring of the list's tick reads as a white dot. */
+[data-sidebar-rail] .gg-batch-row-leading > :first-child:not(:has(svg)) { background: var(--bg); border: 2px solid var(--muted-fg); }
 
 /* While selecting, a sideways swipe must not turn to another tab with the grid still up. */
 [data-phone-shell] [data-selecting],
