@@ -14,6 +14,7 @@ import { GoogleMark } from './login/GoogleMark'
 import { AuthDivider } from './login/AuthDivider'
 import { AuthEmailField } from './login/AuthEmailField'
 import { AuthAccountLink } from './login/AuthAccountLink'
+import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
 import { LoginError } from './login/LoginError'
@@ -207,6 +208,7 @@ export function LoginPage() {
         otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('')
       }}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
+    {step === 'email' && <HelpImproveCheck />}
     {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
       terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
       privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,

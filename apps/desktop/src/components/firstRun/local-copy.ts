@@ -20,7 +20,7 @@ export type LocalCopy =
  * terms: `reading` is the judgement every surface shares (#6101); the version is the copy in use under the person's own
  * selection.
  */
-export function localCopyOf(status: AgentInstallationStatus | undefined): LocalCopy {
+function localCopyOf(status: AgentInstallationStatus | undefined): LocalCopy {
   if (!status || status.reading === 'not-detected' || status.reading === 'missing') return { kind: 'missing' }
   if (status.reading === 'detected-but-broken' || !status.version || status.versionSupported === null) return { kind: 'broken' }
   return status.versionSupported === false ? { kind: 'outdated', version: status.version } : { kind: 'usable', version: status.version }
