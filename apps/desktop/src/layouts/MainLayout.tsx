@@ -994,7 +994,7 @@ function renderShellBody(view: ShellView) {
       {sessionHostAvailable && (
         <div
           ref={emdashFrameHomeRef}
-          style={{ position: 'fixed', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', contentVisibility: 'hidden', transform: 'scale(0)', zIndex: 5 }}
+          style={{ position: 'fixed', top: 0, left: 0, width: 0, height: 0, overflow: 'hidden', contentVisibility: 'hidden', transform: 'scale(0)' }}
         >
           <EmdashSessionFrame />
         </div>
