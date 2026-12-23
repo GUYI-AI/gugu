@@ -215,6 +215,7 @@ div.gg-settings-body[data-organization-settings] > .gg-team-mobile { flex: 1; ma
 .gg-team-roster-filters { display: flex; flex: 1; justify-content: flex-end; min-width: 0; gap: 8px; }
 .gg-team-roster-filters [data-slot=search-field] { min-width: 0; width: 100%; max-width: 280px; background: var(--muted); border-color: transparent; }
 .gg-team-roster-filters [data-slot=search-field]:focus-within { border-color: var(--border-strong); }
+.gg-team-roster-filters > .gg-team-roster-invite { flex-shrink: 0; align-self: center; white-space: nowrap; }
 .gg-team-roster-toolbar[data-no-tabs=true] .gg-team-roster-filters { justify-content: flex-start; }
 .gg-team-filter-trigger { flex: 0 0 auto; min-width: 0; max-width: 146px; height: var(--control-h-lg); }
 .gg-team-filter-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -287,10 +288,8 @@ div.gg-settings-body[data-organization-settings] > .gg-team-mobile { flex: 1; ma
 .gg-team-agent-segments [data-state=idle] { fill: var(--team-idle); }
 .gg-team-agent-legend [data-state=idle], .gg-team-group-agents [data-state=idle] { background: var(--team-idle); }
 .gg-team-mail-icon { display: grid; width: 34px; height: 34px; flex-shrink: 0; place-items: center; border-radius: 50%; background: var(--muted); color: var(--team-secondary); }
-.gg-team-roster .gg-team-invite-row { background: var(--muted); }
-.gg-team-invite-row form { display: flex; align-items: center; gap: 10px; max-width: 560px; }
-.gg-team-invite-row form [data-slot=field] { flex: 1; min-width: 0; }
-.gg-team-invite-row input { width: 100%; border-color: transparent; background: transparent; }
+.gg-team-invite-row form { display: flex; align-items: center; gap: 10px; }
+.gg-team-invite-row form [data-slot=search-field] { max-width: 560px; }
 .gg-team-roster .gg-team-pagination { padding: 0 16px; justify-content: space-between; min-width: 0; }
 .gg-team-page-buttons { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .gg-team-page-buttons > button { padding-inline: 7px; min-width: 28px; font-size: var(--font-caption); }

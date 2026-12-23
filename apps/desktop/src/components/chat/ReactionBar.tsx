@@ -11,7 +11,7 @@ export function ReactionBar({ reactions, isMine, onToggle }: {
   onToggle: (emoji: string) => void
 }) {
   return (
-    <div data-message-reactions="true" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', justifyContent: isMine ? 'flex-end' : 'flex-start' }}>
+    <div data-message-reactions="true" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBlock: '4px', justifyContent: isMine ? 'flex-end' : 'flex-start' }}>
       <AnimatePresence>
         {reactions.map((r) => (
           <motion.button
@@ -22,7 +22,7 @@ export function ReactionBar({ reactions, isMine, onToggle }: {
             animate={r.my_reaction ? { scale: [1, 1.2, 1] } : { scale: 1 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
             style={{
-              background: r.my_reaction ? 'var(--live-soft)' : 'var(--input-bg)', // @@@live-accent (Refs #6105) 「我点过」是 selected 态
+              background: r.my_reaction ? 'var(--live-soft)' : 'color-mix(in oklab, var(--fg) 6%, transparent)', // @@@live-accent (Refs #6105) 「我点过」是 selected 态
               border: r.my_reaction ? '1px solid var(--live)' : '1px solid transparent',
               borderRadius: 'var(--radius-surface)',
               padding: '1px 6px',

@@ -1,1 +1,1 @@
-export { useReplicaPages } from '@/lib/replicaPages'
+export { useCursorPage, useReplicaPages } from '@/lib/replicaPages'

@@ -47,12 +47,21 @@ beforeEach(() => {
     : { members: [person('self', 'Me'), person('friend', 'Friend'), person('colleague', 'Colleague')], next_cursor: 'more' })
 })
 afterEach(() => { harness.cleanup(); followRendererSession('SIGNED_OUT', null) })
+const tagged = () => [...document.querySelectorAll<HTMLElement>('[data-organization-tag]')].map((tag) => tag.closest<HTMLElement>('[data-contact-option]')!.dataset.contactOption).sort()
 const renderPicker = () => harness.render(<MemberPicker title="Members" confirmLabel={() => 'Confirm'} onClose={vi.fn()} onConfirm={vi.fn()} />)
 
 it('offers every teammate on every directory page once, without oneself', async () => {
   state.team = true
   await renderPicker()
   await vi.waitFor(() => expect(rows()).toEqual(['colleague', 'friend', 'second-page']))
+})
+
+it('marks every teammate, a friend among them, and no one else', async () => {
+  state.team = true
+  state.contacts = [...state.contacts, { id: 'outsider', display_name: 'Outsider', avatar: null, type: 'human' }]
+  await renderPicker()
+  await vi.waitFor(() => expect(tagged()).toEqual(['colleague', 'friend', 'second-page']))
+  expect(rows()).toContain('outsider')
 })
 
 it('does not read a team directory for a personal account', async () => {

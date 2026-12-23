@@ -205,6 +205,34 @@ it('shows a member their month against their cap and what used it, in the usage 
   await capture('usage')
 })
 
+it('keeps one page of usage records on screen and walks the cursor both ways', async () => {
+  const base = mockTeamApi('member'), myUsage: TeamApi['myUsage'] = async input => {
+    const start = Number(input?.cursor ?? 0), end = Math.min(120, start + input!.limit!), usage = await base.myUsage(input)
+    return { ...usage, records: Array.from({ length: end - start }, (_, i) => ({ ...usage.records[0]!, id: `record-${start + i}`, label: `记录 ${start + i}` })),
+      next_cursor: end < 120 ? String(end) : null }
+  }
+  await mountTeam('member', { ...base, myUsage }, <TeamUsageCredits />)
+  const records = () => [...harness.container.querySelectorAll('[data-testid=team-usage-records] tbody .na-type')].map(cell => cell.textContent)
+  const shows = (count: number, first: number) => () => records().length === count && records()[0] === `记录 ${first}`
+  await until('the first page reads', shows(50, 0))
+  await click('下一页'); await until('the second page replaces it', shows(50, 50))
+  await click('下一页'); await until('the last page is the rest', shows(20, 100))
+  await expect.element(page.getByRole('button', { name: '下一页', exact: true })).toBeDisabled()
+  await click('上一页'); await until('back one page', shows(50, 50))
+})
+
+it('invites a new member from the Active tab', async () => {
+  const api = mockTeamApi('superadmin'), invite = vi.fn(api.invite)
+  await mountTeam('superadmin', { ...api, invite })
+  await until('the members load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+  await click('添加成员')
+  await userEvent.fill(page.getByRole('textbox', { name: '成员邮箱' }), 'new@example.test')
+  expect(invite).not.toHaveBeenCalled()
+  await click('发送邀请')
+  await until('the invitation is sent', () => invite.mock.calls.length === 1)
+  expect(invite.mock.calls[0][0]).toBe('new@example.test')
+})
+
 it('sets an optional cap for a selected batch with one command', async () => {
   const api = mockTeamApi('superadmin'), setCaps = vi.fn(api.setCaps)
   await mountTeam('superadmin', { ...api, setCaps })

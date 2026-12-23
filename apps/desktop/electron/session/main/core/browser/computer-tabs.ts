@@ -255,7 +255,7 @@ async function borrowInWindow(window: PageWindow, tab: LocalTab) {
 }
 
 /** What this window holds for its account's process. */
-const lent = new Map<string, { pageKey: string; lease: ReturnType<typeof borrow>; lifetime: AbortController; gone: PromiseWithResolvers<void>; off(): void; calls: Map<string, AbortController> }>()
+const lent = new Map<string, { account: string; pageKey: string; lease: ReturnType<typeof borrow>; lifetime: AbortController; gone: PromiseWithResolvers<void>; off(): void; calls: Map<string, AbortController> }>()
 
 async function giveBack(id: string): Promise<void> {
   const one = lent.get(id)
@@ -265,8 +265,15 @@ async function giveBack(id: string): Promise<void> {
   try { await one.lease.release() } finally { one.off(); one.gone.resolve() }
 }
 
+/** The link to that account's process is gone: it can no longer give its pages back, so they are taken back here. */
+export function giveBackAccountPages(account: string): void {
+  for (const [id, one] of lent) {
+    if (one.account === account) void giveBack(id).catch(error => log.warn('A page was not given back', { error: String(error) }))
+  }
+}
+
 /** In the window: what its account's process asks of one of its tabs. */
-export async function answerComputerPageRequest(request: ComputerPageRequest): Promise<unknown> {
+export async function answerComputerPageRequest(request: ComputerPageRequest, account: string): Promise<unknown> {
   switch (request.op) {
     case 'panes': return readLocalComputerPanes(request.request, AbortSignal.timeout(10_000))
     case 'pages': return request.rows.map(pageKeyOf)
@@ -281,7 +288,7 @@ export async function answerComputerPageRequest(request: ComputerPageRequest): P
         pane: row, page: () => resolvePage(row), shut: async () => true,
       }, lifetime.signal)
       const off = lease.onClose(() => { void giveBack(request.id).catch(error => log.warn('A closed page was not given back', { error: String(error) })) })
-      lent.set(request.id, { pageKey, lease, lifetime, gone: Promise.withResolvers<void>(), off, calls: new Map() })
+      lent.set(request.id, { account, pageKey, lease, lifetime, gone: Promise.withResolvers<void>(), off, calls: new Map() })
       return null
     }
     case 'act': {

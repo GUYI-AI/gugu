@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
-import { useReplicaPages } from '@gugu/edition-api/lib/replicaPages'
-import { Button } from '@gugu/edition-api/components/ui/Button'
+import { useCursorPage } from '@gugu/edition-api/lib/replicaPages'
 import { RefreshFailed } from '@gugu/edition-api/components/ui/RefreshFailed'
+import { CursorPager } from '@gugu/edition-api/components/usage/UsageParts'
 import { TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { teamMoney } from './copy'
 import { teamTopupOrdersPage } from './replicas'
 import type { TeamTopupRecord } from '../domain/types'
+import '@gugu/edition-api/usage-styles'
 
 /** Top-ups as lines: when, how much, what it cost; the state only when the money did not simply arrive. */
 export function TopupRows({ orders }: { orders: TeamTopupRecord[] }) {
@@ -19,11 +20,10 @@ export function TopupRows({ orders }: { orders: TeamTopupRecord[] }) {
 
 export function TopupHistoryDialog({ teamId, onClose }: { teamId: string; onClose: () => void }) {
   const { t } = useTranslation('team')
-  const list = useReplicaPages(teamTopupOrdersPage, [teamId, 50], page => page.next_cursor)
+  const list = useCursorPage(teamTopupOrdersPage, [teamId, 50], page => page.next_cursor)
   return <TeamDialog title={t('topupHistory')} onClose={onClose}>
-    {list.first.state !== 'value' ? <TeamReadingState reading={list.first} />
-      : <div className="gg-team-lines"><TopupRows orders={list.pages.flatMap(page => page.orders)} /></div>}
-    {list.moreFailed && <RefreshFailed reading={list.moreFailed} />}
-    {(list.more || list.loadingMore) && <Button disabled={list.loadingMore} onClick={() => list.more?.()}>{t('more')}</Button>}
+    {list.current.state !== 'value' ? <TeamReadingState reading={list.current} />
+      : <><RefreshFailed reading={list.current} /><div className="gg-team-lines"><TopupRows orders={list.current.value.orders} /></div></>}
+    <CursorPager page={list.page} previous={list.previous} next={list.next} />
   </TeamDialog>
 }

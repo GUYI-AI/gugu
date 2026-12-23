@@ -10,7 +10,7 @@ import { spawn } from '@gugu/core/local/childProcess'
 import {
   ATTACH_PROTOCOL_VERSION,
   encodeFrame,
-  encodeJsonFrame,
+  encodeJsonFrame, frameFits,
   FRAME,
   FrameDecoder,
   LINK_EXIT,
@@ -293,7 +293,9 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
           return true
         }
       }
-      link.pipe.write(encodeJsonFrame(FRAME.message, message))
+      const frame = encodeJsonFrame(FRAME.message, message)
+      if (!frameFits(frame)) return false
+      link.pipe.write(frame)
       return true
     },
     close(deviceId) {
