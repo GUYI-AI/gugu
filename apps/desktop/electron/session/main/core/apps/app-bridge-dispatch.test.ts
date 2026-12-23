@@ -655,6 +655,18 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, ask);
   });
 
+  it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
+    const chat = { id: CHAT, name: 'On screen', kind: 'group' as const, groupId: CHAT };
+    const members = [{ ...member, kind: 'agent' as const, avatar: 'data:image/png;base64,YQ==' }];
+    const input = { text: 'Notes', chat: 'untrusted-chat' };
+    const reply = await answerBoundPage(appSurfaceBindingForTests(PAGE)!, true, 'dispatch', input, vi.fn(), { chat, members });
+    expect(reply).toEqual(ok({ cancelled: true }));
+    expect(hooks.send).toHaveBeenCalledExactlyOnceWith(APP, input, expect.objectContaining({
+      chat: { id: CHAT, name: 'On screen', members }, conversation: { chat: TOPIC, files: CHAT },
+    }), expect.anything());
+  });
+
   it('reads members for a newer App as the agent working its page when the effect is used', async () => {
     hooks.apiVersion = 27;
     hooks.capabilities.add('agents:control');
