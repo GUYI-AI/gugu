@@ -3,7 +3,7 @@ import type { ResumeProject } from '@shared/core/session-history/session-history
 import { continueLocalProject, importIntoGroup } from './continue-local-project';
 
 const project: ResumeProject = {
-  directory: '/work/coffee-site', name: 'coffee-site', updatedAt: 1, lastPrompt: 'shops next', sessionCount: 15,
+  directory: '/work/coffee-site', name: 'coffee-site', updatedAt: 1, lastPrompt: 'shops next', lastReply: null, sessionCount: 15,
   session: { engine: 'codex', providerSessionId: 'one', title: 'Coffee', cwd: '/work/coffee-site/web', filePath: '/records/one.jsonl', updatedAt: 1, sizeBytes: 1 },
 };
 

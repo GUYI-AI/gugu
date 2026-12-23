@@ -770,6 +770,7 @@ const {
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
+  accountProcessDevice: accountProcessHost?.deviceId,
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,
@@ -943,6 +944,8 @@ registerAccountSessionIpcHandlers({
   pageSignIns,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
+  serverMode: SERVER_MODE,
+  handleShellChannel,
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })

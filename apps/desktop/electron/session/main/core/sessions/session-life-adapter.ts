@@ -73,7 +73,7 @@ export function discardable(row: PendingRow): boolean {
   return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
 }
 
-/** It goes ahead of what waits, into the running turn or after stopping it. */
+/** It goes ahead of what waits (`waits`), into the running turn or after stopping it. */
 export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'>): boolean =>
   delivery?.afterTurn === true || delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
 
@@ -90,6 +90,7 @@ export function pendingView(rows: readonly PendingRow[], leg: LegAdapter['leg'])
     dispatching: dispatching.map(row => row.seq),
     dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
+    opening: queued.filter(row => !isInserted(row) && !row.message.delivery?.waits && (discardable(row) || row.turn.kind === 'chat-page-first-turn')).map(row => row.seq),
     betweenTurns: queued.filter(row => row.message.delivery?.afterTurn || isCompact(row)).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && (leg === 'pty' || deliveryPolicy(row.sources).whenBusy === 'now')).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),

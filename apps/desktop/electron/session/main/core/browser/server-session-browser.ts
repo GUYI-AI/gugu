@@ -11,6 +11,7 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
+import { sessionHostLocale } from '../host-locale';
 import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument, type ScreencastFrame } from './server-session-app-page-capture';
 import { SessionAppPageViewport } from './session-page-viewport';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
@@ -370,8 +371,9 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       void this.viewport.sized().then(() => { this.off('destroyed', closed); resolve(); });
     });
   }
-  // A headless server has no person's language to read: its captions use the product default.
-  readonly feedback = browserPageFeedback(this, () => FALLBACK_LOCALE);
+  // The desktop's standalone browser captions in the app's language. A headless server has no person's language to
+  // read: its captions use the product default.
+  readonly feedback = browserPageFeedback(this, () => (this.standalone ? sessionHostLocale() : FALLBACK_LOCALE));
   get serializedScreenClose(): boolean { return this.standalone; }
   private session: string | null = null;
   private readonly children = new Set<string>();

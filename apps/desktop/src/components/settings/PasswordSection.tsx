@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordGrantCandidates, passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -93,7 +93,7 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'form') return <CredentialForm key={view.id ?? 'new'} item={item} {...props} />
     if (view.kind === 'request') return <RequestedForm key={view.requestId} requestId={view.requestId} {...props} />
     if (view.kind === 'detail' && item) return <CredentialDetail key={item.reference.id} item={item} {...props} />
-    if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} snapshot={snapshot} />
+    if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} />
   })()
   if (screen) return <>{screen}{offer}</>
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
@@ -294,12 +294,23 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
   </SettingsPage>
 }
 
-function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { item: PasswordItem; snapshot: PasswordSnapshot }) {
+function GrantsPage({ item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
   const { t } = useTranslation('settings')
   useSettingsDetail(`password-grants:${item.reference.id}`, t('passwords.authorizedAgents'), () => go({ kind: 'detail', id: item.reference.id }))
   const [query, setQuery] = useState('')
+  const reading = useReplica(passwordGrantCandidates, [])
+  return <SettingsPage data-testid="password-grants">
+    <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
+    <ReadingSlot reading={reading} placeholder="h-24 w-full">
+      {candidates => <GrantLists candidates={candidates} item={item} busy={busy} run={run} query={query} />}
+    </ReadingSlot>
+    {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
+  </SettingsPage>
+}
+
+function GrantLists({ candidates, item, busy, run, query }: Pick<ScreenProps, 'busy' | 'run'> & { candidates: PasswordGrantCandidate[]; item: PasswordItem; query: string }) {
+  const { t } = useTranslation('settings')
   const [adding, setAdding] = useState(false)
-  const candidates = snapshot.candidates
   const label = (subject: string) => candidates.find(value => value.subject === subject)
   const set = (subject: string, level?: 'read' | 'write') => {
     const others = item.grants.filter(grant => grant.subject !== subject)
@@ -315,8 +326,7 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
       onClick={() => set(subject, level)}>{t(LEVEL[level])}</Button>)}
     {current && <Button variant="ghost" size="sm" disabled={busy} onClick={() => set(subject)}>{t('passwords.revoke')}</Button>}
   </div>
-  return <SettingsPage data-testid="password-grants">
-    <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
+  return <>
     <SettingsGroup note={t('passwords.grantsNote')}>
       {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} control={levels(grant.subject, grant.level)} />)}
       {!item.grants.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noGrants')}</span>} />}
@@ -326,6 +336,5 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
       {available.map(value => <SettingsRow key={value.subject} title={value.name} control={levels(value.subject)} />)}
       {!available.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noCandidates')}</span>} />}
     </SettingsGroup>}
-    {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-  </SettingsPage>
+  </>
 }

@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
-import type { PasswordRequestView, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
+import type { PasswordGrantCandidate, PasswordRequestView, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordErrorText } from '../passwordErrorText'
 import { followLink } from '../guguLinks'
 import { replica, useReplica, type Retry } from '../replica'
+import { rpc } from '@/session/renderer/lib/ipc'
 
 /** One vault command answered by this device's vault; a refusal is an error carrying the line the person reads. */
 async function ask(command: PasswordUiCommand): Promise<Extract<PasswordUiReply, { ok: true }>> {
@@ -22,6 +23,15 @@ export const passwordVault = replica({
   networkMode: 'always',
   read: async (): Promise<PasswordSnapshot> => (await ask({ type: 'snapshot' })).snapshot,
   watch: { start: () => window.passwordVaultBeta?.subscribe(() => { void passwordVault.refresh() }) ?? (() => undefined) },
+})
+
+/** The Agents a credential can be given to: this computer's bound ones, from the process that holds its sessions. Read each time it is shown. */
+export const passwordGrantCandidates = replica({
+  name: 'passwordGrantCandidates',
+  scope: 'account',
+  fresh: 0,
+  networkMode: 'always',
+  read: async (owner: string): Promise<PasswordGrantCandidate[]> => await rpc.sessions.passwordGrantCandidates(owner),
 })
 
 /** What an Agent proposed to save for one request (secrets included): held only while its form is shown (`keep: 0`), ❌ kept. */
