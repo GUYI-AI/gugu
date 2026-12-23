@@ -2043,7 +2043,11 @@ describe('the owner\'s instructions on the next delivery (the session context sa
     const readInstructions = vi.fn(async () => ({ ...now }))
     const d = makeDeps(cloud, { readChatFacts: async () => ({ kind: 'group', source_chat_id: null, group_prompt: '' }),
       readInstructions, postDisclosure: async () => {}, ...overrides })
-    const told = () => d.injections.map((entry) => /^<owner_instructions>\n([\s\S]*?)\n<\/owner_instructions>/.exec(entry.text)?.[1] ?? null)
+    // Told inside the delivery's envelope: what the envelope's reader draws is still only the message.
+    const told = () => d.injections.map((entry) => {
+      expect(readDeliveryEnvelope(entry.text)?.body).toMatch(/^m\d+$/)
+      return /^<gugu_delivery [^>]*>\n {2}<owner_instructions><!\[CDATA\[([\s\S]*?)\]\]><\/owner_instructions>/.exec(entry.text)?.[1] ?? null
+    })
     return { ...d, post, readInstructions, told }
   }
 
@@ -2054,7 +2058,7 @@ describe('the owner\'s instructions on the next delivery (the session context sa
     expect({ told: d.told(), reads: d.readInstructions.mock.calls.length }).toEqual({ told: [null], reads: 0 })
   })
 
-  it('tells changed instructions once, ahead of the delivery, then nothing while they stay; emptied ones are taken back', async () => {
+  it('tells changed instructions once, in the delivery, then nothing while they stay; emptied ones are taken back', async () => {
     const now = at('Answer in French.')
     const d = rig(now)
     recordSessionContextRules(AGENT, [])

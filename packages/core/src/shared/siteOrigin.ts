@@ -19,6 +19,11 @@ export function siteOrigin(): string | null {
   return value ? new URL(value).origin : null
 }
 
+/** A link this app writes: a page of its site, or an App scheme's (`gugu…://`). Another site's page is that site's. */
+export function isOwnLink(url: URL): boolean {
+  return url.origin === siteOrigin() || /^gugu(?:-[a-z0-9-]+)?:$/.test(url.protocol)
+}
+
 /** A page on this build's site, or null when the build has no site. `path` is relative to the origin. */
 export function sitePage(path: string): string | null {
   const origin = siteOrigin()

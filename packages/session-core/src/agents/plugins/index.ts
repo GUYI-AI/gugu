@@ -278,6 +278,7 @@ export {
 // 这个桶进渲染包,加一行 node import 会让浏览器里一批组件测试集体炸(见那边注释)。
 export {
   AGENT_HOMES_DIRNAME,
+  agentHomesHome,
   agentHomeSegments,
   type ResolvedAgentHome,
 } from './capabilities/config-root';

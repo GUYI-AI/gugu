@@ -7,6 +7,7 @@ import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../../lib/
 import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
+import { ApproveLinkField } from './ApproveLinkField'
 import { CommandBlock } from './CommandBlock'
 import { MissingDownloadSite } from './SelfHostingGuide'
 import { InlineAction } from './InlineAction'
@@ -102,7 +103,13 @@ function InstallCommand({ info, onAdded, onUpgrade, onRemoveMachine }: OneLineIn
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
       <div className={cn(text, 'text-[var(--fg)]')}>{t('devices.addServer.oneLine.runThis')}</div>
       <CommandBlock command={command} testId="add-server-install-command" copyButtonRef={copyRef} />
-      <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>
+      {!info.selfHosted && <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>}
+      {info.selfHosted && !appeared && (
+        <>
+          <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.nextPaste')}</div>
+          <ApproveLinkField />
+        </>
+      )}
       <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
         {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
       </Button>

@@ -4,6 +4,7 @@ import { observable, runInAction } from 'mobx';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents';
+import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { machineClient, onMachineReconnected } from '@renderer/lib/machine-clients';
@@ -119,7 +120,7 @@ function desktopRoute(machine: string | null): LifeRoute {
     key: machine ?? '',
     read: (sessionId) => rpcOn(machine).sessions.lifeView(sessionId),
     listen: (deliver) => onMachineEvent(machine, sessionLifeViewChannel, deliver),
-    ...(machine ? { onLink: (change: (open: boolean) => void) => onMachineReconnected(machine, () => change(true)) } : {}),
+    onLink: (change) => machine ? onMachineReconnected(machine, () => change(true)) : onLocalHostLinkChange((open) => { if (open) change(true); }),
   };
 }
 

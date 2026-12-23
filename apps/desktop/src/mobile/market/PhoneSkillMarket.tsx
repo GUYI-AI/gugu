@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { useReplica, useReplicas } from '@/lib/replica'
+import { retryOf, useReplica, useReplicas, type Reading } from '@/lib/replica'
 import { useTheme } from '@/store/theme'
 import { Button } from '@/components/ui/Button'
 import { SearchField } from '@/components/ui/SearchField'
@@ -15,6 +15,7 @@ import { MachineConnectionNotice } from '@/components/connection/MachineConnecti
 import { sessionSkinClassName } from '@/components/sessionpage/sessionSkin'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { notify } from '@/lib/notices'
+import { messageForUser } from '@/lib/userFacingError'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { MarketDetailConfirmations, useMarketDetailConfirmation } from '@renderer/features/apps/panel/market-detail-dialog'
 import { AppProductBack, AppProductHeader } from '@renderer/features/apps/panel/app-product-header'
@@ -53,15 +54,18 @@ export const PhoneSkillMarket = observer(function PhoneSkillMarket({ devices }: 
   const catalog = useSkillCatalog(query, category)
   const reading = catalog.reading
   const page = reading.state === 'value' ? reading.value : null
-  const moreRef = useMoreOnScroll(catalog.more, !!page && !catalog.query && page.items.length < page.total)
+  const moreRef = useMoreOnScroll(catalog.more, catalog.rest === 'more')
   const libraries = useLibraries(devices)
-  const failure = catalogFailure(reading, translate)
+  const failed = (what: Reading<unknown>) => {
+    const failure = catalogFailure(what, translate)
+    return failure && <SettingsNote role="alert">{failure} <Button onClick={retryOf(what)}>{t('phoneMarket.retry')}</Button></SettingsNote>
+  }
   const installedSomewhere = (skill: MarketSkill) => libraries.some(({ library }) => installedAs(library, skill) === 'same')
   return <div className="phone-market" data-testid="phone-skill-market">
     <PhoneMarketFilters search={translate('apps.searchSkills')} query={query} onQueryChange={(value) => { setQuery(value); if (value) setCategory('all') }}
       choices={skillCategoryChoices(translate)} category={category} onCategoryChange={(value) => { setCategory(value); setQuery('') }} />
     {reading.state === 'unknown' && <ShelfSkeleton label="" />}
-    {failure && <SettingsNote role="alert">{failure} <Button onClick={() => void (reading.state === 'error' && reading.retry?.())}>{t('phoneMarket.retry')}</Button></SettingsNote>}
+    {failed(reading)}
     {page && <div>
       {page.items.map((skill) => <PhoneMarketRow key={skill.id} testId={`phone-skill-${skill.id}`} name={skill.name}
         description={<span className="skill-row-sub"><span>{skill.source}</span><InstallCount n={skill.installs} /></span>}
@@ -69,7 +73,7 @@ export const PhoneSkillMarket = observer(function PhoneSkillMarket({ devices }: 
         action={installedSomewhere(skill) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
           : <PhoneMarketAction label={t('phoneMarket.install')} name={skill.name} onClick={() => setOpen(skill.id)} />} />)}
       {!page.items.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
-      {!catalog.query && page.items.length < page.total && <div ref={moreRef}><ShelfSkeleton more label="" /></div>}
+      {catalog.rest && (typeof catalog.rest === 'object' ? failed(catalog.rest) : <div ref={moreRef}><ShelfSkeleton more label="" /></div>)}
     </div>}
     {open && <PhoneSkillDetail id={open} devices={devices} onClose={() => setOpen(null)} onOpen={setOpen} />}
   </div>
@@ -168,8 +172,12 @@ function InstalledSkillBody({ skill, from, device, onClose, onMarket }: {
   const remove = async () => {
     if (!await confirm({ title: translate('apps.uninstallConfirmTitle', { name: skill.name }), description: translate('skillMarket.uninstallBodyOn', { machine }),
       confirmLabel: t('installedManager.remove'), variant: 'destructive' })) return
-    await removeLibrarySkill(host.key, skill)
-    onClose()
+    try {
+      await removeLibrarySkill(host.key, skill)
+      onClose()
+    } catch (error) {
+      notify({ tier: 'error', title: translate('apps.uninstallFailed'), description: messageForUser(error) })
+    }
   }
   return <div className="mk">
     <AppProductBack label={t('phoneMarket.installed')} onBack={onClose} testId="phone-skill-back" />

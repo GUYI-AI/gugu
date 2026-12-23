@@ -77,7 +77,7 @@ import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { useSessionLifeView } from './useSessionLifeView'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
+import { lifeAtRest, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
 import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouSessions'
@@ -107,6 +107,8 @@ type SessionConversationProps = {
   /** The phone's Work controls hold the permissions while their row shows; the key below the draft takes over while it is folded (phone-chat-dock.css). */
   permissionsInWork?: boolean
   onAtBottom?: () => void; emptyNote?: ReactNode
+  /** Nothing can be sent here any more: this line stands where the composer would. */
+  closedNote?: string
 }
 
 type SessionLocation = Pick<SessionConversationProps, 'deviceId' | 'sessionId'> & { local: boolean; phoneHost: boolean }
@@ -133,11 +135,15 @@ function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
   }
 }
 
+function composerOrClosedNote(note: string | undefined, footerNotice: ReactNode, composer: () => ReactNode): ReactNode {
+  return note ? <>{footerNotice}<p role="note" data-testid="session-closed-note" className="px-4 py-4 text-center text-sm text-foreground-muted">{note}</p></> : composer()
+}
+
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
 export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingSends, sending, agentWorking,
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
-  unseen = false, timelineUnavailable = false,
+  unseen = false, timelineUnavailable = false, closedNote,
 }: SessionConversationProps) {
   const { resolvedLocale } = useLocale()
   const voiceOwnerId = useAuth().user?.id
@@ -212,7 +218,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
-  const composer = renderSessionComposer(
+  const composer = composerOrClosedNote(closedNote, footerNotice, () => renderSessionComposer(
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
       phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName },
     { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
@@ -222,7 +228,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       voiceCall: onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
         mobileState={mobileCallState(timeline, agentWorking)}
         eligible={visibility.shown && hostReachable && !timelineUnavailable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : undefined },
-  )
+  ))
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
@@ -512,8 +518,9 @@ function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: strin
   const waiting = useMemo(() => waitingIds(lifeView, tail), [lifeView, tail])
   const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
     [placeableLife?.pending.items, timeline.queuedPrompts])
+  const atRest = lifeView !== null && lifeAtRest(lifeView)
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
-    senderInputs, hostInputs, nativeTurns, emitsInserts).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts])
+    senderInputs, hostInputs, nativeTurns, emitsInserts, atRest).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts, atRest])
   const projectedInput = projectedInputs[0]
   const pendingPrompt = projectedInput && startupPrompt?.id === projectedInput.id
     ? { ...projectedInput, starting: startupPrompt.starting } : projectedInput

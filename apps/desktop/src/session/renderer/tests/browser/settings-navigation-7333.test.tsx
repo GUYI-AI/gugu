@@ -86,7 +86,7 @@ const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps'
 const personalDesktopRows = [
   'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
   'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
-  'settings-nav-sessions', 'settings-nav-prompts', 'settings-nav-devices', 'settings-nav-browser', 'settings-nav-files',
+  'settings-nav-sessions', 'settings-nav-devices', 'settings-nav-browser', 'settings-nav-files',
   'settings-nav-resource-monitor', 'settings-nav-help', 'settings-nav-about',
 ];
 const nickname = '一个名称很长但仍能完整访问的验收账号';

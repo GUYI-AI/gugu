@@ -22,9 +22,8 @@ export function readInvitation(value: unknown): TeamInvitation {
   if (row.state !== 'invited' || receipt.invitation_created !== true || !receipt.operation_id) throw new TeamApiError('invalid_response')
   const links = read.object(row.app_deep_links, 'app_deep_links'), invitationUrl = read.text(row.invitation_url, 'invitation_url')
   try {
-    const web = new URL(invitationUrl)
-    if (web.protocol !== 'https:' || web.username || web.password || web.pathname !== '/team/invite') throw new Error('Invalid invitation route')
-    const expected = parseTeamInvitationLink(`gugu://team/invite${web.search}${web.hash}`)
+    if (new URL(invitationUrl).protocol !== 'https:') throw new Error('Invalid invitation route')
+    const expected = parseTeamInvitationLink(invitationUrl)
     if (!expected) throw new Error('Invalid invitation capability')
     for (const [name, scheme] of [['stable', 'gugu:'], ['beta', 'gugu-beta:'], ['dev', 'gugu-dev:']] as const) {
       const raw = read.text(links[name], 'invitation deep link'), link = parseTeamInvitationLink(raw)

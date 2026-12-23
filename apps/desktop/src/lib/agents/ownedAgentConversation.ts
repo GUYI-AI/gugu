@@ -56,11 +56,15 @@ export function isArchivedOwnedAgent(peer: Pick<ContactUser, 'type' | 'owner_use
 export async function ownedAgentConversation(agentId: string, deps: {
   rows: readonly SessionDirectoryRow[]
   localContext: () => Promise<SessionpageAgentContext | null>
+  /** The agent ran on a phone: only that phone's app kept its conversation, so a reinstall leaves none to find. */
+  onPhone: () => boolean | Promise<boolean>
 }): Promise<{ kind: 'local'; projectId: string; sessionId: string } | ({ kind: 'remote' } & SessionDirectoryRow)> {
   const local = await deps.localContext()
   if (local && !local.projectionError) return { kind: 'local', projectId: local.projectId, sessionId: local.sessionId }
   const rows = deps.rows.filter(row => row.session.agent?.userId === agentId)
   rows.sort((a, b) => (b.session.lastInteractedAt ?? '').localeCompare(a.session.lastInteractedAt ?? ''))
   if (rows[0]) return { kind: 'remote', ...rows[0] }
-  throw new Error(local?.projectionError ?? 'Agent conversation is not in the account session directory')
+  if (local?.projectionError) throw new Error(local.projectionError)
+  throw Object.assign(new Error('Agent conversation is not in the account session directory'),
+    { code: await deps.onPhone() ? 'phone_agent_conversation_missing' : 'agent_conversation_missing' })
 }

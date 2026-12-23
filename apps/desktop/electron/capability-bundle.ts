@@ -1,5 +1,5 @@
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
-import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
+import { platformModelAccessEnv } from '@gugu/core'
 import type {
   CapabilityPackage,
   ExtensionSkill,
@@ -27,6 +27,7 @@ import { pluginRegistry, PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugi
 import {
   buildSocialBridge,
   guguToolsOff,
+  guguHomeEnv,
   providerEnv,
   type AcpMcpServer,
   type AcpEngineRuntimeContext,
@@ -305,7 +306,7 @@ function buildSessionBootstrapBundle(
     mcpDisabled: undefined,
     env: {
       ...providerEnv(deps.runtime.env),
-      GUGU_HOME: resolveGuguHome(deps.runtime.env),
+      ...guguHomeEnv(deps.runtime.env),
       ...deps.additionalEnv,
     },
     model: deps.model ?? null,

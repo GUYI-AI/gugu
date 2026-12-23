@@ -261,6 +261,17 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
 }
 
 /**
+ * The owner's instructions told with a delivery: a context of its first envelope, beside its group rules. The session reads
+ * them there; a reader of the envelope draws only its message (`readSegment`), so no one sees them as one.
+ */
+export function withOwnerInstructions(text: string, instructions: string): string {
+  const first = envelopesOf(parseXml(text.trim()))?.[0]
+  if (first?.name !== 'gugu_delivery') throw new Error('owner instructions: the delivery is not an envelope')
+  const at = text.indexOf(first.source) + first.openingEnd
+  return `${text.slice(0, at)}\n  <owner_instructions><![CDATA[${toCdata(instructions)}]]></owner_instructions>${text.slice(at)}`
+}
+
+/**
  * 合并段格式(方案 ④-1),单一属主在此 —— ❌ 不在 machine / drain / adapter 各写一份 merge。
  *
  * 一批投递并成**一个** provider 输入时,每条消息保留自己完整的 `<gugu_delivery>` 段

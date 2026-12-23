@@ -139,3 +139,30 @@ describe('AddFriendSearch after a request is sent', () => {
     expect((harness.container.querySelector('[data-testid="friend-request-note"] textarea') as HTMLTextAreaElement).value).toBe('hello')
   })
 })
+
+describe('AddFriendSearch given a group invite link', () => {
+  it('opens the group\'s join confirm, as a scan does, instead of searching for it', async () => {
+    const { createGroupInviteQrPayload, createGuguQrUrl } = await import('@gugu/core/shared/qrPayload')
+    const searchUsers = vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([])
+    const asked: unknown[] = []
+    const take = (event: Event) => {
+      const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
+      event.preventDefault()
+      asked.push(detail.target)
+      detail.resolve()
+    }
+    window.addEventListener('gugu:open-link-target', take)
+    try {
+      const onBack = vi.fn()
+      await renderWithAppProviders(harness, createNode(AddFriendSearch, { onBack }), { contacts: { contacts: [], sentRequests: [] } })
+      const input = harness.container.querySelector('input')!
+      const token = '0123456789abcdef0123456789abcdef'
+      await typeInto(input, createGuguQrUrl(createGroupInviteQrPayload(200123, token)))
+      await submit(input)
+      expect(asked).toEqual([{ kind: 'share', route: { nav: 'group_join', publicId: 200123, joinToken: token } }])
+      expect(onBack).toHaveBeenCalledTimes(1)
+      expect(input.value).toBe('')
+      expect(searchUsers).not.toHaveBeenCalled()
+    } finally { window.removeEventListener('gugu:open-link-target', take) }
+  })
+})

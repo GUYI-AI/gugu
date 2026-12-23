@@ -3,7 +3,7 @@ import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
-import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
 import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
@@ -91,7 +91,7 @@ function managedConfigRootFor(providerId: string | null): {
       providerId: id,
       injectionMode: bundle.injectionMode,
       configRoot: bundle.configRoot,
-      guguHome: process.env.GUGU_HOME ?? '',
+      guguHome: agentHomesHome(process.env),
       osHomeDir: process.env.HOME ?? '',
       sourceEnv: process.env,
     });

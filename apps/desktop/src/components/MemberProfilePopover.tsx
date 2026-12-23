@@ -16,7 +16,7 @@ import { useAgentCardMention } from './chat/agentCardMention'
 import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { searchInChat } from '@renderer/features/global-search/search-session'
-import { useGroupBot } from './chat/useGroupBots'
+import { useShownGroupBot } from './chat/useGroupBots'
 import { openInfoTab } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { isDom } from '@shared/dom-realm'
 
@@ -83,7 +83,7 @@ function withProfileDetails(member: ActiveMemberProfile['member'], details: Pick
 
 /** gugu-dev#2745 A group bot's card: its creator's 「设置」 opens its page in the group info. */
 function useCardBot(chatId: string | null | undefined, memberId: string, viewer: string | undefined, close: () => void) {
-  const bot = useGroupBot(chatId, memberId)
+  const bot = useShownGroupBot(chatId, memberId)
   const openBotSettings = bot && chatId && bot.ownerUserId === viewer ? () => { close(); openInfoTab(chatId, `bot:${bot.id}`) } : undefined
   return { bot, openBotSettings }
 }
