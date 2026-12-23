@@ -21,7 +21,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('zh-CN'); await page.viewport(1100, 850)
   document.documentElement.dataset.theme = 'light'; localStorage.removeItem(storageKey)
 })
-afterEach(() => { harness?.cleanup(); queryClient.clear() })
+afterEach(() => { harness?.cleanup(); queryClient.clear(); vi.unstubAllGlobals() })
 async function mount(api: ReturnType<typeof mockTeamApi>, openPayment: OpenTeamPayment, settled = vi.fn(async () => undefined)) {
   harness = createReactHarness(); teamApiDouble.current = api
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>
@@ -82,6 +82,18 @@ it('checks the same key after response loss, then replaces an expired entry only
   expect(open).toHaveBeenCalledTimes(2)
   expect(topupQuote.mock.calls.length).toBeGreaterThan(quoteCalls)
   expect(document.body.textContent).not.toContain('充值已到账')
+})
+it.each([['a phone or the web', undefined], ['the desktop app', { invoke: vi.fn() }]])('offers recharge from the balance only where the payment window exists: %s', async (_client, bridge) => {
+  vi.stubGlobal('electronAPI', bridge)
+  await page.viewport(390, 844)
+  harness = createReactHarness(); teamApiDouble.current = mockTeamApi('admin')
+  await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><TeamPage phone section="credits" /></TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await until('the team balance loads', () => harness.container.querySelector('.gg-team-balance strong')?.textContent?.includes('1,236') === true)
+  expect(page.getByRole('button', { name: '充值记录', exact: true }).query()).not.toBeNull()
+  if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: `__screenshots__/team-balance-${bridge ? 'desktop' : 'phone'}.png` })
+  if (!bridge) { expect(page.getByRole('button', { name: '充值', exact: true }).query()).toBeNull(); return }
+  await click('充值')
+  await until('the recharge dialog opens', () => document.querySelector('[role=dialog]') !== null)
 })
 it('does not offer recharge to an ordinary member', async () => {
   const api = mockTeamApi('member'), topupQuote = vi.fn(api.topupQuote)
