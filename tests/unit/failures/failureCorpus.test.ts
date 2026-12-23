@@ -64,6 +64,11 @@ describe('a failed turn says its error whole, in the session and in the chat', (
   })
 })
 
+it('names the Gugu credits refusal whether the gateway carries its code as `code` or `type`', () => {
+  const said = (field: string) => `API Error: 400 {"error":{"${field}":"credits_exhausted","message":"咕咕积分不足。"},"type":"error"}`
+  expect([said('code'), said('type')].map(agentFailureReason)).toEqual(['creditsQuota', 'creditsQuota'])
+})
+
 describe('an engine that will not start or dies says why, as it said it', () => {
   it.each(said('session').map(c => [c.id, c] as const))('%s', (_, c) => {
     // The runtime says where the start stopped and how long it waited, then the engine's error; the condition row says that.
