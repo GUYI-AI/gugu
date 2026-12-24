@@ -5,6 +5,7 @@ import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
 import { addEntry, entryOf, subscribeEntries } from './notification-center'
+import { replicaAccount } from './replica'
 
 const noticeLog = rendererLogger('notice')
 
@@ -266,16 +267,18 @@ type LiveNotice = Notice & { key: string; seq: number }
 
 /**
  * 主 app 与会话页各是各的 bundle,模块变量不跨入口,所以挂在 globalThis 上(同 sonner 共用一份的道理):谁发的常驻都落到
- * 同一叠卡、同一个铃铛。`view` 是算出来的那份,卡片或铃铛变了就重算。`offDeck`:离开卡片叠的卡 → 它在铃铛里的那一条。
+ * 同一叠卡、同一个铃铛。`view` 是算出来的那份,卡片或铃铛变了就重算。`offDeck`:离开卡片叠的卡 → 它在铃铛里的那一条,
+ * 和让它离开的账号(`by`)。
  */
 interface PersistentStore {
   live: readonly LiveNotice[]
   view: readonly PersistentNotice[]
-  offDeck: Map<string, string>
+  offDeck: Map<string, OffDeck>
   listeners: Set<() => void>
   unwatch?: () => void
   troubleAt?: number
 }
+type OffDeck = { entry: string; by: string | null }
 const PERSISTENT = Symbol.for('gugu.notice.persistent')
 const OFF_DECK_KEY = 'gugu.notices.offDeck.v1'
 function persistent(): PersistentStore {
@@ -283,20 +286,23 @@ function persistent(): PersistentStore {
   holder[PERSISTENT] ??= { live: [], view: [], offDeck: readOffDeck(), listeners: new Set() }
   return holder[PERSISTENT]
 }
-function readOffDeck(): Map<string, string> {
-  try { return new Map(JSON.parse(localStorage.getItem(OFF_DECK_KEY) ?? '[]') as [string, string][]) } catch { return new Map() }
+function readOffDeck(): Map<string, OffDeck> {
+  try {
+    const rows = JSON.parse(localStorage.getItem(OFF_DECK_KEY) ?? '[]') as [string, string, string | null][]
+    return new Map(rows.map(([key, entry, by]) => [key, { entry, by }]))
+  } catch { return new Map() }
 }
 /** Off the deck or back on it: the card's own state, kept on this device so a closed card stays closed. */
 function setOffDeck(key: string, entryKey: string | null): void {
   const { offDeck } = persistent()
-  if (entryKey === null ? !offDeck.delete(key) : offDeck.get(key) === entryKey) return
-  if (entryKey !== null) offDeck.set(key, entryKey)
-  try { localStorage.setItem(OFF_DECK_KEY, JSON.stringify([...offDeck])) } catch { /* The window keeps it. */ }
+  if (entryKey === null ? !offDeck.delete(key) : offDeck.get(key)?.entry === entryKey) return
+  if (entryKey !== null) offDeck.set(key, { entry: entryKey, by: replicaAccount().id })
+  try { localStorage.setItem(OFF_DECK_KEY, JSON.stringify([...offDeck].map(([k, v]) => [k, v.entry, v.by]))) } catch { /* The window keeps it. */ }
 }
 function refresh(): void {
   const store = persistent()
   store.view = store.live.map((notice) => {
-    const entryKey = store.offDeck.get(notice.key)
+    const entryKey = store.offDeck.get(notice.key)?.entry
     // An entry the bell no longer keeps (older than its 7 days) was seen long ago.
     return { ...notice, deferred: entryKey !== undefined, read: entryKey !== undefined && (entryOf(entryKey)?.read ?? true) }
   })
@@ -378,21 +384,16 @@ export const persistentNotices = {
 }
 
 /**
- * 收掉一条(按它的 key),不管它在哪个位置。没有这条 = 什么都不发生。不算用户关的(不回调 onDismiss)。
- * For a matter that is over: a card's closed state is forgotten, so the next time it happens it shows again.
+ * 收掉一条(按它的 key),不管它在哪个位置。不算用户关的(不回调 onDismiss)。
+ * For a matter that is over: a card's closed state is forgotten, so the next time it happens it shows again. That holds
+ * when the card is not up too (the matter ended while another account was on screen, or the app was closed), for what
+ * the account now signed in closed: most keys are the same across accounts, and one account reading 「nothing」 says
+ * nothing about another's matter. Call it only on something actually read: 「not read yet」 is not 「over」.
  */
 export function dismissNotice(key: string): void {
   takeBack(key)
+  if (persistent().offDeck.get(key)?.by === replicaAccount().id) setOffDeck(key, null)
   dismissToast(key)
-}
-
-/**
- * `dismissNotice` for a matter that ended while its card was not up (another account was on screen, the app was closed):
- * the closed state is forgotten either way. Call it only on something actually read; 「not read yet」 is not 「over」.
- */
-export function forgetNotice(key: string): void {
-  setOffDeck(key, null)
-  dismissNotice(key)
 }
 
 /**
@@ -404,11 +405,15 @@ export function withdrawNotice(key: string): void {
   dismissToast(key)
 }
 
-/** 声明式提示随渲染更新，给 null 时收掉、卸载时撤下(关过的仍算关过)。动态内容的状态由调用方持有。 */
-export function useNotice(key: string, notice: NoticeSpec | null): void {
+/**
+ * 声明式提示随渲染更新,卸载时撤下(关过的仍算关过)。没有要说的时候分两种:`null` = 这件事结束了(dismissNotice);
+ * `undefined` = 还不知道结束没结束(还没读到、这一处此刻不管它):撤下,关过的仍算关过。动态内容的状态由调用方持有。
+ */
+export function useNotice(key: string, notice: NoticeSpec | null | undefined): void {
   useEffect(() => {
     if (notice) notify({ ...notice, key })
-    else dismissNotice(key)
+    else if (notice === null) dismissNotice(key)
+    else withdrawNotice(key)
   })
   useEffect(() => () => withdrawNotice(key), [key])
 }

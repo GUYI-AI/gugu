@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { usePasswordVault, useOpenPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
-import { forgetNotice, useNotice } from '@/lib/notices'
+import { useNotice, type NoticeSpec } from '@/lib/notices'
 import { replicaAccount } from '@/lib/replica'
 import { Button } from '../ui/Button'
 import { RefreshFailed } from '../ui/RefreshFailed'
@@ -39,7 +39,7 @@ export function PasswordDeviceHost() {
   const account = replicaAccount().id
   const requestKey = `password-join:${account}`
   const refusalKey = `password-join-refused:${account}`
-  useNotice(joining?.state === 'refused' ? refusalKey : requestKey, joining ? {
+  const card: NoticeSpec | undefined = joining && {
     title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true,
     description: <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
       {joining.state === 'refused'
@@ -52,14 +52,12 @@ export function PasswordDeviceHost() {
       {stale}
       {joining.recovery && <Button variant="ghost" size="sm" onClick={() => { clear(); setRecovering(true) }}>{t('passwords.useRecoveryInstead')}</Button>}
     </div>,
-  } : null)
+  }
   // A request can be answered while this host is not here to see it, so what the vault says now ends the earlier card.
   // `off` ends nothing: the vault also says it before its first read of the cloud, and when that read fails.
   const state = sync?.state
-  useEffect(() => {
-    if (state === 'ready' || state === 'refused') forgetNotice(requestKey)
-    if (state === 'ready' || state === 'joining' || state === 'blocked') forgetNotice(refusalKey)
-  }, [state, requestKey, refusalKey])
+  useNotice(requestKey, state === 'joining' || state === 'blocked' ? card : state === 'ready' || state === 'refused' ? null : undefined)
+  useNotice(refusalKey, state === 'refused' ? card : state === 'ready' || state === 'joining' || state === 'blocked' ? null : undefined)
   return <>
     {/* It comes up unasked: no answer holds the focus, so an Enter meant for something else neither allows nor refuses. */}
     {request && <AskSheet onClose={() => putAside(request.deviceId)} title={t('passwords.allowDeviceTitle', { name: name(t, request) })} ariaLabel={t('passwords.deviceRequestLabel')} testId="password-device-prompt" focusFrame zIndex="var(--z-settings-modal)"

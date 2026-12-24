@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { basename, join } from 'node:path'
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { causeCode, egress } from '@gugu/core/shared/egress'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
@@ -29,7 +30,7 @@ export function configureOwnServer(): string | undefined {
   delete process.env[OWN_SERVER_ENV]
   let server: OwnServer | null = null
   let directory: string | undefined
-  if (existsSync(file)) {
+  if (!CN_BUILD && existsSync(file)) {
     server = parseOwnServer(readFileSync(file, 'utf8'))!
     directory = join(root, 'own-server', createHash('sha256').update(server.url).digest('hex').slice(0, 16))
     mkdirSync(directory, { recursive: true })

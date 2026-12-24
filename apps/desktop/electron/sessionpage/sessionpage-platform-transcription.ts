@@ -1,21 +1,21 @@
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
+import { REGION_MODELS } from '@gugu/core/shared/regionModels'
 import {
   TRANSCRIPTION_ROUTE, transcriptionMarkdown, type SessionAudioTranscription,
 } from '../mcp/gugu-audio-transcription'
 import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
-const MODEL = 'gpt-transcribe'
-const DIARIZATION_MODEL = 'gpt-4o-transcribe-diarize'
-const modelFor = (diarize: boolean) => diarize ? DIARIZATION_MODEL : MODEL
+const MODELS = REGION_MODELS.fileTranscribe
 
 /** transcribe_audio on the account tools ticket (gugu-dev#2548): every session on any harness, one fixed model per mode. */
 export function platformAudioTranscription(): SessionAudioTranscription {
   return {
-    available: accountToolsAvailable,
+    available: () => !!MODELS && accountToolsAvailable(),
     run: async (file, diarize, authenticate, requestSignal) => {
-      const model = modelFor(diarize)
+      if (!MODELS) throw platformToolFailure('Transcription is not available here.', 'not-charged', 'Do not retry.')
+      const model = diarize ? MODELS.speakers : MODELS.plain
       const signal = anySignal([requestSignal, AbortSignal.timeout(120_000)])
       const ticket = await accountToolsTicket(await authenticate(signal), signal)
       if (!ticket.callableRoutes[TRANSCRIPTION_ROUTE]?.includes(model)) {

@@ -353,6 +353,15 @@ jobs:
         with:
           electron: 'false'
       - run: pnpm exec vitest run --project tooling
+      # The China edition's browser cases run here, on every source pull request: a change that has nothing to do with
+      # China can turn them red, and the full browser project runs only on manual dispatch. A step, not a job of its own:
+      # the pull request is already near the hosted-job budget.
+      - uses: ./.github/actions/setup-playwright
+        with:
+          container-image: ${{ env.PLAYWRIGHT_IMAGE }}
+      - name: China edition browser cases
+        run: pnpm exec vitest run --project session-browser-cn
+        shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
   unit-mac:
     name: macOS unit tests
     needs: changes

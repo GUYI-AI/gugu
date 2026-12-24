@@ -1,5 +1,6 @@
 import { showModal } from '@renderer/lib/modal/modal-provider'
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
+import { REGION_MODELS } from '@gugu/core/shared/regionModels'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { i18n } from '@/i18n'
 import { rendererLogger } from '@/lib/log'
@@ -12,7 +13,7 @@ import { replicaAccount } from '@/lib/replica'
  * Its value is who turns the recordings into text: another service has to ask again.
  */
 const KEY = 'voiceInputConsent'
-const RECIPIENT = 'openai'
+const RECIPIENT = REGION_MODELS.voiceInput.recipient
 const log = rendererLogger('voice/consent')
 const agreed = (config: Record<string, unknown> | undefined) => config?.[KEY] === RECIPIENT
 /** Agreed here, whether or not the account could store it yet. */
