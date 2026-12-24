@@ -8,6 +8,7 @@ import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automation
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { act } from 'react'
+import type { ManagedMenu } from '../../../../apps/desktop/edition-api/contract/renderer'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const dock = vi.hoisted(() => ({ apps: [] as { extensionId: string; name: string; kind: string; iconDataUrl: null }[] }))
@@ -15,7 +16,13 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-a
   ...await original<object>(),
   useInstalledApps: () => ({ state: 'value', value: { dockedApps: dock.apps, manifestFor: () => null, isEnabled: () => false, quit: [], allTabContributions: [] } }),
 }))
-beforeEach(() => { dock.apps = [] })
+// What an edition serving an organization account hands the menu; null, as the community edition answers, for every other test.
+const organization = vi.hoisted(() => ({ menu: null as null | ManagedMenu }))
+vi.mock('@gugu/edition/renderer', async original => {
+  const { edition } = await original<typeof import('@gugu/edition/renderer')>()
+  return { edition: { ...edition, me: { ...edition.me, useMenu: () => organization.menu } } }
+})
+beforeEach(() => { dock.apps = []; organization.menu = null })
 
 installShellSlots()
 const auth = { id: 'u1', email: 'u@e.com', nickname: 'Yang' }
@@ -133,6 +140,38 @@ describe('the personal edition\'s menu', () => {
     try {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       expect([...document.querySelectorAll('.gg-me-row')].some(row => row.textContent === '团队')).toBe(false)
+    } finally { harness.cleanup() }
+  })
+})
+
+describe('an organization account', () => {
+  const open = vi.fn()
+  const managed = (): ManagedMenu => ({ label: '组织积分', balance: '1,236', note: null, openUsage: vi.fn(), entry: { label: '组织', open } })
+  const row = () => [...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '组织')
+
+  it('has its organization in the row of icons at the foot, not in my menu', async () => {
+    organization.menu = managed()
+    const { harness } = await renderMe()
+    try {
+      const entry = slot.querySelector<HTMLElement>('[data-testid="sidebar-organization"]')!
+      expect(entry.getAttribute('aria-label')).toBe('组织')
+      await clickElement(entry)
+      expect(open).toHaveBeenCalledTimes(1)
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      expect(byTestId('me-menu')).not.toBeNull()
+      expect(row()).toBeUndefined()
+    } finally { harness.cleanup() }
+  })
+
+  it('has it in my menu on the rail, which has no row of icons', async () => {
+    organization.menu = managed()
+    open.mockClear()
+    const { harness } = await renderMe({ rail: true })
+    try {
+      expect(slot.querySelector('[data-testid="sidebar-organization"]')).toBeNull()
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      await clickElement(row()!)
+      expect(open).toHaveBeenCalledTimes(1)
     } finally { harness.cleanup() }
   })
 })

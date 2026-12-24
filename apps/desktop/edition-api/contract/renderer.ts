@@ -11,7 +11,7 @@ export interface ManagedMenu {
   balance: string | null | undefined
   note: string | null
   openUsage: () => void
-  /** The organization's own entry in the menu. */
+  /** The organization's own entry: an icon at the foot of the open sidebar, a row of my menu on the rail. */
   entry: { label: string; open: () => void }
 }
 
