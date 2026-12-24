@@ -238,16 +238,20 @@ function tell(): void {
 }
 
 let loading: Promise<void> | null = null
+let followingPolicy = false
 /** Read once per page load: what is installed, the shipped Apps' serving, pages re-tagged if the runtime line changed. */
 function ready(): Promise<void> {
+  // Followed from the first read on: a module merely imported asks the edition nothing.
+  if (!followingPolicy) {
+    followingPolicy = true
+    edition.apps.subscribe(() => { void loading?.then(tell) })
+  }
   loading ??= inOrder(load).catch((error: unknown) => {
     loading = null
     throw error
   })
   return loading
 }
-
-edition.apps.subscribe(() => { void loading?.then(tell) })
 
 /**
  * Why the index could not be read this page load (null: it was). Then nothing is written over it and no App's files go:
