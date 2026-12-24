@@ -75,6 +75,23 @@ it('on a phone each size says as much as is missing, and a tap shows the loading
   await until('the word is back', () => button('page').textContent === '重试')
 })
 
+it('beside its button a sentence does not ask to retry again, and keeps even lines', async () => {
+  await page.viewport(320, 780)
+  setLocalePreference('zh-CN')
+  await renderWithAppProviders(harness, (
+    <LocalizationProvider>
+      <ReadFailed kind="page" message="无法加载设备，请检查网络。" onRetry={() => {}} />
+      <ReadFailed kind="block" message="无法读取用量记录：网络连接失败，请检查网络后重试" onRetry={() => {}} />
+      <ReadFailed kind="item" message="网络连接失败，请检查网络后重试" />
+    </LocalizationProvider>
+  ))
+  expect(one('[data-read-failed="page"] p').textContent).toBe('无法加载设备，请检查网络')
+  expect(one('[data-read-failed="block"]').textContent).toBe('无法读取用量记录：网络连接失败，请检查网络')
+  // No button to ask with: the sentence keeps its request.
+  expect(one('[data-read-failed="item"]').textContent).toBe('网络连接失败，请检查网络后重试')
+  expect(getComputedStyle(one('[data-read-failed="page"] p')).getPropertyValue('text-wrap-style')).toBe('balance')
+})
+
 it('a conversation that cannot be read says why when the network is the reason, and only that it is old when rows are shown', async () => {
   await page.viewport(390, 780)
   setLocalePreference('zh-CN')
@@ -86,7 +103,7 @@ it('a conversation that cannot be read says why when the network is the reason, 
       <MessageLoadFailure error={new Error('column messages_view.x does not exist')} inline onRetry={again} />
     </LocalizationProvider>
   ))
-  expect(one('[data-read-failed="page"]').textContent).toBe('无法加载聊天记录网络连接失败，请检查网络后重试重试')
+  expect(one('[data-read-failed="page"]').textContent).toBe('无法加载聊天记录网络连接失败，请检查网络重试')
   expect(one('[data-read-failed="stale"]').textContent).toBe('不是最新内容')
   await userEvent.click(button('stale'))
   await until('the read goes again', () => tries === 1)

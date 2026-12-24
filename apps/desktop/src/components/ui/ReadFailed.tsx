@@ -5,7 +5,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { cn } from '@/lib/cn'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { ReadFailedLine, type ReadFailedLineProps } from '../../session/renderer/lib/ui/read-failed-line'
+import { besideRetry, ReadFailedLine, type ReadFailedLineProps } from '../../session/renderer/lib/ui/read-failed-line'
 import './read-failed.css'
 
 /** A retry that answers at once (or is only sent) still shows that the tap was taken. */
@@ -53,6 +53,9 @@ type PhoneProps = Omit<ReadFailedProps, 'center' | 'phoneMessage'>
 function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestId, ...marks }: PhoneProps) {
   const { t } = useTranslation('common')
   const [reading, setReading] = useState(false)
+  // Beside its button a sentence leaves the asking to it, as the computer's line does.
+  const said = onRetry ? besideRetry(message) : message
+  const why = reason && onRetry ? besideRetry(reason) : reason
 
   const retry = async () => {
     if (reading || !onRetry) return
@@ -68,7 +71,7 @@ function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestI
       variant="ghost"
       data-testid={retryTestId}
       className={kind === 'page' ? 'gg-read-failed-pill' : 'gg-read-failed-round'}
-      aria-label={kind === 'page' ? t('staleRead.retry') : `${message} ${t('staleRead.retry')}`}
+      aria-label={kind === 'page' ? t('staleRead.retry') : `${said} ${t('staleRead.retry')}`}
       aria-busy={reading}
       onClick={(event) => { event.stopPropagation(); void retry() }}
     >
@@ -79,10 +82,10 @@ function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestI
   return (
     <div {...marks} role="alert" data-read-failed={kind} className={cn('gg-read-failed', className)}>
       {kind === 'page' ? <AlertCircle size={24} aria-hidden="true" /> : null}
-      {kind === 'page' ? <p className="gg-read-failed-message">{message}</p> : null}
-      {kind === 'page' && reason ? <p className="gg-read-failed-reason">{reason}</p> : null}
+      {kind === 'page' ? <p className="gg-read-failed-message">{said}</p> : null}
+      {kind === 'page' && why ? <p className="gg-read-failed-reason">{why}</p> : null}
       {button}
-      {kind === 'block' || kind === 'stale' ? <p className="gg-read-failed-reason">{message}</p> : null}
+      {kind === 'block' || kind === 'stale' ? <p className="gg-read-failed-reason">{said}</p> : null}
       {kind === 'item' && !onRetry ? <span className="sr-only">{message}</span> : null}
     </div>
   )

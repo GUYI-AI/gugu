@@ -8,6 +8,7 @@
   gap: var(--spacing-sm);
   color: var(--muted-fg);
   text-align: center;
+  text-wrap: balance;
 }
 .gg-read-failed[data-read-failed='page'] { flex: 1; min-height: 55vh; padding: var(--spacing-2xl) var(--spacing-lg); }
 .gg-read-failed[data-read-failed='block'] { align-self: stretch; padding: var(--spacing-xl) var(--spacing-lg); }
