@@ -11,6 +11,7 @@
  *
  * 依赖全部注入(spawn ssh、向云端要登录凭证、本机下载),单测里换成假的就能把整条状态机走一遍。
  */
+import { ownServer } from '@gugu/core/cloud/ownServer'
 import type {
   ServerSshInstallFailure,
   ServerSshInstallFailureReason,
@@ -393,7 +394,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     current = 'download'
     const tooOld = installedServerTooOld(found)
     const replacing = tooOld && found.running ? found.installedVersion : null
-    if (found.installedVersion && found.supportsGrant && !tooOld) {
+    if (found.installedVersion && found.supportsGrant && !tooOld && !ownServer()) {
       run.setStep('download', {
         status: 'skipped',
         skippedBecause: 'alreadyInstalled',

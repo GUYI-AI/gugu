@@ -1,0 +1,74 @@
+/* @@@own-server - the address box on the sign-in screen and the mark that stays afterwards. */
+/* ── 收放 ── */
+.gg-own-fold-body { min-width: 0; display: flex; flex-direction: column; }
+/* 登录框从头到尾顶边不动:只有该动的在动 */
+.gugu-auth-page:not([data-mobile]) .gugu-auth-login:has(.gg-own-fold) { min-height: 540px; }
+/* ── 标题下面那行 ── */
+.gugu-auth-heading p.gg-own-line { display: grid; }
+.gg-own-line > span { grid-area: 1 / 1; justify-self: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.gg-own-line > span[data-on] { opacity: 1; }
+/* ── 入口:平时一行灰字 ── */
+.gg-own-entry { display: flex; justify-content: center; margin-top: 16px; }
+.gg-own-entry > button { color: var(--text-secondary); font-weight: var(--font-weight-regular); }
+.gg-own-field .gg-edge-trace rect { rx: calc(var(--radius-control) - .75px); }
+/* ── 地址框:高、边、圆角、字号同登录页自己的输入框 ── */
+.gg-own-field { position: relative; display: flex; align-items: center; box-sizing: border-box; height: var(--control-h-xl); padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--input-bg); color: var(--fg); font-size: var(--font-body); cursor: text; transition: background-color var(--dur-med) var(--ease), border-color var(--dur-med) var(--ease); --lamp-bed: var(--input-bg); }
+.gg-own-field[data-locked][data-linked] { cursor: default; }
+.gugu-auth-form[data-own][data-step='otp'] .gugu-auth-instructions { margin-top: 20px; }
+.gg-own-field[data-linked] { cursor: pointer; border-color: transparent; background: var(--muted); --lamp-bed: var(--muted); }
+@media (hover: hover) { .gg-own-field[data-linked]:not([data-locked]):hover { background: color-mix(in oklab, var(--muted), var(--fg) 4%); } }
+.gg-own-scheme { flex: none; display: inline-grid; grid-template-columns: minmax(0, 0fr); color: var(--text-secondary); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.gg-own-scheme > b { min-width: 0; overflow: hidden; font-weight: inherit; white-space: nowrap; }
+.gg-own-scheme[data-on] { grid-template-columns: minmax(0, 1fr); opacity: 1; }
+.gg-own-scheme[data-own] { transition: none; }
+.gg-own-host { position: relative; flex: 1; min-width: 0; display: grid; overflow: hidden; }
+.gg-own-host > input { min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; }
+.gg-own-host > input::placeholder { color: var(--text-secondary); }
+.gg-own-field[data-linked] input { pointer-events: none; }
+.gg-own-tail { position: absolute; inset-block: 0; inset-inline-start: 0; display: flex; align-items: center; white-space: pre; color: var(--text-secondary); pointer-events: none; animation: gg-own-tail .5s var(--ease) .25s both; }
+.gg-own-tail > u { visibility: hidden; }
+@keyframes gg-own-tail { to { opacity: 0; transform: translateX(-8px); } }
+.gg-own-why { margin: 8px 0 0; color: var(--danger-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.gg-own-gap .gugu-auth-label { margin-top: 20px; }
+/* ── 服务器和它的灯 ── */
+.gg-own-lamp { position: relative; flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-inline-end: 8px; color: var(--text-secondary); transition: color var(--dur-fast) var(--ease); }
+.gg-own-lamp > * { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease), scale var(--dur-fast) var(--ease); }
+.gg-own-lamp > :nth-child(2):not(i) { opacity: 0; scale: .6; }
+.gg-own-lamp[data-busy] > :nth-child(1) { opacity: 0; scale: .6; }
+.gg-own-lamp[data-busy] > :nth-child(2) { opacity: 1; scale: 1; }
+.gg-own-lamp > i { position: absolute; inset-inline-end: -3px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 1.5px var(--lamp-bed, transparent); scale: 0; transition: scale var(--dur-med) cubic-bezier(.34, 1.56, .64, 1); }
+.gg-own-lamp > i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); opacity: 0; }
+.gg-own-lamp[data-on] { color: var(--fg); }
+.gg-own-lamp[data-on] > i { scale: 1; }
+.gg-own-lamp[data-on] > i::after { animation: gg-own-ping .6s var(--ease) .08s; }
+@keyframes gg-own-ping { from { opacity: .5; scale: 1; } to { opacity: 0; scale: 3.4; } }
+/* ── 登录后:连的不是官方就在的小按钮。灯后面那圈光慢慢涨、慢慢落 ── */
+.gg-own-live { flex: none; color: var(--text-secondary); }
+.gg-own-live .gg-own-lamp { width: auto; height: auto; margin: 0; color: inherit; --dot: 7px; }
+.gg-own-live .gg-own-lamp > * { transition: none; }
+/* 灯咬进图标右下角,中间留一道缝 */
+.gg-own-live .gg-own-lamp > svg { display: block; mask: radial-gradient(circle at calc(100% - 1px) calc(100% - 1px), transparent calc(var(--dot) / 2 + 1.5px), var(--fg) calc(var(--dot) / 2 + 2px)); }
+.gg-own-live .gg-own-lamp > i { inset: auto; right: calc(1px - var(--dot) / 2); bottom: calc(1px - var(--dot) / 2); width: var(--dot); height: var(--dot); background: none; box-shadow: none; }
+.gg-own-live .gg-own-lamp > i::before, .gg-own-live .gg-own-lamp > i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); opacity: 1; }
+.gg-own-live .gg-own-lamp > i::after { z-index: -1; opacity: 0; }
+.gg-own-live .gg-own-lamp[data-on] > i::after { animation: gg-own-breathe 3.6s cubic-bezier(.4, 0, .6, 1) var(--beat, 0s) infinite; }
+@keyframes gg-own-breathe { 0%, 100% { opacity: 0; scale: 1; } 50% { opacity: .3; scale: 2.6; } }
+/* 电脑:在标题栏那条的右端,竖着对齐红绿灯,横着对齐下面的「+」 */
+.gg-own-lane { position: absolute; inset-inline-end: 11px; top: 7px; z-index: 1; -webkit-app-region: no-drag; }
+.gg-own-rail:empty { display: none; }
+:root[data-window-titlebar='row'] :is(.gg-own-lane, .gg-own-rail) { display: none; }
+.gg-own-rail { display: flex; flex: none; justify-content: center; padding-top: 8px; animation: gg-fade-in var(--dur-med) var(--ease) both; }
+.gg-own-pop { width: 260px; }
+.gg-own-pop-title { margin: 0; color: var(--text-secondary); font-size: var(--font-caption); line-height: var(--lh-caption); font-weight: 400; }
+.gg-own-pop p { margin: 4px 0 0; font-size: var(--font-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+/* ── 连不上:字红=你填的这一段要改;灯红=地址没错,是那台的事 ── */
+.gg-own-field[data-mark] input { -webkit-text-fill-color: transparent; caret-color: var(--fg); }
+.gg-own-mark { position: absolute; inset-block: 0; inset-inline-start: 0; display: flex; align-items: center; white-space: pre; pointer-events: none; }
+.gg-own-mark > i { font-style: normal; }
+.gg-own-mark > i[data-bad], .gg-own-field[data-at='scheme'] .gg-own-scheme { color: var(--danger-fg); animation: gg-own-red var(--dur-med) var(--ease); }
+.gg-own-scheme[role='button'] { position: relative; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.gg-own-scheme[role='button']::after { content: ''; position: absolute; inset: -12px -4px; }
+@keyframes gg-own-red { from { color: var(--fg); } }
+.gg-own-lamp[data-down] > i { background: var(--danger-fg); scale: 1; }
+.gg-own-lamp[data-down] > i::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .gg-own-line > span, .gg-own-scheme, .gg-own-lamp *, .gg-own-field { transition: none; } .gg-own-tail { display: none; } .gg-own-lamp i::after, .gg-own-mark > i, .gg-own-rail { animation: none !important; } }
