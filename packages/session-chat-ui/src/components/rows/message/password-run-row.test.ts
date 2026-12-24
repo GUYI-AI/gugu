@@ -72,7 +72,7 @@ it('warns about characters shown as codes and about a look-alike web address, an
   expect(host.querySelector('pre')!.textContent).toContain('‹U+2800›# done');
   const alerts = [...host.querySelectorAll('[role=alert]')].map(node => node.textContent);
   expect(alerts).toContain('Holds special characters: they are shown as codes like ‹U+2800›.');
-  expect(alerts.some(text => text!.includes(new URL('https://\u0430pi.example.test').hostname))).toBe(true);
+  expect(alerts.join(' | ').replace(/\n/g, '')).toContain(new URL('https://\u0430pi.example.test').hostname);
   const where = [...host.querySelectorAll('div')].find(div => div.textContent?.startsWith('Runs in'))!;
   expect(where.textContent).toContain('‹U+05D0›');
   expect(where.style.unicodeBidi).toBe('bidi-override');

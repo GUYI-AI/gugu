@@ -50,7 +50,7 @@ export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
 /** What a run card draws as it is: in a command or folder, printable ASCII and the Chinese, Japanese and Korean scripts
  * with their punctuation; in the Agent's words, any letter, digit, punctuation or symbol. Never a code point a font may
  * draw as nothing (blank braille, the object replacement character, fillers). */
-const CODE_SHOWN = /^[\x20-\x7e\n\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}、-〿！-～]$/u
+const CODE_SHOWN = /^(?![^\S \n])[\x20-\x7e\n\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}、-〿！-～]$/u
 const WORDS_SHOWN = /^[\p{L}\p{N}\p{P}\p{S} \n　]$/u
 const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}⠀￼]$/u
 /** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
