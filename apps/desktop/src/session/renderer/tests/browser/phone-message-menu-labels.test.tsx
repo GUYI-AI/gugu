@@ -124,6 +124,37 @@ it.each([
   expect(rows).toBe(cells.length <= 5 ? 1 : 2)
 })
 
+// ＋ used to replace the strip with the catalog in the strip's own place: no way back, and the emoji under the finger were gone.
+it('＋ swaps only the panel under the bubble for the catalog, and back', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('en-US')
+  document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  const bubble = createRef<HTMLDivElement>()
+  await renderWithAppProviders(harness, <>
+    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 160, width: 200, height: 40 }}>Short.</div>
+    <EveryAction bubble={bubble} reactions />
+  </>)
+  const strip = () => document.querySelector<HTMLElement>('.gg-phone-menu-reactions')
+  const list = () => document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')!
+  const settled = () => [strip()!, list()].every(el => el.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
+  const place = () => [strip()!, list()].map(el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round) })
+  await until('strip drawn', () => strip()?.querySelectorAll('button').length === 7 && strip()!.style.visibility === '')
+  await until('settled', settled)
+  const before = place(), plus = strip()!.querySelectorAll('button')[6]!
+  plus.click()
+  await until('the catalog is in the panel', () => list().querySelectorAll('button').length === 30)
+  await until('settled', settled)
+  expect(place(), 'strip and panel keep their place and width').toEqual(before)
+  expect(plus.getAttribute('aria-expanded')).toBe('true')
+  expect([...document.querySelectorAll('[data-highlighted]')].filter(el => el !== plus), 'no emoji looks picked').toEqual([])
+  const right = list().getBoundingClientRect().right
+  expect([...list().querySelectorAll('button')].every(cell => cell.getBoundingClientRect().right <= right), 'every cell inside').toBe(true)
+  plus.click()
+  await until('the actions are back', () => !!list().querySelector('[data-testid="message-action-reply"]'))
+})
+
 const noop = () => {}
 /** Every action a message can offer, so the longest English labels are in the list. */
 function EveryAction({ bubble, reactions = false }: { bubble: RefObject<HTMLDivElement | null>; reactions?: boolean }) {

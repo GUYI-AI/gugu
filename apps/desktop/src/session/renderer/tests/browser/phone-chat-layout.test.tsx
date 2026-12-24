@@ -765,11 +765,23 @@ it('Lane B F26/F33: shows topic action and switches the real menu to More and ba
   await expect.element(menu.getByTestId('message-action-select')).toBeVisible()
   for (const action of ['message-action-more-back', 'message-action-select']) {
     const typography = getComputedStyle(menu.getByTestId(action).element().querySelector('.gg-menu-item-label')!)
-    expect([typography.fontSize, typography.lineHeight, typography.fontWeight]).toEqual(['12px', '16px', '500'])
+    expect([typography.fontSize, typography.fontWeight], 'the text of every other menu').toEqual(['14px', '400'])
   }
   await captureLaneB('F33')
   await menu.getByTestId('message-action-more-back').click()
   await expect.element(menu.getByTestId('message-action-openTopic')).toBeVisible()
+})
+
+// 「已选 0 条」: the menu's press rose through the portal to the row it had just ticked, and unticked it.
+it('phone: 「多选」 from the long-press menu starts with that message picked', async () => {
+  const { host } = await mountLaneB('group', 'messages')
+  const target = host.querySelector<HTMLElement>('[data-msg-id="text-0"] [data-testid="message-bubble-action-target"]')!
+  await userEvent.click(target, { button: 'right' })
+  const menu = page.getByTestId('message-action-menu')
+  await menu.getByTestId('message-action-more').click()
+  await menu.getByTestId('message-action-select').click()
+  await expect.element(page.getByTestId('message-select-bar')).toHaveTextContent('已选 1 条')
+  expect(host.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1)
 })
 
 it('Lane B F31: shows quick reactions without moving the selected outgoing message out of view', async () => {

@@ -150,6 +150,10 @@ export default {
     "selectedMessages": "已选 {{count}} 条",
     "selectedMessages_one": "已选 {{count}} 条",
     "selectedMessages_other": "已选 {{count}} 条",
+    "deleteSelectedTitle_one": "删除 {{count}} 条消息",
+    "deleteSelectedTitle_other": "删除 {{count}} 条消息",
+    "deleteSelectedConfirm_one": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
+    "deleteSelectedConfirm_other": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
     "settings": {
       "conversation": "对话设置",
       "members": "聊天成员"

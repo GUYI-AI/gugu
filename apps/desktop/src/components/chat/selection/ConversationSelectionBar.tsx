@@ -9,6 +9,7 @@ import { menuTableIcon } from '../../menuTablePresentation'
 import { BatchModelMenu } from './BatchModelMenu'
 import { partialCount } from './batchActions'
 import { useBatchConversationActions, type BatchConversationActions } from './useBatchConversationActions'
+import './selection-bar.css'
 import './conversation-selection.css'
 
 type BarAction = { id: string; label: string; icon: ReactNode; count?: number; disabled: boolean; run?: () => void }
@@ -99,10 +100,10 @@ export function ConversationSelectionBar({ selectedIds, listRef, onSelectAll, on
   const container = useUiPortalContainer()
   return createPortal(
     <div ref={frameRef} className="gg-batch-bar-frame">
-      <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-batch-bar" data-testid="conversation-batch-bar" data-conversation-selection-bar="">
+      <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-selection-bar gg-batch-bar" data-testid="conversation-batch-bar" data-conversation-selection-bar="">
         <span className="gg-batch-selected">{t('chatList.selectedCount', { count: batch.selected })}</span>
         <Button variant="ghost" size="md" onClick={onSelectAll}>{t('chatList.selectAll')}</Button>
-        <span className="gg-batch-divider" aria-hidden="true" />
+        <span className="gg-selection-divider" aria-hidden="true" />
         {actions.map((action) => (
           <ActionButton key={action.id} action={action} batch={batch} button={
             <Button variant="ghost" size="md" className="gg-batch-action" data-testid={`conversation-batch-${action.id}`} disabled={action.disabled} onClick={action.run}>
@@ -111,7 +112,7 @@ export function ConversationSelectionBar({ selectedIds, listRef, onSelectAll, on
             </Button>
           } />
         ))}
-        <span className="gg-batch-divider" aria-hidden="true" />
+        <span className="gg-selection-divider" aria-hidden="true" />
         <IconButton size="md" aria-label={t('chatList.exitSelection')} title={t('chatList.exitSelection')} onClick={onExit}><X /></IconButton>
       </div>
     </div>,

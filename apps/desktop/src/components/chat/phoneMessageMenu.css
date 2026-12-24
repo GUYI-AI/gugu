@@ -35,8 +35,14 @@
 .gg-phone-menu-preview {
   overflow: hidden;
   box-shadow: var(--shadow-lift);
+  /* Grows away from its own side, so that edge stays in line with the strip above and the panel below. */
+  transform-origin: 0 50%;
   animation: gg-phone-menu-lift 340ms var(--gg-phone-menu-ease) both;
 }
+.gg-phone-menu-preview[data-mine] { transform-origin: 100% 50%; }
+/* Only once the panel changed: the first placement comes with the entry animation. */
+.gg-phone-menu > [data-switched] { transition: top var(--dur-med) var(--ease), height var(--dur-med) var(--ease); }
+.gg-phone-menu-preview[data-switched] > * { transition: margin-top var(--dur-med) var(--ease); }
 .gg-phone-menu-preview > * { margin-top: var(--clip-top); pointer-events: none; }
 /* 长消息只露手指附近那一截:被裁的那头渐隐,看得出后面还有。遮罩只看不透明度,取哪个实色都一样。 */
 .gg-phone-menu-preview[data-clipped-bottom] { -webkit-mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); }
@@ -55,9 +61,8 @@
 .gg-phone-menu-reactions { width: min(288px, calc(100vw - 16px)); border-radius: 24px; padding: 4px; box-sizing: border-box; max-width: calc(100vw - 16px); }
 /* Seven touch-size buttons are wider than a 300 px page (a phone at a large system font size): they share the row instead. */
 .gg-phone-menu-reactions [role='group'] > * { width: 100%; max-width: var(--control-h-touch); min-width: 0; }
-.gg-phone-menu-reactions[data-expanded] { width: min(366px, calc(100vw - 16px)); border-radius: var(--radius-surface); padding: 8px; }
 .gg-phone-menu-reactions [role='group'] { width: 100%; gap: 0; padding: 0; }
-.gg-phone-menu-reactions:not([data-expanded]) [role='group'] > * { height: 40px; min-height: 40px; flex: 1; padding: 0; }
+.gg-phone-menu-reactions [role='group'] > * { height: 40px; min-height: 40px; flex: 1; padding: 0; }
 .gg-phone-menu-reactions [role='group'] > * { animation: gg-phone-menu-pop 340ms var(--gg-phone-menu-ease) both; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(2) { animation-delay: 22ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(3) { animation-delay: 44ms; }
@@ -83,9 +88,10 @@
   background: var(--border); pointer-events: none;
 }
 .gg-phone-menu-ellipsis > circle { r: 1.25px; fill: currentColor; }
-/* The six quick reactions use the system glyphs shown in F31/F34. The expanded catalog is unchanged. */
-.gg-phone-menu-native-emoji { font-family: "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 24px; line-height: 1; }
-.gg-phone-menu-cell { border-radius: 12px; flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 9px 2px 7px; text-align: center; }
+/* 24 as the panel's icons (22) read; the same drawings as the catalog and the reaction under the bubble. */
+.gg-phone-menu :is(.gg-phone-menu-reactions, .gg-phone-menu-catalog) .gg-reaction-cell { font-size: 24px; }
+.gg-phone-menu-catalog { --reaction-cell: min(var(--control-h-touch), calc((100vw - 32px) / 8)); padding: 4px 2px 2px; }
+.gg-phone-menu-cell { border-radius: 12px; flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 12px 2px 11px; text-align: center; }
 .gg-phone-menu-cell .gg-menu-item-icon,
 .gg-phone-menu-cell .gg-menu-item-icon > svg { width: 22px; height: 22px; flex: none; }
 /* A label wraps, never cut: a phone has no hover to show the rest. A long one (Open in system browser) makes its row taller. */
@@ -104,13 +110,13 @@
   .gg-phone-menu-reactions [role='group'] > *,
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-name: gg-phone-menu-fade; animation-timing-function: linear; animation-direction: normal; }
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-direction: reverse; }
+  .gg-phone-menu > [data-switched], .gg-phone-menu-preview[data-switched] > * { transition: none; }
 }
 
 
 /* Move the outgoing quick strip toward the reference's left inset without affecting
-   the menu grid or the incoming/expanded strips. Positioning still clamps to viewport. */
-.gg-phone-menu-reactions[data-mine]:not([data-expanded]) { width: min(295px, calc(100vw - 16px)); }
-.gg-phone-menu-list > .gg-menu-item .gg-menu-item-label { font-size: .75rem; line-height: 1rem; font-weight: 500; }
+   the menu grid or the incoming strip. Positioning still clamps to viewport. */
+.gg-phone-menu-reactions[data-mine] { width: min(295px, calc(100vw - 16px)); }
 [data-theme='light'] .gg-phone-menu-list > .gg-menu-item[data-variant='danger'] {
   color: color-mix(in srgb, var(--danger-solid) 75%, color-mix(in srgb, var(--danger) 56%, var(--color-white)));
 }

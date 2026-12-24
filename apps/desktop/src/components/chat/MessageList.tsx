@@ -28,6 +28,8 @@ import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
+import { SelectionCheckbox } from '../contacts/ContactSearch'
+import './messageSelect.css'
 import { MessageStars } from './MessageStarButton'
 import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
 import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
@@ -76,7 +78,6 @@ function computeReadReceipt(
   return { read: receipt.readCount, total: receipt.totalRecipients }
 }
 
-// @@@multi-select (#988) — 多选行首勾选框，沿用 ForwardMessageDialog 的圆形勾选样式（--primary / --accent-tint-row）。
 
 
 /**
@@ -146,32 +147,6 @@ export interface MessageListRowProps {
 // "react-virtuoso: Zero-sized element" console error（#2186），故该行类型随 #1671 的契约一并移除。
 export type ChatListRowItem = { type: 'message'; message: MessageItem; newFeedback?: boolean; question?: boolean }
 
-const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
-  <div
-    aria-checked={checked}
-    role="checkbox"
-    style={{
-      width: 18,
-      height: 18,
-      borderRadius: 'var(--radius-circle)',
-      flexShrink: 0,
-      border: checked ? '2px solid var(--primary)' : '2px solid var(--border-subtle)',
-      background: checked ? 'var(--primary)' : 'var(--bg-transparent)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      transition: 'background var(--transition-fast), color var(--transition-fast)',
-    }}
-  >
-    {checked && (
-      <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true">
-        <path d="M1 4l3 3 5-6" stroke="var(--card)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )}
-  </div>
-)
-const SELECT_ROW_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', cursor: 'pointer' }
-const SELECT_BUBBLE_STYLE: CSSProperties = { flex: 1, minWidth: 0, pointerEvents: 'none' }
 type Handlers = Pick<MessageListRowProps, 'onReaction' | 'onQuote' | 'onForward' | 'onDelete' | 'onToggleSelect'> & {
   onVisible: (msg: MessageItem) => void
   /** Read at the moment of a click: a selection change re-renders the rows it flips, not the album's other files. */
@@ -328,6 +303,12 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
+  // The menu's 「多选」 press reaches this row too (a portal's events rise through its React parent): only a press on the row itself picks it.
+  const pickRow = (event: MouseEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return
+    if (whole) whole.toggle(isSelected)
+    else handlers.onToggleSelect(msg.id)
+  }
   const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种是 agent 自己的气泡(AgentReplyFailureBody)
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
@@ -403,12 +384,11 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
         <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
       ) : (
         <div
-          data-message-select-row={selectMode ? msg.id : undefined}
-          onClick={selectMode ? () => whole ? whole.toggle(isSelected) : handlers.onToggleSelect(msg.id) : undefined}
-          style={selectMode ? { ...SELECT_ROW_STYLE, background: isSelected ? 'var(--accent-tint-row)' : undefined } : undefined}
+          data-message-select-row={selectMode ? msg.id : undefined} data-mine={selectMode && msg.is_mine ? '' : undefined}
+          onClick={selectMode ? pickRow : undefined}
         >
-          {selectMode && <SelectionCheckbox checked={isSelected} />}
-          <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
+          {selectMode && <div className="gg-message-select-tick" role="checkbox" aria-checked={isSelected}><SelectionCheckbox checked={isSelected} /></div>}
+          <div data-select-body="">{bubble}</div>
           {view.question && !selectMode && !shared.readOnly && <SupportReplies message={msg} mobile={shared.mobile} />}
         </div>
       )}
