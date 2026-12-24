@@ -26,11 +26,18 @@ export type ApprovalReceipt = {
   id: string;
   about: 'command' | 'edit' | 'read' | undefined;
   title: string;
+  /** The agent's reason, where the title and the command or files do not already say it. */
+  reason: string | undefined;
   /** The command, the files, or what a named tool was handed. */
   detail: string;
   diff: string[];
   result: string;
 };
+
+/** The reason, unless the card's title or its command already says it. */
+function unsaid(reason: string | undefined, title: string, detail: string): string | undefined {
+  return reason && reason !== title && !detail.includes(reason) ? reason : undefined;
+}
 
 export function approvalReceiptFromItem(receipt: ChatApprovalReceipt, ctx: SegmentCtx): ApprovalReceipt {
   const call = receipt.call as Exclude<ToolNode, { kind: 'tool-group' }>;
@@ -46,14 +53,16 @@ export function approvalReceiptFromItem(receipt: ChatApprovalReceipt, ctx: Segme
   const result = approval.answer.startsWith('reject')
     ? approval.note ? t('transcript.approval.refusedWith', { note: approval.note }) : t('transcript.approval.refused')
     : t(approval.answer === 'allow_always' ? 'transcript.approval.allowedAlways' : 'transcript.approval.allowed');
+  // The answer names the files the card asked about (`ToolApproval`): a refused change is in no record, and a read's
+  // call need not say which file it was.
+  const detail = ((approval.about === 'edit' || approval.about === 'read') && approval.files?.join(', ')) || (describeToolCall(call)?.trim() ?? '');
   return {
     kind: 'approval-receipt',
     id: receipt.id,
     about: approval.about,
     title,
-    // The answer names the files the card asked about (`ToolApproval`): a refused change is in no record, and a read's
-    // call need not say which file it was.
-    detail: ((approval.about === 'edit' || approval.about === 'read') && approval.files?.join(', ')) || (describeToolCall(call)?.trim() ?? ''),
+    reason: unsaid(approval.description, title, detail),
+    detail,
     diff: approval.diff ? [...approval.diff] : call.kind === 'patch-tool-call' ? diffLines(call.contentBlocks ?? []) : [],
     result,
   };
@@ -64,11 +73,13 @@ const [opened, setOpened] = createSignal<Record<string, boolean>>({});
 const [drawn, setDrawn] = createSignal<Record<string, number>>({});
 const setOpen = (id: string, open: boolean) => setOpened((all) => (all[id] === open ? all : { ...all, [id]: open }));
 
-/** Before the card is drawn: its frame, head and last row, and a guess at the lines of the command or files. */
+/** Before the card is drawn: its frame, head and last row, and a guess at the lines of the reason and the command or files. */
 function estimateHeight(item: ApprovalReceipt, width: number): number {
   const frame = 34, head = 28, gap = 12, foot = 32;
-  const lines = item.detail ? Math.min(3, Math.ceil((item.detail.length * 7.2) / Math.max(1, width - 34))) : 0;
-  return frame + head + (lines ? gap + lines * 20 : 0) + gap + foot;
+  const wrapped = (text: string) => Math.ceil((text.length * 7.2) / Math.max(1, width - 34));
+  const said = item.reason ? item.reason.split('\n').reduce((sum, line) => sum + Math.max(1, wrapped(line)), 0) : 0;
+  const lines = item.detail ? Math.min(3, wrapped(item.detail)) : 0;
+  return frame + head + (said ? gap + said * 20 : 0) + (lines ? gap + lines * 20 : 0) + gap + foot;
 }
 
 const pieces = (list: string[]) => <For each={list}>{(piece) => (piece.trim() ? <span>{piece}</span> : piece)}</For>;
@@ -140,6 +151,7 @@ function ApprovalReceiptRender(props: { data: ApprovalReceipt; ctx: RenderCtx })
         <span class="gg-ask-tile">{props.data.about === 'edit' ? <IconEdit /> : props.data.about === 'read' ? <IconFileText /> : <IconSquareTerminal />}</span>
         <h3 class="gg-ask-title">{props.data.title}</h3>
       </div>
+      {props.data.reason ? <p class="gg-ask-say">{props.data.reason}</p> : null}
       {detailOf(props.data)}
       <div class="gg-ask-foot"><span class="gg-ask-state">{props.data.result}</span></div>
     </div>

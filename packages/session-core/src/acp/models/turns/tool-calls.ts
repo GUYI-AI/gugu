@@ -283,6 +283,8 @@ export const toolApprovalSchema = z.object({
   about: z.enum(['command', 'edit', 'read']).optional(),
   purpose: z.string().optional(),
   files: z.array(z.string()).readonly().optional(),
+  /** The agent's reason for asking. */
+  description: z.string().optional(),
   /** The tool the agent named, for a call that is neither a command nor a file change. */
   named: z.string().optional(),
   /** The kind of the option chosen (`allow_once`, `reject_once`, …). */

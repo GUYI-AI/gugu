@@ -133,7 +133,16 @@ export function toolApproval(request: AcpPermissionRequest, optionId: string, no
   const refused = answer.startsWith('reject') && request.toolCall?.kind === 'patch-tool-call' ? request.toolCall : undefined;
   const lines = refused ? diffLines(refused.contentBlocks ?? []) : [];
   const diff = lines.length > APPROVAL_DIFF_LINES ? [...lines.slice(0, APPROVAL_DIFF_LINES), '…'] : lines;
-  return { title, ...facts, ...(named ? { named } : {}), answer, ...(note ? { note } : {}), ...(diff.length ? { diff } : {}) };
+  const { detail, why } = requestWords(request);
+  return {
+    title,
+    ...facts,
+    ...(why && why !== detail ? { description: clip(why) } : {}),
+    ...(named ? { named } : {}),
+    answer,
+    ...(note ? { note } : {}),
+    ...(diff.length ? { diff } : {}),
+  };
 }
 
 /**
