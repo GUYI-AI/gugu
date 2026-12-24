@@ -719,6 +719,30 @@ function retryOfKey(key: QueryKey): Retry {
 }
 
 /**
+ * A pull on a page (@@@asked-for): every reading on screen is read again. Rejects when one stays unread: its read failed,
+ * or waits for a link that is down. One that had nothing to show before the pull is not counted: it says so where it
+ * would be, and on a phone some never answer (a computer's own settings). Settled when none is being read any more, not by the reads' promises: a paused one
+ * answers its promise at once, or never.
+ */
+export async function refreshShown(): Promise<void> {
+  const cache = queryClient.getQueryCache()
+  const shown = cache.findAll({ type: 'active', predicate: (query) => definitions.has(String(query.queryKey[0])) })
+  const blank = new Set(shown.filter((query) => query.state.status === 'error' && query.state.data === undefined))
+  for (const { queryKey } of shown) {
+    refreshAsked(definitions.get(String(queryKey[0]))!, { queryKey, exact: true }).catch(() => undefined) // the reading says it
+  }
+  let stop = () => {}
+  await new Promise<void>((resolve) => {
+    const settled = () => { if (shown.every((query) => query.state.fetchStatus !== 'fetching')) resolve() }
+    stop = cache.subscribe(settled)
+    settled()
+  })
+  stop()
+  const unread = shown.find((query) => !blank.has(query) && (query.state.fetchStatus === 'paused' || query.state.status === 'error'))
+  if (unread) throw unread.state.error ?? new Error('offline')
+}
+
+/**
  * Read again every model of a group (`tags`), for the owner each is scoped to; arguments as `refresh` (left out = any).
  * The one fan-out: ❌ a function per feature that lists the models to refresh.
  */

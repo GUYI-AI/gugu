@@ -29,6 +29,7 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import type { AuthUser } from '@/store/auth'
 import { useContactsStore, type ContactsContextValue } from '@/store/contactsContext'
 import { usePartnerDirectory } from './usePartnerDirectory'
+import { PullToRefresh } from '../PullToRefresh'
 import './partners.css'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
@@ -225,6 +226,7 @@ export function PhonePartnersPage({
         <Pane paneRole="nav" mobile className="gg-partners" data-phone-root-list="contacts">
           <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} />
           <div className="gg-partners-scroll" data-phone-nav-clearance="">
+            <PullToRefresh />
             <div className="gg-partners-navrows">
               <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />

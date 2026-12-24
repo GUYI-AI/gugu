@@ -32,6 +32,7 @@ import {
   type ActiveSection,
 } from '@gugu/core/shared/enums/settingsSectionModels'
 import { useTranslation } from 'react-i18next'
+import { PullToRefresh } from '@/mobile/PullToRefresh'
 
 /**
  * 设置只有一份清单(core 的 SETTINGS_SECTION_GROUPS);哪台宿主显示哪几格只在这一道过滤里定(product spec),
@@ -203,6 +204,7 @@ export function SettingsPanel({
             />}
             {/* @@@6436 内页排版(桌面与手机的内边距差别也在内)全在 settings/settings.css。 */}
             <div ref={attachBody} data-organization-settings={activeSection === 'organization' ? '' : undefined} className="gg-settings-body window-no-drag-region">
+              {mobile ? <PullToRefresh /> : null}
               <SettingsDetailNavigation.Provider value={setDetailPage}>{renderSection()}</SettingsDetailNavigation.Provider>
             </div>
           </Pane>
