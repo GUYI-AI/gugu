@@ -74,10 +74,9 @@ export function AutomationSettingsFields({
                   value: 'prompt',
                   label: translate('automations.promptTab'),
                   content: (
-                    <>
+                    <div className="flex flex-col gap-2">
                       <SessionField
                         onPromptBlur={onPromptBlur}
-                        textareaClassName="min-h-40"
                         placeholder={translate('automations.promptPlaceholder')}
                         enableMentions={false}
                         showAutoApproveToggle={false}
@@ -98,7 +97,7 @@ export function AutomationSettingsFields({
                           )}
                         </FieldDescription>
                       )}
-                    </>
+                    </div>
                   ),
                 },
               ]}
