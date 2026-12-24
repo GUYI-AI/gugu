@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { setLocalePreference } from '@/i18n';
 import type { Expert } from '@/lib/experts';
+import { installIdentityDirectoryBridge, publishIdentityDirectory, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
@@ -24,8 +25,11 @@ const mine = vi.hoisted(() => ({
   agents: [{ id: 'agent-notes', display_name: '发版助手', avatar: null }, { id: 'agent-away', display_name: '周报', avatar: null }],
   skills: [{ id: 's1', name: 'release-notes', description: 'Writes notes', enabled: true }, { id: 's2', name: 'switched-off', description: '', enabled: false }],
 }));
-vi.mock('@/components/settings/channels/channelAgents', () => ({ useOwnedAgents: () => mine.agents }));
-vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({ 'agent-away': 'offline' }) }));
+vi.mock('@/lib/ownedAgents', async () => {
+  const { replica } = await import('@/lib/replica');
+  return { ownedAgents: replica({ name: 'ownedAgents', scope: 'account', fresh: Infinity, toldBy: 'log', read: async () => mine.agents.map((agent) => agent.id) }) };
+});
+vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({ 'agent-away': 'offline' }), useAgentRecentActivity: () => ({}) }));
 vi.mock('@renderer/features/apps/installed/use-skill-library', () => ({ useSkillLibrary: () => ({ list: { state: 'value', value: mine.skills } }) }));
 const clipboard = vi.hoisted(() => ({ write: vi.fn(async (_text: string) => {}) }));
 vi.mock('@/lib/copyTextWithFeedback', () => ({ copyTextWithFeedback: clipboard.write }));
@@ -60,6 +64,8 @@ beforeEach(() => {
   db.uses = [{ expert_id: 'designer', used_at: '2026-12-05T01:00:00Z' }];
   db.refused = null;
   followRendererSession('SIGNED_IN', 'expert-market-fixture');
+  installIdentityDirectoryBridge();
+  publishIdentityDirectory(Object.fromEntries(mine.agents.map((agent) => [agent.id, agent])) as unknown as IdentityDirectorySnapshot, null);
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => {
@@ -201,6 +207,7 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   await until('the experts are listed', () => cards().length > 0);
   await click(host.querySelector('[data-testid=expert-market-forge]'));
   const copy = host.querySelector<HTMLButtonElement>('[data-testid=expert-forge-copy]')!;
+  await until('my agents are listed', () => !!material('agent:agent-notes'));
   expect(copy.disabled).toBe(true);
   // An agent on a computer that is off cannot be asked; a skill switched off is not offered.
   expect(material('agent:agent-away')!.disabled).toBe(true);

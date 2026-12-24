@@ -1,15 +1,18 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AVATAR_PALETTE, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs';
+import { compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import { Avatar } from '@/components/Avatar';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
-import { useOwnedAgents } from '@/components/settings/channels/channelAgents';
+import { useAgentActivityMs } from '@/hooks/useAgentActivityMs';
 import { useAgentDisplayStatuses } from '@/hooks/useAgentDisplayStatus';
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
 import { expertFace } from '@/lib/expertFace';
 import type { Expert, ExpertCatalog } from '@/lib/experts';
 import { BookOpen, Check, X } from '@/lib/icons';
-import { valueOf } from '@/lib/replica';
+import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
+import { ownedAgents } from '@/lib/ownedAgents';
+import { useReplica, valueOf } from '@/lib/replica';
 import { useSkillLibrary } from '@renderer/features/apps/installed/use-skill-library';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -30,6 +33,22 @@ const paletteOf = (id: string): [string, string] => {
 /** A disc colour's shaded side. */
 const shaded = (hex: string) => `#${[1, 3, 5].map((start) => Math.round(parseInt(hex.slice(start, start + 2), 16) * 0.66).toString(16).padStart(2, '0')).join('')}`;
 
+const NONE: readonly string[] = [];
+const NOBODY: IdentityDirectorySnapshot = {};
+const noSubscribe = () => () => {};
+/**
+ * My agents, the most recently used first. The session page is outside the chat page's providers: there `useOwnedAgents`
+ * and `useChatStore` answer with nothing, so the names come over the identity bridge.
+ */
+function useMyAgents() {
+  const directory = readIdentityDirectoryBridge();
+  const identitiesById = useSyncExternalStore(directory?.subscribe ?? noSubscribe, () => directory?.getSnapshot() ?? NOBODY);
+  const ids = valueOf(useReplica(ownedAgents, [])) ?? NONE;
+  const activityMs = useAgentActivityMs(ids, identitiesById);
+  return useMemo(() => ids.flatMap((id) => identitiesById[id] ?? [])
+    .sort((a, b) => compareByRecentActivity({ id: a.id, activityMs: activityMs(a.id) }, { id: b.id, activityMs: activityMs(b.id) })), [ids, identitiesById, activityMs]);
+}
+
 /**
  * The forge (「锻造」): pick agents, skills and experts on the left; the right is the prompt that makes an expert of them,
  * as it will be copied. Nothing runs here: the person pastes it to whichever agent they like, and that agent asks the
@@ -42,7 +61,7 @@ export function ExpertForge({ catalog, start, query, onClose }: {
   onClose: () => void;
 }) {
   const { translate } = useSessionMessages();
-  const agents = useOwnedAgents();
+  const agents = useMyAgents();
   const statuses = useAgentDisplayStatuses(useMemo(() => agents.map((agent) => agent.id), [agents]));
   const skills = valueOf(useSkillLibrary().list);
   const [picked, setPicked] = useState<readonly string[]>(start ? [`expert:${start.id}`] : []);

@@ -12,8 +12,8 @@
 }
 [aria-pressed='true'] > .mk-forge-check { border-color: var(--foreground); background: var(--foreground); color: var(--background); }
 /* White on the skill's own identity colour, in both themes. */
-.mk-forge-skill { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: var(--radius-circle); color: white; }
-.mk-forge-skill-mark { width: 34px; height: 34px; color: white; }
+.mk-forge-skill { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: var(--radius-circle); color: var(--color-white); }
+.mk-forge-skill-mark { width: 34px; height: 34px; color: var(--color-white); }
 .mk-forge-page {
   position: sticky;
   top: var(--fit-top);
