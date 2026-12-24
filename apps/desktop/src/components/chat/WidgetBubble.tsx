@@ -163,7 +163,7 @@ function WidgetUnavailable({ widget, reason, chatId }: { widget: WidgetMessage; 
   }
   return <div ref={ref} className="max-w-full min-w-0">
     <p className="whitespace-pre-wrap break-words">{widget.text}</p>
-    <p className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t(`message.widgetUnavailable.${reason}`)}{' '}
+    <p className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{(reason === 'disabled' && installed.state === 'value' ? installed.value.withheld[widget.app]?.message : undefined) ?? t(`message.widgetUnavailable.${reason}`)}{' '}
       {offer ? <Button size="sm" variant="ghost" disabled={installing} onClick={() => void install()} data-widget-install>{t('chatArea.openWith.install')}</Button> : offerUnknown ? <Unknown className="h-6 w-14 align-middle" /> : null}
     </p>
     {error ? <p role="alert">{error}</p> : null}

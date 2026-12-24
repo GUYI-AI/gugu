@@ -118,6 +118,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
           return <PhoneMarketRow key={id} testId={`phone-market-app-${id}`} name={text.name} description={text.subtitle}
             icon={<AppMonogram name={text.name} iconDataUrl={item.cloud.iconUrl} size="md" />} onOpen={open}
             action={installedIds.has(id) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
+              : item.cloud.withheld ? <span className="phone-market-status">{item.cloud.withheld.label}</span>
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}
         {!rows.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
@@ -156,15 +157,16 @@ function PhoneMarketAppDetail({ item, devices, onClose, fromSettings }: {
   const [choosing, setChoosing] = useState(false)
   const rows = usePhoneAppInstallTargets(item.manifest.id, devices)
   const name = localizedManifestText(item.manifest, locale).name
+  const withheld = item.cloud.withheld
   return <Sheet fullScreenMobile onClose={onClose} testId="phone-app-product" ariaLabel={name}>
     <div className={`${sessionSkinClassName(theme)} phone-app-product`}>
       <SessionUiTheme theme={theme} skin>
         <AppProductPage subject={{ manifest: item.manifest, cloud: item.cloud, installRef: item.ref }}
-          lifecycle={{ kind: 'get' }} locale={locale} translate={translate} hostKey={PHONE_HOST}
+          lifecycle={withheld ? { kind: 'word', text: withheld.label, title: withheld.message } : { kind: 'get' }} locale={locale} translate={translate} hostKey={PHONE_HOST}
           onOpenExternal={url => { window.open(url, '_blank', 'noopener,noreferrer') }}
           backLabel={fromSettings ? translate('apps.appSettings') : undefined}
           onBack={onClose} onLifecycle={() => setChoosing(true)}
-          targetSummary={<PhoneMarketInstallSummary rows={rows} />} />
+          targetSummary={withheld ? undefined : <PhoneMarketInstallSummary rows={rows} />} />
       </SessionUiTheme>
     </div>
     {choosing && <PhoneMarketInstallSheet rows={rows} onClose={() => setChoosing(false)} />}

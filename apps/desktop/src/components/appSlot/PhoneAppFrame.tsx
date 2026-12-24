@@ -197,7 +197,7 @@ export function PhoneAppFrame({
   if (missing) {
     return (
       <div hidden={hidden} className="min-h-0 flex-1" data-testid={missingTestId}>
-        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('chatArea.openWith.unavailable')}</p>
+        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{(installed.state === 'value' ? installed.value.withheld[appId]?.message : undefined) ?? t('chatArea.openWith.unavailable')}</p>
         <div className="!px-4">
           <Button variant="secondary" data-testid="phone-app-missing-apps" onClick={() => void followLink({ kind: 'app-detail', extensionId: appId })}>{t('chatArea.openWith.goToApps')}</Button>
         </div>

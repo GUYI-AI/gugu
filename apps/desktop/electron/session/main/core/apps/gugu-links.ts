@@ -41,6 +41,7 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
     {
       installed: () => appsService().list().extensions,
       isEnabled: (id) => appsService().isEnabled(id),
+      withheld: (id) => appsService().withheld(id)?.message,
       locale: sessionHostLocale,
       // An archived session of this computer only when the opener named its project (任务历史 opens those).
       sessionProject: async (sessionId, hint) =>

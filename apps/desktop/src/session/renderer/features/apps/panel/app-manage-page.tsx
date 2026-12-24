@@ -459,7 +459,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
 }) {
   const {
     onBack, backLabel, resource, manifest, iconDataUrl, machine, origin, enabled, translate, readOnly = false, lifecycle, upToDate,
-    updateError, pending, pendingPercent, onLifecycle, onOpen, docked = false, onOpenInWindow, onForward, onToggleEnabled,
+    updateError, pending, pendingPercent, onLifecycle, onOpen, docked = false, onOpenInWindow, onForward, onToggleEnabled, withheld,
   } = options;
   return <div className="mg-top">
     <AppProductBack label={backLabel} onBack={onBack} testId="app-manage-back" />
@@ -468,7 +468,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
         <span className="mk-icon is-56"><AppMonogram name={name} appId={manifest.id} iconDataUrl={iconDataUrl} /></span>
         <div className="mg-head-tx">
           <h2 ref={headingRef} tabIndex={-1} title={name}>{name}</h2>
-          <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('apps.manageBuiltIn') : enabled ? undefined : translate('apps.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>
+          <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('apps.manageBuiltIn') : enabled ? undefined : withheld?.label ?? translate('apps.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>
         </div>
         <fieldset disabled={readOnly} className="mg-head-acts">
           <AppLifecycleButton primary={lifecycle?.kind === 'update' || (lifecycle?.kind === 'open' && upToDate) || justUpdated} retry={!!updateError} state={lifecycle} pending={pending} percent={pendingPercent} disabled={readOnly} translate={translate} onClick={onLifecycle} testId="app-manage-action" />
