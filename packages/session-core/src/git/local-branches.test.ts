@@ -133,14 +133,26 @@ describe('merging into the base', () => {
     const before = await git('rev-parse', 'main', 'feature');
     const old: typeof exec = {
       ...exec,
-      exec: (args, options) => (args.includes('merge-tree')
-        ? Promise.reject(new ExecError('git', args, 129, '', 'usage: git merge-tree'))
+      // Neither option exists there; `worktree list -z` came in 2.36.
+      exec: (args, options) => (args.includes('merge-tree') || (args[0] === 'worktree' && args.includes('-z'))
+        ? Promise.reject(new ExecError('git', args, 129, '', 'usage: git'))
         : exec.exec(args, options)),
     };
 
     expect(await runBranchAction(old, { kind: 'merge', base: 'main', deleteBranch: true })).toEqual({ ok: false, error: { type: 'old_git' } });
     expect(await git('branch', '--show-current')).toBe('feature');
     expect(await git('rev-parse', 'main', 'feature')).toBe(before);
+  });
+
+  it('comes back to the branch when git cannot merge the two at all', async () => {
+    const { exec, git, commit } = await folder();
+    await git('switch', '--orphan', 'unrelated');
+    await commit('b.txt', 'two\n');
+
+    const outcome = await runBranchAction(exec, { kind: 'merge', base: 'main', deleteBranch: true });
+    expect(outcome).toMatchObject({ ok: false, error: { type: 'git_error' } });
+    expect(await git('branch', '--show-current')).toBe('unrelated');
+    expect(await git('status', '--porcelain')).toBe('');
   });
 
   it('leaves branch, commit and tree as they were when the merge conflicts', async () => {

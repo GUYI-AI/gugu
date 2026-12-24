@@ -100,7 +100,11 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
 
   const root = (await exec.exec(['rev-parse', '--show-toplevel'])).stdout.trim();
   await switchTo(exec, base, [base]);
-  const failure = await merge(exec, root, base, branch);
+  // Whatever stops the merge, a git error included, the folder goes back to its branch.
+  const failure = await merge(exec, root, base, branch).catch(async (error: unknown) => {
+    await switchTo(exec, branch, [branch]);
+    throw error;
+  });
   if (failure) {
     await switchTo(exec, branch, [branch]);
     return refused(failure);
@@ -261,9 +265,10 @@ async function hasTrackedChanges(exec: BoundExec, worktree: string): Promise<boo
 
 /** Every checkout of this repository, with the branch it is on (null = detached or bare). */
 export async function listWorktrees(exec: BoundExec): Promise<{ path: string; branch: string | null }[]> {
-  const { stdout } = await exec.exec(['worktree', 'list', '--porcelain', '-z']);
+  // Lines, not `-z`: that needs git 2.36, and Ubuntu 22.04 has 2.34.
+  const { stdout } = await exec.exec(['worktree', 'list', '--porcelain']);
   const worktrees: { path: string; branch: string | null }[] = [];
-  for (const line of stdout.split('\0')) {
+  for (const line of stdout.split(/\r?\n/)) {
     if (line.startsWith('worktree ')) worktrees.push({ path: line.slice('worktree '.length), branch: null });
     else if (line.startsWith('branch refs/heads/')) worktrees.at(-1)!.branch = line.slice('branch refs/heads/'.length);
   }
