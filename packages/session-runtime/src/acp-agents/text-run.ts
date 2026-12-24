@@ -12,8 +12,11 @@ import { noopLogger, type Logger } from '@gugu/session-shared/logger';
 import { createScope } from '@gugu/session-wire/util';
 import { createAcpAgentConnection, type AcpAgentConnection } from './connection/acp-agent-connection';
 
-/** `tool` = it tried to act; `mode` = it could not be put in the mode that asks first. Neither gives a result. */
-export type AcpTextRunFailure = 'start' | 'mode' | 'tool' | 'failed' | 'exited' | 'empty';
+/**
+ * `tool` = it tried to act; `mode` = it could not be put in the mode that asks first; `model` = it would not run the
+ * model asked for. None of these gives a result.
+ */
+export type AcpTextRunFailure = 'start' | 'mode' | 'model' | 'tool' | 'failed' | 'exited' | 'empty';
 
 export class AcpTextRunError extends Error {
   constructor(
@@ -77,22 +80,30 @@ async function enterMode(
   throw new AcpTextRunError('mode', `the agent offers no '${modeId}' mode`);
 }
 
-/** The person's model for this run, when the harness offers it; otherwise the harness keeps its own default. */
+/**
+ * Puts the run on the session's model, the way a session start does (`set_config_option`; a harness that takes the id
+ * without listing models declares its `configId`). If that cannot be done nothing is asked: the harness's default may
+ * be another provider, and the prompt must not go there.
+ */
 async function chooseModel(
   agent: AcpAgentApi,
   sessionId: string,
   wanted: string | undefined,
   options: SelectOption[],
+  declaredConfigId: string | undefined,
 ): Promise<string | undefined> {
   const option = options.find((item) => item.category === 'model');
-  if (!option) return undefined;
-  const named = (value: string | null) => option.options.find((item) => item.value === value)?.name ?? value ?? undefined;
-  if (wanted && wanted !== option.currentValue && agent.setSessionConfigOption
-    && option.options.some((item) => item.value === wanted)) {
-    await agent.setSessionConfigOption({ sessionId, configId: option.id, value: wanted });
-    return named(wanted);
-  }
-  return named(option.currentValue);
+  const named = (value: string | null) => option?.options.find((item) => item.value === value)?.name ?? value ?? undefined;
+  if (!wanted || wanted === option?.currentValue) return named(option?.currentValue ?? null);
+  const refused = (why: string) => new AcpTextRunError('model', `the agent cannot run the model '${wanted}': ${why}`);
+  const configId = option?.id ?? declaredConfigId;
+  if (!configId || !agent.setSessionConfigOption) throw refused('it has no model setting');
+  if (option && !option.options.some((item) => item.value === wanted)) throw refused('it does not offer it');
+  const response = await agent.setSessionConfigOption({ sessionId, configId, value: wanted })
+    .catch((error: unknown) => { throw refused(error instanceof Error ? error.message : String(error)); });
+  const running = selectOptions(response?.configOptions, undefined).find((item) => item.id === configId)?.currentValue;
+  if (option && running && running !== wanted) throw refused(`it stayed on '${running}'`);
+  return named(wanted);
 }
 
 /**
@@ -185,7 +196,7 @@ export async function runAcpTextPrompt(
     const sessionId = session.sessionId;
     const options = selectOptions(session.configOptions, input.liveSettings);
     if (input.textOnly.modeId) await step(enterMode(agent, sessionId, input.textOnly.modeId, options, session.modes));
-    const model = await step(chooseModel(agent, sessionId, input.model, options));
+    const model = await step(chooseModel(agent, sessionId, input.model, options, input.liveSettings?.model?.configId));
     prompted = true;
     agent.prompt({ sessionId, prompt: [{ type: 'text', text: input.prompt }] })
       .catch((error: unknown) => turn.reject(new AcpTextRunError('failed', error instanceof Error ? error.message : String(error))));

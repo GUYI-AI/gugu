@@ -214,6 +214,10 @@ export type AcpTextOnlyRun = {
   sessionMeta?: Record<string, unknown>;
   /** Environment the process starts with, for a harness that takes its restriction from there. */
   env?: Readonly<Record<string, string>>;
+  /** Command-line arguments added after `buildSpawn`'s. */
+  args?: readonly string[];
+  /** Files put in the run's empty directory, its cwd, before it starts: name → content. */
+  files?: Readonly<Record<string, string>>;
 };
 
 export type AcpSpawnResult = {
@@ -487,9 +491,11 @@ export interface IAcpBehavior {
 
   /**
    * @@@text-only-run - How this harness answers one prompt as text, for a job that is not a session (drafting a pull
-   * request's title and description). Declared = it can be started so that it does not act on the machine; absent =
-   * it is not used for such a job. The runner (`runAcpTextPrompt`) also gives no MCP server, refuses every permission
-   * request and ends the run at the first tool call, whatever a harness declares here.
+   * request's title and description). Declared = started this way it offers its model no tool, whatever the person's
+   * own config allows; measured against an endpoint that records each request's tool list (the version is noted at
+   * each declaration). Absent = it cannot be, and is not used for such a job. The runner (`runAcpTextPrompt`) also
+   * gives no MCP server, refuses every permission request and ends the run at any tool call, but none of that is what
+   * keeps a tool from running.
    */
   textOnly?: AcpTextOnlyRun;
 

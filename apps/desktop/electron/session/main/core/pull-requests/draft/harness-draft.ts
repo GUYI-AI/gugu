@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
@@ -13,6 +13,7 @@ import type { PullRequestDraftError, PullRequestDraftFailure } from '@shared/cor
 const FAILURES: Record<AcpTextRunFailure, PullRequestDraftFailure> = {
   start: 'harness_start',
   mode: 'harness_failed',
+  model: 'model_unavailable',
   tool: 'harness_tool',
   failed: 'harness_failed',
   exited: 'harness_failed',
@@ -42,6 +43,7 @@ export async function draftWithHarness(input: {
 
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'gugu-pr-draft-')));
   try {
+    for (const [name, content] of Object.entries(textOnly.files ?? {})) await writeFile(join(cwd, name), content);
     const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(providerId, undefined, { sessionId, cwd });
     signal.throwIfAborted();
     const spawn = behavior.buildSpawn({
@@ -57,6 +59,7 @@ export async function draftWithHarness(input: {
         providerId,
         spawn: {
           ...spawn,
+          args: [...spawn.args, ...(textOnly.args ?? [])],
           cwd,
           env: composeAgentSpawnEnv(runContext, {
             providerEnv: spawn.env,

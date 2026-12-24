@@ -348,13 +348,6 @@ export const provider = registerPluginBehavior(plugin, {
       const { profile, threadStart } = codexThreadPermissionFor('read-only');
       return { guguCodex: { permissionProfile: profile, threadStart: { ...threadStart } } };
     })(),
-    // The same Ask permission, and a thread the bridge neither keeps in Codex's history nor gives a shell.
-    textOnly: {
-      sessionMeta: (() => {
-        const { profile, threadStart } = codexThreadPermissionFor('read-only');
-        return { guguCodex: { permissionProfile: profile, threadStart: { ...threadStart } }, gugu: { textOnly: true } };
-      })(),
-    },
     buildSpawn: (ctx) => {
       const credentialLifecycle = codexCredentialLifecycle('app-server');
       if (

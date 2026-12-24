@@ -165,7 +165,13 @@ export const provider = registerPluginBehavior(plugin, {
     ...createNativeAcpBehavior(() => ({
       args: ['--acp', '--skip-trust'],
     })),
-    textOnly: { modeId: GEMINI_PERMISSION_MODES['read-only'].id },
+    // Measured on 0.74.1: an admin-tier deny of everything outranks the person's own "always allow" rules and takes
+    // every tool, built-in or MCP, out of the request; no MCP server or extension starts.
+    textOnly: {
+      modeId: GEMINI_PERMISSION_MODES['read-only'].id,
+      args: ['--admin-policy', 'deny-all.toml', '-e', 'none', '--allowed-mcp-server-names', 'none'],
+      files: { 'deny-all.toml': '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n' },
+    },
   },
   prompt: {
     buildCommand: (ctx) =>

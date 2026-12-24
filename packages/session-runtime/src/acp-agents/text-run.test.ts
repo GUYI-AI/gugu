@@ -14,7 +14,7 @@ function setup(answer: (agent: FakeAcpAgent) => Promise<PromptResponse> | Prompt
     return handle;
   });
   agent.prompt.mockImplementation(async () => answer(agent));
-  const run = (textOnly: Parameters<typeof runAcpTextPrompt>[1]['textOnly'] = {}, signal = new AbortController().signal) =>
+  const run = (textOnly: Parameters<typeof runAcpTextPrompt>[1]['textOnly'] = {}, signal = new AbortController().signal, model?: string) =>
     runAcpTextPrompt(
       { host, behavior: { ...agent.behavior, buildSpawn: vi.fn() } },
       {
@@ -23,6 +23,7 @@ function setup(answer: (agent: FakeAcpAgent) => Promise<PromptResponse> | Prompt
         textOnly,
         prompt: 'describe the change',
         signal,
+        model,
       },
     );
   return { agent, handles, run };
@@ -87,5 +88,35 @@ describe('runAcpTextPrompt', () => {
     });
     await expect(run({}, controller.signal)).rejects.toThrow('stopped by the person');
     expect(handles[0]!.stop.mock.calls).toHaveLength(1);
+  });
+
+  const offering = (agent: FakeAcpAgent) => agent.newSession.mockResolvedValue({
+    sessionId: 'session-1',
+    configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'house',
+      options: [{ value: 'house', name: 'House' }, { value: 'mine', name: 'Mine' }] }],
+  });
+
+  it('puts the run on the model asked for before the prompt', async () => {
+    const { agent, run } = setup((self) => {
+      say(self, 'ok');
+      return { stopReason: 'end_turn' };
+    });
+    offering(agent);
+    await expect(run({}, undefined, 'mine')).resolves.toEqual({ text: 'ok', model: 'Mine' });
+    expect(agent.setSessionConfigOption).toHaveBeenCalledWith({ sessionId: 'session-1', configId: 'model', value: 'mine' });
+  });
+
+  it('sends nothing when the agent does not offer the model asked for', async () => {
+    const { agent, handles, run } = setup(() => ({ stopReason: 'end_turn' }));
+    offering(agent);
+    await expect(run({}, undefined, 'elsewhere/mine')).rejects.toMatchObject({ reason: 'model' });
+    expect(agent.prompt).not.toHaveBeenCalled();
+    expect(handles[0]!.stop.mock.calls).toHaveLength(1);
+  });
+
+  it('sends nothing to an agent with no model setting when a model was asked for', async () => {
+    const { agent, run } = setup(() => ({ stopReason: 'end_turn' }));
+    await expect(run({}, undefined, 'mine')).rejects.toMatchObject({ reason: 'model' });
+    expect(agent.prompt).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,7 @@ import { rpc } from '@renderer/lib/ipc';
 import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
 import { Button } from '@renderer/lib/ui/button';
 import { Checkbox } from '@renderer/lib/ui/checkbox';
+import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import { ComboboxTrigger, ComboboxValue } from '@renderer/lib/ui/combobox';
 import { Input } from '@renderer/lib/ui/input';
 import { Select, SelectTrigger } from '@renderer/lib/ui/select';
@@ -26,7 +27,7 @@ import { SplitButton } from '@renderer/lib/ui/split-button';
 import { Textarea } from '@renderer/lib/ui/textarea';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
-import type { PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
+import type { PullRequestDraft, PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { formatPushErrorDetail } from '../../../../utils';
 import { resolveInitialBaseBranch } from './base-branch';
@@ -212,7 +213,7 @@ export const PrComposer = observer(function PrComposer({
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2" data-testid="pr-composer">
+    <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2" data-testid="pr-composer" data-confirm-scope>
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1 text-xs font-medium">
           <GitPullRequest className="size-3.5 shrink-0 text-foreground-muted" />
@@ -256,7 +257,10 @@ export const PrComposer = observer(function PrComposer({
         </>
       )}
 
-      <TargetFields composer={composer} target={target} projectId={projectId} branchName={branchName} />
+      {/* A draft is written against this target, and "Create" sends it there: it cannot change in between. */}
+      <fieldset className="min-w-0 disabled:opacity-60" disabled={drafting || composer.creating}>
+        <TargetFields composer={composer} target={target} projectId={projectId} branchName={branchName} />
+      </fieldset>
 
       <label className="flex cursor-pointer items-center gap-2 px-1 text-xs">
         <Checkbox checked={composer.asDraft} onCheckedChange={(checked) => composer.setAsDraft(checked)} />
@@ -367,9 +371,9 @@ const CreateButton = observer(function CreateButton({
   const createLabel = translate(composer.asDraft ? 'pr.createDraftShort' : 'pr.create');
   if (!needsPush) {
     return (
-      <Button size="sm" className="w-full" disabled={disabled} onClick={() => onCreate(false)}>
+      <ConfirmButton size="sm" className="w-full" disabled={disabled} onClick={() => onCreate(false)}>
         {composer.creating ? translate('pr.creating') : createLabel}
-      </Button>
+      </ConfirmButton>
     );
   }
   return (
@@ -421,11 +425,11 @@ function DraftingPlaceholder({ label }: { label: string }) {
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 
 function draftedBy(
-  drafter: { providerId: string | null; model: string | null },
+  drafter: PullRequestDraft['drafter'],
   agents: readonly { id: string; name?: string }[] | null,
   guguModel: string
 ): string {
-  const who = drafter.providerId ? composerOwnTierAgentName(agents, drafter.providerId) : guguModel;
+  const who = drafter.providerId ? composerOwnTierAgentName(agents, drafter.providerId) : drafter.connection ?? guguModel;
   return drafter.model ? `${who} · ${drafter.model}` : who;
 }
 

@@ -3,6 +3,7 @@ import type { GitBranchChanges } from '@gugu/session-core/git';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { err, ok, type Result } from '@gugu/session-shared';
 import { worktreeOf } from '@main/core/git/worktree/mutations';
+import { resolveCustomModel } from '@main/core/agents/custom-models';
 import { getSessions } from '@main/core/sessions/getSessions';
 import { sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { log } from '@main/lib/logger';
@@ -11,6 +12,7 @@ import type {
   PullRequestDraft,
   PullRequestDraftError,
 } from '@shared/core/pull-requests/pull-request-draft';
+import { draftWithConnection } from './connection-draft';
 import { buildDraftPrompt, parseDraftAnswer } from './draft-prompt';
 import { draftWithHarness } from './harness-draft';
 import { getPlatformDraftResolver } from './platform-draft-hook';
@@ -51,6 +53,7 @@ export async function draftPullRequest(
     if (!session) throw new Error(`pr draft: no session ${sessionId}`);
     const prompt = buildDraftPrompt(changes);
     const platform = await sessionPlatformModel(sessionId);
+    const connection = platform ? null : await resolveCustomModel(session.providerId, sessionId);
     let answer: { text: string; drafter: PullRequestDraft['drafter'] };
     if (platform) {
       const resolver = getPlatformDraftResolver();
@@ -59,6 +62,14 @@ export async function draftPullRequest(
       signal.throwIfAborted();
       if (!result.ok) return err(result.error);
       answer = { text: result.text, drafter: { providerId: null, model: result.model } };
+    } else if (connection?.models[0]) {
+      const model = connection.models[0];
+      const result = await draftWithConnection({ connection, model, prompt, signal });
+      if (!result.ok) return err(result.error);
+      answer = { text: result.text, drafter: { providerId: null, connection: connection.name, model } };
+    } else if (connection) {
+      // A connection that names no model leaves it to the harness, and then where the changes go is not known.
+      return err({ type: 'unsupported_harness' });
     } else {
       const result = await draftWithHarness({
         providerId: session.providerId,

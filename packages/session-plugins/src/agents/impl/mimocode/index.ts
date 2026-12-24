@@ -9,7 +9,6 @@ import {
   materializeMimocodeSessionBundle,
   MIMOCODE_GUGU_EVENT_MODULE_PATH,
   mimocodeSessionBundleDescriptor,
-  MIMOCODE_TEXT_ONLY,
 } from './session-bundle';
 import {
   buildStandardCommand,
@@ -244,7 +243,6 @@ export const provider = registerPluginBehavior(plugin, {
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: mimocodeCatalogProbeOverlay,
-    textOnly: MIMOCODE_TEXT_ONLY,
     turnFailure: { fromStderrLine: mimocodeFailureFromStderrLine },
   },
   prompt: {

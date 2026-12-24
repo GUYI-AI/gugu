@@ -10,7 +10,6 @@ import {
 import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
-  openCodeFamilyTextOnly,
 } from '../../helpers/opencode-family-permission-config';
 import {
   definedEnv,
@@ -298,7 +297,6 @@ const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagent
   ],
   subagentKey: 'actor',
 };
-export const MIMOCODE_TEXT_ONLY = openCodeFamilyTextOnly('MIMOCODE_CONFIG_CONTENT', MIMOCODE_FAMILY_PERMISSION_SPEC);
 
 /**
  * 这一家在 opencode 系共用件里的身份。
