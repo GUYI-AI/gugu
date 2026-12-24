@@ -140,6 +140,8 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
       clearPending(deviceId);
       // 出现过的问题好了:在原来那一条上换成「已连上」(换了状态,关过的也算新的一条)。根本没出现过的(一眨眼就好了)不说。
       if (live.delete(deviceId)) notify({ key: noticeKey(deviceId), title: translate('remoteHost.status.connected', { device: label }), tier: 'success' });
+      // Connected: a card closed before this window opened is over too.
+      else dismissNotice(noticeKey(deviceId));
       return;
     }
     if (!spec.delayed || live.has(deviceId)) {

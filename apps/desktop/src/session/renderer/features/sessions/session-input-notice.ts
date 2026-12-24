@@ -66,7 +66,8 @@ function attachNotice(key: string, owner: symbol) {
     value.diagnostics.delete(owner);
     if ([...value.owners.values()].some(Boolean)) show(key, value);
     else {
-      dismissNotice(key);
+      // Only a card this run raised: detaching before anything was read says nothing about the matter.
+      if (value.shown !== undefined) dismissNotice(key);
       // Unmounting keeps a dismissal across navigation and StrictMode.
       value.shown = undefined;
     }

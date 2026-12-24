@@ -5,7 +5,7 @@ import type { PasswordBetaUi, PasswordSnapshot, PasswordSyncView } from '@gugu/c
 import { PasswordSection } from '@/components/settings/PasswordSection';
 import { PasswordDeviceHost } from '@/components/password/PasswordDeviceHost';
 import { NoticeHost } from '@/components/NoticeHost';
-import { forgetNotice } from '@/lib/notices';
+import { dismissNotice } from '@/lib/notices';
 import { Pane, PaneHeader } from '@/components/ui/Pane';
 import { followRendererSession, queryClient, replicaAccount } from '@/lib/replica';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
@@ -47,7 +47,7 @@ beforeEach(async () => {
 afterEach(() => {
   harness.cleanup(); listeners.clear();
   // A closed card stays closed when its host leaves; the next case starts with both matters over.
-  for (const key of ['password-join', 'password-join-refused']) forgetNotice(`${key}:${replicaAccount().id}`);
+  for (const key of ['password-join', 'password-join-refused']) dismissNotice(`${key}:${replicaAccount().id}`);
   if (original) window.passwordVaultBeta = original; else delete window.passwordVaultBeta;
   delete document.documentElement.dataset.theme;
 });

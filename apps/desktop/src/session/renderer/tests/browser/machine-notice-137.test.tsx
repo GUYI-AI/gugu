@@ -6,6 +6,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import { ToastProvider } from '@/components/Toast'
 import { useToast } from '@/components/toastContext'
 import { useMachineNotice, type MachineNoticeSpec } from '@renderer/features/remote-hosts/machine-notice'
+import { dismissNotice, notify, persistentNotices, withdrawNotice } from '@/lib/notices'
 import '@/styles/tokens.css'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
@@ -78,5 +79,24 @@ describe('the machine notice across page changes (#137)', () => {
     harness = createReactHarness()
     await renderWithAppProviders(harness, <ToastProvider><EmitOnMount /></ToastProvider>)
     await until('the notice raised during mount appears', () => notices().some((text) => text.includes('sent while the app mounts')))
+  })
+})
+
+describe('a machine notice closed before this window had seen the machine', () => {
+  it('is forgotten once the machine is seen connected', async () => {
+    const card = () => persistentNotices.read().find((notice) => notice.key === 'machine:mac-9')
+    const raise = () => notify({ key: 'machine:mac-9', title: 'Mac 9 is offline', ongoing: true })
+    raise()
+    persistentNotices.close('machine:mac-9')
+    withdrawNotice('machine:mac-9')
+    function Connected() {
+      useMachineNotice('mac-9', 'Mac 9', null, translate)
+      return null
+    }
+    harness = createReactHarness()
+    await harness.render(<Connected />)
+    raise()
+    expect(card()?.deferred).toBe(false)
+    dismissNotice('machine:mac-9')
   })
 })
