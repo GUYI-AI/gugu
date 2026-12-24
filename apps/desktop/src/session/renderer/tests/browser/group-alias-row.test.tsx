@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { GroupAliasRow } from '@/components/chat/GroupInfoRows'
 import { updateDisplayAlias } from '@/lib/displayOverrides'
-import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -47,24 +46,6 @@ describe('group alias row', () => {
     vi.mocked(updateDisplayAlias).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
     return () => reject(new Error('offline'))
   }
-
-  it('on a phone, stays above the keyboard that shortens the page while it is typed in', async () => {
-    container.style.cssText = 'width: 360px; height: 300px; overflow-y: auto'
-    const show = (viewportHeight: number) => flushSync(() => root.render(
-      <PhoneViewportContext.Provider value={{ viewportHeight, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: null }}>
-        <div style={{ height: 240 }} />
-        <GroupAliasRow mobile chat={chat(null)} />
-        <div style={{ height: 240 }} />
-      </PhoneViewportContext.Provider>))
-    show(700)
-    const field = container.querySelector<HTMLInputElement>('[data-testid="group-alias-input"]')!
-    field.focus({ preventScroll: true })
-    // The keyboard: the page is shorter, and nothing has scrolled it.
-    container.style.height = '150px'
-    expect(field.getBoundingClientRect().top).toBeGreaterThan(container.getBoundingClientRect().bottom)
-    show(400)
-    await vi.waitFor(() => expect(field.getBoundingClientRect().bottom).toBeLessThanOrEqual(container.getBoundingClientRect().bottom))
-  })
 
   it('saves on Enter, clears with an empty value, and restores on Esc', async () => {
     root.render(<GroupAliasRow chat={chat(null)} />)

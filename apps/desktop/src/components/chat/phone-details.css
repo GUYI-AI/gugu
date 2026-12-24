@@ -44,6 +44,8 @@
   font-size: .75rem !important;
   line-height: 1rem;
 }
+/* A field brought back above the keyboard keeps its row's air under it. */
+[data-testid='chat-settings-panel'] :is(input, textarea) { scroll-margin-block: 12px; }
 /* What ends a row (›, a switch, a pencil) ends on one line: each is pulled out by the blank in its own box. */
 :is([data-phone-details], .gg-room-page-head ~ *) { --settings-row-weight: 500; }
 /* The shell too: a bot's form is a dialog, outside the settings pages. */

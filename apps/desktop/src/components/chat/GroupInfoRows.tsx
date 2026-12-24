@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, GroupChatSettings } from '@gugu/core/shared/types/chat'
 import { groupInviteAccess } from '../../lib/groupMemberPermissions'
@@ -18,7 +18,6 @@ import { Unknown } from '../ui/Unknown'
 import { Bot, ChevronRight, Pencil, Tag } from '@/lib/icons'
 import { useGroupBotCount } from './useGroupBots'
 import { useAnnouncementPreview } from './useAnnouncementPreview'
-import { PhoneViewportContext } from '../../mobile/usePhoneViewport'
 
 // 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
 
@@ -146,19 +145,12 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
     await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
     setAlias({ chatId: chat.id }, alias || null)
   }
-  // The keyboard shortens the phone's page without scrolling it (@@@phone-keyboard-inset): a row low on the page would be
-  // left behind it, with what is being typed.
-  const pageHeight = useContext(PhoneViewportContext)?.viewportHeight
-  const box = useRef<HTMLLabelElement>(null)
-  useEffect(() => {
-    if (box.current?.contains(document.activeElement)) box.current.scrollIntoView({ block: 'nearest' })
-  }, [pageHeight])
   // key: a draft never carries over to the next group. The row's value in its own look, as wide as its text; the pencil
   // sits where the other rows' chevron does (the input's tint padding takes the gap), so the values end on one edge,
   // and text-end keeps that edge where field-sizing is missing. A label: clicking the pencil edits; on a phone it
   // reaches the row's full tap height.
   const input = (
-    <label ref={box} className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 w-full justify-end gap-2 py-3' : 'gap-1'}`}>
+    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 w-full justify-end gap-2 py-3' : 'gap-1'}`}>
       <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
         className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'gg-room-alias-input text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
       <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)]`} />
