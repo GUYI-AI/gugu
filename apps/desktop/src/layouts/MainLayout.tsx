@@ -1149,7 +1149,6 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
-      {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
       {mobile && <UpdateBanner />}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
@@ -1158,6 +1157,9 @@ function renderMainShell(view: ShellView) {
       )}
 
       {renderShellBody(view)}
+      {/* @@@search-after-page - Back from a search result reopens search in the commit that shows the page again, and back
+          layers stack in commit order: mounted after the page, search lands above the page's own layers. */}
+      {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
 
       {!mobile && <edition.shell.LayoutPages />}
       <ResourceMonitorHost />
