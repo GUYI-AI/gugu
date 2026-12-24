@@ -188,10 +188,11 @@ export interface AppPlatform {
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
    * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    * announced:系统已经自己告诉过人存好了,界面别再报一遍。
+   * `signal` 在字节交给系统之前能取消;交出去的那一刻调 `handedOver`(只有手机壳调),之后取消不了了。
    */
-  saveFile: (blob: Blob, filename: string, signal?: AbortSignal) => Promise<SaveResult>
+  saveFile: (blob: Blob, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
-  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal) => Promise<SaveResult>
+  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>

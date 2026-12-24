@@ -15,7 +15,7 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   SessionpageRpcError: class extends Error { constructor(readonly code: string, message: string) { super(message) } },
 }))
 
-type Said = { key?: string; title?: string; description?: string; waiting?: boolean; onDismiss?: () => void }
+type Said = { key?: string; title?: string; description?: string; waiting?: boolean; action?: { label: string; onClick: () => void }; onDismiss?: () => void }
 type Source = { size: number; contentType: string; stream(): AsyncIterable<Uint8Array> }
 let h: ReturnType<typeof createReactHarness>
 const chunk = { size: 3, etag: 'immutable-1', data: 'YWJj' }
@@ -31,8 +31,8 @@ beforeEach(() => {
   h = createReactHarness()
 })
 afterEach(() => {
-  // A save still running is closed, so the next test's tap is its own.
-  for (const notice of said()) notice.onDismiss?.()
+  // A save still running is cancelled, so the next test's tap is its own.
+  for (const notice of said()) notice.action?.onClick()
   h.cleanup(); vi.useRealTimers()
 })
 
@@ -61,7 +61,7 @@ it('says the download at once, keeps it through a 60-second outage, then saves o
   await advance(59_999)
   expect(m.toast).not.toHaveBeenCalled(); expect(m.saveStream).not.toHaveBeenCalled()
   await advance(10_001)
-  expect(m.saveStream).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), 'report.txt', expect.any(AbortSignal))
+  expect(m.saveStream).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), 'report.txt', expect.any(AbortSignal), expect.any(Function))
   expect(written).toBe(3)
   expect(last()).toMatchObject({ title: '已保存', description: 'report.txt', tier: 'success' })
   expect(m.toast).not.toHaveBeenCalled()
@@ -98,12 +98,54 @@ it('does not retry a 403', async () => {
   expect(m.saveStream).not.toHaveBeenCalled()
 })
 
-it('closing the notice abandons the download without a save or a failure', async () => {
+it('closing the notice only puts it away: the download goes on, quietly, and says how it ended', async () => {
+  m.read.mockRejectedValueOnce(temporary())
+  await render(); await download()
+  await act(async () => { last()!.onDismiss!() })
+  const before = said().length
+  await advance(500)
+  expect(m.saveStream).toHaveBeenCalledOnce()
+  expect(said().slice(before)).toEqual([expect.objectContaining({ title: '已保存', description: 'report.txt' })])
+})
+
+it('a download whose notice was closed still says that it failed', async () => {
   m.read.mockRejectedValue(temporary())
   await render(); await download()
   await act(async () => { last()!.onDismiss!() })
+  await advance(90_000)
+  expect(m.toast).toHaveBeenCalledExactlyOnceWith('无法保存此文件，请重试。', 'error', expect.any(String))
+})
+
+it('asking for the same file again brings its closed notice back, with its Cancel, and starts nothing', async () => {
+  m.read.mockRejectedValue(temporary())
+  await render(); await download()
+  await act(async () => { last()!.onDismiss!() })
+  const before = said().length
+  await download()
+  expect(m.read).toHaveBeenCalledOnce()
+  expect(said().slice(before)).toEqual([expect.objectContaining({ title: '正在下载…', description: 'report.txt', action: expect.objectContaining({ label: '取消' }) })])
+})
+
+it('Cancel abandons the download without a save or a failure, and the next tap starts over', async () => {
+  m.read.mockRejectedValue(temporary())
+  await render(); await download()
+  await act(async () => { last()!.action!.onClick() })
+  expect(m.dismiss).toHaveBeenCalledWith(last()!.key)
   await advance(100_000)
   expect(m.read).toHaveBeenCalledOnce(); expect(m.saveStream).not.toHaveBeenCalled(); expect(m.toast).not.toHaveBeenCalled()
+  m.read.mockResolvedValue(chunk)
+  await download(); await advance(0)
+  expect(m.saveStream).toHaveBeenCalledOnce()
+})
+
+it('offers no Cancel once the system has the bytes', async () => {
+  let finish!: (value: { saved: boolean }) => void
+  m.saveStream.mockImplementation((_source, _name, _signal, handedOver: () => void) => { handedOver(); return new Promise(done => { finish = done }) })
+  await render(); await download(); await advance(0)
+  expect(last()).toMatchObject({ waiting: true, description: 'report.txt' })
+  expect(last()!.action).toBeUndefined()
+  await act(async () => { finish({ saved: true }) })
+  expect(last()).toMatchObject({ title: '已保存' })
 })
 
 it('goes on after the page is left: the notice is the download\'s', async () => {

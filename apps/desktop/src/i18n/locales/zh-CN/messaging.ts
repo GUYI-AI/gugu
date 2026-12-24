@@ -4,7 +4,8 @@ export default {
   "save": {
     "running": "正在下载…",
     "done": "已保存",
-    "keepOpen": "请让咕咕留在前台"
+    "keepOpen": "请让咕咕留在前台",
+    "cancel": "取消"
   },
   "composerExpressions": {
     "keyboard": "显示键盘",

@@ -1,5 +1,5 @@
 /**
- * Closing a phone's save notice while the bytes are still being handed to the shell writes nothing: what was staged is let
+ * Cancelling a phone's save while the bytes are still being handed to the shell writes nothing: what was staged is let
  * go and the native save is never asked.
  */
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -21,9 +21,11 @@ beforeEach(() => {
   plugin.save.mockResolvedValue({ saved: true })
 })
 
-it('stages every frame, then asks the shell to save', async () => {
-  await expect(saveToDevice(video, 'talk.mp4', new AbortController().signal)).resolves.toEqual({ saved: true })
+it('stages every frame, says the bytes are handed over, then asks the shell to save', async () => {
+  const handedOver = vi.fn(() => expect(plugin.save).not.toHaveBeenCalled())
+  await expect(saveToDevice(video, 'talk.mp4', new AbortController().signal, handedOver)).resolves.toEqual({ saved: true })
   expect(ops()).toEqual(['begin', 'chunk', 'chunk', 'commit'])
+  expect(handedOver).toHaveBeenCalledOnce()
   expect(plugin.save).toHaveBeenCalledOnce()
 })
 
@@ -33,7 +35,9 @@ it.each([
 ])('writes nothing when abandoned %s', async (_when, at, sent) => {
   const controller = new AbortController()
   onStage = op => { if (op === at) controller.abort() }
-  await expect(saveToDevice(video, 'talk.mp4', controller.signal)).rejects.toThrow('aborted')
+  const handedOver = vi.fn()
+  await expect(saveToDevice(video, 'talk.mp4', controller.signal, handedOver)).rejects.toThrow('aborted')
+  expect(handedOver).not.toHaveBeenCalled()
   expect(ops()).toEqual(sent)
   expect(plugin.save).not.toHaveBeenCalled()
 })

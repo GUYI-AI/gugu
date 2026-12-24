@@ -914,7 +914,7 @@ describe('ImagePreviewProvider', () => {
     await openViewer({ images: [{ ...IMAGES[0]!, file }] })
     await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewDownload)!)
     await waitForCondition(() => saveFile.mock.calls.length > 0, 'the image was never saved')
-    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected, expect.any(AbortSignal))
+    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected, expect.any(AbortSignal), expect.any(Function))
     // credentials: 'include' 配 storage 的 Access-Control-Allow-Origin: * 会直接 CORS 失败
     expect(fetchMock).toHaveBeenCalledWith('https://example.test/one.png')
   })

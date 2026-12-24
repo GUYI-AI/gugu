@@ -4,7 +4,8 @@ export default {
   "save": {
     "running": "Downloading…",
     "done": "Saved",
-    "keepOpen": "keep Gugu open"
+    "keepOpen": "keep Gugu open",
+    "cancel": "Cancel"
   },
   "composerExpressions": {
     "keyboard": "Show keyboard",

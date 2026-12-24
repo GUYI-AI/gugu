@@ -76,10 +76,10 @@ const stageStream = (source: SaveStream, name: string) => stageFileSource(
  * through the system save picker. No more than a few frames are ever in this page's memory. Android says "saved to the
  * album" itself (`announced`).
  *
- * `signal` abandons the save for as long as it is staged: what was staged is let go and nothing is written. Once the native
- * save has it, the system's own screen is where it is cancelled.
+ * `signal` abandons the save for as long as it is staged: what was staged is let go and nothing is written. `handedOver` says
+ * that time is over: the native save has it, and the system's own screen is where it is cancelled.
  */
-export async function saveStreamToDevice(source: SaveStream, name: string, signal?: AbortSignal): Promise<SaveResult> {
+export async function saveStreamToDevice(source: SaveStream, name: string, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
   const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
   async function* untilAbandoned() {
     for await (const bytes of source.stream()) { signal?.throwIfAborted(); yield bytes }
@@ -89,10 +89,12 @@ export async function saveStreamToDevice(source: SaveStream, name: string, signa
     await sendStage({ op: 'abort', id })
     signal.throwIfAborted()
   }
+  handedOver?.()
   return plugin.save({ id, name, mimeType: source.contentType, albumMessage })
 }
 
-export const saveToDevice = (blob: Blob, name: string, signal?: AbortSignal): Promise<SaveResult> => saveStreamToDevice(blobSource(blob), name, signal)
+export const saveToDevice = (blob: Blob, name: string, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> =>
+  saveStreamToDevice(blobSource(blob), name, signal, handedOver)
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
 function incomingShareText(subject: string | null, text: string | null): string | null {
