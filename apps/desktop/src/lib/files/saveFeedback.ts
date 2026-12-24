@@ -17,9 +17,9 @@ export interface SaveTask {
 
 const running = new Set<string>()
 
-async function write(content: Blob | SaveStream, name: string): Promise<SaveResult> {
-  if (content instanceof Blob) return downloadBlob(content, name)
-  if (platform.saveStream) return platform.saveStream(content, name)
+async function write(content: Blob | SaveStream, name: string, signal: AbortSignal): Promise<SaveResult> {
+  if (content instanceof Blob) return downloadBlob(content, name, signal)
+  if (platform.saveStream) return platform.saveStream(content, name, signal)
   const parts: Uint8Array<ArrayBuffer>[] = []
   for await (const bytes of content.stream()) parts.push(bytes.slice())
   return downloadBlob(new Blob(parts, { type: content.contentType }), name)
@@ -35,7 +35,7 @@ async function write(content: Blob | SaveStream, name: string): Promise<SaveResu
  */
 export async function saveWithFeedback(key: string, name: string, run: (task: SaveTask) => Promise<SaveResult>): Promise<SaveResult> {
   const controller = new AbortController()
-  if (platform.kind === 'electron') return run({ signal: controller.signal, progress: () => {}, save: write })
+  if (platform.kind === 'electron') return run({ signal: controller.signal, progress: () => {}, save: (content, fileName) => write(content, fileName, controller.signal) })
   if (running.has(key)) return { saved: false }
   running.add(key)
   const notice = `save:${key}`
@@ -61,7 +61,7 @@ export async function saveWithFeedback(key: string, name: string, run: (task: Sa
     controller.signal.throwIfAborted()
     // Read from the other machine as it is written: the app has to stay up for all of it.
     if (!(content instanceof Blob)) { large = content.size > LARGE_BYTES; say() }
-    return write(content, fileName)
+    return write(content, fileName, controller.signal)
   }
   say()
   try {

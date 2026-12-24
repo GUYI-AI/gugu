@@ -75,13 +75,24 @@ const stageStream = (source: SaveStream, name: string) => stageFileSource(
  * Bytes staged frame by frame as they arrive, then the native save: pictures and videos into the photo album, other files
  * through the system save picker. No more than a few frames are ever in this page's memory. Android says "saved to the
  * album" itself (`announced`).
+ *
+ * `signal` abandons the save for as long as it is staged: what was staged is let go and nothing is written. Once the native
+ * save has it, the system's own screen is where it is cancelled.
  */
-export async function saveStreamToDevice(source: SaveStream, name: string): Promise<SaveResult> {
+export async function saveStreamToDevice(source: SaveStream, name: string, signal?: AbortSignal): Promise<SaveResult> {
   const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
-  return plugin.save({ id: await stageStream(source, name), name, mimeType: source.contentType, albumMessage })
+  async function* untilAbandoned() {
+    for await (const bytes of source.stream()) { signal?.throwIfAborted(); yield bytes }
+  }
+  const id = await stageStream({ ...source, stream: untilAbandoned }, name)
+  if (signal?.aborted) {
+    await sendStage({ op: 'abort', id })
+    signal.throwIfAborted()
+  }
+  return plugin.save({ id, name, mimeType: source.contentType, albumMessage })
 }
 
-export const saveToDevice = (blob: Blob, name: string): Promise<SaveResult> => saveStreamToDevice(blobSource(blob), name)
+export const saveToDevice = (blob: Blob, name: string, signal?: AbortSignal): Promise<SaveResult> => saveStreamToDevice(blobSource(blob), name, signal)
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
 function incomingShareText(subject: string | null, text: string | null): string | null {

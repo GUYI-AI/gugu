@@ -133,7 +133,7 @@ describe('file actions from an App page in a phone chat', () => {
 
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: true })
     expect(source).toHaveBeenCalledWith({ pageId: host.pageId, extensionId: 'notes', itemId: null }, { ref: REF })
-    expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt')
+    expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt', expect.any(AbortSignal))
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
   })
 

@@ -189,9 +189,9 @@ export interface AppPlatform {
    * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    * announced:系统已经自己告诉过人存好了,界面别再报一遍。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<SaveResult>
+  saveFile: (blob: Blob, filename: string, signal?: AbortSignal) => Promise<SaveResult>
   /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
-  saveStream?: (source: SaveStream, filename: string) => Promise<SaveResult>
+  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>

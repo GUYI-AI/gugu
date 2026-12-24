@@ -61,7 +61,7 @@ it('says the download at once, keeps it through a 60-second outage, then saves o
   await advance(59_999)
   expect(m.toast).not.toHaveBeenCalled(); expect(m.saveStream).not.toHaveBeenCalled()
   await advance(10_001)
-  expect(m.saveStream).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), 'report.txt')
+  expect(m.saveStream).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), 'report.txt', expect.any(AbortSignal))
   expect(written).toBe(3)
   expect(last()).toMatchObject({ title: '已保存', description: 'report.txt', tier: 'success' })
   expect(m.toast).not.toHaveBeenCalled()
