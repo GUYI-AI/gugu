@@ -811,6 +811,7 @@ export async function resolveAgentModelLaunch(input: {
   )
   // China build: an agent left on the harness's own model, or on its own key, runs the default platform model.
   if (CN_BUILD && selection.source !== 'platform') {
+    if (!protocol) throw new Error(`${input.engineId} is not available in this edition`)
     const modelId = REGION_MODELS.defaultModel[input.engineId] ?? REGION_MODELS.freeModel
     selection = { source: 'platform', modelId, protocol }
   }
