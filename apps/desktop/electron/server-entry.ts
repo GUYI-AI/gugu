@@ -1,6 +1,7 @@
 // Server and desktop share main. Dynamically load it after the Electron shim and account paths
 // are installed; a static import runs before the CommonJS loader hook.
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import fs from 'node:fs'
 import Module from 'node:module'
 import readline from 'node:readline'
@@ -99,8 +100,7 @@ const USAGE = `用法:
   gugu-server link [--adopt-ssh]
                                  把标准输入输出接到这个账号的咕咕 server 上(远程 SSH:桌面经 SSH 自动调用)
   gugu-server agent-home status
-  gugu-server agent-home import <provider> [--groups settings,mcp,...]
-  gugu-server agent-home skip <provider>
+${CN_BUILD ? '' : '  gugu-server agent-home import <provider> [--groups settings,mcp,...]\n'}  gugu-server agent-home skip <provider>
   gugu-server open-url <网址或文件>
                                  在正看着这条会话的咕咕桌面上打开网页(会话进程的 $BROWSER 就是它)
   gugu-server resume

@@ -158,7 +158,8 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     pending = (async () => {
       // The carry does not wait on the import: a deferred or failed import must not leave Gugu's chats behind.
       let importFailure: unknown;
-      if (providers?.has(providerId) && !await readAgentHomeMarker(home)) {
+      // China build: nothing is imported from the person's own configuration; Gugu's chats are still carried.
+      if (!CN_BUILD && providers?.has(providerId) && !await readAgentHomeMarker(home)) {
         migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
         await admitAutomaticImports(providers)
           .then(() => importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true))
