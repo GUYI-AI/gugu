@@ -94,16 +94,31 @@ export class McpLibraryService {
    */
   async install(server: LibraryMcpServer): Promise<LibraryMcpInstall> {
     const entry = libraryMcpServerSchema.parse(server);
+    // One install per name. The same entry asked for again (the picker of another computer) hears how the first one ends;
+    // a different one, say with another key, is not what is being installed. Taken before anything awaits.
+    const asked = JSON.stringify(entry);
+    const running = this.installs.get(entry.name);
+    if (running) {
+      if (running.asked !== asked) throw new Error(`MCP is already being installed: ${entry.name}`);
+      return running.result;
+    }
+    const result = this.installUnlisted(entry).finally(() => {
+      this.installs.delete(entry.name);
+      this.installing.delete(entry.name);
+    });
+    this.installs.set(entry.name, { asked, result });
+    return result;
+  }
+
+  private readonly installs = new Map<string, { asked: string; result: Promise<LibraryMcpInstall> }>();
+
+  private async installUnlisted(entry: LibraryMcpServer): Promise<LibraryMcpInstall> {
     // Said before anything is downloaded.
     const current = await this.list();
     if (current.some((item) => item.name === entry.name) || libraryMcpConflict(entry, current)) {
       throw new Error(`MCP already in the library: ${entry.name}`);
     }
-    try {
-      return await this.installNew(entry);
-    } finally {
-      this.installing.delete(entry.name);
-    }
+    return this.installNew(entry);
   }
 
   private readonly installing = new Map<string, LibraryMcpInstallProgress>();

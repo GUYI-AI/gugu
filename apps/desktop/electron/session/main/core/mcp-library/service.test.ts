@@ -94,6 +94,20 @@ describe('McpLibraryService', () => {
     expect(service.installProgress('docs')).toBeNull();
   });
 
+  it('安装:同一个装着的时候又来一次,只装一遍、两边拿同一个结果;填得不一样的不接', async () => {
+    runtime.hasOwnRuntime.mockResolvedValue(true);
+    const finish: Array<(check: typeof started) => void> = [];
+    checkLibraryMcp.mockImplementation(() => new Promise((resolve) => { finish.push(resolve); }));
+    const first = service.install(pkg);
+    const second = service.install(pkg);
+    const other = expect(service.install({ ...pkg, env: { KEY: 'other' } })).rejects.toThrow('already being installed');
+    await vi.waitFor(() => expect(checkLibraryMcp).toHaveBeenCalled());
+    finish.forEach((resolve) => resolve(started));
+    await other;
+    expect(await Promise.all([first, second])).toEqual([{ status: 'ok' }, { status: 'ok' }]);
+    expect(checkLibraryMcp).toHaveBeenCalledTimes(1);
+  });
+
   it('加、改、删、默认启用;同名的整批不加', async () => {
     await service.add([echo('a'), echo('b', false)]);
     await expect(service.add([echo('c'), echo('a')])).rejects.toThrow(/already in the library: a/);
