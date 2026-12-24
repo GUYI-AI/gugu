@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   marketRefresh: vi.fn(async () => ({ success: true, data: { outcome: 'unchanged', fetchedAt: '2026-10-16T01:00:00.000Z' } })),
   checkUpdates: vi.fn(async () => undefined),
   noticed: vi.fn(),
+  marketChanged: vi.fn(),
 }));
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: { extensions: { marketRefresh: h.marketRefresh } },
@@ -16,6 +17,7 @@ vi.mock('@renderer/lib/ipc', () => ({
   },
 }));
 vi.mock('./installed-apps', () => ({ LOCAL_HOST: 'local', marketUpdates: { refresh: h.checkUpdates } }));
+vi.mock('./market-replicas', () => ({ marketChanged: h.marketChanged }));
 vi.mock('./app-update-notices', () => ({ noticeAppsAutoUpdated: h.noticed }));
 
 const { wireMarketRefresh } = await import('./wire-market-refresh');
@@ -34,6 +36,7 @@ describe('wireMarketRefresh', () => {
     expect(h.listeners).toEqual([
       expect.objectContaining({ machine: null, name: 'extensions.auto-update' }),
       expect.objectContaining({ machine: null, name: 'extensions.market.refreshed' }),
+      expect.objectContaining({ machine: null, name: 'extensions.policy.changed' }),
     ]);
   });
 
@@ -45,6 +48,12 @@ describe('wireMarketRefresh', () => {
     expect(h.checkUpdates).toHaveBeenCalledTimes(1);
     cb({ outcome: 'changed', fetchedAt: '2026-10-16T01:05:00.000Z' });
     expect(h.checkUpdates).toHaveBeenCalledTimes(2);
+  });
+
+  it('the account\'s answer changed: what the market says of its Apps is read again', () => {
+    wireMarketRefresh();
+    h.listeners.find(({ name }) => name === 'extensions.policy.changed')!.cb({});
+    expect(h.marketChanged).toHaveBeenCalledWith('local');
   });
 
   it('auto-update passes from main go to the bell, as this computer\'s', () => {
