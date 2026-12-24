@@ -80,7 +80,6 @@ const action = { height: `${FOOT}px`, padding: '0 12px', border: 'none', 'border
   'white-space': 'nowrap', cursor: 'pointer', display: 'inline-flex', 'align-items': 'center', 'box-sizing': 'border-box' } as const
 const quiet = { ...action, background: 'transparent', color: vars.fgMuted } as const
 const solid = { ...action, background: vars.fg, color: vars.bg } as const
-const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 /** The two halves of 「允许这一次 ▾」: one pill, no background of their own. */
 const split = { ...action, height: '100%', 'border-radius': 0, background: 'transparent', color: vars.bg } as const
 const label = { ...clip, display: 'flex', 'align-items': 'center', gap: '4px', height: `${LABEL}px`, 'font-size': '11px', 'line-height': `${LABEL}px`, 'font-family': vars.fontMono, color: vars.fgMuted } as const

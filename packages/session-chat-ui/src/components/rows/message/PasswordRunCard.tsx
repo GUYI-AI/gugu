@@ -134,7 +134,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
         onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
         {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
     </div>
-    <Show when={layout().more}>{more => <div style={{ height: `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'var(--gg-ask-fill)', 'flex-shrink': 0, overflow: 'hidden' }}>
+    <Show when={layout().more}>{more => <div style={{ height: `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0, overflow: 'hidden' }}>
       <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
         <For each={props.request.secrets}>{secret => <div style={{ ...line, height: `${FACT_LINE}px` }}>
           {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</div>}</For>
