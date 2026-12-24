@@ -39,7 +39,6 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { createPortal } from 'react-dom';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { CodexPreparationStatus } from './codex-preparation-status';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
@@ -1291,8 +1290,6 @@ export const ComposerForStore = observer(function ComposerForStore({
           onViewAttachment(att, cell);
         }}
       />
-      {/* The China edition says that what it shows here is AI-written (标识办法 art. 4). */}
-      {CN_BUILD ? <p data-testid="session-ai-notice" className="pointer-events-auto pt-1 text-center text-[length:var(--font-caption)] leading-[18px] text-foreground-muted">{translate('composer.aiNotice')}</p> : null}
     </>,
     composerSlot
   );
