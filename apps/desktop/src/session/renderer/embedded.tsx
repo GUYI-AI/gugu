@@ -320,6 +320,7 @@ async function mountSessionPage(): Promise<void> {
   if (sidebarResult) {
     appState.sidebar.restoreSnapshot(sidebarResult as Partial<SidebarSnapshot>);
   }
+  appState.keepShell();
 
   renderSessionTree(container, mountEl);
 }
@@ -335,7 +336,7 @@ watchTerminalFontReady();
 function unmountSessionPage(): void {
   const container = window.__EMDASH_MOUNT__ ?? document.getElementById('root');
   if (container) unmountEntryRoot(container);
-  appState.projects.forgetAccount();
+  appState.forgetAccount();
   disposeAcpChatResources();
   composerDrafts.discardAll();
   expertChoices.clear();

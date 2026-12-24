@@ -41,6 +41,15 @@ export function onViewStateAccount(listener: (account: string | null) => void): 
   return viewStateCache.onAccount(listener)
 }
 
+/** Whether this account's entries are here: until then an entry reads as never written, and a write is not kept. */
+export function viewStateHeld(account: string | null): boolean {
+  return viewStateCache.holds(account)
+}
+
+export function useViewStateHeld(account: string | null): boolean {
+  return useSelect(viewStateCache.changes, () => viewStateCache.holds(account))
+}
+
 const log = rendererLogger('view-state')
 const prefixOf = (owner: string) => `view:${owner}/`
 const keyOf = ({ conversation, panel, account: owner }: ViewPanel) => `${prefixOf(owner ?? replicaAccount().id ?? '')}${conversation}/${panel}`

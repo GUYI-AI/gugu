@@ -335,10 +335,14 @@ function putInBell(key: string, read: boolean): void {
 
 /** The standing card of this key goes (its producer took it back); its bell entries stay as they were. */
 function takeBack(key: string): void {
-  const { live } = persistent()
-  if (!live.some((notice) => notice.key === key)) return
+  if (!persistent().live.some((notice) => notice.key === key)) return
   setOffDeck(key, null)
-  publish(live.filter((notice) => notice.key !== key))
+  removeCard(key)
+}
+
+function removeCard(key: string): void {
+  const { live } = persistent()
+  if (live.some((notice) => notice.key === key)) publish(live.filter((notice) => notice.key !== key))
 }
 
 /** 常驻通知的读口:卡片叠(NoticeHost)读还在卡片上的;铃铛读通知中心,点一行时用这里的动作。 */
@@ -364,17 +368,29 @@ export const persistentNotices = {
   },
 }
 
-/** 收掉一条(按它的 key),不管它在哪个位置。没有这条 = 什么都不发生。不算用户关的(不回调 onDismiss)。 */
+/**
+ * 收掉一条(按它的 key),不管它在哪个位置。没有这条 = 什么都不发生。不算用户关的(不回调 onDismiss)。
+ * For a matter that is over: a card's closed state is forgotten, so the next time it happens it shows again.
+ */
 export function dismissNotice(key: string): void {
   takeBack(key)
   dismissToast(key)
 }
 
-/** 声明式提示随渲染更新，给 null 或卸载时收掉。动态内容的状态由调用方持有。 */
+/**
+ * The notice's raiser is going away (a component unmounts, an account's watch stops), not the matter: the notice leaves
+ * the screen and whether the person closed the card stays, so raising it again does not bring a closed card back.
+ */
+export function withdrawNotice(key: string): void {
+  removeCard(key)
+  dismissToast(key)
+}
+
+/** 声明式提示随渲染更新，给 null 时收掉、卸载时撤下(关过的仍算关过)。动态内容的状态由调用方持有。 */
 export function useNotice(key: string, notice: NoticeSpec | null): void {
   useEffect(() => {
     if (notice) notify({ ...notice, key })
     else dismissNotice(key)
   })
-  useEffect(() => () => dismissNotice(key), [key])
+  useEffect(() => () => withdrawNotice(key), [key])
 }

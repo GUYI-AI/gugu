@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/notices', () => ({
   notify: (notice: (typeof h.notices)[number]) => h.notices.push(notice),
   dismissNotice: (key: string) => h.dismissed.push(key),
+  withdrawNotice: (key: string) => h.dismissed.push(key),
 }))
 vi.mock('@renderer/localization/locale-store', () => ({
   translateSessionMessage: (key: string, values?: Record<string, unknown>) => `${key}${values ? ' ' + JSON.stringify(values) : ''}`,
