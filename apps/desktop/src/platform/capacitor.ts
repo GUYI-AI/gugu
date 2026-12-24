@@ -4,7 +4,7 @@ import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { CN_BUILD } from '@gugu/core/shared/region'
-import { schedulePhoneNotification } from './phoneNotificationOutlet'
+import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
@@ -267,8 +267,7 @@ export const capacitorPlatform: AppPlatform = {
     // The plugin retains a cold-start tap until this first subscription, after MainLayout is ready.
     void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
       if (!active || event.actionId !== 'tap') return
-      const chatId: unknown = event.notification.extra?.chatId
-      listener({ chatId: typeof chatId === 'string' && chatId.length > 0 ? chatId : null })
+      listener(localNotificationTap(event.notification.extra))
     }).then(
       (registered) => {
         handle = registered
