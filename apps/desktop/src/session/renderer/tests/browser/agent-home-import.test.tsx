@@ -101,8 +101,17 @@ it.each([null, 'remote-headless'])('opens Data Import for %s without copying dat
 
 // Whether a card that was acted on or closed comes back is the notification centre's (lib/notification-center); this module only
 // hands the card to it as read when the person acts on it.
+// Codex writes `~/.codex/tmp` on its first start, so a native directory can exist with nothing in any group.
+it.each([null, 'remote-offer'])('offers on %s only a home Data Import would take something from', async machine => {
+  const scratchOnly = { ...home, groups: [{ id: 'settings', count: 0 }, { id: 'skills', count: 0 }] } satisfies AgentHomeScan
+  const hooksOnly = { ...home, providerId: 'claude', name: 'Claude Code', groups: [{ id: 'hooks', count: 1 }] } satisfies AgentHomeScan
+  const configured = { ...home, providerId: 'qwen', name: 'Qwen Code', groups: [{ id: 'skills', count: 1 }] } satisfies AgentHomeScan
+  calls.scanHomes.mockResolvedValue({ success: true, data: [scratchOnly, hooksOnly, configured] })
+  expect(await firstInstallImportHomes.fetch(machine)).toEqual([configured])
+})
+
 it('offers one persistent first-install prompt; acting on it closes the card as read', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
+  calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
   const homes = await firstInstallImportHomes.fetch()
   expect(calls.scanHomes).toHaveBeenCalledWith({ firstInstallOnly: true })
   showFirstInstallImportNotice([])
