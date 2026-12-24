@@ -57,6 +57,10 @@ With a certificate from a private authority, install its root certificate in the
 
 When the backend address changes, run setup again, copy the new file to every computer and restart the clients. Accounts and messages stay on the backend.
 
+### Connect without building a client
+
+A client that already points somewhere else can connect to your backend from its sign-in screen: choose **Connect to your own Gugu** and enter the address. The backend needs the `server-info` function, which setup deploys. Phones connect over HTTPS only; the desktop app also accepts `http://`.
+
 ## Headless servers
 
 In Settings → Devices → Add a machine, choose Remote SSH to install automatically or Remote tunnel to copy a command to the other machine. Both methods require a Gugu server package built for the same backend as the desktop app. The installer checks the backend URL before activation and sign-in. A mismatch stops the installation and leaves the current version in place.

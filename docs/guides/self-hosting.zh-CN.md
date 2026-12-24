@@ -57,6 +57,10 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 后端地址变了以后，重新运行安装命令，把新文件拷到每台电脑，再重启客户端。账号和消息都在后端，不受影响。
 
+### 不构建客户端直接连接
+
+已经装好的客户端也能从登录页连到你的后端：点**连接到你自己部署的咕咕**，填地址。后端要有 `server-info` 函数，安装命令会部署它。手机只能连 https 地址；电脑端也接受 `http://`。
+
 <a name="headless-servers"></a>
 
 ## 无界面 server
