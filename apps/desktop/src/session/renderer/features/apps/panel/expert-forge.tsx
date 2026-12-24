@@ -52,10 +52,12 @@ const noSubscribe = () => () => {};
 function useMyAgents() {
   const directory = readIdentityDirectoryBridge();
   const identitiesById = useSyncExternalStore(directory?.subscribe ?? noSubscribe, () => directory?.getSnapshot() ?? NOBODY);
-  const ids = valueOf(useReplica(ownedAgents, [])) ?? NONE;
+  const read = valueOf(useReplica(ownedAgents, []));
+  const ids = read ?? NONE;
   const activityMs = useAgentActivityMs(ids, identitiesById);
-  return useMemo(() => ids.flatMap((id) => identitiesById[id] ?? [])
+  const agents = useMemo(() => ids.flatMap((id) => identitiesById[id] ?? [])
     .sort((a, b) => compareByRecentActivity({ id: a.id, activityMs: activityMs(a.id) }, { id: b.id, activityMs: activityMs(b.id) })), [ids, identitiesById, activityMs]);
+  return { agents, none: read?.length === 0 };
 }
 
 /**
@@ -71,7 +73,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
 }) {
   const { shelf, picked, goal } = forging;
   const { translate } = useSessionMessages();
-  const agents = useMyAgents();
+  const { agents, none: noAgents } = useMyAgents();
   const statuses = useAgentDisplayStatuses(useMemo(() => agents.map((agent) => agent.id), [agents]));
   const skills = valueOf(useSkillLibrary().list);
   const [copied, setCopied] = useState<string | null>(null);
@@ -166,7 +168,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
             </ul>
           </section>
         ))}
-        {!words && shelf === 'agents' && !agents.length && <div className="mk-forge-more">{translate('forge.noAgents')}</div>}
+        {!words && shelf === 'agents' && noAgents && <div className="mk-forge-more">{translate('forge.noAgents')}</div>}
         {!words && shelf === 'skills' && skillsRead && (
           <div className="mk-forge-more">
             {!shown[0]?.materials.length && <span>{translate('forge.noSkills')}</span>}
