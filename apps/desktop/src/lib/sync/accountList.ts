@@ -107,9 +107,9 @@ export function createAccountList(at: {
   let stopped = false
   const claim = createAlertClaims()
   const missed = createMissedCalls()
-  const cardReads = createCardReads(viewerId)
   // @@@cold-start-card: my list as the last run stored it, read before this run stores anything over it.
   const lastRun = repository.snapshot().chat
+  const cardReads = createCardReads(viewerId, lastRun.map(({ id }) => id))
   const cardListing = createCardListing(viewerId, lastRun.length ? new Map(lastRun.map(({ id, value }) => [id, lineOf(value).latest_seq])) : null)
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming

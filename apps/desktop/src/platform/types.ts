@@ -97,7 +97,7 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  * state, never another identity's face). Names and faces are resolved on this device from the identity directory and
  * are never part of what a push provider is sent.
  */
-/** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
+/** A tap on a system notification: the conversation it opens (on Android's message card holding several, the newest one's) and the message, when the notification knows it. */
 export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }

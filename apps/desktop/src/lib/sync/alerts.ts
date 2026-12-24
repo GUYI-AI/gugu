@@ -93,9 +93,15 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
  * one (the card may still count conversations from before this run), and from then on each one as it goes from unread to
  * read. When nothing of mine is unread (muted conversations aside) it is told so, once each time it becomes so: the card
  * then goes, the push service's too (@@@cold-start-card).
+ *
+ * A conversation that left my list (left, removed, dissolved) has no row to be read in, so it is told as read too: left on
+ * the card it would stay the one a tap opens, with the others behind it out of reach. `stored`: the conversations of the
+ * list as the last run stored it, for one that left while the app was not running.
  */
-export function createCardReads(accountId: string): (rows: readonly ChatItem[]) => void {
+export function createCardReads(accountId: string, stored: Iterable<string> = []): (rows: readonly ChatItem[]) => void {
   let unread: Set<string> | null = null
+  /** What the card may still count: at first whatever the last run held, then the unread ones. */
+  let counted: ReadonlySet<string> = new Set(stored)
   let none = false
   return (rows) => {
     const tell = platform.readChatNotifications
@@ -106,7 +112,9 @@ export function createCardReads(accountId: string): (rows: readonly ChatItem[]) 
       if (row.first_unread) next.add(row.id)
       else if (unread === null || unread.has(row.id)) read.push(row.id)
     }
-    unread = next
+    const listed = new Set(rows.map(row => row.id))
+    for (const id of counted) if (!listed.has(id)) read.push(id)
+    unread = counted = next
     const nothing = !rows.some(row => row.first_unread && !row.is_muted)
     const said = nothing && !none
     none = nothing
