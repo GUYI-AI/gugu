@@ -79,8 +79,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
   const disabled = props.disabled || replyUnavailable
-  // No delivery: a whisper this person has nobody to answer in. The message is there, so it is not called unavailable.
-  const disabledReason = !replyUnavailable ? props.disabledReason : t(delivery ? 'composer.replyUnavailable' : 'composer.replyWhisperOnly')
+  // A whisper whose pair is known and still has nobody for this person to answer is there: not called unavailable.
+  const othersWhisper = !delivery && !!currentUserId && !!replySource?.sender_user_id
+  const disabledReason = !replyUnavailable ? props.disabledReason : t(othersWhisper ? 'composer.replyWhisperOnly' : 'composer.replyUnavailable')
   const { resolvedLocale } = useLocale()
   const { theme } = useTheme()
   const mobile = useMobileShell()
