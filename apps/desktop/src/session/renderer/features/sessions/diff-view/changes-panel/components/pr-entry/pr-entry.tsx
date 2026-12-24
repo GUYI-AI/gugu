@@ -2,7 +2,7 @@ import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
 import { ExternalLink } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   useSessionViewContext,
   useWorkspaceSurface,
@@ -22,6 +22,7 @@ import { CommitRangeCommitsList } from './commits-list';
 import { PrFilesList } from './files-list';
 import { MergeFooter } from './merge-footer';
 import { computeMergeUiState } from './merge-ui-state';
+import { useKeepPullRequestFresh } from './use-keep-pr-fresh';
 import { commitRangeForPullRequest } from './use-commits';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -36,6 +37,8 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   const [isMerging, setIsMerging] = useState(false);
   const [isMarkingReady, setIsMarkingReady] = useState(false);
   const [bypassRequirements, setBypassRequirements] = useState(false);
+  const refreshPr = useCallback((url: string) => prStore.refresh(url), [prStore]);
+  const freshWhileShown = useKeepPullRequestFresh(refreshPr, pr.url, pr.status === 'open');
   if (!diffView) return null;
   const tab = diffView.effectivePrTab;
   const isOpen = pr.status === 'open';
@@ -81,7 +84,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   );
 
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
+    <div ref={freshWhileShown} className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
       <div className="flex w-full flex-col gap-2 px-4 py-3">
         <div className="group/header relative flex items-center">
           <button
