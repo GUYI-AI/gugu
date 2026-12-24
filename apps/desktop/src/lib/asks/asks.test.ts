@@ -94,6 +94,7 @@ it.each([
   ['another card waiting', () => { io.cards = [{ deferred: false }] }],
   ['a dialog up', () => { document.body.innerHTML = '<div role="dialog">open</div>' }],
   ['a draft in the composer', () => { document.body.innerHTML = '<textarea data-testid="chat-composer">half a sentence</textarea>' }],
+  ['a draft in an agent chat', () => { document.body.innerHTML = '<div data-testid="prompt-editor" contenteditable="true">half a sentence</div>' }],
   ['the window in the background', () => { vi.spyOn(document, 'hasFocus').mockReturnValue(false) }],
 ])('lets the moment pass with %s, and asks at a later quiet one', async (_name, trouble) => {
   for (const day of [0, 1, 2]) await openOn(day)

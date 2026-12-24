@@ -6,7 +6,8 @@ import { AUTOMATION_TEST_IDS } from '../platform/automationDom'
 const TROUBLE_MEMORY_MS = 24 * 60 * 60 * 1000
 const OVERLAYS = '[data-layer-open], [data-product-tour-active], [role="dialog"], [role="alertdialog"], .pswp'
 const CALL = '[data-window-voice-call], [data-voice-call-avatar]'
-const COMPOSER = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]`
+// @@@two-composers - a chat's composer, and the one of an agent's own chat (the session prompt editor).
+const COMPOSERS = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"], [data-testid="prompt-editor"]`
 
 export function busyReason(now: number): string | null {
   if (!navigator.onLine) return 'offline'
@@ -32,7 +33,7 @@ function onScreen(selector: string): Element[] {
 /** Words under the caret, or a draft waiting in a chat's composer. */
 function typing(): boolean {
   const focused = document.activeElement
-  const drafts = onScreen(COMPOSER)
+  const drafts = onScreen(COMPOSERS)
   if (focused?.matches('input, textarea, [contenteditable="true"]')) drafts.push(focused)
   return drafts.some((element) => {
     const words = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.value : element.textContent
