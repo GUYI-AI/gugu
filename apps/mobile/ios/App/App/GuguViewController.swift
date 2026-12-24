@@ -308,8 +308,32 @@ final class GuguOwnServerPlugin: CAPPlugin, CAPBridgedPlugin {
     let jsName = "GuguOwnServer"
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "certificateFault", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Why the page could not reach an address, when it was the certificate: "cert", "cert-expired" or "".
+    /// The handshake is under the system's own trust, nothing relaxed.
+    @objc func certificateFault(_ call: CAPPluginCall) {
+        guard let text = call.getString("url"), text.hasPrefix("https://"), let url = URL(string: text) else {
+            call.reject("invalid_server"); return
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.httpMethod = "HEAD"
+        URLSession(configuration: .ephemeral).dataTask(with: request) { _, _, error in
+            let failure = error as? URLError
+            switch failure?.code {
+            case .serverCertificateHasBadDate?: call.resolve(["fault": "cert-expired"])
+            case .serverCertificateUntrusted?, .serverCertificateHasUnknownRoot?, .serverCertificateNotYetValid?:
+                // An expired certificate also arrives as untrusted; its trust object says which it was.
+                var why: CFError?
+                let expired = failure?.failureURLPeerTrust.map { !SecTrustEvaluateWithError($0, &why) } == true
+                    && why.map(CFErrorGetCode) == Int(errSecCertificateExpired)
+                call.resolve(["fault": expired ? "cert-expired" : "cert"])
+            default: call.resolve(["fault": ""])
+            }
+        }.resume()
+    }
 
     @objc func set(_ call: CAPPluginCall) {
         guard let url = call.getString("url"), url.hasPrefix("https://"),
