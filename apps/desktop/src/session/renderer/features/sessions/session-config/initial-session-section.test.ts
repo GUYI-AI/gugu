@@ -3055,7 +3055,7 @@ describe('InitialSessionField', () => {
         items: [
           { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
           { id: '$review-project', name: '$review-project', token: '$review-project', description: 'Review using a skill', behavior: 'insert', section: 'chat.skills' },
-          { id: 'prompts:manage', name: 'Manage my skills', label: 'Manage my skills', behavior: 'execute', section: 'chat.promptCommandsGroup', sectionAction: true },
+          { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.promptCommandsGroup', sectionAction: true },
           {
             id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
             kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.promptCommandsGroup',

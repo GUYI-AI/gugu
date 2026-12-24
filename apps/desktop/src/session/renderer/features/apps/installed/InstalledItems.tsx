@@ -73,7 +73,7 @@ function ItemTile({ item, selected, managing, onSelect }: {
  * a caption once above it (the first of a run of such groups). `keep`: drawn with no rows too, first (its `aside` adds
  * the first). ❌ A box per group (owner msg:7a8551fa).
  */
-export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode; keep?: boolean }
+export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode; keep?: boolean; countLabel?: (count: number) => string }
 /** A plain heading's words when they are not its group key: a folder's group is keyed by its path, headed by its name. */
 export type InstalledGroupLabel = { text: string; title: string }
 export type InstalledItemsState = {
@@ -179,7 +179,7 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
           })}>
             <ChevronRight size={14} className="gg-installed-fold-arrow" aria-hidden />
             <span className="gg-installed-fold-title">{head.title}</span>
-            <span className="gg-installed-fold-count">{t('installedManager.groupCount', { count: rows.length })}</span>
+            <span className="gg-installed-fold-count">{head.countLabel?.(rows.length) ?? t('installedManager.groupCount', { count: rows.length })}</span>
           </button>
           {head.aside}
         </div>

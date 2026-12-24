@@ -295,7 +295,7 @@ it('reads on first open; native skill, provider command and saved prompt share t
  await page.elementLocator(editable()).click()
  await userEvent.keyboard('/')
  await expect.element(page.getByRole('option', { name: /review optional context/ })).toBeVisible()
- for (const name of ['命令', '技能', '我的技能']) expect(menu()?.textContent).toContain(name)
+ for (const name of ['命令', '技能', '提示词']) expect(menu()?.textContent).toContain(name)
  expect(editable().getAttribute('aria-activedescendant')).toBeNull()
  expect(actions.commandRead).toHaveBeenCalledExactlyOnceWith({ includeAdvertisedCommands: true })
  expect(actions.scanSkills).not.toHaveBeenCalled()
