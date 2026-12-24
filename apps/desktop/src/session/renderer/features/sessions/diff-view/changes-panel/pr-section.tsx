@@ -1,3 +1,4 @@
+import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
 import { messageForUser } from '@/lib/userFacingError';
 import { Plus, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -13,7 +14,6 @@ import { Unknown } from '@/components/ui/Unknown';
 import { retryOf } from '@/lib/replica';
 import { SplitButton, type SplitButtonAction } from '@renderer/lib/ui/split-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
-import { pullRequestErrorMessage } from '@shared/core/pull-requests/pull-requests';
 import {
   useSessionViewContext,
   useWorkspace,
@@ -64,7 +64,9 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const hasOpenPr = pullRequests.some((p) => p.status === 'open');
   const isRefreshing = repositoryUrl ? (prSyncStore?.isSyncing(repositoryUrl) ?? false) : false;
   const syncState = repositoryUrl ? prSyncStore?.getState(repositoryUrl) : undefined;
-  const syncError = syncState?.status === 'error' ? (syncState.error ?? translate('pr.syncFailed')) : null;
+  const syncError = syncState?.status !== 'error' ? null
+    : syncState.signedOutLogin ? translate('pr.signInExpired', { login: syncState.signedOutLogin })
+    : (syncState.error ?? translate('pr.syncFailed'));
 
   const onCreatePr =
     sessionBranch && repositoryUrl
@@ -105,7 +107,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
       if (!result.success) {
         toast({
           title: translate('pr.refreshFailed'),
-          description: messageForUser(pullRequestErrorMessage(result.error)),
+          description: messageForUser(prErrorText(result.error)),
           variant: 'destructive',
         });
       }

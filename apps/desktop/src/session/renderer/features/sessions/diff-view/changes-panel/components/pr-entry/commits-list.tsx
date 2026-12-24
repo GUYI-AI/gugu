@@ -85,7 +85,7 @@ export const CommitRangeCommitsList = observer(function CommitRangeCommitsList({
   return (
     <ReadingSlot reading={first} placeholder="my-2 h-[125px] w-full" className="px-3 py-2" failed={() => translate('pr.commitsFailed')}>
       {() => commits.length === 0 ? <EmptyState label={empty.label} description={empty.description} /> : (
-        <div ref={setScroller} className="h-full overflow-x-hidden overflow-y-auto py-2">
+        <div ref={setScroller} className="h-full overflow-x-hidden overflow-y-auto py-2 [scrollbar-gutter:stable]">
           <GrowingList
             scroller={scroller}
             count={commits.length}
@@ -157,7 +157,7 @@ function CommitItem({
           )}
         />
       </div>
-      <div className="min-w-0 flex-1 pr-1">
+      <div className="min-w-0 flex-1 pr-1 pointer-fine:pr-0">
         <button
           className={cn(
             'group flex w-full rounded-md px-2 py-1 text-left hover:bg-row-hover active:bg-row-press',

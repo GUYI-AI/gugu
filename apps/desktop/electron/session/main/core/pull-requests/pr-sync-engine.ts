@@ -39,7 +39,7 @@ import type {
 import { parseRepositoryRef, parseRepositoryRefResult } from '@shared/repository-ref';
 import {
   isPrSyncHostUnreachable,
-  prSyncEngineErrorMessage,
+  prSyncErrorFields,
   toPrApiError,
   type PrSyncEngineError,
 } from './pr-sync-errors';
@@ -327,7 +327,7 @@ class PrSyncEngine {
         remoteUrl: repositoryUrl,
         kind: 'full',
         status: 'error',
-        error: prSyncEngineErrorMessage(repository.error),
+        ...prSyncErrorFields(repository.error),
       });
       return err(repository.error);
     }
@@ -342,7 +342,7 @@ class PrSyncEngine {
         remoteUrl: repositoryUrl,
         kind: 'full',
         status: 'error',
-        error: prSyncEngineErrorMessage(octokit.error),
+        ...prSyncErrorFields(octokit.error),
       });
       return err(octokit.error);
     }
@@ -453,7 +453,7 @@ class PrSyncEngine {
         remoteUrl: repositoryUrl,
         kind: 'full',
         status: 'error',
-        error: prSyncEngineErrorMessage(error),
+        ...prSyncErrorFields(error),
       });
       return err(error);
     }
@@ -479,7 +479,7 @@ class PrSyncEngine {
         remoteUrl: repositoryUrl,
         kind: 'incremental',
         status: 'error',
-        error: prSyncEngineErrorMessage(repository.error),
+        ...prSyncErrorFields(repository.error),
       });
       return err(repository.error);
     }
@@ -494,7 +494,7 @@ class PrSyncEngine {
         remoteUrl: repositoryUrl,
         kind: 'incremental',
         status: 'error',
-        error: prSyncEngineErrorMessage(octokit.error),
+        ...prSyncErrorFields(octokit.error),
       });
       return err(octokit.error);
     }
@@ -634,7 +634,7 @@ class PrSyncEngine {
         remoteUrl: repositoryUrl,
         kind: 'incremental',
         status: 'error',
-        error: prSyncEngineErrorMessage(error),
+        ...prSyncErrorFields(error),
       });
       return err(error);
     }

@@ -1,3 +1,4 @@
+import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
 import type { GitBranchRef } from '@gugu/session-core/git';
 import { ChevronDown, CircleAlert } from '@/lib/icons'
 import { GitBranch, GitPullRequest } from '@/lib/icons'
@@ -25,7 +26,6 @@ import { Separator } from '@renderer/lib/ui/separator';
 import { SplitButton } from '@renderer/lib/ui/split-button';
 import { Textarea } from '@renderer/lib/ui/textarea';
 import { log } from '@renderer/utils/logger';
-import { pullRequestErrorMessage } from '@shared/core/pull-requests/pull-requests';
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { formatPushErrorDetail } from '../../../../utils';
 import { resolveInitialBaseBranch } from './base-branch';
@@ -143,7 +143,7 @@ export const CreatePrModal = observer(function CreatePrModal({
       if (result.success) {
         onSuccess();
       } else {
-        setError(pullRequestErrorMessage(result.error));
+        setError(prErrorText(result.error));
       }
     } finally {
       setIsCreating(false);

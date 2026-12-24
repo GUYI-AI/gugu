@@ -47,7 +47,7 @@ export class GitHubApiAuthService {
     if (!account.success) return err(account.error);
 
     const token = await this.resolveToken(account.data);
-    if (!token) return err(githubApiTokenMissing(normalizedHost, account.data.id));
+    if (!token) return err(githubApiTokenMissing(normalizedHost, account.data.id, account.data.login || account.data.id));
     return ok(token);
   }
 

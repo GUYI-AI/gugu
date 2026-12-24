@@ -62,7 +62,7 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
 
   return (
     <GrowingList
-      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1', className)}
+      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1 [scrollbar-gutter:stable] pointer-fine:pr-0', className)}
       count={visibleRows.length}
       getKey={(index) => `${visibleRows[index]!.node.type}:${visibleRows[index]!.node.path}`}
       gap={2}

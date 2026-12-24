@@ -90,15 +90,15 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
           >
             <StatusIcon pr={pr} />
             <span className="min-w-0 flex-1 truncate text-left text-sm font-normal">{pr.title}</span>
-            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0">
+            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0 group-has-[[data-pr-copy]>:focus-visible]/header:opacity-0">
               <PrNumberBadge number={getPrNumber(pr) ?? 0} />
             </div>
-            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100">
+            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100 group-has-[[data-pr-copy]>:focus-visible]/header:opacity-100">
               <ExternalLink className="size-3.5 text-foreground-muted" />
             </span>
           </button>
           {/* Left of the open mark, over the title's end: the number keeps the page's right edge, and still opens the PR. */}
-          <span className="absolute right-8 flex">
+          <span data-pr-copy className="absolute right-8 flex">
             <PrUrlCopyButton url={pr.url} />
           </span>
         </div>
@@ -126,7 +126,8 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
           </ToggleGroupItem>
         </ToggleGroup>
         {/* Its rows hang their hover band 8 outside the page's edges, as the lists above do. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-1">
+        {/* The files and commits tabs scroll inside their lists; checks scroll here. */}
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-1', tab === 'checks' && '[scrollbar-gutter:stable] pointer-fine:pr-0')}>
           {tab === 'files' && <PrFilesList pr={pr} />}
           {tab === 'commits' && <CommitRangeCommitsList range={commitRangeForPullRequest(pr)} />}
           {tab === 'checks' && <PrChecksList projectId={projectId} pr={pr} />}

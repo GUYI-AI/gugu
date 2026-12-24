@@ -314,6 +314,11 @@ export const enUSSessionWorkflowMessages = {
 
   'pr.files': 'Files',
   'pr.copyLink': 'Copy PR link',
+  'pr.statusOpen': 'Open',
+  'pr.statusMerged': 'Merged',
+  'pr.statusClosed': 'Closed',
+  'pr.statusDraft': 'Draft',
+  'pr.signInExpired': 'The sign-in for GitHub account {login} has expired',
   'pr.mergeLine.open': 'wants to merge',
   'pr.mergeLine.merged': 'merged',
   'pr.mergeLine.closed': 'was closed without merging',
@@ -982,6 +987,11 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
 
   'pr.files': '文件',
   'pr.copyLink': '复制 PR 链接',
+  'pr.statusOpen': '待合并',
+  'pr.statusMerged': '已合并',
+  'pr.statusClosed': '已关闭',
+  'pr.statusDraft': '草稿',
+  'pr.signInExpired': 'GitHub 账号 {login} 的登录已失效',
   'pr.mergeLine.open': '请求合并',
   'pr.mergeLine.merged': '已合并',
   'pr.mergeLine.closed': '已关闭，没有合并',
