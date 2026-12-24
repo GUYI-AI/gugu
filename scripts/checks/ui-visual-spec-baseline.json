@@ -1,6 +1,6 @@
 {
   "halfStepSpacingUtilities": {
-    "sessionRenderer": 123,
+    "sessionRenderer": 122,
     "mainRenderer": 22,
     "assistantUi": 8
   },
@@ -8,7 +8,7 @@
     "inlineFontSizeLiterals": 4,
     "inlineRadiusLiterals": 2,
     "rawButtons": 43,
-    "inlineStyleBlocks": 234
+    "inlineStyleBlocks": 227
   },
   "mainRendererGeometryDebtNote": "2026-10-01 inlineStyleBlocks 756→757 (#6874, L11 R14): the far-left rail dock's drag offset — dnd-kit's transform/transition, which changes every frame of a drag and so can only be an inline style. Not geometry debt.",
   "assistantUiGeometryDebt": {

@@ -89,6 +89,7 @@
 }
 
 [data-phone-text-preview] [data-file-selection] pre {
+  font-family: inherit;
   font-size: .9375rem !important;
   line-height: 1.25rem !important;
 }

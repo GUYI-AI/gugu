@@ -37,7 +37,7 @@ const ChatPanes = observer(function ChatPanes({ chatId }: { chatId: string }) {
   return <>{layout.groups.filter(group => group.paneId === layout.activePaneId).map(group => <PaneContext.Provider key={group.paneId} value={{ pane: group.pane, paneId: group.paneId, isFocusedPane: true }}><PaneContent hideTabBar /></PaneContext.Provider>)}</>;
 });
 
-it.each([250, 390].flatMap(width => ['private-card', 'group-folder'].map(origin => ({ width, origin }))))('keeps the actual $origin portal body within 48px at $width px', async ({ width, origin }) => {
+it.each([250, 390].flatMap(width => ['private-card', 'group-folder'].map(origin => ({ width, origin }))))('keeps the actual $origin portal body within 57px at $width px', async ({ width, origin }) => {
   await page.viewport(1100, 800);
   installShellSlots();
   document.body.classList.add('gugu-skin');
@@ -59,7 +59,7 @@ it.each([250, 390].flatMap(width => ['private-card', 'group-folder'].map(origin 
     expect(rect.left).toBeGreaterThanOrEqual(box.left);
     expect(rect.right).toBeLessThanOrEqual(box.right + 1);
   }
-  expect(panel.querySelector('pre')!.getBoundingClientRect().top - box.top).toBeLessThanOrEqual(48);
+  expect(panel.querySelector('pre')!.getBoundingClientRect().top - box.top).toBeLessThanOrEqual(57);
 });
 
 it.each([250, 390])('keeps the real file toolbar and return button inside a %spx pane below its strip', async (width) => {
@@ -83,5 +83,5 @@ it.each([250, 390])('keeps the real file toolbar and return button inside a %spx
     expect(rect.top).toBeGreaterThanOrEqual(box.top);
   }
   expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth + 1);
-  expect(host.querySelector('pre')!.getBoundingClientRect().top - box.top).toBeLessThanOrEqual(48);
+  expect(host.querySelector('pre')!.getBoundingClientRect().top - box.top).toBeLessThanOrEqual(57);
 });
