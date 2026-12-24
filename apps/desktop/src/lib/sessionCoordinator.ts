@@ -11,6 +11,7 @@ import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoun
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
 import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
+import './account/phonePageSignIns'
 import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
 import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
@@ -38,12 +39,15 @@ export interface SessionCoordinatorDeps {
   /** Accounts in their own processes (desktop): main decides a sign-out first (`commit`: false when it has none to decide). */
   decidedSignOut?: DecidedSignOut
   /**
-   * Accounts in their own processes (desktop): `open` — the sign-in the window keeps for another signed-in account, null
-   * when none; `renew` — a fresh one granted by that account's process, which renews its own sign-in (design §2).
+   * Several accounts kept signed in (desktop account processes; the phone): `open` — the sign-in kept for another one,
+   * null when none; `renew` — a fresh one granted by that account's process (design §2; a phone rejects). The phone also
+   * `forget`s one signed out or lost, and `leave`s the one shown before another is taken (desktop: main does both).
    */
   pageSignIns?: {
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
     renew: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+    forget?: (accountId: string) => Promise<void>
+    leave?: (shown: Session) => Promise<void>
   }
   prepareIdentityMigration?: (ownerId: string) => Promise<void>
   finishIdentityMigration?: (ownerId: string) => Promise<void>
@@ -262,20 +266,23 @@ export class SessionCoordinator {
   acceptInteractiveSession(attempt: number, session: Session): Promise<void> {
     if (!this.active || attempt !== this.interactiveAttempt) return Promise.resolve()
     this.interactiveAttempt += 1
+    // Every way another account is taken over the one shown (a switch, signing one in, an invitation) passes here.
+    const shown = this.snapshot.session, leave = this.deps.pageSignIns?.leave
+    if (leave && shown && shown.user.id !== session.user.id) return leave(shown).then(() => this.acceptSession('SIGNED_IN', session, true))
     return this.acceptSession('SIGNED_IN', session, true)
   }
 
   /**
-   * Show another account signed in on this computer (accounts in their own processes, design §1): the window hands over the
-   * sign-in it keeps for it (account-process/page-sign-ins.ts), and the page takes it as it takes a sign-in — a new
-   * identity, no reload. The account shown before stays signed in: its sign-in stays kept in the window and its process
-   * runs on. ❌ logout(): that signs it out. When the kept sign-in no longer renews (it was not renewed while another
-   * account was shown), the account's process, signed in on its own, grants the page a fresh one (design §2): the person
-   * signs in again ('needs-sign-in') only when that process cannot sign in either.
+   * Show another account signed in on this device (desktop account processes, design §1; the phone, @@@phone-sign-ins):
+   * the sign-in kept for it is handed over, and the page takes it as it takes a sign-in — a new identity, no reload. The
+   * account shown before stays signed in: its sign-in stays kept (on the desktop its process runs on). ❌ logout(): that
+   * signs it out. When the kept sign-in no longer renews (it was not renewed while another account was shown), the
+   * account's desktop process, signed in on its own, grants a fresh one (design §2): the person signs in again
+   * ('needs-sign-in') only when there is none or it cannot sign in either.
    */
   async switchAccount(accountId: string): Promise<'switched' | 'needs-sign-in'> {
     const pageSignIns = this.deps.pageSignIns
-    if (!pageSignIns) throw new Error('Only a window whose accounts run in their own processes switches accounts')
+    if (!pageSignIns) throw new Error('Only a device that keeps several accounts signed in switches accounts')
     const attempt = this.beginInteractiveLogin()
     const taken = async (tokens: { access_token: string; refresh_token: string } | null) => {
       if (!tokens) return null
@@ -343,6 +350,7 @@ export class SessionCoordinator {
       await this.deps.clearClosedAccountCache?.(ownerId)
       requireCurrent()
       if (original) await this.deps.clearPersistedSession(original, this.generationAbort.signal)
+      await this.deps.pageSignIns?.forget?.(ownerId)
       requireCurrent()
       await ingestMessages(ownerId, 'clear')
       requireCurrent()
@@ -802,6 +810,8 @@ export class SessionCoordinator {
     const session = plan.session
     if (session) try {
       await this.deps.clearPersistedSession(session, this.generationAbort.signal)
+      const forget = this.deps.pageSignIns?.forget
+      if (forget) await forget(session.user.id)
       if (!this.generationIsCurrent(plan.generation)) return false
       plan.session = null
       this.resetRetry('terminal-storage')
@@ -915,7 +925,7 @@ export const sessionCoordinator = new SessionCoordinator({
     const refreshToken = saved?.user.id === current?.user.id ? saved?.refresh_token : session.refresh_token
     return refreshSessionOnce(refreshToken ?? session.refresh_token)
   }),
-  restoreSession: (session) => phoneHostRestoreSession(() => supabase.auth.setSession(session)),
+  restoreSession: (session) => phoneHostRestoreSession(subjectOf(session.access_token), () => supabase.auth.setSession(session)),
   onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, session) => listener(event, session)),
   // @@@6659 退出只吊销这一个会话 —— 不传 scope 时 supabase-js 默认 global,同账号所有设备一起被踢下线。
   prepareSignOut: async () => {
@@ -928,13 +938,18 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
-  ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn } } : {}),
+  ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn,
+    forget: platform.forgetPageSignIn, leave: platform.leavePageSignIn } } : {}),
   prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,
-  writeMirror: writeHostMirror,
+  writeMirror: async session => {
+    // The phone keeps each sign-in it takes for a switch back, renewals too (@@@phone-sign-ins).
+    await platform.keepPageSignIn?.(session)
+    await writeHostMirror(session)
+  },
   clearMirror: clearHostMirror,
   loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),

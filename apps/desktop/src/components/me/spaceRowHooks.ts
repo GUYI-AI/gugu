@@ -1,0 +1,44 @@
+import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { edition } from '@gugu/edition/renderer'
+import { rendererLogger } from '@/lib/log'
+import { messageForUser } from '@/lib/userFacingError'
+import { useAuth } from '@/store/auth'
+import { useToast } from '@/components/toastContext'
+import { spaces, useSpaces, type Space } from '@/features/accounts/spaces'
+
+/** The other accounts' rows (my menu; the phone's 「我的」): each space with the words its row says. */
+export function useOtherSpaces(shownId: string | null): { space: Space; title: string; subtitle: string | null }[] {
+  const { t } = useTranslation('main')
+  const all = useSpaces(shownId)
+  const personalCount = all.filter(space => space.kind === 'personal').length
+  return all.filter(space => space.accountId !== shownId).map(space => ({
+    space,
+    title: space.kind === 'personal' ? t('shell.spacePersonal') : space.name ?? space.email ?? '',
+    // Several personal accounts here: each says which one by its email.
+    subtitle: space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null,
+  }))
+}
+
+/** A click on a space's row: it is shown, or signed in again when this device no longer can. */
+export function useSpaceSwitch(onSignInAgain: (space: Space) => void): (space: Space) => void {
+  const { user } = useAuth()
+  const { t } = useTranslation('main')
+  const { toast } = useToast()
+  return space => {
+    if (space.accountId === user?.id) return
+    if (space.signedOut) { onSignInAgain(space); return }
+    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') onSignInAgain(space) }, (error: unknown) => {
+      rendererLogger('actions/MeMenu').error({ error }, 'account switch failed')
+      toast(t('shell.spaceSwitchFailed'), 'error', messageForUser(error))
+    })
+  }
+}
+
+/** The shown account says what it is, for its row while another is shown. */
+export function useDescribeShownSpace(shownId: string | null) {
+  const space = edition.me.useShownSpace()
+  useEffect(() => {
+    if (shownId && space) spaces.describe(shownId, space)
+  }, [shownId, space])
+}

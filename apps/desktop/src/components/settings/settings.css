@@ -422,6 +422,11 @@ div.gg-settings-identity {
   width: var(--icon-lg);
   height: var(--icon-lg);
 }
+/* A space's 28px mark (@@@me-spaces) centres on the icon column, so its name starts where the other rows' text does. */
+.gg-settings-nav-space-mark { display: flex; justify-content: center; width: var(--icon-lg); }
+.gg-settings-nav-space-mark > * { flex: none; }
+/* The team's drawn face fills the mark: the icon size above is for the row icons, and would leave it off centre. */
+.gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-settings-nav-space-mark [data-group-face] svg { width: 100%; height: 100%; }
 
 /* 页名与内页正文共用一条左缘。只移动标题车道,右上关闭钮仍在弹窗边缘。 */
 .gg-settings-detail:not([data-mobile]) > .gg-pane-header {

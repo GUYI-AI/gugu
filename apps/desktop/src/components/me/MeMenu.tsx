@@ -4,7 +4,7 @@ import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite'
-import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
@@ -38,6 +38,7 @@ import type { JoinKind, JoinOptions, ManagedMenu } from '@gugu/edition-api/contr
 import { spaces, useSpaces, type Space } from '@/features/accounts/spaces'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { MeSpaceDialogs, type SpaceDialog } from './MeSpaceDialogs'
+import { useDescribeShownSpace, useOtherSpaces, useSpaceSwitch } from './spaceRowHooks'
 import '../Sidebar.css'
 import './MeMenu.css'
 
@@ -202,7 +203,7 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
 }
 
 /** A space's mark in its row: an organization's face (its name's colour, as a group's), a neutral house for a personal account. */
-function SpaceMark({ space }: { space: Space }) {
+export function SpaceMark({ space }: { space: Space }) {
   if (space.kind === 'organization') return <Avatar name={space.name ?? space.email ?? ''} seed={space.accountId} variant="group" size={28} />
   return <span className="gg-me-space-personal" aria-hidden="true"><HomeAngle2 size={16} /></span>
 }
@@ -217,13 +218,9 @@ function SpaceMark({ space }: { space: Space }) {
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
   const joinOptions = edition.me.useJoinOptions()
   const { t } = useTranslation('main')
-  const all = useSpaces(shownId), rows = all.filter(space => space.accountId !== shownId)
-  const personalCount = all.filter(space => space.kind === 'personal').length
+  const rows = useOtherSpaces(shownId)
   return <div role="group" aria-label={t('shell.spaceList')} data-testid="me-spaces">
-    {rows.map(space => {
-      const title = space.kind === 'personal' ? t('shell.spacePersonal') : space.name ?? space.email ?? ''
-      // Several personal accounts here: each says which one by its email.
-      const subtitle = space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null
+    {rows.map(({ space, title, subtitle }) => {
       return <ButtonPrimitive key={space.accountId} type="button" className={cn('gg-me-row gg-me-space', menuButtonRowClassName)} data-testid="me-space"
         data-account={space.accountId} data-signed-out={space.signedOut || undefined}
         onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }}>
@@ -272,14 +269,6 @@ function useSpaceCommands(open: () => void, switchTo: (space: Space) => void) {
       } })),
     ],
   })
-}
-
-/** The shown account says what it is, for its row while another is shown. */
-function useDescribeShownSpace(shownId: string | null) {
-  const space = edition.me.useShownSpace()
-  useEffect(() => {
-    if (shownId && space) spaces.describe(shownId, space)
-  }, [shownId, space])
 }
 
 /**
@@ -376,7 +365,6 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const feedback = useCapability('feedback')
   // Credits exist only where the installation offers billing.
   const billing = useCapability('billing')
-  const { t } = useTranslation('main')
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const managed = edition.me.useMenu(open)
@@ -390,21 +378,13 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const switcher = spaces.available()
   const [level, setLevel] = useState<'menu' | 'create-or-join'>('menu')
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
-  const { toast } = useToast()
   const shownId = switcher ? user?.id ?? null : null
   const { unread, others } = useSpaceRows(shownId)
   const createOrJoin = () => setLevel('create-or-join')
   useDescribeShownSpace(shownId)
   const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
-  const switchTo = (space: Space) => {
-    setMenuOpen(false)
-    if (space.accountId === user?.id) return
-    if (space.signedOut) { setDialog({ kind: 'sign-in', space }); return }
-    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') setDialog({ kind: 'sign-in', space }) }, (error: unknown) => {
-      rendererLogger('actions/MeMenu').error({ error }, 'account switch failed')
-      toast(t('shell.spaceSwitchFailed'), 'error', messageForUser(error))
-    })
-  }
+  const switchSpace = useSpaceSwitch(space => setDialog({ kind: 'sign-in', space }))
+  const switchTo = (space: Space) => { setMenuOpen(false); switchSpace(space) }
   return (<>
     {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
     <Popover.Root open={open} onOpenChange={setMenuOpen}>

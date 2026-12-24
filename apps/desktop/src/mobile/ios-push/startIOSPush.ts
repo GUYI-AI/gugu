@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { platform } from '@/platform'
+import { iosPushReleaseEntry } from '@/platform/mobileRuntimeRegistry'
 import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences'
 import { rendererLogger } from '@/lib/log'
 import { UI_EVENTS } from '@/lib/uiEvents'
@@ -15,6 +16,7 @@ const native = registerPlugin<{
   configure(input: { expectedBinding: IOSOwnerBinding; chatEnabled: boolean; taskEnabled: boolean; chatSoundEnabled: boolean; taskSoundEnabled: boolean }): Promise<void>
   status(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
   register(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
+  revoke(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
   addListener(event: 'reconcile' | 'tokenChanged' | 'registrationReady', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguPushNotifications')
 const log = rendererLogger('ios/push')
@@ -27,6 +29,14 @@ function taskPushFlags(settings: IOSHostRuntimeSnapshot['settings']) {
   }
   return null
 }
+
+// Another account is taken over the one shown (@@@phone-sign-ins): its registration goes, its login stays. The native
+// client also refuses the next account's registration while it remembers this one.
+iosPushReleaseEntry.register(async () => {
+  if (Capacitor.getPlatform() !== 'ios' || !Capacitor.isPluginAvailable('GuguPushNotifications')) return
+  const owner = getIOSOwnerPublicationSnapshot()
+  if (owner.status === 'ready' && owner.binding) await native.revoke({ expectedBinding: owner.binding })
+})
 
 export function startIOSPush(): () => void {
   if (Capacitor.getPlatform() !== 'ios' || !Capacitor.isPluginAvailable('GuguPushNotifications')) return () => {}

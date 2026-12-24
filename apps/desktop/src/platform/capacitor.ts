@@ -27,6 +27,8 @@ import { openBrowser, subscribeBrowserFinished } from './capacitorOAuthBrowser'
 import { googleIdentityLinkUrl } from '../../shared/google-authorization-url'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 
+import { phonePageSignInPlatform } from './mobileRuntimeRegistry'
+
 const base = createUnsupportedPlatform('capacitor', 'Capacitor')
 declare const __GUGU_TIER__: string
 // The phone's native labels (scan overlay, background watch, notification channels) speak the app's language.
@@ -193,6 +195,7 @@ function ensureNotificationChannels(): Promise<string> {
 
 export const capacitorPlatform: AppPlatform = {
   ...base,
+  ...phonePageSignInPlatform,
   accountClosure: nativeAndroidAccountClosure,
   accountClosureV2: nativeAndroidAccountClosureV2,
   textSelection: nativeTextSelection,

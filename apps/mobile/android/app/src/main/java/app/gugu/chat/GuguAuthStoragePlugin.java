@@ -53,7 +53,7 @@ public class GuguAuthStoragePlugin extends Plugin {
         try {
             String key = call.getString("key");
             // Session retirement remains an explicit envelope write owned by the coordinator.
-            if (!AuthStorageKeys.isTemporary(key)) { call.reject("Unsupported temporary storage key"); return; }
+            if (!AuthStorageKeys.isRemovable(key)) { call.reject("Unsupported temporary storage key"); return; }
             var storage = getContext().getSharedPreferences("gugu-auth-storage", android.content.Context.MODE_PRIVATE);
             synchronized (STORAGE_LOCK) { if (!storage.edit().remove(key).commit()) { call.reject("Auth storage removal failed"); return; } }
             call.resolve();

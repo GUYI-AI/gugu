@@ -5,7 +5,7 @@ import { authBoundedFetch } from './authBoundedFetch'
 import { withoutLibraryRetry } from './account/withoutLibraryRetry'
 import { wrapDataClient } from '@gugu/edition/shared'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
-import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
+import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey, phoneSignInStorageKey } from '../../shared/auth-storage-keys'
 export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 
 const mainAuthStorage = window.localStorage
@@ -103,6 +103,13 @@ export const mainAuthTemporaryStorage = {
     if (Capacitor.isNativePlatform()) await ordered(() => nativeAuthStorage.remove({ key }))
     else mainAuthStorage.removeItem(key)
   },
+}
+
+/** The phone's kept sign-ins of other accounts (@@@phone-sign-ins), in the native store the main one is in. */
+export const phoneSignInSecrets = {
+  get: (accountId: string): Promise<string | null> => ordered(async () => (await nativeAuthStorage.get({ key: phoneSignInStorageKey(accountId) })).value),
+  write: (accountId: string, value: string): Promise<void> => ordered(() => nativeAuthStorage.write({ key: phoneSignInStorageKey(accountId), value })),
+  remove: (accountId: string): Promise<void> => ordered(() => nativeAuthStorage.remove({ key: phoneSignInStorageKey(accountId) })),
 }
 
 export const mainAuthSessionStorage = {

@@ -74,8 +74,29 @@ it('answers needs-sign-in, staying on the account shown, only when the account\'
   expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
 })
 
-it('refuses where accounts run in the window: there is nothing to switch to', async () => {
+it('refuses where only one account is signed in at a time: there is nothing to switch to', async () => {
   const h = harness({ pageSignIns: undefined })
   await h.login()
-  await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('their own processes')
+  await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('keeps several accounts')
+})
+
+it('leaves the account shown before another is taken, switched to or signed in, and not for the same account again', async () => {
+  const left: string[] = [], h = harness()
+  h.deps.pageSignIns!.leave = async shown => { left.push(`${shown.user.id} ${h.coordinator.getSnapshot().user?.id}`) }
+  await h.login(); await h.login()
+  expect(left).toEqual([])
+  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-b'))
+  // Signing an account in over the one shown passes the same point.
+  await h.login()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-a'))
+  expect(left).toEqual(['account-a account-a', 'account-b account-b'])
+})
+
+it('stays on the account shown when it cannot be left', async () => {
+  const h = harness()
+  h.deps.pageSignIns!.leave = async () => { throw new Error('its sign-in could not be kept') }
+  await h.login()
+  await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('could not be kept')
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
 })
