@@ -105,7 +105,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
             {/* One short state on the chip; a failure's own reason has its line under the files (ComposerAttachmentStrip). */}
             <span className={styles.attachmentMetaText}>{state === 'error' ? translate('composer.attachmentUploadFailed') : att.meta}</span>
             {canRetry && (
-              <>
+              <span data-slot="composer-attachment-retry">
                 {metadataSeparator(locale)}
                 <button
                   type="button"
@@ -118,7 +118,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
                 >
                   {translate('composer.retryAttachment')}
                 </button>
-              </>
+              </span>
             )}
             {onReadOnlyChange && state !== 'error' && <>
               {att.readOnly && att.meta ? metadataSeparator(locale) : null}

@@ -52,6 +52,8 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { display: flex; flex-direction: column; flex-wrap: nowrap; padding: 8px 0 0; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] > :not([data-slot='composer-attachment-files']) { margin-inline: 8px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] > :is([data-slot='composer-attachment-error'], [data-slot='composer-attachment-status']) { align-self: flex-start; padding-inline: 8px; }
+/* The line under the files says why and offers Retry, and stays in view when the failed file scrolls away. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-retry'] { display: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
   position: absolute;
   right: 4px;

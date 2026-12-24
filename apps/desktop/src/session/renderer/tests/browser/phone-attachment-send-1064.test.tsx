@@ -151,16 +151,19 @@ it('a file still going in goes with the send at once: no waiting caption, its ch
   expect(onSend).toHaveBeenCalledTimes(1)
 })
 
-it('a file that did not go in keeps the turn here: not sent, the chip offers its retry', async () => {
+it('a file that did not go in keeps the turn here: Send is disabled and Retry shows once', async () => {
   const onSend = await show()
   await until('file picker mounted', () => !!picker())
   await pick('refused.bin')
   failUpload = true
   await act(async () => { release() })
   await until('failed file remains available for retry', () => !!document.querySelector('[data-slot="composer-attachment"][data-state="error"]'))
+  expect(document.querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!.disabled).toBe(true)
   await send()
   expect(onSend).not.toHaveBeenCalled()
-  expect([...document.querySelectorAll('[data-slot="composer-attachment"] button')].some(button => button.textContent === translateSessionMessage('composer.retryAttachment'))).toBe(true)
+  const retries = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="composer-attachments"] button')]
+    .filter(button => button.textContent === translateSessionMessage('composer.retryAttachment') && button.offsetParent)
+  expect(retries.map(button => !!button.closest('[data-slot="composer-attachment-error"]'))).toEqual([true])
 })
 
 it('sends plain text once without an attachment hint or upload', async () => {
