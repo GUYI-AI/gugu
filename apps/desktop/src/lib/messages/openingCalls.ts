@@ -9,8 +9,8 @@ import { NEXT_CALLS_BATCH, readNextCalls } from './nextCalls'
  * pill never asks again), and every later opening asks afresh. Read once the conversation shows messages past that
  * position; a call arriving later lands live (@@@live-calls), except one the opening's first snapshot absorbs: that
  * publication reads this again (@@@opening-calls-refresh). A failed read is retried; until an answer there is no pill.
- * The answer stays as long as the opening's cursor, which remembers what was taken while its panel is away: dropped and
- * read again, it would name calls that came since and were never stops, so calls already seen would be counted again.
+ * No `keep`, so an answer stays while the account does: its opening's cursor remembers what was taken while the panel is
+ * away, and dropped and read again it would name calls that came since and were never stops, counting seen calls again.
  */
 export const openingCalls = replica({
   name: 'openingCalls',

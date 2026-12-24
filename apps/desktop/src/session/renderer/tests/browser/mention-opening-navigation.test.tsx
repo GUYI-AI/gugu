@@ -162,7 +162,7 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   expect(pill()).toBeNull()
 })
 
-// The opening's answer is read again once its cache lapses (the pill gone a while, the panel back in the same opening).
+// The opening's answer can be read again in the same opening (@@@opening-calls-refresh), with the panel up or away.
 // A mention read as it landed at the bottom was seen: the server now lists it after the opening's read position, and
 // it still does not come back. One that landed while the panel was away still shows, alone.
 const m41 = () => message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})
@@ -188,6 +188,27 @@ it.each([1100,375])('a mention read as it landed at the bottom stays seen when t
   expect(sees(41)).toBe(false)
   expect(readNextCalls).toHaveBeenCalledTimes(2)
   expect(pill()?.textContent).toContain('2 mentions')
+})
+// Away is not over: however long the panel is gone, the same opening does not ask again. Asked again, the server would
+// name what came since and was never a stop here, and calls already seen would be counted again.
+it.each([1100,375])('the panel back long after does not ask for the opening\'s calls again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  server.calls=[7,21,41]
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+  try {
+    await show()
+    await vi.advanceTimersByTimeAsync(60*60_000)
+  } finally { vi.useRealTimers() }
+  await show(entry,[...list,m41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
 })
 it.each([1100,375])('a mention that landed while the panel was away still shows when the answer is read again at %i', async width=>{
   const server:Server={calls:[7,21]}
