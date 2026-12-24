@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { ShieldAlert, UserMinus, type IconComponent } from '@/lib/icons'
 import { confirmDanger } from '@/lib/confirmDanger'
 import { messageForUser } from '@/lib/account/userFacingError'
-import { block, openReport, unblock, useIpRegion, useIsBlocked } from '@/lib/safety'
+import { block, openReport, reportReasons, unblock, useIpRegion, useIsBlocked } from '@/lib/safety'
+import { useReplica, valueOf } from '@/lib/replica'
 import { useToast } from '../toastContext'
 
 export type SafetyAction = { key: 'block' | 'report'; label: string; icon: IconComponent; onClick: () => void }
@@ -26,9 +27,12 @@ export function useSafetyActions(person: { id: string; name: string }, isAgent: 
   const { toast } = useToast()
   const blocked = useIsBlocked(person.id)
   const lift = useUnblock()
+  // The reasons answer only where the moderation module is on. Without it nothing ends the friendship or refuses a
+  // message, so a block would report success and do neither: not offered then. Lifting one is always offered.
+  const enforced = !!valueOf(useReplica(reportReasons, []))
   const report: SafetyAction = { key: 'report', label: t('safety.report'), icon: ShieldAlert,
     onClick: () => openReport({ kind: 'user', id: person.id, name: person.name, ...(isAgent ? { agent: true } : {}) }) }
-  if (isAgent) return [report]
+  if (isAgent || !(blocked || enforced)) return [report]
   const confirmBlock = () => void confirmDanger({ title: t('safety.blockTitle', { name: person.name }), description: t('safety.blockDescription'), confirmLabel: t('safety.block') })
     .then(ok => ok ? block(person.id) : undefined)
     .catch((error: unknown) => toast(t('safety.blockFailed'), 'error', messageForUser(error)))

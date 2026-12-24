@@ -6,6 +6,7 @@ import { rendererLogger } from './log'
 import { i18n } from '@/i18n'
 import { readDisplayIdentities } from './identityReadAdapter'
 import { messageForUser } from './account/userFacingError'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { loginOtpRequestKey, runLoginOtpRequest, type LoginOtpIntent, type LoginOtpMetadata } from './loginOtpTransport'
 import { signupConsentRequired, validSignupConsent } from './signupConsent'
 import { edition } from '@gugu/edition/shared'
@@ -81,7 +82,7 @@ async function updateIdentityUserProfile(userId: string, patch: IdentityUserProf
     .update(dbPayload(patch))
     .eq('id', userId)
   // A content refusal (@@@safety) is said in words; the account page draws what this returns.
-  return error ? messageForUser(error) : null
+  return error ? (CN_BUILD ? messageForUser(error) : error.message) : null
 }
 
 export async function hydrateIdentityAuthUser(user: User, signal: AbortSignal): Promise<AuthUser | null> {
@@ -141,11 +142,16 @@ export const authService = {
   },
 
   async updateNickname(userId: string, nickname: string): Promise<{ success: boolean; error?: string }> {
-    // The profile first: it is the write a content rule can refuse, and a refused name must not stay on the sign-in.
-    const profileError = await updateIdentityUserProfile(userId, { display_name: nickname })
-    if (profileError) return { success: false, error: profileError }
-    const { error } = await supabase.auth.updateUser({ data: { nickname } })
-    if (error) return { success: false, error: userVisibleAuthError(error) }
+    const signIn = async () => {
+      const { error } = await supabase.auth.updateUser({ data: { nickname } })
+      return error ? userVisibleAuthError(error) : null
+    }
+    const profile = () => updateIdentityUserProfile(userId, { display_name: nickname })
+    // China edition: the profile first. It is the write a content rule can refuse, and a refused name must not stay on the sign-in.
+    for (const write of CN_BUILD ? [profile, signIn] : [signIn, profile]) {
+      const failed = await write()
+      if (failed) return { success: false, error: failed }
+    }
     return { success: true }
   },
 

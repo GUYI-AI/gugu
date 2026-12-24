@@ -1058,6 +1058,7 @@ export default {
     "reportAgent": "Report agent",
     "reportGroup": "Report group",
     "reason": "Reason",
+    "blocklistFailed": "Couldn’t load the blocklist",
     "reasonsFailed": "The reasons didn't load. Try again.",
     "note": "Details",
     "notePlaceholder": "Details (optional)",

@@ -1055,6 +1055,7 @@ export default {
     "reportAgent": "举报智能体",
     "reportGroup": "举报群聊",
     "reason": "举报原因",
+    "blocklistFailed": "黑名单没加载出来",
     "reasonsFailed": "举报原因没加载出来，请重试",
     "note": "补充说明",
     "notePlaceholder": "补充说明（选填）",

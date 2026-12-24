@@ -6,6 +6,7 @@ import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { ReportSheetHost } from './components/safety/ReportSheet'
+import { BlockListFollow } from './components/safety/SafetyActions'
 import { watchReferralLinks } from './lib/referral'
 import { googleLogin } from './lib/googleLogin'
 import { LoginMethodChangeNotice } from './components/LoginMethodChangeNotice'
@@ -99,6 +100,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <AgentStatusFeedBridge />
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
+            {CN_BUILD && <BlockListFollow />}
             <ReleaseNotesOpener />
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}

@@ -1,6 +1,10 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CN_BUILD } from '@gugu/core/shared/region'
-import { useBlockList } from '@/lib/safety'
+import { blockList } from '@/lib/safety'
+import { useReplica, valueOf } from '@/lib/replica'
+import { useChatStore } from '@/store/chatContext'
+import { ReadFailed } from '../ui/ReadFailed'
 import { SettingsGroup, SettingsRow } from '../settings/SettingsPrimitives'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
@@ -36,11 +40,24 @@ export function ContactSafetyActions({ person, isAgent, phone }: About & { phone
   return <>{actions.map(one => <ActionButton key={one.key} icon={<one.icon size={15} />} label={one.label} testId={`safety-${one.key}`} onClick={one.onClick} />)}</>
 }
 
+/** A block made on another device ends the friendship, which the account log tells: the list is read again then. */
+export function BlockListFollow() {
+  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
+  useEffect(() => subscribeAccountRevision('friendship_changed', () => blockList.refresh(), () => { void blockList.refresh() }),
+    [subscribeAccountRevision])
+  return null
+}
+
 /** Settings → Account: a block ends the friendship, so someone with no shared group can only be unblocked from here. */
 export function BlockList() {
   const { t } = useTranslation('messaging')
-  const people = useBlockList()?.people ?? []
+  const reading = useReplica(blockList, [])
+  const people = valueOf(reading)?.people ?? []
   const lift = useUnblock()
+  // Never read: saying nothing would read as nobody blocked.
+  if (reading.state === 'error') return <SettingsGroup title={t('safety.blocklist')}>
+    <ReadFailed kind="block" message={t('safety.blocklistFailed')} onRetry={reading.retry} />
+  </SettingsGroup>
   if (!people.length) return null
   return <SettingsGroup title={t('safety.blocklist')}>
     {people.map(one => <SettingsRow key={one.id}

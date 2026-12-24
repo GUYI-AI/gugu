@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // China edition: a name the content rules refuse is said in words, and is not left on the sign-in either.
+// (The overseas build keeps its own order: see accountNickname.test.ts.)
 import { expect, it, vi } from 'vitest'
 
 const { updateUser } = vi.hoisted(() => ({ updateUser: vi.fn().mockResolvedValue({ error: null }) }))
