@@ -41,8 +41,9 @@ function runShown(request: PasswordRunShown, t: ChatTranslator) {
   const codes = new Set<string>()
   const visible = (text: string, kind: 'code' | 'words') => { const shown = passwordRunVisible(text, kind); for (const code of shown.codes) codes.add(code); return shown.text }
   const seen = (text: string) => visible(text, 'words')
-  const name = seen(request.name), description = seen(request.description)
+  // What runs first: its codes lead the notice, ahead of any in the Agent's words.
   const command = visible(request.command, 'code'), cwd = visible(request.cwd, 'code')
+  const name = seen(request.name), description = seen(request.description)
   const secrets = request.secrets.map(secret => secretText(secret, t, seen))
   const entries = [...new Map(request.secrets.map(secret => [secret.credentialId, { credentialId: secret.credentialId, credential: seen(secret.credential) }])).values()]
   const lines = request.command.split('\n').length
@@ -90,6 +91,8 @@ const wraps = { 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'overflo
 const readingOrder = { direction: 'ltr', 'unicode-bidi': 'bidi-override' } as const
 /** A code `passwordRunVisible` wrote, red in the command, where it is easy to miss. */
 const codeSpans = (text: string) => text.split(/(‹U\+[0-9A-F]+›)/).map(piece => /^‹U\+[0-9A-F]+›$/.test(piece) ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece}</span> : piece)
+/** One drawn line of the command: as tall as the layout counts it, and nothing of it painted outside. */
+const codeLine = { height: `${LINE}px`, 'line-height': `${LINE}px`, overflow: 'hidden' } as const
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
 /**
@@ -168,7 +171,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     style={{ height: `${layout().height}px`, overflow: 'hidden', 'font-family': vars.fontSans }}>
     <div class="gg-ask-head" style={{ height: `${layout().head}px`, 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
-      <h3 class="gg-ask-title" style={{ 'white-space': 'pre', 'overflow-wrap': 'normal' }}>{layout().title.value}</h3>
+      <h3 class="gg-ask-title" style={{ 'white-space': 'pre', 'overflow-wrap': 'normal', height: `${layout().title.lines * TITLE_LINE}px`, overflow: 'hidden' }}>{layout().title.value}</h3>
     </div>
     <p class="gg-ask-say" style={{ height: `${layout().say.lines * LINE}px`, overflow: 'hidden', 'flex-shrink': 0, 'white-space': 'pre', 'overflow-wrap': 'normal' }}>{layout().say.value}</p>
     <For each={layout().warnings}>{warning => <p role="alert" style={{ margin: 0, height: `${warning.lines * LINE}px`, 'flex-shrink': 0, 'font-size': '14px', 'line-height': `${LINE}px`,
@@ -192,7 +195,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
       <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>
         <For each={more().code.rows}>{row => <div data-code-line={row.number} style={{ display: 'flex' }}>
           <span aria-hidden="true" style={{ flex: 'none', width: `${GUTTER}px`, color: 'var(--muted-fg)', 'user-select': 'none' }}>{row.number}</span>
-          <span style={{ 'min-width': 0 }}><For each={row.parts}>{(part, index) => <div data-code-wrap={index() > 0 || undefined}>
+          <span style={{ 'min-width': 0 }}><For each={row.parts}>{(part, index) => <div data-code-wrap={index() > 0 || undefined} style={codeLine}>
             <Show when={index() > 0}><span aria-hidden="true" style={{ color: 'var(--muted-fg)', 'user-select': 'none' }}>↪ </span></Show>{codeSpans(part)}</div>}</For></span>
         </div>}</For>
       </pre>

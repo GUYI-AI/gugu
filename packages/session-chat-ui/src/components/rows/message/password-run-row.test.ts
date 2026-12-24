@@ -107,3 +107,27 @@ it('draws entry and field names as they are, naming what it shows as codes', () 
   expect([...host.querySelectorAll('[role=alert]')].map(node => node.textContent!.replace(/\n/g, ''))).toContain('Holds special characters, shown as codes: ‹U+2800› ‹U+202E› ‹U+000A›');
   dispose(); host.remove();
 });
+
+it('keeps every line to itself: the title and each line of the command are clipped to their height', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(PasswordRunCard, { request: { ...result.request, name: 'ก' + '\u0e38'.repeat(3), command: 'echo a\necho b' }, result, toggle: { id: 't', open: true } }), host);
+  const title = host.querySelector('h3')!;
+  expect(title.style.overflow).toBe('hidden');
+  expect(title.style.height).toBe('24px');
+  for (const line of host.querySelectorAll('pre [data-code-line] > span:last-child > div')) {
+    expect((line as HTMLElement).style.height).toBe('20px');
+    expect((line as HTMLElement).style.overflow).toBe('hidden');
+  }
+  dispose(); host.remove();
+});
+
+it('names the codes of what runs first, ahead of those in the Agent’s words', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const description = 'Checks \ue000\ue001\ue002the key';
+  const dispose = render(() => createComponent(PasswordRunCard, { request: { ...result.request, description, command: 'curl https://\u0430pi.example.test' }, result }), host);
+  const notice = [...host.querySelectorAll('[role=alert]')].map(node => node.textContent!.replace(/\n/g, ''))[0];
+  expect(notice).toBe('Holds special characters, shown as codes: ‹U+0430› ‹U+E000› ‹U+E001›, +1 more');
+  dispose(); host.remove();
+});

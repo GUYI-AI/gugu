@@ -50,16 +50,23 @@ export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
 /** What a run card draws as it is: in a command or folder, printable ASCII and the Chinese, Japanese and Korean scripts
  * with their punctuation; in words (the Agent's, an entry's name), any letter with its marks, digit, punctuation or
  * symbol, on one line. Never a code point a font may
- * draw as nothing (blank braille, the object replacement character, fillers). */
+ * draw as nothing (blank braille, the object replacement character, fillers), nor marks stacked past three on one
+ * character or the ideographic tone marks: they paint over the lines around them. */
 const CODE_SHOWN = /^(?![^\S \n])[\x20-\x7e\n\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}、-〿！-～]$/u
 const WORDS_SHOWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} \u3000]$/u
-const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}⠀￼]$/u
+const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}\u2800\ufffc]$/u
+/** The ideographic tone marks (U+302A–U+302F), by code point: a regex class cannot hold combining marks. */
+const toneMark = (char: string) => char.codePointAt(0)! >= 0x302a && char.codePointAt(0)! <= 0x302f
+/** Combining marks drawn on one character, at most: more stack up or down over the rest of the card. */
+const MARKS_SHOWN = 3
 /** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
  * new invisible character appears. `codes`: each code it holds, once, in order; the card names them. */
 export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text: string; codes: string[] } {
   const codes = new Set<string>()
+  let marks = 0
   const shown = [...text].map(char => {
-    if ((kind === 'code' ? CODE_SHOWN : WORDS_SHOWN).test(char) && !NEVER_SHOWN.test(char)) return char
+    marks = /^\p{M}$/u.test(char) ? marks + 1 : 0
+    if ((kind === 'code' ? CODE_SHOWN : WORDS_SHOWN).test(char) && !NEVER_SHOWN.test(char) && !toneMark(char) && marks <= MARKS_SHOWN) return char
     const code = `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
     codes.add(code)
     return code
