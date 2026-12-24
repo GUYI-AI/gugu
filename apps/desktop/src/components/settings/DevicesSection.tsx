@@ -62,6 +62,7 @@ import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
 import { InlineNameInput } from '../ui/InlineNameInput'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 const log = rendererLogger('devices')
 
@@ -262,17 +263,21 @@ export function DevicesSection({
       )}
 
       {error && (
-        <SettingsNote tone="danger">
-          {t('devices.listFailed')}
-          <Button variant="ghost" size="sm" onClick={() => void refresh()} style={{ marginLeft: 'var(--spacing-sm)' }}>{t('devices.retry')}</Button>
-        </SettingsNote>
+        <ReadFailedLine phone={(
+          <SettingsNote tone="danger">
+            {t('devices.listFailed')}
+            <Button variant="ghost" size="sm" onClick={() => void refresh()} style={{ marginLeft: 'var(--spacing-sm)' }}>{t('devices.retry')}</Button>
+          </SettingsNote>
+        )} message={t('devices.listFailed')} onRetry={() => void refresh()} />
       )}
 
       {refreshFailure(sshMachines) && (
-        <SettingsNote tone="danger">
-          {t('devices.sshListFailed')}
-          <Button variant="ghost" size="sm" onClick={retryOf(sshMachines)} className="ml-2">{t('devices.retry')}</Button>
-        </SettingsNote>
+        <ReadFailedLine phone={(
+          <SettingsNote tone="danger">
+            {t('devices.sshListFailed')}
+            <Button variant="ghost" size="sm" onClick={retryOf(sshMachines)} className="ml-2">{t('devices.retry')}</Button>
+          </SettingsNote>
+        )} message={t('devices.sshListFailed')} onRetry={retryOf(sshMachines)} />
       )}
 
       {loading && devices.length === 0 && <AwaitingNetwork><SettingsNote>{t('devices.loading')}</SettingsNote></AwaitingNetwork>}

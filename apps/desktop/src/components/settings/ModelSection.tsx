@@ -27,6 +27,7 @@ import { CustomModelsGroup, ModelProviderRow } from './CustomModelsGroup'
 import { DeviceScopePicker, DeviceScopeStatus } from '@renderer/features/remote-hosts/device-scope-picker'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import './ModelSettings.css'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 /**
  * 模型 pane(#7056)—— 照 Cursor 的 Settings › Models:列出咕咕提供的全部模型,开关决定**哪些出现在模型下拉里**。
@@ -118,7 +119,7 @@ function ProvidedModelCatalog() {
     <>
       <SearchField value={query} onChange={event => setQuery(event.target.value)} placeholder={t('model.search')}
         clearLabel={t('model.searchClear')} onClear={() => setQuery('')} data-testid="settings-model-search" />
-      {loadFailed ? <SettingsRow description={loadFailed} control={<Button variant="secondary" size="sm" onClick={retryOf(catalog)}>{t('model.retry')}</Button>} />
+      {loadFailed ? <ReadFailedLine phone={<SettingsRow description={loadFailed} control={<Button variant="secondary" size="sm" onClick={retryOf(catalog)}>{t('model.retry')}</Button>} />} message={loadFailed} onRetry={retryOf(catalog)} />
         : groups === null ? <Unknown className="h-24 w-full" /> : <>
           {catalog.state === 'value' ? <RefreshFailed reading={catalog} /> : null}
           {needle && groups.usable.length === 0 && groups.locked.length === 0 && <SettingsNote>{t('model.noMatch')}</SettingsNote>}

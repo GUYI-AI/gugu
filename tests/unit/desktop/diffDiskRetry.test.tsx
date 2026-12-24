@@ -49,7 +49,7 @@ vi.mock('@renderer/features/sessions/diff-view/main-panel/image-diff-view', () =
 vi.mock('@renderer/utils/logger', () => ({ log: { error: vi.fn(), warn: vi.fn() } }))
 vi.mock('@/lib/userFacingError', () => ({ messageForUser: () => '' }))
 vi.mock('@/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
-vi.mock('@/lib/icons', () => ({ AlignJustify: () => null, Columns2: () => null }))
+vi.mock('@/lib/icons', () => ({ AlignJustify: () => null, Columns2: () => null, CircleAlert: () => null }))
 
 const host = document.createElement('div')
 let root: ReturnType<typeof createRoot>

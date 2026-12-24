@@ -4,7 +4,6 @@ import { ContactsPageFrame, ContactsPanelHeader } from './contacts/ContactsPageF
 import { Illustration } from './ui/Illustration'
 import { PaneEmptyState } from './ui/PaneEmptyState'
 import { messageForUser } from '../lib/userFacingError'
-import { Button } from './ui/Button'
 import { DetailFooter, RequestRow } from './requests/RequestRow'
 import { Fragment, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -21,6 +20,8 @@ import { awaitsMe, friendRequestStatusKey, newestFirst, type FriendRequestEntry 
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { Button } from './ui/Button'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
@@ -231,16 +232,20 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
 
   const failures = <>
     {requestsStatus === 'error' ? (
-      <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-        {messageForUser(new Error(requestsError ?? ''))}
-        <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailedLine phone={(
+        <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
+          {messageForUser(new Error(requestsError ?? ''))}
+          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
+        </div>
+      )} className="mt-4" message={messageForUser(new Error(requestsError ?? ''))} onRetry={() => void refreshRequests()} />
     ) : null}
     {groupJoinRequestsError ? (
-      <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-        {messageForUser(new Error(groupJoinRequestsError))}
-        <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailedLine phone={(
+        <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
+          {messageForUser(new Error(groupJoinRequestsError))}
+          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
+        </div>
+      )} className="mt-4" message={messageForUser(new Error(groupJoinRequestsError))} onRetry={() => void refreshGroupJoinRequests()} />
     ) : null}
   </>
   // Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions; that
@@ -267,11 +272,15 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     ) : null}
   </>
 
+  // "None" only once both lists have been read: an unread list may hold some.
+  const allRead = requestsStatus === 'ready' && !groupJoinRequestsError
+  const subtitle = pending > 0 ? t('requestsPane.pending', { count: pending }) : allRead ? t('requestsPane.nonePending') : undefined
+
   // 桌面:与分组页同一副版式(ContactsPageFrame:页头 + 计数、右边抽屉)。请求要逐条处理:单列,行尾直接同意 / 拒绝,
   // 点行在抽屉里看详情。手机整页:同一张列表,页头带返回。
   if (!phone) {
     return (
-      <ContactsPageFrame testId="new-requests" title={t('friendRequests.title')} subtitle={pending > 0 ? t('requestsPane.pending', { count: pending }) : t('requestsPane.nonePending')}>
+      <ContactsPageFrame testId="new-requests" title={t('friendRequests.title')} subtitle={subtitle}>
         {body}
       </ContactsPageFrame>
     )

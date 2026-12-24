@@ -160,6 +160,7 @@ export default {
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",
+    "occupationUnread": "无法读取身份信息",
     "occupationUnset": "未选择",
     "intro": "头像、名称和简介是别人在咕咕里看到的你。",
     "avatar": "头像",
@@ -1173,6 +1174,7 @@ export default {
     },
     "hours": "{{value}} 小时",
     "loadError": "无法加载，请稍后重试。",
+    "unread": "无法加载用量",
     "metric": "热力图显示的量",
     "metrics": {
       "sessions": "智能体",

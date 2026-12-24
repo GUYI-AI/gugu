@@ -19,6 +19,7 @@ import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives'
 import '../usage/usage.css'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 const CLASSES: readonly FileStorageClass[] = ['temporary', 'kept']
 // The usage page's theme-following chart colors (its .gg-usage container below lends them).
@@ -63,7 +64,7 @@ export function FileStorageDashboard() {
   const load = () => { setFailed(''); void fileStorageOverview.refresh() }
   if (!overview) return failed
     ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
-        <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
+        <SettingsRow description={<ReadFailedLine phone={failed} message={failed} onRetry={load} />} control={mobile ? <Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button> : undefined} />
       </SettingsGroup>
     // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
     // lands without moving the settings below; the list of expiring files comes only with files.

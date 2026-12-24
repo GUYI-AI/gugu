@@ -18,6 +18,7 @@ import { Check } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 const joinGroupLog = rendererLogger('contacts/join-group-by-id')
 
@@ -142,10 +143,12 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
     )
   } else if (failure) {
     body = (
-      <div role="alert" data-testid="join-group-lookup-failed" className="mt-4 flex items-center gap-3 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
-        <span className="flex-1">{t('joinGroup.lookupFailed')} {messageForUser(failure)}</span>
-        <Button variant="secondary" size="sm" onClick={retryOf(found)}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailedLine phone={(
+        <div role="alert" data-testid="join-group-lookup-failed" className="mt-4 flex items-center gap-3 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
+          <span className="flex-1">{t('joinGroup.lookupFailed')} {messageForUser(failure)}</span>
+          <Button variant="secondary" size="sm" onClick={retryOf(found)}>{t('common.retry')}</Button>
+        </div>
+      )} data-testid="join-group-lookup-failed" className="mt-4" message={t('joinGroup.lookupFailedDetail', { message: messageForUser(failure) })} onRetry={retryOf(found)} />
     )
   } else if (found.state !== 'value') {
     body = slow ? (

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { messageForUser } from '../../lib/userFacingError'
 import { retryOf, type Reading } from '../../lib/replica'
-import { ReadFailedLine } from '../../session/renderer/lib/ui/read-failed-line'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 import { RefreshFailed } from './RefreshFailed'
 import { Unknown } from './Unknown'
 

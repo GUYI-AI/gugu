@@ -15,6 +15,7 @@ import { useReferral } from './useReferral'
 import { referralOffer } from './referralOffer'
 import '../../i18n/registerMainCatalog'
 import './referralPreview.css'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 const useReferralEnabled = () => useCapability('billing')
 
@@ -111,13 +112,13 @@ export function ReferralAccountPreview() {
 function ReferralAccountEntry() {
   const { user } = useAuth()
   const { t } = useTranslation('main')
-  const { data, failed } = useReferral(user?.id)
+  const { data, failed, reload } = useReferral(user?.id)
   const [open, setOpen] = useState(false)
   const offer = data ? referralOffer(data) : null
   return <>
     <SettingsGroup className="gg-referral-account-preview">
       <SettingsRow title={t('referralPreview.invite')}
-        description={offer ? t(`referrals.offer.${offer.key}`, offer) : t(failed ? 'referrals.unavailable' : 'referrals.loading')}
+        description={offer ? t(`referrals.offer.${offer.key}`, offer) : failed ? <ReadFailedLine phone={<>{t('referrals.unavailable')}</>} message={t('referrals.unavailable')} onRetry={reload} /> : t('referrals.loading')}
         control={<div className="flex items-center gap-3">
           {data && <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('referrals.accountCount', { count: data.successful_invitations })}</span>}
           <Button variant="secondary" size="sm" data-testid="referral-preview-account" onClick={() => setOpen(true)}>{t('referrals.invite')}</Button>

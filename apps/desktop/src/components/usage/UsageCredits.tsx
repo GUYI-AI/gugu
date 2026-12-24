@@ -15,6 +15,8 @@ import { plain, stamp } from './format'
 import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
 import { ConsumptionCard, ModelAnalysisCard } from './UsageChartCards'
 import type { Loadable } from './useUsageData'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { messageForUser } from '@/lib/userFacingError'
 
 const EMPTY: CreditUsageDay[] = []
 
@@ -28,7 +30,7 @@ export function UsageCredits({ credits, range }: {
   const [creditValues, requestValues] = useMemo(() => [creditAmounts(rows, 'credits'), creditAmounts(rows, 'requests')] as const, [rows])
   return <section className="gg-usage-section" data-testid="usage-credits">
     {credits.status === 'loading' && <AwaitingNetwork><div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" /></AwaitingNetwork>}
-    {credits.status === 'error' && <span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>}
+    {credits.status === 'error' && <ReadFailedLine phone={<span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>} data-testid="usage-credit-bars-error" message={t('credits.activityError', { error: credits.error })} onRetry={credits.retry} />}
     {credits.status === 'ready' && (
       <>
         <ConsumptionCard amounts={creditValues} range={range} format={formatUsageCredits} testId="usage-consumption" />
@@ -65,7 +67,7 @@ function Ledger({ range }: { range: DayRange }) {
 type LedgerPage = Awaited<ReturnType<typeof fetchLedgerPage>>
 
 function ledgerDisplay(reading: Reading<LedgerPage>, latest: LedgerPage | null) {
-  const error = reading.state === 'error' ? (reading.error instanceof Error ? reading.error.message : String(reading.error)) : null
+  const error = reading.state === 'error' ? messageForUser(reading.error) : null
   const rows = error === null ? latest?.rows ?? null : null
   const total = latest?.total ?? 0
   const busy = reading.state === 'unknown'
@@ -152,10 +154,12 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
         <Button type="submit" variant="primary" size="md" data-testid="usage-ledger-search">{t('usage.na.search')}</Button>
       </form>
       {error !== null && (
+        <ReadFailedLine phone={(
         <span data-testid="usage-ledger-error" className="gg-usage-muted" title={error}>
           {t('credits.activityError', { error })}{' '}
           <Button variant="secondary" size="sm" onClick={retryOf(reading)} data-testid="usage-ledger-retry">{t('staleRead.retry', { ns: 'common' })}</Button>
         </span>
+      )} data-testid="usage-ledger-error" message={t('credits.activityError', { error })} onRetry={retryOf(reading)} />
       )}
       {showSkeleton ? <AwaitingNetwork>{table}</AwaitingNetwork> : table}
       {(rows !== null || error !== null) && total > 0 && (

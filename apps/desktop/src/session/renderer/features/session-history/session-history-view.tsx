@@ -104,6 +104,7 @@ import { useSessionHistoryDirectories, useSessionHistorySelectableTotal } from '
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { Illustration } from '@/components/ui/Illustration';
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine';
 
 // spec session-page「会话历史」(#6083)。形状照 设计同事 2026-09-23 给的参照(「直接 copy 这套会话历史」):
 //   标题行(右侧一个动作)→ 搜索 + 一个分组筛选菜单 + 机器筛选 → 一项目一节(节头:文件夹图标、名字、
@@ -976,16 +977,10 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             </div>
           )}
           {states.some(state => state?.page?.local?.codexUnavailable) && (
-            <div className="mt-6 flex items-center gap-2" role="alert">
-              <p>{translate('sessionImport.error.codexIndexUnreadable')}</p>
-              <Button size="sm" variant="outline" onClick={refreshAll}>{translate('common.retry')}</Button>
-            </div>
+            <ReadFailedLine className="mt-6" message={translate('sessionImport.error.codexIndexUnreadable')} onRetry={refreshAll} />
           )}
           {localFailed && !allUnavailable && (
-            <div className="mt-6 flex items-center gap-2" role="alert">
-              <p>{describe(byMachine[LOCAL_IMPORT_DEVICE]?.cause, 'list', LOCAL_IMPORT_DEVICE)}</p>
-              <Button size="sm" variant="outline" onClick={refreshAll}>{translate('common.retry')}</Button>
-            </div>
+            <ReadFailedLine className="mt-6" message={describe(byMachine[LOCAL_IMPORT_DEVICE]?.cause, 'list', LOCAL_IMPORT_DEVICE)} onRetry={refreshAll} />
           )}
 
           {/* 正文:一个项目一节。节头一行在面板外;面板 = 密度底色 + 6px 圆角,无外框、行间无线(ui-visual-spec §6.6)。 */}

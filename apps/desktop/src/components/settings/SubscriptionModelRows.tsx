@@ -14,6 +14,8 @@ import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { refreshFailure } from '@/lib/replica';
 import { SubscriptionModelQuota } from './SubscriptionModelQuota';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 /** One row per account: the maker's mark leads, the product sits in the description, the row's end holds the usage and
  * the one next step (sign in again, use this account); rename and remove are in •••. */
@@ -22,11 +24,13 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
   onSignIn: (id: string) => void; onRemove: (connection: HarnessConnection) => void; removable: (connection: HarnessConnection) => boolean; onSelect: (id: string) => void; onRename: (id: string, name: string) => Promise<void>; onRetry: () => void; error?: string | null; notice?: ReactNode;
 }) {
   const { translate } = useSessionMessages();
+  const onPhone = useMobileShell();
   if (connections?.length === 0 && !error) return null;
   return <>
     {notice}
     {error && <SettingsRow leading={<AccountMark agent={agent.id} />} title={signInAccount(agent.id).product}
-      description={<SettingsNote tone="danger" role="alert">{error}</SettingsNote>} control={<Button size="sm" variant="outline" onClick={onRetry}>{translate('common.retry')}</Button>} />}
+      control={onPhone ? <Button size="sm" variant="outline" onClick={onRetry}>{translate('common.retry')}</Button> : undefined}
+      description={<ReadFailedLine phone={<SettingsNote tone="danger" role="alert">{error}</SettingsNote>} message={error} onRetry={onRetry} />} />}
     {!error && !connections && <SettingsRow leading={<AccountMark agent={agent.id} />} title={signInAccount(agent.id).product} control={<Unknown className="h-4 w-32" />} />}
     {connections?.map(connection => <SubscriptionModelRow key={connection.id} {...rowProps} agent={agent}
       connection={connection} multiple={connections.length > 1} />)}

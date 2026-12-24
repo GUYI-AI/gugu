@@ -34,6 +34,7 @@ import { groupRoster } from '../../hooks/useRoomCollab'
 import { useReplica, retryOf } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 /** The group card's invite actions (copy link and QR code). */
 export function GroupInviteRow({ group }: { group: ContactGroupChat }) {
@@ -211,10 +212,12 @@ export function GroupInviteJoinModal({
         {reading.state === 'unknown' ? (
           <div style={{ padding: 16, color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>{t('groupInvite.lookingUp')}</div>
         ) : reading.state === 'error' ? (
-          <div style={{ padding: 16, color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>
-            {t('groupInvite.lookupFailed')}{' '}
-            <Button variant="ghost" size="sm" onClick={retryOf(reading)}>{t('common.retry')}</Button>
-          </div>
+          <ReadFailedLine phone={(
+            <div style={{ padding: 16, color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>
+              {t('groupInvite.lookupFailed')}{' '}
+              <Button variant="ghost" size="sm" onClick={retryOf(reading)}>{t('common.retry')}</Button>
+            </div>
+          )} className="p-4" message={t('groupInvite.lookupFailed')} onRetry={retryOf(reading)} />
         ) : (
           <>
             <PublicGroupInviteSearchResult direct={mobile} lookup={reading.value} canJoin={joinToken != null} joining={joining} joinError={joinError} onJoin={onJoin} />
