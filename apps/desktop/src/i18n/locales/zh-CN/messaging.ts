@@ -109,6 +109,7 @@ export default {
     },
     "attachment": "[附件]",
     "backToList": "返回对话列表",
+    "backToListUnread": "返回对话列表，别处有 {{count}} 条未读",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
     "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览", "emptyTable": "表格是空的", "column": "第 {{index}} 列", "firstRows": "前 {{shown}} 行", "firstColumns": "前 {{shown}} 列", "tableCut": "只显示{{parts}}", "tableCutJoin": "、", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },

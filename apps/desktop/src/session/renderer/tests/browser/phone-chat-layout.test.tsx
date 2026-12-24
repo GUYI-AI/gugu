@@ -213,7 +213,7 @@ const fixtureTopic = (group: Row, english: boolean, title?: string) => chat({
   ...(topicOriginFixture.enabled && { source_message_id: 'topic-source-fixture' }),
 })
 
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string) {
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string, others: readonly Row[] = []) {
   const width = fixtureViewportWidth(view, mobile, dimensions?.width)
   await page.viewport(width, dimensions?.height ?? 812)
   const en = language === 'en-US'
@@ -253,7 +253,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
       contact({ id: 'person-b', display_name: '林北', avatar: null }),
     ] } : {},
     chat: { conversations: { ...state.conversations, read: () => settled },
-      activeChat: active, activeChatId: active.id, chats: listedChats(active, group, source),
+      activeChat: active, activeChatId: active.id, chats: [...listedChats(active, group, source), ...others],
       identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }),
         ...(shownRoster === profileRoster ? { 'profile-fixture-agent': displayIdentity('profile-fixture-agent', {
           display_name: '布局验收智能体', type: 'agent', owner_user_id: 'reader',
@@ -293,6 +293,40 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   expect(document.querySelector('[data-testid="phone-conversation-details"]')).toBeTruthy()
   await userEvent.keyboard('{Escape}')
   await until('quick settings closed', () => !document.querySelector('[data-testid="phone-conversation-details"]'))
+})
+
+const waiting = (id: string, calls: number, extra?: Partial<Row>) => chat({ id, kind: 'dm', name: id, calls, ...extra })
+
+it.each(['group', 'dm'] as const)('shows what waits in the other conversations beside the %s back button', async kind => {
+  const line = kind === 'dm' ? 'dm' : 'group'
+  await mount(kind, 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [
+    waiting('other', 3),
+    waiting('other-topic', 4, { kind: 'topic', source_chat_id: 'other' }),
+    waiting('muted', 50, { is_muted: true }),
+    waiting('own-topic', 60, { kind: 'topic', source_chat_id: line }),
+  ])
+  const back = page.getByRole('button', { name: 'Back to chats, 7 unread elsewhere' })
+  await expect.element(back).toBeVisible()
+  const count = back.element().querySelector<HTMLElement>('.gg-phone-back-count')!
+  expect(count.textContent).toBe('7')
+  // The button keeps its own 44px face; the count stands against its side.
+  const box = back.element().getBoundingClientRect()
+  expect([box.width, box.height, count.getBoundingClientRect().left]).toEqual([44, 44, box.right])
+})
+
+it('shows the arrow alone when nothing waits elsewhere', async () => {
+  const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('muted', 5, { is_muted: true })])
+  await expect.element(page.getByRole('button', { name: 'Back to chats', exact: true })).toBeVisible()
+  expect(host.querySelector('.gg-phone-back-count')).toBeNull()
+})
+
+it('keeps a long title clear of 99+ beside the back button at 347px', async () => {
+  f18.title = 'A group whose name is far too long for the head of a narrow phone'
+  const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('other', 120)])
+  await page.viewport(347, 754)
+  const count = host.querySelector<HTMLElement>('.gg-phone-back-count')!
+  expect(count.textContent).toBe('99+')
+  expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
 })
 
 it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls for %s', async kind => {
