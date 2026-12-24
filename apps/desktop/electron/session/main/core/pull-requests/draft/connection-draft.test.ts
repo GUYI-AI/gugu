@@ -1,5 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { log } from '@main/lib/logger';
 import { draftWithConnection } from './connection-draft';
 
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
@@ -14,7 +15,8 @@ async function endpoint(status: number, answer: unknown) {
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
       seen.push({ url: request.url, headers: request.headers, body: JSON.parse(Buffer.concat(chunks).toString()) });
-      response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
+      response.writeHead(status, { 'content-type': 'application/json' })
+        .end(typeof answer === 'string' ? answer : JSON.stringify(answer));
     });
   });
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
@@ -43,11 +45,16 @@ describe('draftWithConnection', () => {
     expect(seen[0]!.body).not.toHaveProperty('tools');
   });
 
-  it('says so when the connection refuses', async () => {
-    const { url } = await endpoint(401, { error: 'no' });
+  it.each([
+    ['says so when the connection refuses', 401, { error: 'SECRET key and changes' }, 'connection_failed'],
+    ['takes a body that is not JSON for no answer', 200, 'SECRET not json', 'unusable'],
+  ])('%s, and logs nothing it said', async (_, status, answer, type) => {
+    vi.mocked(log.warn).mockClear();
+    const { url } = await endpoint(status, answer);
     await expect(draftWithConnection({
       connection: { endpoint: url, apiKey: 'k', protocol: 'openai-chat-completions' }, model: 'm-1', prompt: 'describe',
       signal: new AbortController().signal,
-    })).resolves.toEqual({ ok: false, error: { type: 'connection_failed' } });
+    })).resolves.toEqual({ ok: false, error: { type } });
+    expect(JSON.stringify(vi.mocked(log.warn).mock.calls)).not.toContain('SECRET');
   });
 });

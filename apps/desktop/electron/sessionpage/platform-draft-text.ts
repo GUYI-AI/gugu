@@ -41,12 +41,11 @@ async function complete(access: IssuedModelAccess, prompt: string, signal: Abort
     }),
     signal,
   })
-  const payload = (await response.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null
+  const payload = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null
   if (response.ok) return { ok: true, text: contentText(payload) ?? '', model: access.model }
   const code = payload?.error?.code
   const refused = response.status === 402 || response.status === 403 || (typeof code === 'string' && GATEWAY_REFUSAL_CODES.has(code))
-  const said = typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
-  log.warn({ model: access.model, status: response.status, code, said }, 'pr draft: the model request was not answered')
+  log.warn({ model: access.model, status: response.status, code }, 'pr draft: the model request was not answered')
   return { ok: false, error: { type: refused ? 'platform_refused' : 'platform_failed' } }
 }
 

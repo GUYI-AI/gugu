@@ -76,11 +76,11 @@ export async function draftWithConnection(input: {
     signal,
   });
   if (!response.ok) {
-    log.warn('pr draft: the connection refused the request', {
-      protocol: connection.protocol, model, status: response.status, said: (await response.text()).slice(0, 500),
-    });
+    // The status only: the log does not keep what the other end says.
+    log.warn('pr draft: the connection refused the request', { protocol: connection.protocol, model, status: response.status });
     return { ok: false, error: { type: 'connection_failed' } };
   }
-  const answer = text(await response.json()).trim();
+  // A body that is not JSON is no answer.
+  const answer = text(await response.json().catch(() => null)).trim();
   return answer ? { ok: true, text: answer } : { ok: false, error: { type: 'unusable' } };
 }

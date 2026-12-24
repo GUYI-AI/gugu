@@ -8,7 +8,7 @@ import type {
   IAcpBehavior,
   LiveSettingsCapability,
 } from '@gugu/session-core/agents/plugins';
-import { noopLogger, type Logger } from '@gugu/session-shared/logger';
+import { noopLogger, type LogFields, type Logger } from '@gugu/session-shared/logger';
 import { createScope } from '@gugu/session-wire/util';
 import { createAcpAgentConnection, type AcpAgentConnection } from './connection/acp-agent-connection';
 
@@ -112,6 +112,25 @@ async function chooseModel(
 }
 
 /**
+ * @@@plain-text - Some CLIs read `@` in a prompt as their own syntax. The text goes to them with each one followed by a
+ * zero-width space, which comes out of the answer again (as the character or as its JSON escape).
+ */
+const asPlainText = (text: string) => text.replaceAll('@', '@\u200B');
+const fromPlainText = (text: string) => text.replace(/@(?:\u200B|\\u200[bB])/g, '@');
+
+/** The log until `closed`: what a harness says after it has the text may repeat it, so none of that is written. */
+function logUntil(closed: () => boolean, logger: Logger): Logger {
+  const write = (level: 'debug' | 'info' | 'warn' | 'error') => (message: string, fields?: LogFields) => {
+    if (!closed()) logger[level](message, fields);
+  };
+  return {
+    level: logger.level,
+    debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error'),
+    child: (bindings) => logUntil(closed, logger.child(bindings)),
+  };
+}
+
+/**
  * @@@text-only-run - One prompt to a harness, one text answer, nothing left behind. It is not a session: nothing is
  * recorded, the harness gets no MCP server, every permission request is refused, the first tool call ends the run and
  * throws the answer away, and the process tree is stopped before this returns. What keeps the tools from running at
@@ -159,7 +178,7 @@ export async function runAcpTextPrompt(
           if (event.state === 'running') running = true;
           if (event.state !== 'idle') return;
           if (event.error || event.stopReason === 'error') {
-            turn.reject(new AcpTextRunError('failed', event.error?.message ?? 'the agent reported an error'));
+            turn.reject(new AcpTextRunError('failed', 'the agent reported an error'));
           } else if (running) turn.resolve();
           return;
         default:
@@ -176,15 +195,17 @@ export async function runAcpTextPrompt(
   let connection: AcpAgentConnection | undefined;
   try {
     const connecting = createAcpAgentConnection(
-      { host: deps.host, behavior: deps.behavior, logger },
+      { host: deps.host, behavior: deps.behavior, logger: logUntil(() => prompted, logger) },
       {
         providerId: input.providerId,
         spawn: input.spawn,
         scope,
         connectionKey: `text-run:${input.providerId}`,
         buildClient: () => client,
-        onClosed: (exit) =>
-          turn.reject(new AcpTextRunError('exited', exit.stderrTail?.trim() || `the agent exited (${exit.exitCode ?? exit.signal})`)),
+        onClosed: (exit) => {
+          const how = `the agent exited (${exit.exitCode ?? exit.signal})`;
+          turn.reject(new AcpTextRunError('exited', (!prompted && exit.stderrTail?.trim()) || how));
+        },
       },
     );
     const connected = await step(connecting);
@@ -203,10 +224,10 @@ export async function runAcpTextPrompt(
     if (input.textOnly.modeId) await step(enterMode(agent, sessionId, input.textOnly.modeId, options, session.modes));
     const model = await step(chooseModel(agent, sessionId, input.model, options, input.liveSettings?.model?.configId));
     prompted = true;
-    agent.prompt({ sessionId, prompt: [{ type: 'text', text: input.prompt }] })
-      .catch((error: unknown) => turn.reject(new AcpTextRunError('failed', error instanceof Error ? error.message : String(error))));
+    agent.prompt({ sessionId, prompt: [{ type: 'text', text: asPlainText(input.prompt) }] })
+      .catch(() => turn.reject(new AcpTextRunError('failed', 'the agent refused the prompt')));
     await turn.promise;
-    const text = [...answer.values()].join('\n').trim();
+    const text = fromPlainText([...answer.values()].join('\n').trim());
     if (!text) throw new AcpTextRunError('empty', 'the agent answered nothing');
     return { text, ...(model ? { model } : {}) };
   } finally {
