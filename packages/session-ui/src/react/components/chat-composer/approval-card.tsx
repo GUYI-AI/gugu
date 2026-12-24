@@ -58,7 +58,7 @@ export interface ApprovalCardProps {
   draftHeld?: boolean;
   /** `note`: words sent with the refusal. A returned promise keeps the card busy until it settles. */
   onResolve: (optionId: string, note?: string) => void | Promise<unknown>;
-  /** Stops the turn (Esc). */
+  /** Stops the turn (the head's stop key, Esc). */
   onStop?: () => void;
   className?: string;
 }
@@ -139,6 +139,8 @@ export function ApprovalCard({
         <span className="gg-ask-tile"><Icon aria-hidden /></span>
         <h3 className="gg-ask-title">{request.title}</h3>
         {mobile && queueCount > 1 && <span className="gg-ask-right">1/{queueCount}</span>}
+        {onStop && <button type="button" className="gg-ask-stop" aria-label={translate('composer.stopGeneration')}
+          title={translate('composer.stopGeneration')} onClick={onStop} />}
       </div>
       {request.description && <p className="gg-ask-say">{request.description}</p>}
       {request.diff?.length

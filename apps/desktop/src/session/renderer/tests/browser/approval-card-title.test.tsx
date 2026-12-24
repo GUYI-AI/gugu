@@ -44,6 +44,11 @@ it.each([375, 560])('at %ipx a wrapped title keeps its own column beside the ico
   expect(Math.abs(tile.left - note.left)).toBeLessThanOrEqual(0.5)
   for (const line of lines) expect(line.left - tile.right).toBeCloseTo(12, 0)
   expect(Math.abs((tile.top + tile.bottom) / 2 - (lines[0]!.top + lines[0]!.bottom) / 2)).toBeLessThanOrEqual(1)
-  // No close button: Esc stops, and after a refusal the input's own stop key is there.
-  expect(card()!.querySelector('button[aria-label="Stop generation"]')).toBeNull()
+  // The stop key is last in the head, 28px, its square (8px in) ending on the last row's right edge.
+  const stop = card()!.querySelector('button[aria-label="Stop generation"]')!
+  const key = stop.getBoundingClientRect()
+  expect(card()!.querySelector('.gg-ask-head')!.lastElementChild).toBe(stop)
+  expect([key.width, key.height]).toEqual([28, 28])
+  const allow = card()!.querySelector('[data-option-kind="allow_once"]')!.getBoundingClientRect()
+  expect(Math.abs(key.right - 8 - allow.right)).toBeLessThanOrEqual(0.5)
 })

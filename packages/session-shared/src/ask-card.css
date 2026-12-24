@@ -65,6 +65,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Stops the turn: the composer's solid square, last in the head, its edge in line with the last row's. */
+.gg-ask-stop {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-fg);
+  cursor: pointer;
+}
+
+.gg-ask-stop::before { content: ''; width: 12px; height: 12px; border-radius: 1px; background: currentColor; }
+
 .gg-ask-say { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* A command: whole lines wide, three of them at most until asked for. */
@@ -199,12 +218,14 @@
 .gg-ask-caret svg { width: 12px; height: 12px; }
 .gg-ask-pill:has(.gg-ask-btn:first-child:disabled) { opacity: .35; }
 .gg-ask-btn:disabled { cursor: default; }
-.gg-ask-btn:focus-visible:not([data-pointer-focus]), .gg-ask-more:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--muted-fg); outline-offset: 2px; }
+.gg-ask-btn:focus-visible:not([data-pointer-focus]), .gg-ask-more:focus-visible:not([data-pointer-focus]), .gg-ask-stop:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--muted-fg); outline-offset: 2px; }
 
 @media (hover: hover) {
   .gg-ask-answers > .gg-ask-btn:not(:disabled):hover { background: var(--gg-ask-fill); }
+  .gg-ask-stop:hover { background: var(--gg-ask-fill); color: var(--fg); }
   .gg-ask-pill:has(.gg-ask-btn:not(:disabled):hover) { opacity: .88; }
 }
 
 /* Phone: the same card; only what can be pressed reaches 44. */
 .gg-ask[data-phone] :is(.gg-ask-btn, .gg-ask-more)::after { content: ''; position: absolute; inset: -6px 0; }
+.gg-ask[data-phone] .gg-ask-stop::after { content: ''; position: absolute; inset: -12px -8px -4px; }

@@ -48,10 +48,9 @@ export function toComposerPermission(
     return { optionId: o.optionId, name: o.name, kind: o.kind, label: key && translate(key) };
   });
   if (question) return { requestId: req.requestId, title: req.title, description: req.description, options };
-  // The same "what it will touch" the host writes on the settlement for the phone (`describeToolCall`).
-  const detail = (req.toolCall && describeToolCall(req.toolCall)?.trim()) || req.detail;
-  const facts = req.toolCall ? approvalFacts(req.title, req.toolCall, req.subject) : req;
+  const facts = req.toolCall ? approvalFacts(req.title, req.toolCall, req.subject) : req.about ? req : olderHostFacts(req.subject);
   const title = approvalHeading(req, facts, translate);
+  const detail = shownDetail(req, title);
   const diff = changeLines(req.toolCall);
   return {
     requestId: req.requestId,
@@ -62,6 +61,23 @@ export function toComposerPermission(
     description: explanation(req, title, detail),
     options,
   };
+}
+
+/**
+ * The same "what it will touch" the host writes on the settlement for the phone (`describeToolCall`). The host leaves it
+ * out where it only repeats the request's title (a command the request is titled with): where the card's heading does
+ * not say that title, it is what would run.
+ */
+function shownDetail(req: ApprovalSource, heading: string): string | undefined {
+  if (req.toolCall) return describeToolCall(req.toolCall)?.trim() || req.detail;
+  return req.detail || (req.title && !heading.includes(req.title) ? req.title : undefined);
+}
+
+/** An older computer's settlement says nothing about what the request is; its subject still does. */
+function olderHostFacts(subject: ApprovalSource['subject']): ApprovalFacts {
+  const kind = subject?.type === 'tool_call' ? (subject.toolCall as { kind?: unknown } | undefined)?.kind : undefined;
+  if (subject?.type === 'command' || kind === 'execute') return { about: 'command' };
+  return kind === 'edit' ? { about: 'edit' } : {};
 }
 
 /** The explanation, less what the title or the command already says. */
