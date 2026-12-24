@@ -12,7 +12,7 @@ import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
-import { displayPhone } from '@/lib/phoneNumber'
+import { displayPhone } from '@gugu/core/shared/displayPhone'
 import { CN_BUILD } from '@gugu/core/shared/region'
 
 type Action = 'email' | 'link' | 'unlink'
