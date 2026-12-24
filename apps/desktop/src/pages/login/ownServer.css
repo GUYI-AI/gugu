@@ -1,11 +1,8 @@
 /* @@@own-server - the address box on the sign-in screen and the mark that stays afterwards. */
 /* ── 收放 ── */
-.gg-own-fold { display: grid; grid-template-rows: minmax(0, 1fr); transition: grid-template-rows var(--dur-slow) var(--ease), opacity var(--dur-med) var(--ease); }
-.gg-own-fold[data-shut] { grid-template-rows: minmax(0, 0fr); opacity: 0; }
-.gg-own-fold > div { min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
-.gg-own-fold[data-still]:not([data-shut]) > div { overflow: visible; }
+.gg-own-fold-body { min-width: 0; display: flex; flex-direction: column; }
 /* 登录框从头到尾顶边不动:只有该动的在动 */
-.gugu-auth-page:not([data-mobile]) .gugu-auth-login { min-height: 452px; }
+.gugu-auth-page:not([data-mobile]) .gugu-auth-login:has(.gg-own-fold) { min-height: 540px; }
 /* ── 标题下面那行 ── */
 .gugu-auth-heading p.gg-own-line { display: grid; }
 .gg-own-line > span { grid-area: 1 / 1; justify-self: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -13,16 +10,14 @@
 /* ── 入口:平时一行灰字 ── */
 .gg-own-entry { display: flex; justify-content: center; margin-top: 16px; }
 .gg-own-entry > button { color: var(--text-secondary); font-weight: var(--font-weight-regular); }
-/* 标题先换字,框再显出来 */
-.gg-own-field-fold:not([data-shut]) { transition: grid-template-rows var(--dur-slow) var(--ease), opacity var(--dur-med) var(--ease) .12s; }
 .gg-own-field .gg-edge-trace rect { rx: calc(var(--radius-control) - .75px); }
 /* ── 地址框:高、边、圆角、字号同登录页自己的输入框 ── */
 .gg-own-field { position: relative; display: flex; align-items: center; box-sizing: border-box; height: var(--control-h-xl); padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--input-bg); color: var(--fg); font-size: var(--font-body); cursor: text; transition: background-color var(--dur-med) var(--ease), border-color var(--dur-med) var(--ease); --lamp-bed: var(--input-bg); }
 .gg-own-field[data-locked][data-linked] { cursor: default; }
-.gg-own-field-fold:not([data-shut]) ~ form[data-step='otp'] .gugu-auth-instructions { margin-top: 20px; }
+.gugu-auth-form[data-own][data-step='otp'] .gugu-auth-instructions { margin-top: 20px; }
 .gg-own-field[data-linked] { cursor: pointer; border-color: transparent; background: var(--muted); --lamp-bed: var(--muted); }
 @media (hover: hover) { .gg-own-field[data-linked]:not([data-locked]):hover { background: color-mix(in oklab, var(--muted), var(--fg) 4%); } }
-.gg-own-scheme { flex: none; display: inline-grid; grid-template-columns: minmax(0, 0fr); color: var(--text-secondary); opacity: 0; transition: grid-template-columns var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
+.gg-own-scheme { flex: none; display: inline-grid; grid-template-columns: minmax(0, 0fr); color: var(--text-secondary); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .gg-own-scheme > b { min-width: 0; overflow: hidden; font-weight: inherit; white-space: nowrap; }
 .gg-own-scheme[data-on] { grid-template-columns: minmax(0, 1fr); opacity: 1; }
 .gg-own-scheme[data-own] { transition: none; }
@@ -35,7 +30,6 @@
 @keyframes gg-own-tail { to { opacity: 0; transform: translateX(-8px); } }
 .gg-own-why { margin: 8px 0 0; color: var(--danger-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gg-own-gap .gugu-auth-label { margin-top: 20px; }
-.gg-own-gap .gugu-auth-label, .gugu-auth-form .gugu-auth-label { transition: margin-top var(--dur-slow) var(--ease); }
 /* ── 服务器和它的灯 ── */
 .gg-own-lamp { position: relative; flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-inline-end: 8px; color: var(--text-secondary); transition: color var(--dur-fast) var(--ease); }
 .gg-own-lamp > * { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease), scale var(--dur-fast) var(--ease); }
@@ -77,4 +71,4 @@
 @keyframes gg-own-red { from { color: var(--fg); } }
 .gg-own-lamp[data-down] > i { background: var(--danger-fg); scale: 1; }
 .gg-own-lamp[data-down] > i::after { animation: none; }
-@media (prefers-reduced-motion: reduce) { .gg-own-fold, .gg-own-line > span, .gg-own-scheme, .gg-own-lamp *, .gg-own-field { transition: none; } .gg-own-tail { display: none; } .gg-own-lamp i::after, .gg-own-mark > i, .gg-own-rail { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .gg-own-line > span, .gg-own-scheme, .gg-own-lamp *, .gg-own-field { transition: none; } .gg-own-tail { display: none; } .gg-own-lamp i::after, .gg-own-mark > i, .gg-own-rail { animation: none !important; } }

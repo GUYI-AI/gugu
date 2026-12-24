@@ -173,6 +173,9 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       </Fold>
     </>
   }
+  const primaryButton = (askingEmail: boolean, disabled: boolean) => <PrimaryButton
+    disabled={own.addressing ? !own.ready : disabled} loading={own.addressing ? own.joining : loading}
+    label={own.addressing ? t('ownServer.connect') : t(submitFailed ? 'auth.retry' : askingEmail ? 'auth.continue' : 'auth.login')} />
   // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
@@ -182,7 +185,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     })
     const disabled = otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
-    return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={own.addressing ? event => { event.preventDefault(); own.submit() } : askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} data-step={step} className="gugu-auth-form">
+    return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={own.addressing ? event => { event.preventDefault(); own.submit() } : askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} data-step={step} data-own={own.server ? '' : undefined} className="gugu-auth-form">
       {askingEmail ? emailFields() : <>
         <p role="status" aria-live="polite" className="gugu-auth-instructions">
           {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: otpSend.email })}
@@ -193,8 +196,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
           onChange={(event) => { setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearErrors() }} />
       </>}
       {formError && !own.addressing && <LoginError message={formError} />}
-      <PrimaryButton disabled={own.addressing ? !own.ready : disabled} loading={own.addressing ? own.joining : loading}
-        label={own.addressing ? t('ownServer.connect') : t(submitFailed ? 'auth.retry' : askingEmail ? 'auth.continue' : 'auth.login')} />
+      {primaryButton(askingEmail, disabled)}
       {!askingEmail && <div className="gugu-auth-actions">
         <Button type="button" variant="ghost" size="md" disabled={loading} onClick={() => { resetCode(); clearErrors() }}>{t('auth.changeEmail')}</Button>
         <Button type="button" variant="ghost" size="md" disabled={resendBlocked()} onClick={handleResendOtp}>
@@ -203,6 +205,14 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       </div>}
     </motion.form>
   }
+  // What only the official sign-in says, under the form.
+  const officialNotes = () => <>
+    {step === 'email' && <HelpImproveCheck />}
+    {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
+      terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
+      privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
+    }} /></p>}
+  </>
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
       <LoginBrandMark mobile={mobile} label={t('brand.name')} />
@@ -214,11 +224,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     {step === 'email' && !own.addressing && (registering || needsConsent) && <div className="gugu-signup-consent-entry">
       <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={toggleRegistering}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
-    {step === 'email' && !own.addressing && !own.server && <HelpImproveCheck />}
-    {legal && !own.addressing && !own.server && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
-      terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
-      privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
-    }} /></p>}
+    {!own.addressing && !own.server && officialNotes()}
     {!overWindow && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
     {!own.addressing && !own.server && other.footer}
   </div>
