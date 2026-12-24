@@ -35,6 +35,7 @@ import { sessionCoordinator } from './lib/sessionCoordinator'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
+import { useBrowserBack } from './mobile/browserBack'
 import { useAndroidNotificationReminder } from './lib/useAndroidNotificationReminder'
 import { edition } from '@gugu/edition/renderer'
 import { iosOwnerAvailable } from './mobile/ios-runtime/iosOwnerClient'
@@ -109,6 +110,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
 export default function App() {
   usePhoneImeDismiss()
+  useBrowserBack()
 
   const session = useSyncExternalStore(
     sessionCoordinator.subscribe,

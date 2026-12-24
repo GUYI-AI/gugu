@@ -4,10 +4,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LoginPage } from '@/pages/LoginPage'
 import main from '@/i18n/locales/en-US/main'
+import { pressSystemBack } from '../../../support/systemBack'
 
 const fixture = vi.hoisted(() => ({
   request: vi.fn(), verify: vi.fn(), admit: vi.fn(), begin: vi.fn(),
-  rejectedSubmits: [] as unknown[],
+  rejectedSubmits: [] as unknown[], mobile: false,
 }))
 vi.mock('@/lib/auth', () => ({ authService: { requestLoginOtp: fixture.request, verifyLoginOtp: fixture.verify } }))
 vi.mock('@/lib/sessionCoordinator', () => ({
@@ -19,7 +20,7 @@ vi.mock('@/lib/googleLogin', () => {
 })
 vi.mock('@/pages/login/AuthBrandMotion', () => ({ AuthBrandMotion: () => null }))
 vi.mock('@/pages/login/signupConsentRuntime', () => ({ signupConsentAdapter: { enabled: false } }))
-vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
+vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => fixture.mobile }))
 vi.mock('@/hooks/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () => true }))
 vi.mock('react-i18next', async (importOriginal) => {
   const { default: catalog } = await import('@/i18n/locales/en-US/main')
@@ -73,6 +74,7 @@ const resend = () => action(main.auth.resend)
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   fixture.rejectedSubmits.length = 0
+  fixture.mobile = false
   fixture.request.mockReset().mockResolvedValue({ success: true })
   fixture.verify.mockReset()
   fixture.admit.mockReset().mockResolvedValue(undefined)
@@ -148,4 +150,15 @@ it('focuses the code field once a code is sent, and again after a resend', async
   button.focus()
   await click(button)
   expect(document.activeElement).toBe(digits())
+})
+
+it('takes the phone back key from the code step to the email step, and leaves the email step to the app', async () => {
+  fixture.mobile = true
+  await act(async () => { root.render(<LoginPage key="phone" />) })
+  expect(await pressSystemBack(), 'the first page: back is the app\'s own (exit)').toBe(false)
+  await requestCode('synthetic@example.test')
+  expect(digits()).not.toBeNull()
+  expect(await pressSystemBack()).toBe(true)
+  expect(digits()).toBeNull()
+  expect(email().value).toBe('synthetic@example.test')
 })

@@ -152,6 +152,9 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const toggleRegistering = () => { otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('') }
   // Android Back = the 返回登录 button under the card, only while it is drawn (the consent page registers its own).
   useBackLayer(toggleRegistering, mobile && registering && step === 'email' && !other.pane && !showConsent)
+  // Android Back on the code step = 换个邮箱 (held while the code is being checked, as that button is).
+  const changeEmail = () => { if (loading) return; resetCode(); clearErrors() }
+  useBackLayer(changeEmail, mobile && step === 'otp' && !other.pane)
   const resendBlocked = () => otpBlocked || otpSend.phase === 'sending' || otpSend.countdown > 0
   const handleResendOtp = () => {
     if (resendBlocked()) return
@@ -205,7 +208,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       {formError && !own.addressing && <LoginError message={formError} />}
       {primaryButton(askingEmail, disabled)}
       {!askingEmail && <div className="gugu-auth-actions">
-        <Button type="button" variant="ghost" size="md" disabled={loading} onClick={() => { resetCode(); clearErrors() }}>{t('auth.changeEmail')}</Button>
+        <Button type="button" variant="ghost" size="md" disabled={loading} onClick={changeEmail}>{t('auth.changeEmail')}</Button>
         <Button type="button" variant="ghost" size="md" disabled={resendBlocked()} onClick={handleResendOtp}>
           {otpSend.countdown > 0 ? t('auth.resendCountdown', { seconds: otpSend.countdown }) : t('auth.resend')}
         </Button>

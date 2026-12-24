@@ -44,6 +44,7 @@ import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
 import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
 import { isSheetOpen, NATIVE_BACK_EVENT, pressBack, useBackLayer } from '../components/ui/sheetStack'
+import { setBrowserBackPage } from '../mobile/browserBack'
 import { EmdashSessionFrame } from '../components/sessionpage/EmdashSessionFrame'
 import { useOpenNewSessionOnDeviceHost } from '../components/sessionpage/openNewSessionOnDeviceHost'
 import { MobileCreatePage } from '../components/MobileAgentCreatePage'
@@ -1516,6 +1517,8 @@ function InnerLayout({
 
   // 页面那一层:栈里没有层时,聊天详情退回列表。
   useEffect(() => installShellNativeBack(mobile, phoneChatShown, phoneLayerOpen, exitPhoneLayer, backFromPhoneChat), [mobile, phoneChatShown, phoneLayerOpen, exitPhoneLayer, backFromPhoneChat])
+  // The phone web's browser back reaches the same page back (mobile/browserBack.ts).
+  useEffect(() => { setBrowserBackPage(mobile && (phoneChatShown || phoneLayerOpen)); return () => setBrowserBackPage(false) }, [mobile, phoneChatShown, phoneLayerOpen])
 
   // 「我的」tab 只存在于移动 shell;resize 跨到桌面时回落会话页、以设置弹窗承接
   useEffect(() => {

@@ -9,6 +9,14 @@ export const sheetStack: symbol[] = []
 
 export const NATIVE_BACK_EVENT = 'gugu:native-back'
 
+const stackListeners = new Set<() => void>()
+/** Called after a layer enters or leaves the stack (the phone web's browser history follows it: mobile/browserBack.ts). */
+export function subscribeBackLayers(listener: () => void): () => void {
+  stackListeners.add(listener)
+  return () => { stackListeners.delete(listener) }
+}
+const stackChanged = () => { for (const listener of stackListeners) listener() }
+
 // The nearest actual Sheet is the focus boundary for a detail rendered over it.
 export const SheetPopup = createContext<HTMLElement | null>(null)
 
@@ -44,6 +52,7 @@ export function useBackLayer(onBack: (() => void) | undefined, active = true, es
     if (!on) return
     const id = idRef.current!
     sheetStack.push(id)
+    stackChanged()
     const handleNativeBack = () => {
       if (sheetStack[sheetStack.length - 1] !== id) return
       ;(window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled = true
@@ -62,6 +71,7 @@ export function useBackLayer(onBack: (() => void) | undefined, active = true, es
       window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack)
       const index = sheetStack.indexOf(id)
       if (index >= 0) sheetStack.splice(index, 1)
+      stackChanged()
     }
   }, [on, escape])
   return useCallback(() => sheetStack[sheetStack.length - 1] === idRef.current, [])
