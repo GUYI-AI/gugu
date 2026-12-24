@@ -1,147 +1,87 @@
 /** @jsxImportSource solid-js */
 import { createMemo, For, Show } from 'solid-js'
+import { FILE_ROW, fileRowsHeight, fileRowStyle } from '@gugu/session-shared/file-row'
 import { defineUnit } from '@session-chat/core/units'
 import type { MeasureCtx } from '@session-chat/core/define'
 import { useCommands } from '@session-chat/components/contexts/CommandsContext'
-import { FileTile, IconChevronDown } from '@session-chat/components/primitives/icons'
+import { IconEdit } from '@session-chat/components/primitives/icons'
 import { useChatTranslator } from '@session-chat/localization'
 import { basename } from '@session-chat/lib/path'
 import type { FileChangeSummaryItem } from '@session-chat/model'
 import { fileChangePatches } from '@session-chat/state/file-change-summary'
-import { openedOutputLook } from '@session-chat/state/opened-outputs'
-import { FILE_CHANGE_ROW_HEIGHT, outputControlWidth, OutputRowEnd } from './file-change-controls'
-import { chevron, detail, nameRow, text, tile } from './file-change-summary.css'
-import { readableLabel, rowTranslator } from '../readable-label'
+import { FileCard, OpenWithButton } from '../file-card/FileCard'
 import { conversationColumnWidth } from '../message/metrics'
-import * as css from './file-change-summary.css'
+import * as css from '../file-card/file-card.css'
 
 /**
- * 一轮改完之后的「已编辑」卡(owner 11-06 选的方案 A):每个文件是一行 ——
- * 类型色图标格、文件名、「已编辑 · +3 −0 · …/所在两层」、行尾打开方式。桌面点整行在对话旁看该轮改动。
- * 完整路径在悬停提示里;卡上只给最后两层文件夹。
+ * 一轮改完之后的「已编辑」卡:每个文件一枚文件行(`file-card`),第二行是增删数和所在文件夹,点它在对话旁看该轮改动。
+ * 完整路径在悬停提示里。多个文件时先是一枚总数「已编辑 3 个文件」,点它展开 / 收起清单(默认收起)。
  *
  * ❌ 卡里不铺逐行改动。对话里的这张卡只列文件和增删数,改动去右侧看(点文件在旁边打开)—— 把每个文件的 `+edited` `+two` 摊在对话里,一轮改十个文件就是一整屏 diff(owner 10-17)。
- *
- * 一个文件:就是那一行,没有标题,也没有展开 / 收起。多个文件:顶上一行「已编辑 3 个文件 +54 −19」,点它展开 / 收起清单(默认收起)。
  */
-const cardContext = (ctx: MeasureCtx): MeasureCtx => ctx.theme.layout.agentConversation
-  ? { ...ctx, width: conversationColumnWidth(ctx.width, ctx.theme.layout.phone) } : ctx
-
-const HEAD = 52
-const BORDER = 2
+const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width, ctx.theme.layout.phone) : ctx.width
 const isSingle = (item: FileChangeSummaryItem) => item.files.length === 1
 type File = FileChangeSummaryItem['files'][number]
 
-/** The folder a file sits in, as its last two levels: 「…/task-home/notes」; the whole path is the row's tooltip. */
-function lastTwoFolders(path: string): string {
+/** The folder a file sits in, as its last levels: 「…/task-home/notes」; the whole path is the card's tooltip. */
+function lastFolders(path: string, levels: number): string {
   const parts = path.split(/[\\/]/).filter(Boolean).slice(0, -1)
-  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : parts.join('/')
+  return parts.length > levels ? `…/${parts.slice(-levels).join('/')}` : parts.join('/')
 }
 type Counts = { adds: number | null; dels: number | null }
-const hasStats = (counts: Counts) => counts.adds !== null && counts.dels !== null
-const statsText = (counts: Counts) => (hasStats(counts) ? `+${counts.adds} −${counts.dels}` : '')
-/** The head: 「已编辑 3 个文件」, its totals and its ⌄ (16) inside the row's padding 12 + 12 and gaps 12 + 12. */
-function headLayout(item: FileChangeSummaryItem, ctx: MeasureCtx) {
-  const stats = statsText(item) ? readableLabel(statsText(item), ctx).width + 12 : 0
-  const label = readableLabel(rowTranslator(ctx)('transcript.editedFiles', { count: item.files.length }), ctx, ctx.width - BORDER - 24 - 12 - 16 - stats, 14, 20, 500)
-  return { label, rowHeight: Math.max(HEAD, label.height + 32) }
-}
-/** Tile 40, the gaps around the text 12 + 12, the row's end, the row's padding 12 + 12. */
-const textWidth = (file: File, ctx: MeasureCtx) => ctx.width - BORDER - 24 - 40 - 24 - outputControlWidth({ kind: 'file', path: file.path }, ctx, !!(ctx.commands?.onOpenFileChange || ctx.commands?.onOpenFile))
-/** Name, then 「已编辑 · +3 −0 · …/a/b」: both wrap where they must (never hidden), the row grows with them. */
-function fileLayout(file: File, ctx: MeasureCtx) {
-  const name = readableLabel(basename(file.path), ctx, textWidth(file, ctx), 14, 20, 500)
-  const detailText = [rowTranslator(ctx)('transcript.edited'), statsText(file), lastTwoFolders(file.path)].filter(Boolean).join(rowTranslator(ctx)('metadata.separator'))
-  const description = readableLabel(detailText, ctx, textWidth(file, ctx), 12, 18)
-  return { name, description, rowHeight: Math.max(FILE_CHANGE_ROW_HEIGHT, name.height + description.height + 24) }
-}
+
 function height(item: FileChangeSummaryItem, ctx: MeasureCtx): number {
-  const rows = isSingle(item) || ctx.expanded(item.id) ? item.files.reduce((sum, file) => sum + fileLayout(file, ctx).rowHeight, 0) : 0
-  return BORDER + (isSingle(item) ? 0 : headLayout(item, ctx).rowHeight) + rows
+  const list = fileRowsHeight(item.files.map(() => ({ kind: 'file' })), widthOf(ctx))
+  if (isSingle(item)) return list
+  return FILE_ROW.height + (ctx.expanded(item.id) ? FILE_ROW.gap + list : 0)
 }
-/** The measured detail with its breaks, the counts in the diff colours. */
-function Detail(props: { text: string; counts: Counts }) {
-  const parts = () => {
-    const add = `+${props.counts.adds}`, del = `−${props.counts.dels}`
-    const a = hasStats(props.counts) ? props.text.indexOf(add) : -1
-    const d = a < 0 ? -1 : props.text.indexOf(del, a + add.length)
-    return d < 0 ? null : { before: props.text.slice(0, a), between: props.text.slice(a + add.length, d), after: props.text.slice(d + del.length), add, del }
-  }
-  return (
-    <Show when={parts()} fallback={props.text}>
-      {(p) => <>{p().before}<span class={css.adds}>{p().add}</span>{p().between}<span class={css.dels}>{p().del}</span>{p().after}</>}
+
+/** 「已编辑，+3 −0，…/a/b」, the counts in the diff colours. */
+function Detail(props: { before?: string; counts: Counts; after?: string }) {
+  const t = useChatTranslator()
+  const counted = () => props.counts.adds !== null && props.counts.dels !== null
+  return <>
+    {props.before}
+    <Show when={counted()}>
+      {props.before ? t('metadata.separator') : ''}<span class={css.adds}>+{props.counts.adds}</span>{' '}<span class={css.dels}>−{props.counts.dels}</span>
     </Show>
-  )
+    <Show when={props.after}>{props.before || counted() ? t('metadata.separator') : ''}{props.after}</Show>
+  </>
 }
 
 export const fileChangeSummaryUnitDef = defineUnit<FileChangeSummaryItem, Record<string, never>>({
   kind: 'file-change-summary',
   margin: { top: 8, bottom: 8 },
   vars: {},
-  measure: (item, ctx) => height(item, cardContext(ctx)),
+  measure: height,
   Render(props) {
     const t = useChatTranslator()
     const commands = useCommands()
-    const ctx = createMemo(() => cardContext(props.ctx.measureCtx!()))
+    const width = createMemo(() => widthOf(props.ctx.measureCtx!()))
     const single = () => isSingle(props.data)
     const open = () => single() || props.ctx.viewState.isCollapsed(props.data.id)
+    const canOpen = () => !!(commands().onOpenFileChange || commands().onOpenFile)
+    const openChange = (file: File) => {
+      const { onOpenFileChange, onOpenFile } = commands()
+      if (onOpenFileChange) onOpenFileChange({ turnId: props.data.turnId, path: file.path, patches: fileChangePatches(file.path, file.diffs) })
+      else onOpenFile?.({ path: file.path, itemId: file.diffs[0].id, source: 'diff' })
+    }
     return (
-      <div data-slot="file-change-summary" data-turn-id={props.data.turnId} class={css.card}
-        style={{ width: ctx().theme.layout.agentConversation ? `${ctx().width}px` : undefined }}>
+      <div data-slot="file-change-summary" data-turn-id={props.data.turnId} class={css.strip} style={{ ...fileRowStyle(), width: `${width()}px` }}>
         <Show when={!single()}>
-          <button
-            type="button"
-            class={css.head}
-            style={{ height: `${headLayout(props.data, ctx()).rowHeight}px` }}
-            data-collapse-id={props.data.id}
-            aria-expanded={open()}
-            aria-label={t(open() ? 'transcript.collapseFiles' : 'transcript.expandFiles')}
-          >
-            <span class={css.headLabel}>{headLayout(props.data, ctx()).label.text}</span>
-            <span class={css.stats}><Detail text={statsText(props.data)} counts={props.data} /></span>
-            <span class={`${chevron} ${css.turn}`} data-open={open() ? '' : undefined}><IconChevronDown /></span>
-          </button>
+          <FileCard name={t('transcript.editedFiles', { count: props.data.files.length })} title="" icon={<IconEdit />} expanded={open()} collapseId={props.data.id}
+            label={t(open() ? 'transcript.collapseFiles' : 'transcript.expandFiles')} detail={<Detail counts={props.data} />} />
         </Show>
         <Show when={open()}>
-          <For each={props.data.files}>
-            {(file) => {
-              const look = () => openedOutputLook({ kind: 'file', path: file.path })
-              const canOpen = () => !!(commands().onOpenFileChange || commands().onOpenFile)
-              const openChange = () => {
-                const { onOpenFileChange, onOpenFile } = commands()
-                if (onOpenFileChange) {
-                  onOpenFileChange({ turnId: props.data.turnId, path: file.path, patches: fileChangePatches(file.path, file.diffs) })
-                } else {
-                  onOpenFile?.({ path: file.path, itemId: file.diffs[0].id, source: 'diff' })
-                }
-              }
-              return (
-                <div
-                  class={css.file}
-                  style={{ height: `${fileLayout(file, ctx()).rowHeight}px` }}
-                  title={file.path}
-                  data-pane-opener=""
-                  role={canOpen() ? 'button' : undefined}
-                  tabIndex={canOpen() ? 0 : undefined}
-                  aria-disabled={canOpen() ? undefined : true}
-                  onClick={openChange}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      openChange()
-                    }
-                  }}
-                >
-                  <span class={tile}><FileTile name={look().name} /></span>
-                  <span class={text}>
-                    <span class={nameRow}>{fileLayout(file, ctx()).name.text}</span>
-                    <span class={detail}><Detail text={fileLayout(file, ctx()).description.text} counts={file} /></span>
-                  </span>
-                  <OutputRowEnd output={{ kind: 'file', path: file.path }} itemId={file.diffs[0].id} name={look().name} canOpen={canOpen()} />
-                </div>
-              )
-            }}
-          </For>
+          <div class="gg-file-rows" style={{ 'margin-top': single() ? undefined : `${FILE_ROW.gap}px` }}>
+            <For each={props.data.files}>
+              {(file) => (
+                <FileCard name={basename(file.path)} title={file.path} disabled={!canOpen()} onOpen={() => openChange(file)}
+                  detail={<Detail before={single() ? t('transcript.edited') : undefined} counts={file} after={lastFolders(file.path, single() ? 1 : 2)} />}
+                  end={<Show when={canOpen()}><OpenWithButton output={{ kind: 'file', path: file.path }} itemId={file.diffs[0].id} name={basename(file.path)} /></Show>} />
+              )}
+            </For>
+          </div>
         </Show>
       </div>
     )

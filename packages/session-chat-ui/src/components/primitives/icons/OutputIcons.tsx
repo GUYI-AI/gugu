@@ -19,6 +19,15 @@ export function IconGlobe() {
   );
 }
 
+/** 「更多」:`icon-bodies.ts` 的 `Ellipsis`。 */
+export function IconMore() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></g>
+    </svg>
+  );
+}
+
 /** 行尾的「点进去」:`icon-bodies.ts` 的 `ChevronRight`。 */
 export function IconChevronRight() {
   return (
@@ -28,7 +37,7 @@ export function IconChevronRight() {
   );
 }
 
-/** 「打开方式 ▾」的下拉箭头:`icon-bodies.ts` 的 `ChevronDown`。 */
+/** 展开 / 收起的下拉箭头:`icon-bodies.ts` 的 `ChevronDown`。 */
 export function IconChevronDown() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">

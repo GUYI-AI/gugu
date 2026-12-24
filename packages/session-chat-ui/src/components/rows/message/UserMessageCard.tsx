@@ -11,8 +11,9 @@ import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { vars as themeVars } from '@session-chat/styles/theme.css';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
-import { fileRowBox, fileRowStyle } from '@gugu/session-shared/file-row';
+import { fileNameParts, fileRowBox, fileRowStyle } from '@gugu/session-shared/file-row';
 import '@gugu/session-shared/file-row.css';
+import { fileTypeText } from '../file-card/FileCard';
 import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, type JSX } from 'solid-js';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 import {
@@ -439,8 +440,7 @@ function AttachmentChip(props: AttachmentChipProps) {
     async () => commands().resolveAttachment?.(props.attachment) ?? null
   );
   const dataUrl = () => props.attachment.dataUrl ?? held() ?? resolvedDataUrl() ?? undefined;
-  // 第二行只写扩展名(CSV、MD),没有扩展名就不画;类型文案归群聊卡片那套,❌ 这里再抄一份。
-  const extension = () => /\.([^./]+)$/.exec(props.attachment.name)?.[1].toUpperCase();
+  const name = () => fileNameParts(props.attachment.name);
 
   return (
     <button
@@ -476,8 +476,8 @@ function AttachmentChip(props: AttachmentChipProps) {
           </Show>
           <Show when={!isImage()}>
             <span class="gg-file-row-text">
-              <span class="gg-file-row-name">{props.attachment.name}</span>
-              <Show when={extension()}>{extension => <span class="gg-file-row-detail">{extension()}</span>}</Show>
+              <span class="gg-file-row-name"><span>{name().stem}</span>{name().suffix}</span>
+              <Show when={fileTypeText(props.attachment.name, translate)}>{type => <span class="gg-file-row-detail">{type()}</span>}</Show>
             </span>
           </Show>
         </>}
