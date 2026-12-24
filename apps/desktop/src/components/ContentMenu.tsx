@@ -1,3 +1,6 @@
+import { contactAliases } from '../lib/contactsReplicas'
+import { useContactAliases } from '../hooks/useContactAliases'
+import { shownAs } from '../lib/contactDisplayName'
 import { useState, type ReactNode } from 'react'
 import { Copy, FileText, MessageSquare, MoreHorizontal, Reply } from '@/lib/icons'
 import { formatHotkeyText } from '@/session/renderer/lib/ui/shortcut-format'
@@ -37,7 +40,7 @@ type RowsProps = { items: readonly ContentMenuItem[]; onAction: (id: string) => 
 
 // A search matches what a row shows: a member by the name the identity directory gives them (PersonRow's), not the App's label.
 const labelOf = (row: ContentMenuItem) => row.type === 'separator' ? ''
-  : row.person ? readIdentityDirectoryBridge()?.getSnapshot()?.[row.person]?.display_name ?? row.label : row.label
+  : row.person ? [contactAliases.peekValue()?.[row.person], readIdentityDirectoryBridge()?.getSnapshot()?.[row.person]?.display_name ?? row.label].filter(Boolean).join(' ') : row.label
 
 function Rows({ items: given, onAction, onOpen }: RowsProps & { onOpen?: (row: Row) => void }) {
   // Laid out by the host's one menu rule (@@@content-menu-layout): `fold` rows under 更多, as every object menu.
@@ -96,7 +99,7 @@ function ProgramIcon({ id }: { id: string }) {
 function PersonRow({ item, onAction }: { item: Row; onAction: (id: string) => void }) {
   const id = item.person!
   const identity = useAvatarIdentity(id)
-  const name = useShownAgentName({ name: identity?.display_name ?? item.label.trim(), createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined })
+  const name = shownAs(useShownAgentName({ name: identity?.display_name ?? item.label.trim(), createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined }), useContactAliases()[id])
   return <MenuItem checked={item.checked} disabled={item.enabled === false} title={item.title} onClick={() => onAction(item.id)}
     icon={<Avatar name={name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity ? identity.type === 'agent' : undefined} />}>
     {name}

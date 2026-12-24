@@ -41,7 +41,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 vi.mock('@/components/ui/Menu', () => ({
-  Menu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Menu: ({ children, onClose }: { children: ReactNode; onClose: () => void }) => <div><button data-testid="menu-dismiss" onClick={onClose} />{children}</div>,
   MenuFold: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   MenuItem: ({ children, disabled, onClick, 'data-testid': testId }: {
     children: ReactNode; disabled?: boolean; onClick: () => void; 'data-testid': string
@@ -158,4 +158,15 @@ it('offers 设置备注 on a friend\'s DM row, and opens the alias sheet without
   await act(async () => button('set-alias')!.click())
   expect(container.querySelector('[data-testid="alias-sheet"]')?.textContent).toBe('Alice|Pilot')
   expect(close).not.toHaveBeenCalled()
+})
+
+it('can still be dismissed when the person stops being my friend while the alias sheet is open', async () => {
+  mocks.identities.person = { type: 'human', id: 'person', display_name: 'Alice' }
+  mocks.friend = { id: 'person', display_name: 'Alice', avatar: null, alias: null }
+  await render(chat({ kind: 'dm', peer_user_id: 'person' }))
+  await act(async () => button('set-alias')!.click())
+  mocks.friend = undefined
+  await render(chat({ kind: 'dm', peer_user_id: 'person' }))
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="menu-dismiss"]')!.click())
+  expect(close).toHaveBeenCalledTimes(1)
 })

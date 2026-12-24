@@ -155,7 +155,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
     }
     const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
     // A direct chat is named by the one on the other side, as the chat list names it.
-    const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
+    const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : listed.peer_alias?.trim() || (peer?.display_name ?? listed.name)
     // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
     const icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK : peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
     return { label, icon, unavailable: false, open: onClick }

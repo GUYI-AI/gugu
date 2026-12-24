@@ -1,3 +1,5 @@
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { EdgeTrace } from '@/components/ui/EdgeTrace'
 import type { TFunction } from 'i18next'
@@ -118,11 +120,12 @@ function agentCardAssignment(
 
 function useAgentCardIdentity(session: AgentCard | null) {
   const identity = useAvatarIdentity(session?.agentUserId ?? '')
-  const agentName = useShownAgentName({
+  const ownName = useShownAgentName({
     name: identity?.display_name ?? session?.agentName ?? '',
     agentType: session?.agentType,
     createdAt: identity?.created_at ?? undefined,
   })
+  const agentName = shownAs(ownName, useContactAliases()[session?.agentUserId ?? ''])
   return { identity, agentName }
 }
 

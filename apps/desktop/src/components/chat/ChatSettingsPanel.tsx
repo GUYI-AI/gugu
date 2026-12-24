@@ -1,3 +1,4 @@
+import { shownAs } from '../../lib/contactDisplayName'
 import type { PeerControls } from '@/lib/messages/conversationPeer'
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -180,7 +181,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
                   profile={{ handle: profileCard, payload: { member: m, preferredSide: 'left' } }}
                 />
                 <span style={{ fontSize: 'var(--font-caption)', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {names[index]}
+                  {shownAs(names[index]!, m.alias)}
                 </span>
               </div>
             ))}

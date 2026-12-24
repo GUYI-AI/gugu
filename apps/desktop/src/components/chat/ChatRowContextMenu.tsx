@@ -113,7 +113,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   }
   if (aliasOpen && friend) return <AliasSheet name={friend.display_name} alias={friend.alias} avatarUrl={friend.avatar} seed={friend.id}
     onSave={(alias) => updateContactAlias(friend.id, alias)} onClose={menu.onClose} />
-  return <Menu {...menu} onClose={() => { if (!aliasOpening.current) menu.onClose() }}>
+  return <Menu {...menu} onClose={() => { if (!aliasOpening.current || (aliasOpen && !friend)) menu.onClose() }}>
     {items.filter(item => !item.fold && !item.danger).map(row)}
     {items.some(item => item.fold) ? <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="conversation-row-more">{items.filter(item => item.fold).map(row)}</MenuFold> : null}
     {items.some(item => item.danger) && <MenuSeparator />}
