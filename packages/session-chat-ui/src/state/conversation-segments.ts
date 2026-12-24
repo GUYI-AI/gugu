@@ -308,8 +308,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (resumed?.segment === segment) segment.toggleId = `${segment.id}~${resumed.at}${active ? '' : ':ended'}`;
     // Message.at is the first streamed chunk; the turn's completion is the authentic final clock.
     if (!active && turn.endedAt !== undefined) segment.endedAt = turn.endedAt;
-  } else if (pendingInput && !active && (turn.outcome?.kind === 'error' || turn.outcome?.kind === 'cancelled') && startedAt !== undefined && turn.endedAt !== undefined) {
+  } else if (pendingInput && !active && (turn.outcome?.kind === 'error' || (turn.outcome?.kind === 'cancelled' && turn.outcome.reason !== 'interrupted_for_message')) && startedAt !== undefined && turn.endedAt !== undefined) {
     // A turn can end before its first step. A startup failure never opened this turn.
+    // A turn stopped to take a new message is not one: that message is the next turn's to answer.
     open().endedAt = turn.endedAt;
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.
