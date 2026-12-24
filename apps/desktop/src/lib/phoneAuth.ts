@@ -1,5 +1,6 @@
 import { i18n } from '@/i18n'
 import { supabase } from './supabase'
+import { recordCnConsent } from './account/cnConsent'
 import type { AuthResult, LoginOtpResult } from './auth'
 import { isOtpRejectedError, userVisibleAuthError } from './authErrors'
 import { runLoginOtpRequest } from './loginOtpTransport'
@@ -53,6 +54,8 @@ export async function verifyPhoneOtp(digits: string, token: string): Promise<Aut
       return { success: false, error: refusal(error)?.error ?? userVisibleAuthError(error) }
     }
     if (!data.session) return { success: false, error: i18n.t('auth.verifyFailed', { ns: 'main' }) }
+    // The box ticked on this page goes to the account the code opened.
+    recordCnConsent(data.session.user).catch((error: unknown) => log.warn({ error: String(error) }, 'agreement was not saved to the account'))
     return { success: true, userId: data.user?.id, session: data.session }
   } catch (error) {
     log.error({ error: error instanceof Error ? error.message : String(error) }, 'verify SMS code failed')

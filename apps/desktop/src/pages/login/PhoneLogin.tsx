@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { CnAgreeCheck } from '@/components/CnAgreeCheck'
 import { HelpImproveCheck } from '@/components/HelpImprove'
-import { cnConsentChecked, useCnConsentChecked } from '@/lib/account/cnConsent'
+import { cnConsentChecked, useCnConsentChecked, useCnConsentSignInPage } from '@/lib/account/cnConsent'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { caretAfter, isMainlandMobile, phoneDigits, spacedPhone } from '../../lib/phoneNumber'
@@ -32,6 +32,7 @@ function CodeActions({ busy, sending, countdown, onChange, onResend }: { busy: b
 /** The China edition's sign-in: a mainland mobile number, then the code sent to it. `expired`: why the person is here. */
 export function PhoneLogin({ expired }: { expired?: string }) {
   const { t } = useTranslation('main')
+  useCnConsentSignInPage()
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')

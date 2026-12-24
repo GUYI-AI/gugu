@@ -7,7 +7,7 @@ import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
 const host_ = vi.hoisted(() => ({ kind: 'electron' as 'capacitor' | 'electron' }))
-const sms = vi.hoisted(() => ({ signInWithOtp: vi.fn(), verifyOtp: vi.fn(), accept: vi.fn() }))
+const sms = vi.hoisted(() => ({ signInWithOtp: vi.fn(), verifyOtp: vi.fn(), accept: vi.fn(), updateUser: vi.fn() }))
 vi.mock('@gugu/core/shared/region', () => ({ CN_BUILD: true }))
 vi.mock('@/platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/platform')>()
@@ -40,6 +40,7 @@ beforeEach(async () => {
   host_.kind = 'electron'
   sms.signInWithOtp.mockReset().mockResolvedValue({ error: null })
   sms.verifyOtp.mockReset()
+  sms.updateUser.mockReset().mockResolvedValue({ error: null })
   sms.accept.mockReset().mockResolvedValue(undefined)
   await page.viewport(1180, 820)
   setCnConsentChecked(false)
@@ -59,7 +60,7 @@ async function askFor(number: string) {
 }
 
 it('asks for a phone number only, then signs in with the code sent to it', async () => {
-  const session = { access_token: 'a' }
+  const session = { access_token: 'a', user: { id: 'u1', user_metadata: {} } }
   sms.verifyOtp.mockResolvedValue({ data: { session, user: { id: 'u1' } }, error: null })
   await open()
   expect(host.querySelectorAll('input[type="email"], .gugu-auth-google, .gugu-auth-divider, .gg-own-line')).toHaveLength(0)
@@ -87,6 +88,7 @@ it('asks for a phone number only, then signs in with the code sent to it', async
   await until('the session is taken', () => sms.accept.mock.calls.length === 1)
   expect(sms.verifyOtp).toHaveBeenCalledExactlyOnceWith({ phone: '+8613800138000', token: '123456', type: 'sms' })
   expect(sms.accept).toHaveBeenCalledWith(1, session)
+  expect(sms.updateUser).toHaveBeenCalledExactlyOnceWith({ data: { cn_consent: { version: 'cn-1', accepted_at: expect.any(String) } } })
 })
 
 it('keeps the box ticked when the number is changed, and asks for it on the number step only', async () => {
@@ -97,6 +99,15 @@ it('keeps the box ticked when the number is changed, and asks for it on the numb
   await userEvent.click(page.getByRole('button', { name: main('auth.phone.change') }))
   await until('the number step is back', () => box() !== null)
   expect(box().checked).toBe(true)
+})
+
+it('forgets the tick with the page', async () => {
+  await open()
+  await userEvent.click(box())
+  root.unmount()
+  root = createRoot(host)
+  await open()
+  expect(box().checked).toBe(false)
 })
 
 it('says a wrong or expired code is one, and keeps the step', async () => {
