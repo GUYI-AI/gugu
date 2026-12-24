@@ -33,7 +33,7 @@ export function CheckMenuRow({ name, label = name, note, status, checked, indete
           data-testid={testId} onCheckedChange={onCheckedChange} />
       </span>
       <span className={menuRowLabelClassName}>
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 truncate" title={name}>{label}</span>
           {/* A long state takes about half the line at most, as a machine row's does: ❌ squeezing the name out. */}
           {status && <span className={`max-w-[55%] shrink-0 truncate ${caption}`}>{status}</span>}
