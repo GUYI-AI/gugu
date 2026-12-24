@@ -16,6 +16,7 @@ const state = vi.hoisted(() => {
     progress: 1,
     view: 'home',
     locale: 'zh-CN',
+    cn: false,
     toggleLeft: (() => {}) as () => void,
     navigate: (() => {}) as (view: string) => void,
     back: (() => {}) as (canGoBack: boolean) => void,
@@ -54,6 +55,10 @@ state.update = vi.fn((partial: { sidebarIntro?: string; sidebarHistoryTipSeen?: 
   if (partial.sidebarHistoryTipSeen !== undefined) state.historySeen = partial.sidebarHistoryTipSeen;
   state.emit();
 });
+vi.mock('@gugu/core/shared/region', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gugu/core/shared/region')>()),
+  get CN_BUILD() { return state.cn; },
+}));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({
     locale: state.locale,
@@ -434,6 +439,14 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     await render(<Chrome />);
     expect(bubble()!.querySelector('p')!.textContent).toBe(`sidebar.introHistoryBody ${JSON.stringify({ tools: tools('en-US') })}`);
     expect(bubble()!.querySelector('p')!.textContent).not.toContain('、');
+  });
+
+  it('the China edition says nothing about importing sessions', async () => {
+    state.cn = true;
+    state.view = 'session-history';
+    await render(<Chrome />);
+    expect(bubble()!.querySelector('p')!.textContent).toBe('sidebar.introHistoryBodyNoImport');
+    state.cn = false;
   });
 
   it('会话历史 opened on the rail waits for the sidebar to expand (its button is not on the rail)', async () => {

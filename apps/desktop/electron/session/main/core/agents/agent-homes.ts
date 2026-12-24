@@ -21,6 +21,7 @@ import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { codexTerminalSignedIn, migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appShutdownSignal } from '@main/app/app-shutdown';
+import { assertImportOffered } from '@main/core/import-offered';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
@@ -343,6 +344,7 @@ const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
  * `signInSource`: first run's answer, which no other import gives.
  */
 export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false, signInSource?: AgentSignInSource) {
+  assertImportOffered();
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
@@ -426,6 +428,7 @@ export async function diffHarnessHome(providerId: string) {
   return diffAgentHome(home);
 }
 export async function reimportHarnessHome(providerId: string, decisions: readonly { id: string; revision: string }[]) {
+  assertImportOffered();
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   return reimportAgentHome(home, new Set(decisions.map((entry) => entry.id)), new Map(decisions.map((entry) => [entry.id, entry.revision])));

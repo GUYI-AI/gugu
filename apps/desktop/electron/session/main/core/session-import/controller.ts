@@ -9,7 +9,7 @@ import type {
 } from '@shared/core/session-import/session-import';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import { hasLocalSessionSource, getLocalSessionSource } from './host-source';
+import { offersLocalSessions, getLocalSessionSource } from './host-source';
 import { importLocalSession } from './import-local-session';
 import { logTranscriptFailure } from './transcript-failure-log';
 
@@ -22,7 +22,7 @@ export const sessionImportController = createRPCController({
   cancelCodexTaskImport: async () => { cancelCodexTaskImport(); },
   codexTaskImportProgress: async () => codexTaskImportProgress(),
   /** 本机能不能导入会话（web / 未接线的宿主上为 false，入口据此隐藏而不是点了才报错）。 */
-  isAvailable: () => Promise.resolve(hasLocalSessionSource()),
+  isAvailable: () => Promise.resolve(offersLocalSessions()),
   listLocalSessions: (params: ListLocalSessionsParams) => getLocalSessionSource().list(params),
   previewLocalSession: (params: PreviewLocalSessionParams) =>
     logTranscriptFailure('preview', params.filePath, () => getLocalSessionSource().preview(params)),

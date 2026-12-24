@@ -328,3 +328,14 @@ it('records the first-run answer, and a file sign-in that could not be linked be
   state.reference.mockRejectedValueOnce(Object.assign(new Error('no link right'), { code: 'EPERM' }));
   expect(await afterCommit()).toEqual({ signInSource: 'gugu' });
 });
+
+it('refuses to import or re-import configuration in the China build, the server command included', async () => {
+  state.cn = true;
+  const api = await import('./agent-homes');
+  await expect(api.importHarnessHome('codex', ['settings'])).rejects.toThrow('does not import');
+  await expect(api.importHarnessHome('codex', [], true)).rejects.toThrow('does not import');
+  await expect(api.reimportHarnessHome('codex', [])).rejects.toThrow('does not import');
+  const cli = await import('./agent-home-cli-import');
+  await expect(cli.reimportTerminalAgentHome({} as never, ['settings'])).rejects.toThrow('does not import');
+  expect(state.importHome).not.toHaveBeenCalled();
+});
