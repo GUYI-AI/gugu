@@ -499,7 +499,8 @@ final class GuguIOSTaskScheduler {
     /// joins whispers of the same person, so no private word rides a public reply.
     private func gather(_ first: [String: Any], _ waiting: [[String: Any]]) throws -> [String: Any] {
         guard let route = first["route"] as? [String: Any] else { return first }
-        func audience(_ route: [String: Any]) -> String { route["whisper"] as? Bool == true ? route["senderUserId"] as? String ?? "" : "" }
+        // A server notice is a whisper with no sender: still its own audience, never the public one.
+        func audience(_ route: [String: Any]) -> String { route["whisper"] as? Bool == true ? "whisper:\(route["senderUserId"] as? String ?? "")" : "public" }
         let batch = waiting.filter { row in
             guard let other = row["route"] as? [String: Any] else { return false }
             return row["agentId"] as? String == first["agentId"] as? String && row["contextEpoch"] as? String == first["contextEpoch"] as? String
