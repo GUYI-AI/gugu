@@ -56,6 +56,8 @@ type ListReadPorts = {
   unnamed: (ids: readonly string[]) => void
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
   whole: (state: 'reading' | 'failed' | { revision: string }) => void
+  /** A read's answer is written, the whole list's or some conversations'. */
+  answered?: () => void
   /** Messages to announce: only what a channel brought, once each. */
   announce: (messages: readonly Announced[]) => void
   /** What an event said besides my rows, after it is written. */
@@ -116,6 +118,7 @@ export function createListRead(at: ListReadPorts) {
     }
     if (!asked) wholeTaken = true
     if (!asked) at.whole({ revision })
+    at.answered?.()
   }
 
   function readWhole(): Promise<void> {

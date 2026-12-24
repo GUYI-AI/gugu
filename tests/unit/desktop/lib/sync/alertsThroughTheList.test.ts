@@ -2,12 +2,17 @@
 // Banners and App packages through the whole list (Q970): the table says whether a push is a message's first, App
 // packages take only that one, and every push reaches the alerts, which claim a banner once it is due (#4493's order).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backend, push, resetBackend, startAccount, wait } from './account'
+import { backend, goOffline, goOnline, push, resetBackend, startAccount, wait } from './account'
 import type { Sent } from './server'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
   ...await original<typeof import('../../../../../apps/desktop/src/lib/readWriter')>(), writeRead: (await import('./account')).writeRead,
+}))
+
+const app = vi.hoisted(() => ({ active: false }))
+vi.mock('../../../../../apps/desktop/src/lib/onScreenChat', async (original) => ({
+  ...await original<typeof import('../../../../../apps/desktop/src/lib/onScreenChat')>(), isAppActive: () => app.active,
 }))
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
@@ -23,6 +28,7 @@ let stopArrivals = (): void => undefined
 const banners = vi.fn(async (_payload: unknown) => undefined)
 
 beforeEach(async () => {
+  app.active = false
   resetBackend()
   publishRendererSession('SIGNED_IN', { access_token: 't1', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) + 360_000 } as never)
   backend.server.add('g1', 'group'); backend.server.add('g2', 'group')
@@ -74,6 +80,43 @@ describe('a banner per message, an App package per message', () => {
     push(sent); await wait()
     expect(banners).toHaveBeenCalledTimes(2)
     expect(packages).toEqual([id])
+  })
+
+  it('what called on me while the link was down: one banner, for the newest, once', async () => {
+    goOffline()
+    await wait(1_000)
+    backend.server.message('g1', 'ann', true)
+    backend.server.message('g2', 'bob', true)
+    backend.server.message('g1', 'ann', true)
+    expect(banners).toHaveBeenCalledTimes(0)
+    goOnline()
+    await wait(60_000)
+    expect(at!.row('g1')?.calls).toBe(2)
+    expect(banners).toHaveBeenCalledTimes(1)
+    expect(banners.mock.calls[0]![0]).toMatchObject({ chatId: 'g1' })
+    // Another read of the same list says nothing again.
+    await at!.account.refresh()
+    await wait()
+    expect(banners).toHaveBeenCalledTimes(1)
+  })
+
+  it('a message without a call, sent while the link was down, raises nothing', async () => {
+    goOffline()
+    await wait(1_000)
+    backend.server.message('g1', 'ann', false)
+    goOnline()
+    await wait(60_000)
+    expect(banners).toHaveBeenCalledTimes(0)
+  })
+
+  it('a person looking at the app gets no banner for what they missed', async () => {
+    app.active = true
+    goOffline()
+    await wait(1_000)
+    backend.server.message('g1', 'ann', true)
+    goOnline()
+    await wait(60_000)
+    expect(banners).toHaveBeenCalledTimes(0)
   })
 
   it.each([
