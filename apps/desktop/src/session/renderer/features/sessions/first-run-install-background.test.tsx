@@ -6,6 +6,7 @@ import { AgentInstallHost } from '@/components/firstRun/AgentInstallHost';
 import { NoticeHost } from '@/components/NoticeHost';
 import { installAgents } from '@/components/firstRun/agent-installer';
 import { queryClient } from '@/lib/replica';
+import { dismissNotice, persistentNotices } from '@/lib/notices';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 
 const f = vi.hoisted(() => ({ install: vi.fn(), status: vi.fn(), probe: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
@@ -114,6 +115,22 @@ describe('the record of wanted agents decides what is installed', () => {
     root = createRoot(host);
     await mount();
     expect(f.install.mock.calls.map(([x]) => x.id)).toEqual(['codex', 'claude']);
+  });
+  it('a closed card is forgotten once the record asks for nothing, even if no card was up when that happened', async () => {
+    const card = () => persistentNotices.read().find((notice) => notice.key === 'first-run-install');
+    f.install.mockReturnValue(new Promise(() => {}));
+    record.wanted = ['codex'];
+    await mount();
+    await act(async () => persistentNotices.close('first-run-install'));
+    expect(card()?.deferred).toBe(true);
+    await act(async () => root.unmount());
+    // Finished by another run of the app: nothing is left to install.
+    record.wanted = [];
+    root = createRoot(host);
+    await mount(<Flow />);
+    await act(async () => host.querySelector('button')!.click());
+    expect(card()?.deferred).toBe(false);
+    await act(async () => dismissNotice('first-run-install'));
   });
   it('keeps an agent whose install a quit stopped, and drops one the person cancelled', async () => {
     record.wanted = ['codex', 'claude'];
