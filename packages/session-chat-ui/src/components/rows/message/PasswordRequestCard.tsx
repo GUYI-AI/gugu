@@ -1,10 +1,9 @@
 /** @jsxImportSource solid-js */
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { requestPasswordFill, requestPasswordItem, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunResult, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { DEFAULT_CONFIG } from '@session-chat/core/config'
-import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
+import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
+import { IconKey, PasswordRunCard, passwordRunCardHeight, RUN_WIDTH } from './PasswordRunCard'
 import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, passwordQuietAction, passwordSplitPart, passwordTip } from './password-request-card.css'
 
 /**
@@ -57,7 +56,7 @@ const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
 export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator, open = false): number {
-  if (request.kind === 'run') return runLayout(request, width, t, open).height
+  if (request.kind === 'run') return passwordRunCardHeight(request, width, t, open)
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
     return PAD * 2 + HEAD + GAP + descriptionHeight(request) + GAP + inputs * (LABEL + LABEL_GAP + INPUT) + (inputs - 1) * INPUT_GAP + extrasHeight(request) + GAP + FOOT
@@ -82,18 +81,11 @@ const action = { height: `${FOOT}px`, padding: '0 12px', border: 'none', 'border
 const quiet = { ...action, background: 'transparent', color: vars.fgMuted } as const
 const solid = { ...action, background: vars.fg, color: vars.bg } as const
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
-const keyLink = { ...textButton, color: vars.fg, 'font-weight': 500, 'text-decoration': 'underline', 'text-underline-offset': '3px' } as const
-const fold = { ...textButton, color: vars.fgMuted, 'white-space': 'nowrap' } as const
 /** The two halves of 「允许这一次 ▾」: one pill, no background of their own. */
 const split = { ...action, height: '100%', 'border-radius': 0, background: 'transparent', color: vars.bg } as const
 const label = { ...clip, display: 'flex', 'align-items': 'center', gap: '4px', height: `${LABEL}px`, 'font-size': '11px', 'line-height': `${LABEL}px`, 'font-family': vars.fontMono, color: vars.fgMuted } as const
 const input = { display: 'block', width: '100%', height: `${INPUT}px`, padding: '6px 10px', 'box-sizing': 'border-box', border: 'none', outline: 'none', 'border-radius': '8px',
   background: tint(4), color: tint(80), font: 'inherit', 'font-size': '12px', 'line-height': '16px' } as const
-/** `key-linear`, the same glyph as `KeyRound` in `@gugu/session-ui` (this package cannot import that one). */
-const IconKey = () => <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5">
-  <path stroke-linejoin="round" d="M15.68 14.587c3.49 0 6.32-2.818 6.32-6.294S19.17 2 15.68 2S9.363 4.818 9.363 8.293c0 1.61.734 2.781.734 2.781l-7.642 7.61c-.343.342-.823 1.23 0 2.05l.882.878c.343.293 1.205.703 1.91 0l1.03-1.024c1.028 1.024 2.204.439 2.645-.147c.734-1.024-.147-2.049-.147-2.049l.294-.293c1.41 1.406 2.645.586 3.086 0c.735-1.024 0-2.049 0-2.049c-.294-.585-.882-.585-.147-1.317l.882-.878c.705.585 2.155.732 2.792.732Z" />
-  <path d="M17.885 8.294a2.2 2.2 0 0 1-2.204 2.195a2.2 2.2 0 0 1-2.204-2.195a2.2 2.2 0 0 1 2.204-2.196a2.2 2.2 0 0 1 2.204 2.196Z" /></g></svg>
-
 const IconEye = (props: { off?: boolean }) => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" />{props.off ? <path d="M4 4l16 16" /> : null}</g></svg>
 const IconLock = (props: { open?: boolean }) => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -173,142 +165,6 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
     case 'unavailable': case 'uncertain': return t('transcript.password.fillFailed')
     default: return t('transcript.password.ended')
   }
-}
-
-// A run's card is measured by the transcript and rendered with the same fonts and breaks, so its height follows from how
-// wide it is drawn and whether the command is shown. One geometry from asking to answered: only the last row changes.
-// A command past `CODE_LINES` scrolls in its box.
-const CODE_LINE = 18, CODE_LINES = 10, TITLE_LINE = 22, ABOUT_LINE = 20, FACT_LINE = 18, RUN_WIDTH = 600
-const BLOCK = 12, BOX = 10, BOX_GAP = 8
-const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
-const TITLE_FONT = `600 15px ${SANS}`, ABOUT_FONT = `14px ${SANS}`, FACT_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
-function wrapped(value: string, width: number, font: string) {
-  const { softWrapOffsets, visualLineCount } = measureSoftWrap(value, width, font)
-  return { value: applySoftWraps(value, softWrapOffsets), lines: visualLineCount }
-}
-function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
-  const inner = width - PAD * 2 - 2
-  // 38: the glyph tile and the space after it.
-  const title = wrapped(request.name, inner - 38, TITLE_FONT)
-  const about = wrapped(request.description, inner, ABOUT_FONT)
-  const head = Math.max(28, title.lines * TITLE_LINE)
-  let height = 2 + PAD * 2 + head + BLOCK + about.lines * ABOUT_LINE + BLOCK + ABOUT_LINE + GAP + FOOT
-  if (!open) return { title, about, head, more: null, height }
-  const where = wrapped(t('transcript.password.runCwd', { cwd: request.cwd }), inner - BOX * 2, FACT_FONT)
-  // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
-  const code = wrapped(request.command, inner - BOX * 2 - 8, CODE_FONT)
-  const codeHeight = Math.min(code.lines, CODE_LINES) * CODE_LINE
-  const boxHeight = BOX * 2 + (request.secrets.length + where.lines) * FACT_LINE + BOX_GAP + codeHeight
-  height += BOX_GAP + boxHeight
-  return { title, about, head, more: { where, code, codeHeight, boxHeight }, height }
-}
-
-/**
- * password_run: what an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery that
- * ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
- * `toggle`: the transcript holds whether the command is shown (its row height follows); elsewhere the card does.
- */
-export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string; deviceId?: string }; result?: PasswordRunResult; toggle?: { id: string; open: boolean } }) {
-  const t = useChatTranslator()
-  const [shownHere, setShownHere] = createSignal(false)
-  const open = () => props.toggle ? props.toggle.open : shownHere()
-  // One name per saved entry, however many variables it fills; a link only where there is a vault to open.
-  const entries = () => [...new Map(props.request.secrets.map(secret => [secret.credentialId, secret])).values()]
-  const openEntry = (credentialId: string) => {
-    requestPasswordItem(credentialId)
-    window.dispatchEvent(new CustomEvent('__open_settings', { detail: { section: 'passwords' } }))
-  }
-  let section!: HTMLElement
-  const [width, setWidth] = createSignal(RUN_WIDTH)
-  const layout = createMemo(() => runLayout(props.request, width(), t, open()))
-  const [elsewhere, setElsewhere] = createSignal(false)
-  onMount(() => {
-    const seen = () => { if (section.offsetWidth) setWidth(section.offsetWidth) }
-    seen()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(seen)
-    observer.observe(section)
-    onCleanup(() => observer.disconnect())
-  })
-  const [waiting, setWaiting] = createSignal(false)
-  const [running, setRunning] = createSignal(false)
-  const [read, setRead] = createSignal(false)
-  const [busy, setBusy] = createSignal(false)
-  const [note, setNote] = createSignal('')
-  const [failed, setFailed] = createSignal(false)
-  const ui = () => (window as unknown as { passwordVaultBeta?: PasswordBetaUi }).passwordVaultBeta
-  const refresh = async () => {
-    try {
-      const reply = await ui()?.invoke({ type: 'snapshot' })
-      if (!reply?.ok) return
-      setElsewhere(!!reply.snapshot.deviceId && !!props.request.deviceId && reply.snapshot.deviceId !== props.request.deviceId)
-      setWaiting(!!reply.snapshot.runs?.some(value => value.requestId === props.request.requestId))
-      setRunning(!!reply.snapshot.outcomes?.some(value => value.requestId === props.request.requestId))
-      setRead(true)
-    } catch { setFailed(true) }
-  }
-  onMount(() => {
-    if (props.result) return
-    void refresh()
-    const close = ui()?.subscribe(() => { void refresh() })
-    onCleanup(() => close?.())
-  })
-  const decide = async (decision: 'allow_once' | 'reject') => {
-    if (busy()) return
-    setBusy(true); setFailed(false)
-    try {
-      const reply = await ui()?.invoke({ type: 'decide', requestId: props.request.requestId!, decision, ...(note().trim() ? { note: note().trim() } : {}) })
-      if (reply?.ok) await refresh()
-      else setFailed(true)
-    } catch { setFailed(true) }
-    setBusy(false)
-  }
-  const agent = () => props.request.agentName || t('transcript.password.thisAgent')
-  const status = () => {
-    const ended = props.result
-    if (ended) {
-      if (ended.decision === 'allowed') return [t('transcript.password.runAllowed'), ended.note].filter(Boolean).join('  ')
-      if (ended.decision === 'rejected') return [t('transcript.password.rejected'), ended.note].filter(Boolean).join('  ')
-      return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
-    }
-    if (running()) return t('transcript.password.runAllowed')
-    if (elsewhere()) return t('transcript.password.runElsewhere')
-    return read() ? t('transcript.password.ended') : ''
-  }
-  return <section ref={section} data-password-request={props.request.requestId} data-password-run style={{ height: `${layout().height}px`, width: '100%',
-    padding: `${PAD}px`, 'box-sizing': 'border-box', border: `1px solid ${tint(10)}`, 'border-radius': '20px', background: vars.bg, overflow: 'hidden',
-    display: 'flex', 'flex-direction': 'column', 'font-family': vars.fontSans, color: vars.fg }}>
-    <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', height: `${layout().head}px`, 'flex-shrink': 0 }}>
-      <span style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: '28px', height: '28px', 'border-radius': '8px', background: tint(5), color: vars.fgMuted, 'flex-shrink': 0 }}><IconKey /></span>
-      <span style={{ font: TITLE_FONT, 'line-height': `${TITLE_LINE}px`, 'white-space': 'pre' }}>{layout().title.value}</span>
-    </div>
-    <div style={{ 'margin-top': `${BLOCK}px`, height: `${layout().about.lines * ABOUT_LINE}px`, overflow: 'hidden', 'flex-shrink': 0, font: ABOUT_FONT, 'line-height': `${ABOUT_LINE}px`, 'white-space': 'pre' }}>{layout().about.value}</div>
-    <div style={{ 'margin-top': `${BLOCK}px`, height: `${ABOUT_LINE}px`, display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': '13px', 'line-height': `${ABOUT_LINE}px`, color: vars.fgMuted }}>
-      <span style={{ ...clip }}>{t('transcript.password.runUses')} <For each={entries()}>{(secret, index) => <>
-        {index() ? t('transcript.password.listSeparator') : ''}<Show when={ui()} fallback={secret.credential}>
-          <button type="button" title={t('transcript.password.runOpenEntry')} style={keyLink} onClick={() => openEntry(secret.credentialId)}>{secret.credential}</button></Show>
-      </>}</For></span>
-      <button type="button" style={fold} aria-expanded={open()} data-collapse-id={props.toggle?.id} onClick={() => { if (!props.toggle) setShownHere(value => !value) }}>
-        {t(open() ? 'transcript.password.runHide' : 'transcript.password.runShow')}</button>
-    </div>
-    <Show when={layout().more}>{more => <div style={{ 'margin-top': `${BOX_GAP}px`, height: `${more().boxHeight}px`, padding: `${BOX}px`, 'box-sizing': 'border-box', 'border-radius': '10px', background: tint(4), 'flex-shrink': 0, overflow: 'hidden' }}>
-      <div style={{ color: tint(60) }}>
-        <For each={props.request.secrets}>{secret => <div style={{ ...clip, height: `${FACT_LINE}px`, font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
-          {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</div>}</For>
-        <div style={{ height: `${more().where.lines * FACT_LINE}px`, overflow: 'hidden', font: FACT_FONT, 'line-height': `${FACT_LINE}px`, 'white-space': 'pre' }}>{more().where.value}</div>
-      </div>
-      <pre style={{ margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-x': 'hidden', 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${CODE_LINE}px`, 'white-space': 'pre' }}>{more().code.value}</pre>
-    </div>}</Show>
-    <div style={{ 'margin-top': `${GAP}px`, height: `${FOOT}px`, display: 'flex', 'align-items': 'center', gap: '8px', 'flex-shrink': 0 }}>
-      <Show when={!props.result && waiting()} fallback={<span role="status" title={status()} style={{ ...clip, 'font-size': '13px', 'line-height': '20px', color: vars.fgMuted }}>{status()}</span>}>
-        <input type="text" class={passwordInput} style={{ ...input, height: `${FOOT}px`, flex: '1 1 0', 'min-width': 0 }} disabled={busy()} value={note()}
-          placeholder={failed() ? t('transcript.password.actionFailed') : t('transcript.password.runNote', { agent: agent() })} aria-label={t('transcript.password.runNote', { agent: agent() })}
-          onInput={event => setNote(event.currentTarget.value)} />
-        <button type="button" style={quiet} class={passwordQuietAction} disabled={busy()} onClick={() => void decide('reject')}>{t('transcript.password.reject')}</button>
-        <button type="button" style={solid} disabled={busy()} onClick={() => void decide('allow_once')}>{t('transcript.password.runAllow')}</button>
-      </Show>
-    </div>
-  </section>
 }
 
 /** Metadata is visible on replay; acting requires the same native process's actual pending request. */

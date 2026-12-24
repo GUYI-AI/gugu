@@ -26,7 +26,8 @@ import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
 import { messageBlocks, messageReceipt, passwordRunResult } from '@session-chat/state/message-presentation';
-import { PasswordRunCard, passwordCardHeight } from './PasswordRequestCard';
+import { passwordCardHeight } from './PasswordRequestCard';
+import { PasswordRunCard } from './PasswordRunCard';
 import {
   HOOK_NOTICE_VARS,
   HookNoticeCard,
