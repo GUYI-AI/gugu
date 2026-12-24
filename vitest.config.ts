@@ -255,6 +255,8 @@ export default defineConfig({
   define: {
     // Tests render the desktop renderer (the default GUGU_TARGET).
     __GUGU_TARGET__: JSON.stringify('electron'),
+    // The one constant tests take from the environment: `GUGU_REGION=cn pnpm test` runs them as the China edition.
+    __GUGU_REGION__: JSON.stringify(process.env.GUGU_REGION ?? ''),
     __GUGU_MARKET_URL__: JSON.stringify(
       (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
     ),
