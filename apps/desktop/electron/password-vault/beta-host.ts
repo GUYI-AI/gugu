@@ -34,6 +34,7 @@ interface NativeHost { window(): BrowserWindow | null; account(): Promise<string
   deliver(sessionId: string, requestId: string, status: string): Promise<void>;
   deliverSave(sessionId: string, requestId: string, status: SaveResult, credentialId?: string): Promise<void>;
   runCommand: BetaRunHost['execute']
+  runRefusal: BetaRunHost['refusal']
   deliverRun: BetaRunHost['deliver']
   readPolicy(ownerId: string, signal: AbortSignal): Promise<PermissionPolicy>
   /** System owner verification (Touch ID or login password) through the native helper. */
@@ -112,7 +113,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     } })
   const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: host.deliverSave })
   const remote = new BetaRemoteLogins({ deviceId, changed })
-  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, deliver: host.deliverRun,
+  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, refusal: host.runRefusal, deliver: host.deliverRun,
     release: (reference, name, audit) => vault.releaseForRun(reference, name, audit) })
   const keys = systemVaultKeyProtector(process.platform === 'darwin' ? reason => host.verifyOwner(reason) : null)
   // The vault publishes through this port before each local commit; the engine exists once the vault does.

@@ -17,6 +17,7 @@ export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collec
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPasswordRunResult } from './password-beta-delivery'
 export { runPasswordCommand } from './password-run-exec'
+export { passwordRunRefusal } from './password-run-gate'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
 import { answerPasswordWindowCall } from '../password-vault/beta-host'
 import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'

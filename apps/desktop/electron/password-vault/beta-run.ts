@@ -25,6 +25,8 @@ export interface BetaRunHost {
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
   /** One saved value, for this approved run only. */
   release(reference: CredentialReference, key: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string>
+  /** Why the session may not run commands with saved secrets now (not in Full access, the engine's sandbox on), or null. */
+  refusal(sessionId: string): Promise<string | null>
   execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal): Promise<RunOutput>
   /** Tells the Agent how the request ended, with the masked output of a run; ends the request's Ask. */
   deliver(result: RunEnded, output?: RunOutput | { error: string }): Promise<void>
@@ -63,6 +65,8 @@ export class BetaPasswordRuns {
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
     if (open) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
     if (process.platform === 'win32') return { status: 'not_available' as const, retry: false, error: 'password_run is not available on Windows yet.' }
+    const refused = await this.host.refusal(caller.sessionId)
+    if (refused) return { status: 'not_allowed' as const, retry: false, error: refused }
     if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove control, text-direction, zero-width and non-ASCII space characters: the card could not show the command as it runs.')
     const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
     if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
@@ -117,6 +121,9 @@ export class BetaPasswordRuns {
     const { view } = run, values: string[] = [], env: Record<string, string> = {}
     let output: RunOutput | { error: string }
     try {
+      // The person may have changed the session's tier or turned the sandbox on while the card waited.
+      const refused = await this.host.refusal(view.sessionId)
+      if (refused) throw new Error(refused)
       for (const source of run.sources) {
         const value = await this.host.release(source.reference, source.key, { agentId: view.agent, sessionId: view.sessionId, requestId: view.requestId })
         values.push(value)

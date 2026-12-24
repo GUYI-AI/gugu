@@ -24,7 +24,7 @@ export async function deliverPasswordBetaDecision(sessionId: string, requestId: 
 
 /** From 咕咕系统, not the person: the person sees a readable system notice, and an approval reads as something to do now.
  * The ids are for the agent, so they ride in the envelope's context, ❌ in the words the person reads. */
-function envelope(messageId: string, content: string, context: string, task: boolean): string {
+function envelope(messageId: string, content: string, context: string | undefined, task: boolean): string {
   const input = { messageId, content, context, at: formatDeliveryTimestamp(new Date().toISOString()) }
   return task ? buildSystemTaskEnvelope(input) : buildSystemNoticeEnvelope(input)
 }
@@ -69,5 +69,5 @@ export async function deliverPasswordRunResult(result: RunEnded, output?: RunOut
   const { kind, agentName, name, description, command, cwd, secrets } = result.request
   const shown: PasswordRunResult = { ...result, request: { kind, agentName, name, description, command, cwd, secrets } }
   await sendMessage({ sessionId, projectId: row.projectId, clientMessageId: messageId, kind: 'session-direct',
-    text: envelope(messageId, `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(shown)}\n${runWords(shown, output)}`, false) })
+    text: envelope(messageId, `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(shown)}\n${runWords(shown, output)}`, undefined, false) })
 }

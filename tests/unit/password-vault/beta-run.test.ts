@@ -20,11 +20,12 @@ const item: PasswordItem = { reference: { id: '22222222-2222-4222-8222-222222222
   maskedAccount: '', accountSecret: false, hasPassword: false, fields: [{ id: keyField, name: 'API Key', secret: true }], grants: [], sites: [] }
 const input = { name: 'Check the key', description: 'Reads the key and says whether it is there.', command: 'use "$KEY"', cwd: tmpdir(), secrets: [{ env: 'KEY', credentialId: item.reference.id }] }
 
-function runs(execute: BetaRunHost['execute'] = async (_command, _cwd, env) => ({ exitCode: 0, signal: null, stdout: `got ${env.KEY}`, stderr: env.KEY! })) {
+function runs(execute: BetaRunHost['execute'] = async (_command, _cwd, env) => ({ exitCode: 0, signal: null, stdout: `got ${env.KEY}`, stderr: env.KEY! }),
+  refusal: BetaRunHost['refusal'] = async () => null) {
   const delivered: Parameters<BetaRunHost['deliver']>[] = []
   const release = vi.fn(async () => 'canary-value')
   const value = new BetaPasswordRuns({ deviceId: 'device-1', changed: () => {}, describe: () => ({ agentName: 'Agent', sessionTitle: 'Task' }),
-    release, execute, deliver: async (...args) => { delivered.push(args) } })
+    release, execute, refusal, deliver: async (...args) => { delivered.push(args) } })
   return { value, release, delivered }
 }
 afterEach(() => vi.useRealTimers())
@@ -43,6 +44,27 @@ describe('password_run', () => {
     expect(delivered[0]![0].decision).toBe('allowed')
     expect(delivered[0]![1]).toMatchObject({ stdout: 'got ••••', stderr: '••••' })
     expect(JSON.stringify(delivered)).not.toContain('canary-value')
+  })
+  it('opens no card for a session that is not in Full access', async () => {
+    const refusal = vi.fn(async () => 'password_run is only for sessions in Full access, and this one is in edit.')
+    const { value, delivered } = runs(undefined, refusal)
+    await expect(value.request(caller, [item], input)).resolves.toEqual({ status: 'not_allowed', retry: false, error: 'password_run is only for sessions in Full access, and this one is in edit.' })
+    expect(refusal).toHaveBeenCalledWith(caller.sessionId)
+    expect(value.pending()).toEqual([])
+    expect(delivered).toEqual([])
+  })
+  it('runs nothing when the session left Full access before the person allowed', async () => {
+    let refused: string | null = null
+    const execute = vi.fn<BetaRunHost['execute']>()
+    const { value, release, delivered } = runs(execute, async () => refused)
+    await value.request(caller, [item], input)
+    refused = 'password_run is not available while Claude Code\'s sandbox is on.'
+    value.decide(value.pending()[0]!.requestId, 'allow_once')
+    await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    expect(release).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+    expect(delivered[0]![0].decision).toBe('allowed')
+    expect(delivered[0]![1]).toEqual({ error: refused })
   })
   it('runs nothing when refused, and carries the person’s words', async () => {
     const execute = vi.fn()
