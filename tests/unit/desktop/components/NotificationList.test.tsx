@@ -555,6 +555,18 @@ it('a request is answered on its line, which stays open; once decided it says so
   expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
 })
 
+it('a request line names who asks as I call them', async () => {
+  const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  state.sessions = []
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { contacts: [{ id: 'ann', display_name: 'Ann', avatar: null, alias: 'Annie from school' }] } as never })
+  state.mobile = false
+  await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+  await act(async () => setRequestNotifications('user-1', [{ key: 'group-invitation:i1', at: Date.now(), title: 'Ann', detail: 'Invites you', from: { id: 'ann', isAgent: false }, outcome: null }]))
+  await open()
+  const line = list()!.querySelector('[data-notification="group-invitation:i1"]')!
+  expect(line.querySelector('.gg-list-row-title')?.textContent).toBe('Annie from school')
+})
+
 it('a program update is started from its line, which says where it got to', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   const { agentOperationNoticeKey } = await import('@renderer/lib/stores/use-agent-installation-statuses')

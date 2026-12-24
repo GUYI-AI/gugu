@@ -17,6 +17,8 @@ import { isBeingRead, readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
+import { shownAs } from '../contactDisplayName'
+import { readMyAliases } from '../messages/chatNotificationFaces'
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
@@ -36,7 +38,7 @@ import { commitSeatSettings } from '../seatSettings'
 import { chatDb, dataClient } from '../supabase'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
-import { arrivalOf, arrivalOfPreview, createAlertClaims, createCardListing, createCardReads, createMissedCalls, notify, type AlertSettings, type CardNames } from './alerts'
+import { arrivalOf, arrivalOfPreview, createAlertClaims, createCardListing, createCardReads, createMissedCalls, drawsMessageCard, notify, type AlertSettings, type CardNames } from './alerts'
 import { createCellTable } from './cells'
 import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from '@gugu/core/shared/chat-list/conversation'
 import { createInView } from './inView'
@@ -273,14 +275,17 @@ export function createAccountList(at: {
     }).catch(failed('a message could not be notified of'))
   }
 
-  /** What the list holds about who wrote what (@@@cold-start-card). */
-  function cardNames(): CardNames {
+  /** What the list holds about who wrote what (@@@cold-start-card), a caller named as I call them in `aliases`. */
+  function cardNames(aliases: Readonly<Record<string, string | null>>): CardNames {
     const identities = imSelectors.identitiesById(repository.snapshot())
     const name = (id: unknown): string | null => typeof id === 'string' ? identities[id]?.display_name ?? null : null
     return {
       peer: row => name(row.peer_user_id),
       // The row's latest call as the list holds it says who wrote it.
-      caller: (row) => { const c = table.get(row.id); return c ? name(lineOf(c).latest_call?.sender_user_id) : null },
+      caller: (row) => {
+        const c = table.get(row.id), id = c ? lineOf(c).latest_call?.sender_user_id : null, own = name(id)
+        return typeof id === 'string' && own ? shownAs(own, aliases[id]) : null
+      },
       // A row without its cell is not listed: whose its newest message is cannot be told.
       newestMine: (row) => { const c = table.get(row.id); return !c || lineOf(c).preview?.sender_user_id === viewerId },
     }
@@ -291,7 +296,8 @@ export function createAccountList(at: {
     if (stopped || !answered) return
     view.flush()
     const rows = view.rows()
-    const newest = missed.take(rows, cardNames()).at(-1)
+    // Only which conversation rings is taken from this; the banner names people itself, so no aliases are read here.
+    const newest = missed.take(rows, cardNames({})).at(-1)
     if (!newest || isAppActive()) return
     const chat = rows.find(row => row.id === newest.id), c = table.get(newest.id)
     if (!chat || !c) return
@@ -315,7 +321,12 @@ export function createAccountList(at: {
       view.flush()
       if (!answered) {
         cardReads(shown)
-        cardListing(shown, cardNames())
+        // @@@card-caller-alias - aliases are not kept across runs, so at the first answer they are still to be read. Only a
+        // host that draws the card waits for them; a failed read lists under people's own names.
+        if (drawsMessageCard()) void readMyAliases().catch((error: unknown): Record<string, string | null> => {
+          failed('my aliases could not be read for the message card')(error)
+          return {}
+        }).then((aliases) => { if (!stopped) cardListing(shown, cardNames(aliases)) })
       }
       answered = true
       say({ read: true, state: 'idle' })

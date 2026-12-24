@@ -114,6 +114,9 @@ export function createCardReads(accountId: string): (rows: readonly ChatItem[]) 
   }
 }
 
+/** Whether this host draws the message card: only then is anything read for it. */
+export const drawsMessageCard = (): boolean => !!platform.listChatNotifications
+
 /**
  * @@@cold-start-card - while the app was not running, the push service showed its own card, with no names or counts. At
  * the first answer of my list in a run, the conversations that called on me since the list stored at the end of the last

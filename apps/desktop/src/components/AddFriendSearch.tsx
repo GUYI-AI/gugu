@@ -13,6 +13,8 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { friendIds } from '../lib/contactsReplicas'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
+import { useContactAliases } from '../hooks/useContactAliases'
+import { shownAs } from '../lib/contactDisplayName'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
 import { Field } from './ui/Field'
@@ -196,6 +198,7 @@ export function AddFriendSearch({
   const { t } = useTranslation('contacts')
   useBackLayer(showHeader ? onBack : undefined) // 面板态(手机整页):安卓返回键 = 左上返回
   const { sentRequests, sendRequest } = useContactsStore()
+  const aliases = useContactAliases()
   const friends = useReplica(friendIds, [])
   const { user: me } = useAuth()
   const input = useRef<HTMLInputElement>(null)
@@ -337,6 +340,7 @@ export function AddFriendSearch({
 
   const myQr = me?.gugu_number != null && me.gugu_number > 0 ? createGuguQrUrl(createContactQrPayload(me.gugu_number)) : null
   const waiting = sentRequests.filter((request) => request.receiver)
+  const waitingName = (request: typeof waiting[number]) => shownAs(request.receiver!.display_name, aliases[request.receiver_id])
   useReadShownProfiles(waiting.map((request) => request.receiver_id))
   const failure = submitted ? refreshFailure(found) : null
 
@@ -366,8 +370,8 @@ export function AddFriendSearch({
             {waiting.map((request) => (
               <div key={request.id} className="gg-list-row gg-row" data-static="">
                 <ListRowContent
-                  leading={<Avatar name={request.receiver!.display_name} avatarUrl={request.receiver!.avatar} seed={request.receiver_id} size="sm" isAgent={request.receiver!.type === 'agent'} />}
-                  title={request.receiver!.display_name}
+                  leading={<Avatar name={waitingName(request)} avatarUrl={request.receiver!.avatar} seed={request.receiver_id} size="sm" isAgent={request.receiver!.type === 'agent'} />}
+                  title={waitingName(request)}
                   subtitle={request.message || t('friendSearch.requestSent')}
                 />
               </div>
