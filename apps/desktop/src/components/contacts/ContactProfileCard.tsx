@@ -25,6 +25,11 @@ import type { AgentRequestState } from './agentContactRequest'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 import { AliasInput } from './AliasInput'
+import { CN_BUILD } from '@gugu/core/shared/region'
+import { useAuth } from '../../store/auth'
+import { useIsBlocked } from '@/lib/safety'
+import { ProfileSafetyActions } from '../safety/SafetyActions'
+import { useIpRegionField } from '../safety/useSafety'
 
 
 
@@ -96,6 +101,7 @@ function AgentProfileCard({
 }) {
   const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
   const { t } = useTranslation('contacts')
+  const { user } = useAuth()
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
@@ -132,6 +138,9 @@ function AgentProfileCard({
           ) : null}
         </div> : null
       ) : null}
+      {CN_BUILD && user && user.id !== contact.owner_user_id ? <div className={styles.actions}>
+        <ProfileSafetyActions person={{ id: contact.id, name: shownName }} isAgent />
+      </div> : null}
       {requestState ? (
         <div className={styles.actions}>
           <Button
@@ -156,6 +165,11 @@ function AgentProfileCard({
       ) : null}
     </div>
   )
+}
+
+function IpRegionLine({ userId }: { userId: string }) {
+  const field = useIpRegionField(userId)
+  return field ? <div className={styles.guguNumber}><span className={styles.guguNumberLabel}>{field.label}</span><span>{field.value}</span></div> : null
 }
 
 // #5645 备注编辑:行为在 AliasInput。
@@ -184,6 +198,7 @@ export function PersonContactProfileCard({
 }) {
   const { t } = useTranslation('contacts')
   const hasAlias = Boolean(contact.alias?.trim())
+  const blocked = useIsBlocked(contact.id)
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
@@ -204,9 +219,11 @@ export function PersonContactProfileCard({
           <CopyValue value={String(contact.gugu_number)} message={t('common.copiedGuguNumber')} />
         )}
       </div>
+      {CN_BUILD ? <IpRegionLine userId={contact.id} /> : null}
       <PersonAliasField contact={contact} />
       <div className={styles.actions}>
-        <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />
+        {blocked ? null : <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />}
+        {CN_BUILD ? <ProfileSafetyActions person={{ id: contact.id, name: displayName(contact) }} isAgent={false} /> : null}
       </div>
     </div>
   )
