@@ -1,5 +1,3 @@
-import { useContactAliases } from '../../hooks/useContactAliases'
-import { shownAs } from '../../lib/contactDisplayName'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { serverNow } from '@gugu/core/shared/serverClock'
@@ -88,15 +86,14 @@ export function AppInstallCardView({ card, message, time, mobile }: {
   const { t } = useTranslation('messaging')
   const { mine, device, follow, read, closed, offline } = useInstallRequest(message, card, mobile)
   const identity = useAvatarIdentity(message.sender_user_id ?? '')
-  const aliases = useContactAliases()
   if (!mine || !message.sender_user_id) return null
   const item = read.timeline.settlements[message.id]
   const request = item && matchesAppRequest(message, item, card) ? item : null
   const machine = (device && device.label) || card.machineLabel
   const pending = follow && read.link === 'ok' && request?.state === 'pending' ? appInstallAskOf(request.origin) : null
   const current = identity?.display_name
-  const agent = shownAs(current && current !== card.agentName
-    ? t('message.agentCard.appInstallRenamed', { current, original: card.agentName }) : card.agentName, aliases[message.sender_user_id])
+  const agent = current && current !== card.agentName
+    ? t('message.agentCard.appInstallRenamed', { current, original: card.agentName }) : card.agentName
   return <div className="question-message-card" data-testid="composer-card" data-card-type="app-install">
     <div className="question-message-card__head">
       <AgentHarnessIcon agentId={message.sender_user_id} size={16} /><span>{t('message.agentCard.appInstall')}</span><span>{time}</span>

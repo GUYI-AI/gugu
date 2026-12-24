@@ -98,6 +98,8 @@ export interface MemberProfileCardModel {
   type: GroupMemberType
   ownerUserId?: string | null
   ownerDisplayName?: string | null
+  /** My alias for the owner, drawn in place of their own name where I alone read it. */
+  ownerAlias?: string | null
   role: GroupMemberRole
   profileScope?: 'group' | 'direct'
   /**

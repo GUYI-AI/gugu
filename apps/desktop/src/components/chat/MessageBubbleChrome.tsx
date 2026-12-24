@@ -60,7 +60,7 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
     return webhook || member?.removedAt || member?.type !== 'agent' ? null
       : bot ? t('message.botTag')
       : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')
-      : member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerDisplayName })
+      : member.ownerAlias || member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerAlias || member.ownerDisplayName })
       : t('message.agentOwnerUnavailableTag')
   })()
   useLayoutEffect(() => {
@@ -73,7 +73,7 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
   }, [tag, name, target])
   const senderLabel = () => {
     if (webhook) return <WebhookSenderName chatId={webhook.chatId} webhookId={webhook.id} name={name} />
-    const label = <span className="msg-sender-name">{name}</span>
+    const label = <span className="msg-sender-name" data-private-name={member?.alias ? '' : undefined}>{name}</span>
     if (profile) return <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}>{label}</Popover.Trigger>
     return target ? <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}>{label}</Button> : label
   }
@@ -81,7 +81,7 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
     <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue, '--phone-member-ink': phoneChat && !webhook && senderId ? groupAvatarThemeColors(groupAvatarColorIndex(senderId)).color : undefined } as React.CSSProperties}>
       {senderLabel()}
       {webhook ? <Chip appearance="filled" data-message-webhook-tag="true">{t('message.webhookTag')}</Chip> : null}
-      {tag && <Chip appearance="filled" data-message-agent-owner={bot ? undefined : 'true'} data-message-bot-tag={bot ? 'true' : undefined}>{tag}</Chip>}
+      {tag && <Chip appearance="filled" data-message-agent-owner={bot ? undefined : 'true'} data-message-bot-tag={bot ? 'true' : undefined} data-private-name={!bot && member?.ownerAlias ? '' : undefined}>{tag}</Chip>}
     </div>
   )
 }

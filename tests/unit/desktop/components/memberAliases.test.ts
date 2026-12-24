@@ -10,7 +10,8 @@ describe('my aliases in a group', () => {
   it('draws the alias and keeps the person\'s own name for what is sent', () => {
     const profile = withMyAliases(toIdentityProfile(person), aliases)
     expect([memberShownName(profile), profile.displayName]).toEqual(['Pilot', 'Alice'])
-    expect(withMyAliases(toIdentityProfile(agent, 'member', 'group', undefined, undefined, 'Alice'), aliases).ownerDisplayName).toBe('Pilot')
+    const owned = withMyAliases(toIdentityProfile(agent, 'member', 'group', undefined, undefined, 'Alice'), aliases)
+    expect([owned.ownerAlias, owned.ownerDisplayName]).toEqual(['Pilot', 'Alice'])
   })
 
   it('is back to their own name once the alias is cleared', () => {

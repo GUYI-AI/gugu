@@ -46,7 +46,7 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
   return <div className="gg-bubble-quote">
     <OneLineQuote variant="inline" mine={msg.is_mine} testId="message-reply-quote"
       lead={card && <ComposerCardMark type={card} agentUserId={quoterIsAgent ? msg.sender_user_id : null} size={12} />}
-      sender={sender} text={text}
+      sender={sender} senderPrivate={!card && !!memberProfiles?.[msg.reply_to_sender_user_id ?? '']?.alias} text={text}
       label={t('message.showQuoted')} onOpen={onShowMessage && target ? () => onShowMessage(target) : undefined} />
   </div>
 }

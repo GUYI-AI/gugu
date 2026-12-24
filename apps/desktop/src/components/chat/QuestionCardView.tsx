@@ -1,6 +1,4 @@
 import { type KeyboardEvent, type ReactNode } from 'react'
-import { shownAs } from '../../lib/contactDisplayName'
-import { useContactAliases } from '../../hooks/useContactAliases'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { QuestionCard } from '@gugu/core/shared/ui/agentCardModels'
@@ -38,8 +36,7 @@ export function QuestionCardView({ card, agentUserId, time, mobile = false }: {
   const { t } = useTranslation('questions')
   const { user } = useAuth()
   const owner = useAvatarIdentity(card.ownerUserId)
-  const aliases = useContactAliases()
-  const ownerName = shownAs(owner?.display_name || unknownMemberName(), aliases[card.ownerUserId])
+  const ownerName = owner?.display_name || unknownMemberName()
   const { devices } = useDevicesStore()
   const device = devices.find((row) => row.device_id === card.deviceId)
   const addressedToMe = user?.id === card.ownerUserId

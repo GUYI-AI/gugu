@@ -55,7 +55,7 @@ export function withMyAliases(profile: MemberProfileCardModel, aliases: Readonly
   const alias = aliases[profile.id]
   const ownerAlias = profile.ownerUserId ? aliases[profile.ownerUserId] : null
   if (!alias && !ownerAlias) return profile
-  return { ...profile, alias, ownerDisplayName: ownerAlias || profile.ownerDisplayName }
+  return { ...profile, alias, ownerAlias }
 }
 
 export function memberShownName(profile: Pick<MemberProfileCardModel, 'displayName' | 'alias'>): string {
