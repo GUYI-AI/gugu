@@ -37,6 +37,8 @@ export type PluginRoot = {
   real: (path: string) => Promise<string>;
   /** What a link found under it is to point to in the copy. */
   link: (path: string) => Promise<string>;
+  /** Every path the import declares: one kept among the plugins' directories is not a plugin. */
+  declared: ReadonlySet<string>;
   /** Directories the import brings, as `[in the person's root, in Gugu's]`: a record pointing into one is repointed. */
   moves: readonly (readonly [string, string])[];
 };
@@ -130,12 +132,17 @@ async function readRecords(
     .map(([name, value]) => [name, { kind: 'record', key: partKey(declaration), path, value: repoint(value, source.moves), header, document, bytes }]);
 }
 
-/** The names a directory gives by itself, one per directory in it. */
+/** A link that cannot be followed may lead to a plugin: it is read as one, which reports why. */
+const mayBeDirectory = (link: string) => disk.stat(link).then((target) => target.isDirectory(), () => true);
+
+/** The names a directory gives by itself, one per directory in it or link to one. */
 async function readNames(source: PluginRoot, { path }: PluginDeclaration): Promise<string[]> {
-  const at = await source.real(resolve(source.root, path));
-  return (await disk.readdir(at, { withFileTypes: true }))
-    .filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith('.'))
-    .map((entry) => entry.name);
+  const at = await source.real(resolve(source.root, path)), names: string[] = [];
+  for (const entry of await disk.readdir(at, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || source.declared.has(`${path}/${entry.name}`)) continue;
+    if (entry.isDirectory() || entry.isSymbolicLink() && await mayBeDirectory(join(at, entry.name))) names.push(entry.name);
+  }
+  return names;
 }
 
 /** The plugins under a root; with `name`, what that root holds of that one, recorded or not. */
@@ -217,12 +224,13 @@ async function replaceDirectory(home: ResolvedAgentHome, target: string, files: 
 /** Puts `value` in a registry under `name`, in the shape `members` reads; undefined takes the member out. */
 function setMember(document: Record<string, unknown>, { entries, nameField }: PluginDeclaration['spec'], name: string, value: unknown) {
   const held = entries ? document[entries] : document;
-  if (nameField !== undefined) {
+  // The schema gives a list its key.
+  if (nameField !== undefined && entries) {
     if (value === undefined && !Array.isArray(held)) return;
     const others = (Array.isArray(held) ? held : []).filter((member) => !(object(member) && member[nameField] === name));
     const was = Array.isArray(held) ? held.findIndex((member) => object(member) && member[nameField] === name) : -1;
     if (value !== undefined) others.splice(was < 0 ? others.length : was, 0, value);
-    document[entries!] = others;
+    document[entries] = others;
     return;
   }
   if (value === undefined) {

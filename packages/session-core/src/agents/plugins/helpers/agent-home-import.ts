@@ -119,6 +119,7 @@ async function realSource(path: string): Promise<string> {
 }
 
 const pluginDeclarations = (home: ResolvedAgentHome) => importDeclarations(home).filter(isPlugin);
+const declaredPaths = (home: ResolvedAgentHome) => new Set(importDeclarations(home).map(({ path }) => path));
 
 /** Records that point into the person's plugin directories are to point at the same ones in Gugu's root. */
 async function pluginMoves(home: ResolvedAgentHome): Promise<PluginRoot['moves']> {
@@ -138,12 +139,12 @@ async function pluginMoves(home: ResolvedAgentHome): Promise<PluginRoot['moves']
 
 async function personPlugins(home: ResolvedAgentHome, root: string, included: readonly string[]): Promise<PluginRoot> {
   return { root, moves: await pluginMoves(home), link: (path) => importedLinkTarget(home, path, included, root),
-    real: (path) => followAgentHomeImportPath(home, path, root) };
+    real: (path) => followAgentHomeImportPath(home, path, root), declared: declaredPaths(home) };
 }
 
 /** Gugu's copy is compared as written: a record still pointing into the person's directories is not yet brought over. */
 function managedPlugins(home: ResolvedAgentHome): PluginRoot {
-  return { root: home.configRoot, moves: [], link: (path) => disk.readlink(path),
+  return { root: home.configRoot, moves: [], link: (path) => disk.readlink(path), declared: declaredPaths(home),
     real: async (path) => { await noLinks(home.configRoot, dirname(path)); await disk.lstat(path); return path; } };
 }
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as toml from 'smol-toml';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
+import { PLUGIN_CAPABILITIES, type ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { antigravitySessionBundleDescriptor } from './antigravity/session-bundle';
 import { claudeSessionBundleDescriptor } from './claude/session-bundle';
@@ -491,6 +491,50 @@ describe('plugin layouts that differ from the marketplace one', () => {
     await follow(home);
 
     expect(await text(home.configRoot, skill(layout, 'tool'))).toBe('1.0.0');
+  });
+
+  // Qwen keeps its own files in the folder its extensions are listed from, and dotfiles setups link them.
+  it.each(['extension-enablement.json', 'marketplaces.json', 'extension-preferences.json'])(
+    'takes no plugin from a linked %s beside the Qwen extensions', async (file) => {
+      const home = await agentHome('qwen'), user = home.userConfigRoot, kept = join(home.osHomeDir, file);
+      await put(user, 'extensions/demo/qwen-extension.json', { name: 'demo' });
+      await put(home.osHomeDir, file, { demo: { overrides: ['!/*'] } });
+      await symlink(kept, join(user, 'extensions', file));
+
+      const { marker, issues } = await importAgentHome(home, everything);
+
+      expect(issues).toEqual([]);
+      expect(Object.keys(marker.files).filter((id) => id.startsWith('#{"plugin":'))).toEqual(['#{"plugin":"demo"}']);
+      expect(await text(home.configRoot, 'extensions/demo/qwen-extension.json')).toBe('{"name":"demo"}');
+      // The two declared files arrive; a file nothing declares is not brought.
+      expect(await exists(home.configRoot, `extensions/${file}`)).toBe(file !== 'extension-preferences.json');
+      if (file === 'extension-enablement.json') {
+        // A linked registry is followed: Gugu holds the file itself.
+        expect((await lstat(join(home.configRoot, 'extensions', file))).isSymbolicLink()).toBe(false);
+        expect(await json(home.configRoot, `extensions/${file}`)).toEqual({ demo: { overrides: ['!/*'] } });
+      }
+      expect(await pluginStates(home)).toEqual({ demo: 'unchanged',
+        ...(file === 'marketplaces.json' ? { [`extensions/${file}`]: 'unchanged' } : {}) });
+    });
+
+  it.each(['qwen', 'antigravity'] as const)('takes a link to a directory among the %s plugins as one', async (providerId) => {
+    const home = await agentHome(providerId), layout = layouts[providerId], checkout = join(home.osHomeDir, 'checkout');
+    await put(checkout, 'skills/use/SKILL.md', 'x');
+    await mkdir(join(home.userConfigRoot, layout.directory), { recursive: true });
+    await symlink(checkout, join(home.userConfigRoot, layout.directory, 'linked'));
+
+    await importAgentHome(home, everything);
+
+    expect(await text(home.configRoot, skill(layout, 'linked'))).toBe('x');
+    expect(await pluginStates(home)).toEqual({ linked: 'unchanged' });
+  });
+
+  it('refuses a registry that names its members by a field without saying where the list is', () => {
+    const paths = (entry: object) => PLUGIN_CAPABILITIES.sessionBundle.descriptorSchema.safeParse({ ...kimiSessionBundleDescriptor, configRoot: {
+      ...kimiSessionBundleDescriptor.configRoot, importGroups: [{ id: 'plugins', paths: [entry], evidence: 'x' }] } });
+    expect(paths({ path: 'a.json', entries: 'plugins', nameField: 'id' }).error?.issues).toBeUndefined();
+    for (const entry of [{ path: 'a.json', nameField: 'id' }, { path: 'a.json', entries: '', nameField: 'id' }])
+      expect(paths(entry).success, JSON.stringify(entry)).toBe(false);
   });
 
   it('points a Kimi record into Gugu and drops the folder an update moved away from', async () => {
