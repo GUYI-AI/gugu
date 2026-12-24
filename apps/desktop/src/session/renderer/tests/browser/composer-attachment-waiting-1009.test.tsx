@@ -46,7 +46,8 @@ it.each([400, 900])('keeps waiting beside the attachment and leaves its cancel c
 })
 
 
-// Read-only is decided when a message is sent: each chip has a 「只读」 toggle, off until pressed, that never opens the preview.
+// Read-only is decided when a message is sent: each chip has a toggle, off until pressed, that never opens the preview.
+// Off it is an action (「设为只读」) seen while the chip is pointed at or focused; on it is a fact (「只读」) that stays.
 it('gives each attachment a read-only toggle, off by default, that says what it means and stops preview propagation', async () => {
   host = document.createElement('div'); host.className = 'gugu-skin'; host.style.width = '400px'; document.body.appendChild(host); root = createRoot(host);
   const toggled = vi.fn(), viewed = vi.fn();
@@ -57,13 +58,19 @@ it('gives each attachment a read-only toggle, off by default, that says what it 
   render(false);
   await until('read-only toggle mounted', () => !!host!.querySelector('[data-slot="composer-attachment-read-only"]'));
   const toggle = host.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-read-only"]')!;
-  expect(toggle.textContent).toMatch(/^(Read-only|只读)$/);
+  expect(toggle.textContent).toMatch(/^(Set read-only|设为只读)$/);
+  expect(getComputedStyle(toggle).opacity).toBe('0');
+  toggle.focus();
+  expect(getComputedStyle(toggle).opacity).toBe('1');
+  toggle.blur();
   expect(toggle.title).toMatch(/nobody can change it|谁都改不了/);
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
   toggle.click();
   expect(toggled).toHaveBeenCalledExactlyOnceWith('deck'); expect(viewed).not.toHaveBeenCalled();
   render(true);
   await until('read-only toggle pressed', () => toggle.getAttribute('aria-pressed') === 'true');
+  expect(toggle.textContent).toMatch(/^(Read-only|只读)$/);
+  expect(getComputedStyle(toggle).opacity).toBe('1');
   render(true, true);
   await until('read-only toggle locked while the composer is disabled', () => toggle.disabled);
   toggle.click(); expect(toggled).toHaveBeenCalledTimes(1);

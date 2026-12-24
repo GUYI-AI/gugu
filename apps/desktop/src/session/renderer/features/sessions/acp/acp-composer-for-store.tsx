@@ -1099,6 +1099,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // 换了模型、新模型还没报读数:记录里那份已用量,分母换成此刻模型的窗口(recordedContextUsage)。
   const usage = store.usageIn(selectedModelOption ? sessionModelOptions?.[selectedModelOption]?.modelFeatures?.contextWindowSize : undefined);
   const a = store.affordances;
+  const attachmentFailed = attachments.some(att => att.state === 'error');
 
   return createPortal(
     <>
@@ -1160,20 +1161,16 @@ export const ComposerForStore = observer(function ComposerForStore({
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
-      {promptEditor.preview}
       <ChatComposer
+        above={promptEditor.preview}
         beforeSubmit={<VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient && (callMachine === null || callMachine === thisDeviceId))} anchor={composerSlot} />}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}
-        notice={
-          attachments.some(att => att.state === 'error')
-            ? { variant: 'error', message: translate('composer.attachmentBlocked') }
-            : undefined
-        }
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
-        canSubmit={composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
+        // A failed file holds the message back (send-composer-input.ts): the button says so instead of doing nothing.
+        canSubmit={!attachmentFailed && composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}

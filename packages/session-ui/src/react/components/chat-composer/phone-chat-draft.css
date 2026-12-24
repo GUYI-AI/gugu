@@ -6,9 +6,12 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 80px; }
 /* The phone queue is a row on the opaque dock, not a second rounded input card. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-queued-prompts'] {
+  border: 0;
   background: var(--bg);
   border-radius: 0;
 }
+/* Its words stand on the line of the input's own, 16px in (4 + 12). */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-queued-prompt-id] { padding-inline-start: 12px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'] {
   border-radius: 24px;
   background: var(--muted);
@@ -46,7 +49,9 @@
   border-bottom-width: var(--gg-phone-key-band);
   border-radius: 0;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { padding: 8px 8px 0; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { display: flex; flex-direction: column; flex-wrap: nowrap; padding: 8px 0 0; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] > :not([data-slot='composer-attachment-files']) { margin-inline: 8px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] > :is([data-slot='composer-attachment-error'], [data-slot='composer-attachment-status']) { align-self: flex-start; padding-inline: 8px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
   position: absolute;
   right: 4px;
@@ -178,28 +183,35 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] svg path { stroke-width: 2.5; }
 
-/* Only completed photo-only drafts use the signed fixed-size horizontal filmstrip. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'][data-ready-photos] {
+/* The signed fixed-size horizontal filmstrip, one row whatever is in it: a picture is a 56px square, a file a 148px tile
+   with its name, and neither changes size with its state. What went wrong stands under it and does not scroll with it. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-files'] {
   display: flex;
+  gap: 8px;
+  padding-inline: 8px;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'] {
   width: 56px;
   height: 56px;
+  aspect-ratio: auto;
   background: var(--bg);
-  animation: gg-phone-photo-pop 180ms cubic-bezier(.2, 0, 0, 1);
 }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='image'] { animation: gg-phone-photo-pop 180ms cubic-bezier(.2, 0, 0, 1); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='file'] { gap: 8px; width: 148px; padding: 0 28px 0 8px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='file'] > [data-slot='composer-attachment-label'] { display: flex; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='file'] > span:first-child { width: 20px; height: 20px; background: transparent; }
 @keyframes gg-phone-photo-pop { from { transform: scale(.6); opacity: 0; } }
 /* The tile alone rounds and clips the photo: a second clipped cell inside it would draw the corner twice. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] > span:has(> img) {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'] > span:has(> img) {
   overflow: visible;
   border-radius: 0;
   background: transparent;
 }
 
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment-trailing'] {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-trailing'] {
   top: 4px;
   right: 4px;
   background: transparent;
@@ -265,5 +277,5 @@
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving])::before,
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send-leaving], [data-phone-editor-key-leaving]) { display: none; }
-  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] { animation: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment'][data-kind='image'] { animation: none; }
 }
