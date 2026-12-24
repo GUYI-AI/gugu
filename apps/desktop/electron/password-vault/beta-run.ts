@@ -59,6 +59,16 @@ export function maskValues(text: string, values: readonly string[]): string {
 }
 
 const DENIED = "The owner's password permission rules do not let this Agent use saved values."
+/** What is wrong with a request as given, before any saved entry is looked at. */
+function inputProblem(input: RunInput): string | undefined {
+  if (HIDES.test(input.command) || HIDES.test(input.cwd)) return 'Remove tabs, runs of spaces, control, format, text-direction, invisible and non-ASCII space characters: the card could not show the command as it runs.'
+  if (INVISIBLE.test(input.name) || INVISIBLE.test(input.description)) return 'Remove control, format, text-direction and invisible characters from name and description: the card shows them.'
+  const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
+  if (reserved) return `${reserved.env} changes what the command runs; use another env name and refer to it in the command.`
+  if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return 'cwd must be an existing absolute directory.'
+  if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return 'Each env name may appear once.'
+  return undefined
+}
 const invalid = (error: string) => ({ status: 'invalid_request' as const, retry: false, error })
 
 /** password_run: the person allows each run; the values are released into that one process and masked in what comes back. */
@@ -89,12 +99,8 @@ export class BetaPasswordRuns {
     const refused = await this.host.refusal(caller.sessionId)
     if (refused) return { status: 'not_allowed' as const, retry: false, error: refused }
     if (await this.host.denied(caller)) return { status: 'not_allowed' as const, retry: false, error: DENIED }
-    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove tabs, runs of spaces, control, format, text-direction, invisible and non-ASCII space characters: the card could not show the command as it runs.')
-    if (INVISIBLE.test(input.name) || INVISIBLE.test(input.description)) return invalid('Remove control, format, text-direction and invisible characters from name and description: the card shows them.')
-    const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
-    if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
-    if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
-    if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return invalid('Each env name may appear once.')
+    const wrong = inputProblem(input)
+    if (wrong) return invalid(wrong)
     const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
     let origin = ''
     for (const entry of input.secrets) {
@@ -142,26 +148,32 @@ export class BetaPasswordRuns {
   }
 
   private async execute(run: Run): Promise<void> {
-    const { view } = run, values: string[] = [], env: Record<string, string> = {}
+    const { view } = run, values: string[] = []
     let output: RunOutput | { error: string }
     try {
       // The person may have changed the session's tier, turned the sandbox on or denied the Agent while the card waited.
       const refused = await this.host.refusal(view.sessionId)
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
-      for (const source of run.sources) {
-        const value = await this.host.release(source.reference, source.key, { agentId: view.agent, sessionId: view.sessionId, requestId: view.requestId })
-        values.push(value)
-        // A process environment cannot hold one, and the error saying so would quote the value.
-        if (value.includes('\0')) throw new Error(`The saved value for ${source.env} contains a NUL character and cannot be passed to a command.`)
-        env[source.env] = value
-      }
-      const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal)
+      const raw = await this.host.execute(view.command, view.cwd, await this.release(run, values), run.abort.signal)
       output = { ...raw, stdout: maskValues(raw.stdout, values), stderr: maskValues(raw.stderr, values) }
     } catch (error) {
       output = { error: maskValues(error instanceof Error ? error.message : String(error), values) }
     }
     this.end(run, 'allowed', output)
+  }
+
+  /** The run's values as its environment; each also goes into `values`, so whatever comes back is masked. */
+  private async release(run: Run, values: string[]): Promise<Record<string, string>> {
+    const { view } = run, env: Record<string, string> = {}
+    for (const source of run.sources) {
+      const value = await this.host.release(source.reference, source.key, { agentId: view.agent, sessionId: view.sessionId, requestId: view.requestId })
+      values.push(value)
+      // A process environment cannot hold one, and the error saying so would quote the value.
+      if (value.includes('\0')) throw new Error(`The saved value for ${source.env} contains a NUL character and cannot be passed to a command.`)
+      env[source.env] = value
+    }
+    return env
   }
 
   private end(run: Run, decision: PasswordRunResult['decision'], output?: RunOutput | { error: string }): void {
