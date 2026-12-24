@@ -7,6 +7,7 @@ import { usePrefetchDiffModels } from '@renderer/features/sessions/diff-view/cha
 import { activeDiffResource } from '@renderer/features/sessions/diff-view/pane-selectors';
 import {
   useSessionViewContext,
+  useWorkspace,
   useWorkspaceId,
   useWorkspaceSurface,
 } from '@renderer/features/sessions/session-view-context';
@@ -200,6 +201,7 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
   const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
+  const workspace = useWorkspace();
   const sessionView = useWorkspaceSurface();
   const originalRef = useMemo(() => parentRefForCommit(commit), [commit]);
   const modifiedRef = useMemo(() => commitRefForCommit(commit), [commit]);
@@ -268,6 +270,7 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
               <ChangesListItem
                 key={change.path}
                 change={change}
+                rootPath={workspace.path}
                 isActive={change.path === activePath}
                 className="h-7"
                 onClick={() => openPreview(change)}
