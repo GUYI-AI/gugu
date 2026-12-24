@@ -54,8 +54,11 @@ describe('what a phone still needs for a message to arrive', () => {
     ['OPPO', { notifications: 'blocked' }, 'blocked'],
     ['OPPO', { importance: 3 }, 'banner'],
     ['OPPO', { battery: 'prompt' }, 'background'],
-    ['OPPO', {}, null],
+    ['google', { battery: 'prompt' }, 'background'],
     ['google', {}, null],
+    // A maker's own switch is not what the exemption reports: an exempt phone is still shown its page.
+    ['OPPO', {}, 'background'],
+    ['OnePlus', {}, 'background'],
     // Makers not checked on a real phone are asked once about what the system reports for them.
     ['Xiaomi', {}, 'seen'],
   ] as const)('%s with %o starts at %s', async (brand, state, expected) => {
@@ -75,6 +78,12 @@ describe('the first-run notification page', () => {
     expect(phone.request).not.toHaveBeenCalled()
     await tap('phone-notify-main'); await onStep('background')
     expect(phone.request).toHaveBeenCalledExactlyOnceWith('notifications')
+    // Android's own box first; the maker's page is the next tap.
+    phone.request.mockImplementation(async () => { phone.battery = 'granted'; return 'granted' })
+    await tap('phone-notify-main')
+    expect(phone.request).toHaveBeenLastCalledWith('batteryOptimization')
+    expect(phone.openPage).not.toHaveBeenCalled()
+    expect(step()).toBe('background')
     await tap('phone-notify-main')
     expect(phone.openPage).toHaveBeenCalledExactlyOnceWith({ target: 'app' })
     await comeBack(); await onStep('changed')
@@ -85,13 +94,22 @@ describe('the first-run notification page', () => {
     await open(); await until('agent-guide')
     expect(byId('phone-notification-setup')).toBeNull()
   })
+  it('goes on to the maker\'s page when Android\'s box is refused', async () => {
+    phone.battery = 'prompt'
+    phone.request.mockImplementation(async () => 'prompt')
+    await open(); await onStep('background')
+    await tap('phone-notify-main'); await tap('phone-notify-main')
+    expect(phone.request).toHaveBeenCalledExactlyOnceWith('batteryOptimization')
+    expect(phone.openPage).toHaveBeenCalledExactlyOnceWith({ target: 'app' })
+  })
   it('shows nothing when everything is already given', async () => {
+    phone.brand = 'google'
     await open(); await until('agent-guide')
     expect(byId('phone-notification-setup')).toBeNull()
     expect(phone.request).not.toHaveBeenCalled()
   })
   it('opens the channel page for a banner that is off, and moves on by itself on return', async () => {
-    phone.importance = 3
+    phone.importance = 3; phone.brand = 'google'
     await open(); await onStep('banner')
     await tap('phone-notify-main')
     expect(phone.openChannel).toHaveBeenCalledExactlyOnceWith(false, false)

@@ -240,7 +240,6 @@ enum GuguShellTheme {
     static func save(_ preference: String) { UserDefaults.standard.set(preference, forKey: key) }
 }
 
-/// The iOS side of `syncTone` (capacitorShellChrome.ts); Android's is MobileShellChrome.java.
 /// Whether a notification drops down from the top of the screen (Settings → Gugu → Notifications → Banners).
 @objc(GuguNotificationStylePlugin)
 public final class GuguNotificationStylePlugin: CAPPlugin, CAPBridgedPlugin {
@@ -261,6 +260,7 @@ public final class GuguNotificationStylePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+/// The iOS side of `syncTone` (capacitorShellChrome.ts); Android's is MobileShellChrome.java.
 @objc(GuguShellChromePlugin)
 public final class GuguShellChromePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "GuguShellChromePlugin"

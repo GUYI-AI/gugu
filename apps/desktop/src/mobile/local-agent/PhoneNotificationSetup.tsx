@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useDevicePreferences } from '@/lib/devices/devicePreferences'
 import { openAndroidNotificationSettings, sendTestNotification } from '@/lib/diagnostics/notificationDiagnostics'
-import { askAlertPermissionNow, changeSystemPermission } from '@/lib/devices/systemPermissions'
+import { askAlertPermissionNow, changeSystemPermission, useSystemPermissionStates } from '@/lib/devices/systemPermissions'
 import { rendererLogger } from '@/lib/log'
 import { platform } from '@/platform'
 import { nativePhoneActions } from '../phone-device/nativePhoneActions'
@@ -13,6 +13,21 @@ import { missingBackground, missingNotification, type NotificationStep, type Pho
 import '../phone-device/phone-device.css'
 import './phone-notification-setup.css'
 
+/** Whether the background page's next tap is Android's own box. A maker with its own switch: the exemption is still asked for, once, and the maker's page is the tap after. */
+function useExemptionBox(maker: PhoneMaker) {
+  const { states } = useSystemPermissionStates(['batteryOptimization']), [asked, setAsked] = useState(false)
+  const box = maker.opens === 'box' || (!asked && !!states.batteryOptimization && states.batteryOptimization !== 'granted')
+  const ask = () => { setAsked(true); return changeSystemPermission('batteryOptimization', 'prompt') }
+  return [box, ask] as const
+}
+
+function mainLabel(step: NotificationStep, maker: PhoneMaker, box: boolean) {
+  if (step === 'ask') return 'askMain'
+  if (step !== 'background') return 'open'
+  if (box) return 'allowMain'
+  return maker.opens === 'app' ? 'open' : 'openSettings'
+}
+
 /** The first page of "Set up this phone", what a message needs to arrive: notifications on, their banner, and Gugu kept running in the background. The system's own box opens only from its button.
  * single: opened from one row in settings, so it ends with that one. */
 export function PhoneNotificationSetup({ start, maker, single = false, onDone }: { start: NotificationStep; maker: PhoneMaker; single?: boolean; onDone: () => void }) {
@@ -20,6 +35,7 @@ export function PhoneNotificationSetup({ start, maker, single = false, onDone }:
   const silent = !useDevicePreferences().chatSound, ios = !!platform.readBannerStyle
   const [step, setStep] = useState(start), [busy, setBusy] = useState(false)
   const away = useRef(false)
+  const [box, askBox] = useExemptionBox(maker)
 
   async function run(action: () => Promise<unknown>) {
     if (busy) return
@@ -54,8 +70,8 @@ export function PhoneNotificationSetup({ start, maker, single = false, onDone }:
     else await platform.openSystemPermissionSettings('notifications')
   })
   const allowBackground = () => run(async () => {
-    if (maker.opens !== 'box') { away.current = true; await nativePhoneActions.openSettings({ target: maker.opens }); return }
-    await changeSystemPermission('batteryOptimization', 'prompt')
+    if (maker.opens !== 'box' && !box) { away.current = true; await nativePhoneActions.openSettings({ target: maker.opens }); return }
+    await askBox()
     if (!await missingBackground(maker)) onDone()
   })
   // Back from the system's settings: look again without a tap.
@@ -75,7 +91,7 @@ export function PhoneNotificationSetup({ start, maker, single = false, onDone }:
   const asks = step === 'seen' ? { no: () => setStep('banner'), yes: () => { void run(background) } }
     : step === 'changed' ? { no: () => setStep('background'), yes: onDone } : null
   const main = step === 'banner' || step === 'blocked' ? openSettings : step === 'background' ? allowBackground : turnOn
-  const label = step === 'ask' ? 'askMain' : step !== 'background' || maker.opens === 'app' ? 'open' : maker.opens === 'box' ? 'allowMain' : 'openSettings'
+  const label = mainLabel(step, maker, box)
   return (
     <div className="gg-phone-setup gg-phone-notify" data-testid="phone-notification-setup" data-step={step}>
       <Button variant="ghost" className="gg-phone-notify-later" data-testid="phone-notify-later" disabled={busy} onClick={() => { void later() }}>{k('later')}</Button>

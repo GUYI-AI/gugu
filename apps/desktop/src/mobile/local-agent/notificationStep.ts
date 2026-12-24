@@ -16,11 +16,12 @@ export const finishNotificationSetup = (installId: string): void => { localStora
 /**
  * @@@phone-maker - What each maker calls its battery page, and what this phone tells by itself. Names come from `devices.phoneActions.notify.maker`.
  * opens: 'app' its app page, two taps away; 'settings' the way there is written out, nothing opens it; 'box' Android's own box is enough.
- * tells*: only makers checked on a real phone; the rest are asked about once.
+ * tellsBackground: false where the maker has its own switch, which Android's battery exemption does not speak for; the person is asked.
+ * The rest of tells* is asked about once unless checked.
  */
 export interface PhoneMaker { id: 'oppo' | 'xiaomi' | 'huawei' | 'vivo' | null; opens: 'app' | 'settings' | 'box'; tellsBanner: boolean; tellsBackground: boolean }
 const makers: readonly [RegExp, PhoneMaker][] = [
-  [/^(oppo|oneplus|realme)$/i, { id: 'oppo', opens: 'app', tellsBanner: true, tellsBackground: true }],
+  [/^(oppo|oneplus|realme)$/i, { id: 'oppo', opens: 'app', tellsBanner: true, tellsBackground: false }],
   [/^(xiaomi|redmi|poco)$/i, { id: 'xiaomi', opens: 'app', tellsBanner: false, tellsBackground: false }],
   [/^(huawei|honor)$/i, { id: 'huawei', opens: 'settings', tellsBanner: false, tellsBackground: false }],
   [/^(vivo|iqoo)$/i, { id: 'vivo', opens: 'settings', tellsBanner: false, tellsBackground: false }],
