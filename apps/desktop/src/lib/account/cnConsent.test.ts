@@ -30,11 +30,14 @@ describe('China edition agreement', () => {
     expect(cnConsentChecked()).toBe(false)
   })
 
-  it('keeps the tick when the account could not be written', async () => {
+  it('takes the tick at once: a failed write leaves nothing for the next account to pick up', async () => {
     setCnConsentChecked(true)
     auth.updateUser.mockResolvedValue({ error: new Error('offline') })
-    await expect(recordCnConsent(account())).rejects.toThrow('offline')
-    expect(cnConsentChecked()).toBe(true)
+    const first = recordCnConsent(account())
+    expect(cnConsentChecked()).toBe(false)
+    await expect(first).rejects.toThrow('offline')
+    await recordCnConsent(account())
+    expect(auth.updateUser).toHaveBeenCalledTimes(1)
   })
 
   it('asks again when the version moved on', () => {

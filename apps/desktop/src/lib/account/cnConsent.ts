@@ -1,12 +1,12 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
 
 /**
  * Mainland China edition: "I am 18 or over, and I agree to the terms and the privacy policy".
  * One state for the sign-in page's box and for whoever asks someone already signed in.
- * Before sign-in the tick lives in memory only, so the box is never found already ticked after a restart;
- * signing in writes it to the account (`user_metadata.cn_consent`).
+ * The tick lives in memory, on the page that shows the box. It goes to one account, the one a sign-in on that
+ * page opens (`user_metadata.cn_consent`), and is gone with the page: it is never there for the next person.
  */
 export const CN_CONSENT_VERSION = 'cn-1'
 export type CnConsent = { version: string; accepted_at: string }
@@ -38,13 +38,20 @@ export function cnConsentAccepted(user: Pick<User, 'user_metadata'>): boolean {
   return (consent as Partial<CnConsent> | undefined)?.version === CN_CONSENT_VERSION
 }
 
-/** Writes the tick to the signed-in account and uses it up, so it is not there for the next person to sign in. */
+/** The sign-in page calls this: a tick left on a page that closed is not found ticked again. */
+export function useCnConsentSignInPage(): void {
+  useEffect(() => () => set(null), [])
+}
+
+/**
+ * The sign-in's success path calls this with the account its code just opened, while the client's session is that
+ * account and before anything can take the page down. The tick is taken at once, so it can land on no other account.
+ * If the write fails, the account has not agreed and is asked again.
+ */
 export async function recordCnConsent(user: Pick<User, 'user_metadata'>): Promise<void> {
   const consent = ticked
-  if (!consent) return
-  if (!cnConsentAccepted(user)) {
-    const { error } = await supabase.auth.updateUser({ data: { cn_consent: consent } })
-    if (error) throw error
-  }
   set(null)
+  if (!consent || cnConsentAccepted(user)) return
+  const { error } = await supabase.auth.updateUser({ data: { cn_consent: consent } })
+  if (error) throw error
 }

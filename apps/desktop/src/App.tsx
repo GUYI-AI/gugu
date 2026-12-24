@@ -46,8 +46,6 @@ import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPubl
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
 import { rendererLogger } from './lib/log'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { recordCnConsent } from './lib/account/cnConsent'
 import { queryClient } from './lib/replica'
 import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
@@ -157,11 +155,6 @@ export default function App() {
   useEffect(() => edition.shell.start(), [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
-  // The box ticked on the sign-in page belongs to the account that sign-in opened.
-  useEffect(() => {
-    if (!CN_BUILD || !session.session) return
-    recordCnConsent(session.session.user).catch((error: unknown) => rendererLogger('cn-consent').warn({ error: String(error) }, 'Agreement was not saved to the account'))
-  }, [session.session])
 
   const authRpcHandlers: RendererRpcHandlers = {
     // #5025 主进程问「现在登录的是谁」时,boot-restoring 期间的 null 不是答案而是「还没恢复完」。
