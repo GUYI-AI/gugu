@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import { useId, type ChangeEvent, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
@@ -7,20 +7,22 @@ import { IconButton } from '../ui/IconButton'
 import { useBackLayer } from '../ui/sheetStack'
 import './phone-details.css'
 import { Switch } from '../ui/Switch'
+import { SettingsSelect } from '../settings/SettingsSelect'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import {
   settingsRowStyle,
   settingsCenteredRowStyle,
-  settingsRowTitleStyle,
+  settingsRowLabelStyle,
   settingsRowSubtitleStyle,
 } from './groupSettingsStyles'
 
 // @@@6418 群设置抽屉各页共用的小件(页头 / 导航行 / 开关行)。几何在 groupSettingsStyles.ts。
 
 const headStyle: CSSProperties = {
-  height: 'var(--pane-header-h)', padding: '0 16px', fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600,
+  height: 'var(--pane-header-h)', padding: '0 26px', fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600,
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--fg)',
 }
-const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' }
+const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 26px 0 14px' }
 // Mobile keeps its natural height and 44px back target; desktop uses the shared pane-header height.
 // @@@panel-chrome The bottom rule stays on the phone only: a pushed phone page (back arrow) separates its fixed
 // head from the scrolling page with a rule, like the conversation head and the other pushed pages; root pages have
@@ -36,17 +38,18 @@ const closeStyle: CSSProperties = {
   color: 'var(--text-secondary)', width: 24, height: 24, borderRadius: 'var(--radius-document)',
 }
 const navRowStyle: CSSProperties = {
-  ...settingsCenteredRowStyle, cursor: 'pointer', margin: '0 -8px', padding: '13px 8px', borderRadius: 'var(--radius-control)',
+  ...settingsCenteredRowStyle, gap: 8, cursor: 'pointer', margin: '0 -8px', padding: '13px 8px', borderRadius: 'var(--radius-control)',
 }
 const fieldRowStyle: CSSProperties = { ...navRowStyle, cursor: 'default' }
-const navTitleStyle: CSSProperties = { ...settingsRowTitleStyle, flexShrink: 0 }
+const navTitleStyle: CSSProperties = { ...settingsRowLabelStyle, flexShrink: 0 }
 const navValueStyle: CSSProperties = {
   flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
   // 行尾的值(「未设置协作规则」、成员数)是信息:可读次级字;❌ text-tertiary(= faint,3.35 / 3.12)。
   // Keep controls unclipped: the members row's 「+」 draws its touch area past this box.
-  fontSize: 'var(--font-body)', color: 'var(--muted-fg)', textAlign: 'end', overflowWrap: 'anywhere',
+  fontSize: 'var(--font-caption)', color: 'var(--muted-fg)', textAlign: 'end', overflowWrap: 'anywhere',
 }
-const chevronStyle: CSSProperties = { color: 'var(--faint-fg)', flexShrink: 0 }
+// Pulled out by the blank in its own box: the stroke ends where a switch or a select does.
+const chevronStyle: CSSProperties = { color: 'var(--faint-fg)', flexShrink: 0, marginInlineEnd: -6 }
 const switchStyle: CSSProperties = { marginTop: 2 }
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
 // 二级页从 x:16 滑入,这段位移要裁在栈里:外层抽屉是滚动容器(overflowY:auto ⇒ x 也是 auto),不裁则每进一次
@@ -92,7 +95,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile, phone
         {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} data-phone-header-round={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
       </div>
-      <div style={headActionsStyle}>
+      <div className="gg-room-head-actions" style={headActionsStyle}>
         {action}
         {/* 移动壳只有左上返回这一个出口(#1787),二级页也不再画右上 ⊗。 */}
         {onClose && !mobile ? (
@@ -125,6 +128,33 @@ export function SettingsNavRow({ title, value, onClick, testId, icon }: {
   )
 }
 
+/** One choice of a few. Desktop: the settings pages' select. Phone: the value and ›, like the other rows, over the native picker. */
+export function SettingsSelectRow<T extends string>({ title, description, value, options, onChange, testId }: {
+  title: string
+  description?: string
+  value: T
+  options: readonly (readonly [value: T, label: string])[]
+  onChange: (next: T) => void
+  testId?: string
+}) {
+  const mobile = useMobileShell()
+  const descriptionId = useId()
+  const items = options.map(([id, label]) => <option key={id} value={id}>{label}</option>)
+  const control = { value, 'aria-label': title, 'aria-describedby': description ? descriptionId : undefined, onChange: (event: ChangeEvent<HTMLSelectElement>) => onChange(event.target.value as T) }
+  return (
+    <div className="gg-room-manage-policy" data-testid={testId} style={description ? settingsRowStyle : settingsCenteredRowStyle}>
+      <div>
+        <div style={settingsRowLabelStyle}>{title}</div>
+        {description ? <div id={descriptionId} className={mobile ? 'sr-only' : undefined} style={settingsRowSubtitleStyle}>{description}</div> : null}
+      </div>
+      {mobile ? <>
+        <span className="gg-room-manage-policy-value" aria-hidden="true"><span className="min-w-0 truncate">{options.find(([id]) => id === value)?.[1]}</span><ChevronRight className="gg-room-chevron" size={16} style={chevronStyle} /></span>
+        <select className="gg-room-manage-policy-control" {...control}>{items}</select>
+      </> : <span className="shrink-0"><SettingsSelect {...control}>{items}</SettingsSelect></span>}
+    </div>
+  )
+}
+
 export function SettingsToggleRow({ title, description, ariaLabel, checked, onChange }: {
   title: string
   description?: string
@@ -136,7 +166,7 @@ export function SettingsToggleRow({ title, description, ariaLabel, checked, onCh
   return (
     <div className="gg-room-setting" style={settingsRowStyle}>
       <div>
-        <div style={settingsRowTitleStyle}>{title}</div>
+        <div style={settingsRowLabelStyle}>{title}</div>
         {description ? <div className="gg-room-setting-description" id={descriptionId} style={settingsRowSubtitleStyle}>{description}</div> : null}
       </div>
       <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} aria-describedby={description ? descriptionId : undefined} style={switchStyle} />

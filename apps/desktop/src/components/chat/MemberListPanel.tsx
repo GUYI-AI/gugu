@@ -75,7 +75,7 @@ import { useGroupBotMap } from './useGroupBots'
 import type { GroupBot } from '../../lib/groups/groupBots'
 // gugu-dev#181「我的 agent」那一行的折叠箭头:放在计数后面,分区名留在和行、搜索、标题同一条左边线上。
 const myAgentsChevronStyle = (open: boolean): React.CSSProperties => ({
-  width: 14, height: 14, flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined,
+  width: 14, height: 14, flexShrink: 0, marginInlineEnd: -3, transform: open ? 'rotate(90deg)' : undefined,
 })
 
 // @@@ui-ruler 其余结构性 style 一并提到模块作用域(同 ChatListPanel 的 *_STYLE 常量):
@@ -89,16 +89,16 @@ const listenModeToggleStyle = (editable: boolean): React.CSSProperties => ({
 })
 // @@@panel-chrome 面板里分区只用留白分开,❌ 分隔线(面板外壳规则:线只留给分栏缝)。
 // 分区标题一种(SectionLabel)、一层:人 / 我的 agent / 其他人的 agent 同级,计数在右端。
-// 左边线一条:页头 16、搜索 16、分区容器 8 + 标签 8、行容器 8 + 行内距 8 —— 都落在 16。
+// 左边线一条:页头 26、搜索 26、分区容器 18 + 标签 8、行容器 18 + 行内距 8 —— 都落在 26,和详情首页同一条。
 // ⋯ 坐在第一行右端(ListRow meta 槽),高度按行高收住,第二行的尾随值就能和分区计数对齐同一右边。
 const MEMBER_ROW_ACTIONS_STYLE: React.CSSProperties = { display: 'flex', alignItems: 'center', height: 'var(--lh-body)' }
-const MEMBER_LIST_SEARCH_STYLE: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: 'var(--spacing-sm) var(--spacing-lg) var(--spacing-xs)', flexShrink: 0 }
+const MEMBER_LIST_SEARCH_STYLE: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: 'var(--spacing-sm) 26px var(--spacing-xs)', flexShrink: 0 }
 const SECTION_COUNT_STYLE: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' }
 const MEMBER_LIST_EMPTY_STYLE: React.CSSProperties = { padding: 'var(--spacing-2xl) var(--spacing-lg)', textAlign: 'center', fontSize: 'var(--font-body)', color: 'var(--muted-fg)' }
 const MEMBER_ROW_ROLE_STYLE: React.CSSProperties = {
   fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', flexShrink: 0,
 }
-const MEMBER_LIST_ROWS_STYLE: React.CSSProperties = { padding: '0 8px' }
+const MEMBER_LIST_ROWS_STYLE: React.CSSProperties = { padding: '0 18px' }
 // 后面的分区与前一段之间:8px 留白。
 const MEMBER_LIST_NEXT_SECTION_STYLE: React.CSSProperties = { ...MEMBER_LIST_ROWS_STYLE, paddingTop: 'var(--spacing-sm)' }
 const MEMBER_LIST_PANEL_STYLE: React.CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
@@ -216,7 +216,7 @@ function MemberRow({
 
 function joinMeta(cells: ReactNode[]): ReactNode {
   const shown = cells.filter(Boolean)
-  return shown.length ? shown.map((cell, index) => <span key={index} className="mr-2 last:mr-0">{index > 0 ? ' ' : ''}{cell}</span>) : undefined
+  return shown.length ? shown.map((cell, index) => <span key={index} className="mr-2 text-[length:var(--font-caption)] last:mr-0">{index > 0 ? ' ' : ''}{cell}</span>) : undefined
 }
 
 export type MemberListPanelProps = {
@@ -335,7 +335,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
   const renderAgentRow = (member: UnifiedMember) => memberListAgentRow(member, {
     identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels, agentStatuses,
-    roleLabel, resolveEditControls, shownAgent, group, bots, t,
+    roleLabel, resolveEditControls, shownAgent, group, bots, t, phone: mobile,
   })
 
   return (
@@ -343,7 +343,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
       <div
         data-testid="member-list-panel"
         data-chat-kind={chatKind}
-        data-phone-group-roster={mobile && chatKind === 'group' ? '' : undefined}
+        data-phone-group-roster={mobile ? '' : undefined}
         style={MEMBER_LIST_PANEL_STYLE}
       >
         {memberListHeader({ head, chatId, chatKind, topic }, {
@@ -365,7 +365,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
           {!snapshot ? (error ? null : <AwaitingNetwork><div aria-busy="true" data-testid="member-list-pending" className="flex flex-col gap-2 px-3 py-2">
             {['w-[40%]', 'w-[32%]', 'w-[46%]'].map(width => <Unknown key={width} className={`block h-8 ${width}`} />)}
           </div></AwaitingNetwork>) : <>
-            {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t, phoneGroup: mobile && chatKind === 'group' })}
+            {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t, phoneGroup: mobile })}
             {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
@@ -412,8 +412,9 @@ function visibleMemberRoster(
 }
 
 function memberListAgentRow(member: UnifiedMember, {
-  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t,
+  identities, currentUserId, engineLabel, deviceLabel, agentModels, agentStatuses, roleLabel, resolveEditControls, shownAgent, group, bots, t, phone,
 }: MemberRowLabels & {
+  phone: boolean
   bots: ReadonlyMap<string, GroupBot>
   t: MemberListTranslate
   agentStatuses: ReturnType<typeof useAgentDisplayStatuses>
@@ -441,6 +442,7 @@ function memberListAgentRow(member: UnifiedMember, {
       memberId={agent.id}
       identity={identity}
       isAgent
+      avatarSize={phone ? 36 : 'sm'}
       roleLabel={roleLabel(agent.role)}
       statusBadge={shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses))}
       profile={group.profileTrigger(agent.id)}
