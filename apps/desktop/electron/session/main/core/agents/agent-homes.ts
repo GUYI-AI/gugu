@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
 import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
@@ -157,7 +158,8 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     pending = (async () => {
       // The carry does not wait on the import: a deferred or failed import must not leave Gugu's chats behind.
       let importFailure: unknown;
-      if (providers?.has(providerId) && !await readAgentHomeMarker(home)) {
+      // China build: the person's terminal configuration names their own accounts and endpoints; it stays out.
+      if (!CN_BUILD && providers?.has(providerId) && !await readAgentHomeMarker(home)) {
         migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
         await admitAutomaticImports(providers)
           .then(() => importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true))

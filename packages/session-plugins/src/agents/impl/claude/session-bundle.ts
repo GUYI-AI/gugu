@@ -27,6 +27,7 @@ import {
   sessionMcpAuthorization,
 } from '../../helpers/session-mcp';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
+import { regionImportGroups } from '../../helpers/region-import-groups';
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
 const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
@@ -95,14 +96,14 @@ export const claudeSessionBundleDescriptor = {
   configRoot: {
     ...CLAUDE_NATIVE_HOME,
     credentialPaths: [{ path: '.credentials.json', evidence: 'Claude file credential store; macOS uses a root-specific keychain item.' }],
-    importGroups: [
+    importGroups: regionImportGroups([
       { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
       { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/hooks#configuration' },
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
       { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: 'https://code.claude.com/docs/en/sub-agents and /plugins' },
-    ],
+    ]),
     historySession: (path: string) => {
       const parts = path.split('/');
       const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
