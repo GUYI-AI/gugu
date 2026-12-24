@@ -34,6 +34,8 @@ export type BranchActionError =
   | { type: 'overwrites'; files: string[] }
   | { type: 'conflicts'; base: string; files: number }
   | { type: 'dirty' }
+  /** git is older than 2.38, which cannot work a merge out without making it. */
+  | { type: 'old_git' }
   /** Another worktree has `branch` checked out, so it cannot be used here. */
   | { type: 'elsewhere'; branch: string; path: string }
   | { type: 'git_error'; message: string };
@@ -116,7 +118,12 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
  */
 async function merge(exec: BoundExec, root: string, base: string, branch: string): Promise<BranchActionError | null> {
   const at = ['-C', root];
-  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`);
+  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`).catch((error: unknown) => {
+    // 129: git does not know the option.
+    if (error instanceof ExecError && error.exitCode === 129) return null;
+    throw error;
+  });
+  if (!result) return { type: 'old_git' };
   const blocking = await inTheWay(exec, root, result.tree);
   if (blocking.length) return { type: 'overwrites', files: blocking };
   if (result.conflicts) return { type: 'conflicts', base, files: result.conflicts };

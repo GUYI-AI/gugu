@@ -68,6 +68,8 @@ export const LocalBranchesProvider = observer(function LocalBranchesProvider({ s
         return translate('git.mergeConflicts', { base: error.base, count: error.files });
       case 'dirty':
         return translate(merging ? 'git.mergeDirty' : 'git.switchDirty');
+      case 'old_git':
+        return translate('git.mergeOldGit');
       case 'elsewhere':
         return merging
           ? translate('git.mergeElsewhere', { base: error.branch, path: error.path })

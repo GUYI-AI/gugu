@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { ExecError } from '../exec';
 import { createGitExec } from './git-env';
 import { readBranchState, runBranchAction } from './local-branches';
 
@@ -124,6 +125,22 @@ describe('merging into the base', () => {
     expect(await runBranchAction(exec, { kind: 'merge', base: 'main', deleteBranch: false })).toEqual({ ok: true, value: { switchedTo: 'main', kept: false } });
     expect((await git('rev-list', '--parents', '-1', 'HEAD')).split(' ')).toHaveLength(3);
     expect(await git('branch', '--list', 'feature')).toContain('feature');
+  });
+
+  // git 2.34 (Ubuntu 22.04) exits 129 on `merge-tree --write-tree`.
+  it('says git has to be updated when it cannot work the merge out first', async () => {
+    const { exec, git } = await diverged();
+    const before = await git('rev-parse', 'main', 'feature');
+    const old: typeof exec = {
+      ...exec,
+      exec: (args, options) => (args.includes('merge-tree')
+        ? Promise.reject(new ExecError('git', args, 129, '', 'usage: git merge-tree'))
+        : exec.exec(args, options)),
+    };
+
+    expect(await runBranchAction(old, { kind: 'merge', base: 'main', deleteBranch: true })).toEqual({ ok: false, error: { type: 'old_git' } });
+    expect(await git('branch', '--show-current')).toBe('feature');
+    expect(await git('rev-parse', 'main', 'feature')).toBe(before);
   });
 
   it('leaves branch, commit and tree as they were when the merge conflicts', async () => {
