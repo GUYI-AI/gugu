@@ -449,7 +449,9 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
       && matchesPath(entry.path, path)).map((entry) => entry.path))];
     const fed = [...now, ...declarations.filter((entry) => isPlugin(entry)
       && (matchesPath(path, entry.path) || matchesPath(entry.path, path)))]
-      .filter((entry) => isPlugin(entry) || marker.groups.includes(entry.group) || recordTook(id, entry.spec));
+      .filter((entry) => marker.groups.includes(entry.group)
+        // Plugin files were part of the agents group until plugins became their own.
+        || (isPlugin(entry) ? marker.groups.includes('agents') : recordTook(id, entry.spec)));
     let kept: Buffer | undefined;
     for (const registry of registries) recorded.add(registry);
     if (await unlinkRegistries(home, path, registries, marker.files[id]!)) {

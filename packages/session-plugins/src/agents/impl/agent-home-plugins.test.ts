@@ -170,7 +170,8 @@ describe('plugins are one import item each', () => {
     const { marker } = await importAgentHome(home, { groups: new Set(['settings']) });
     // The record as that import wrote it: settings without their hooks, enablement included.
     const recorded = createHash('sha256').update('{"enabledPlugins":{"tool@market":true},"theme":"dark"}').digest('hex');
-    await put(home.shadowHome, '.gugu-agent-home.json', { ...marker, files: { 'settings.json#{"omitKeys":["hooks"]}': recorded } });
+    // Agents, the group plugin files were in then, was ticked.
+    await put(home.shadowHome, '.gugu-agent-home.json', { ...marker, groups: ['settings', 'agents'], files: { 'settings.json#{"omitKeys":["hooks"]}': recorded } });
 
     expect((await readAgentHomeMarker(home))!.groups).toContain('plugins');
     expect(await pluginStates(home)).toEqual({ 'tool@market': 'userChanged' });
@@ -615,6 +616,16 @@ describe('an upgraded record counts only what the earlier import took', () => {
     expect((await scanAgentHome(home)).sourceUpdated).toBe(false);
     await put(home.userConfigRoot, 'settings.json', { theme: 'dark', hooks: hook });
     await sync(home);
+    expect(await json(home.configRoot, 'settings.json')).toEqual({ theme: 'dark' });
+  });
+
+  it('leaves plugins unticked where agents, which held them, was not taken', async () => {
+    const home = await earlierImport('claude', 'settings.json', ['hooks'], '{"theme":"dark"}');
+    expect((await readAgentHomeMarker(home))!.groups).not.toContain('plugins');
+    expect((await scanAgentHome(home)).sourceUpdated).toBe(false);
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '1.0.0' });
+    await sync(home);
+    expect(await exists(home.configRoot, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md')).toBe(false);
     expect(await json(home.configRoot, 'settings.json')).toEqual({ theme: 'dark' });
   });
 
