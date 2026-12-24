@@ -95,6 +95,9 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   const shade = useRef<HTMLDivElement | null>(null)
   const popup = useRef<HTMLDivElement | null>(null)
   const compact = !!anchor
+  // A page one level down is never shorter than the page it came from: the head and its close key stay under the finger.
+  const rootHeight = useRef(0), drilled = !!onBack, drilledRef = useRef(drilled)
+  drilledRef.current = drilled
   const shell = useContext(PhoneViewportContext)
   const measure = useCallback(() => {
     const { left, top, width, height } = readPhonePage(shell)
@@ -108,14 +111,23 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
       [shade.current, { left, top, width, height }],
       [popup.current, { left: left + inset, top: anchored ? anchorTop - 8 : top + height - 8,
         width: Math.max(0, Math.min(compact ? 320 : Infinity, width - inset - edge)),
-        'max-height': Math.min(compact ? 440 : 500, Math.max(0, anchored ? above : height - 24)) }],
+        'max-height': Math.min(compact ? 452 : 500, Math.max(0, anchored ? above : height - 24)) }],
     ] as const
     for (const [element, values] of geometry) {
       for (const [name, value] of Object.entries(values)) element?.style.setProperty(`--phone-control-${name}`, `${value}px`)
     }
   }, [anchor, compact, taskPicker, shell])
   const setShade = useCallback((element: HTMLDivElement | null) => { shade.current = element; measure() }, [measure])
-  const setPopup = useCallback((element: HTMLDivElement | null) => { popup.current = element; measure() }, [measure])
+  const setPopup = useCallback((element: HTMLDivElement | null) => {
+    popup.current = element; measure()
+    if (element) rootHeight.current = drilledRef.current ? 0 : element.offsetHeight
+  }, [measure])
+  useLayoutEffect(() => {
+    if (!compact || !popup.current) return
+    popup.current.style.setProperty('min-height', drilled ? `min(${rootHeight.current}px, var(--phone-control-max-height, 500px))` : '0')
+    // Opened straight on a page below (/model, /effort), the root is first seen here.
+    if (!drilled) rootHeight.current = popup.current.offsetHeight
+  }, [compact, drilled])
   useBackLayer(onBack ?? onClose, open)
   useLayoutEffect(() => {
     if (!open) return
@@ -148,7 +160,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
         // Controlled opens can have no Base UI trigger metadata; start on the frame unless opened by keyboard.
         initialFocus={interaction => interaction === 'keyboard' ? true : popup.current} finalFocus={false} aria-modal={false}
         onPointerDownCapture={preservePanelComposerFocus} onMouseDownCapture={preservePanelComposerFocus}>
-        {compact ? <div className="gg-phone-composer-sheet-head">
+        {compact ? <div className="gg-phone-composer-sheet-head" data-drilled={drilled || undefined}>
           {back}
           <Dialog.Title aria-label={titleLabel}>{heading}</Dialog.Title>
           <IconButton size="lg" aria-label={t('close')} className="gg-phone-composer-sheet-close"

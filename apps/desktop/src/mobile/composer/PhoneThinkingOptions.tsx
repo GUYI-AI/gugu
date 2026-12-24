@@ -2,9 +2,10 @@ import { useTranslation } from 'react-i18next'
 import type { ChatComposerProps } from '@gugu/session-ui/react/components'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Switch'
-import { Check, ChevronRight } from '@/lib/icons'
+import { ChevronRight } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { PhoneComposerChoice } from './PhoneComposerChoice'
 import './PhoneThinkingOptions.css'
 
 type Props = Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'defaultEffort' | 'onEffortChange' | 'fastMode' | 'onFastModeChange'> & { disabled?: boolean; fastModePending?: boolean; onOpenEffort?: () => void }
@@ -25,15 +26,10 @@ export function PhoneThinkingOptions({ effortOptions, selectedEffort, defaultEff
       <span>{t('effort')}</span><span className="gg-phone-composer-choice-description gg-phone-composer-summary-value">
         {effective ? effortOptions?.[effective]?.name : tm('agentWatch.create.modelDefault')}
       </span><ChevronRight />
-    </Button> : items.length > 0 && <div role="radiogroup" aria-label={t('effort')} className="gg-phone-thinking-levels">
-      {items.map(([id, option]) => <Button key={id} variant="ghost" size="option" role="radio" aria-checked={id === effective}
-        className="gg-aw-choice gg-phone-thinking-choice" disabled={disabled || option.disabled || !onEffortChange}
-        title={option.description} disabledReason={option.disabledReason} data-option-id={id}
-        onClick={() => { if (id !== effective) onEffortChange?.(id) }}>
-        <span className="gg-aw-choice-radio" data-on={id === effective ? 'true' : undefined}>{id === effective && <Check />}</span>
-        <span className="gg-aw-choice-body"><span className="gg-aw-choice-label">{option.name}</span>
-          {option.description && <span className="gg-aw-choice-desc">{option.description}</span>}</span>
-      </Button>)}
+    </Button> : items.length > 0 && <div role="radiogroup" aria-label={t('effort')}>
+      {items.map(([id, option]) => <PhoneComposerChoice key={id} id={id} dimension="effort" name={option.name} description={option.description}
+        selected={id === effective} disabled={disabled || option.disabled || !onEffortChange} disabledReason={option.disabledReason}
+        onClick={() => { if (id !== effective) onEffortChange?.(id) }} />)}
     </div>}
     {fastMode !== undefined && <div className="gg-phone-composer-choice gg-phone-thinking-fast" data-testid="phone-fast-option">
       <span className="gg-phone-composer-choice-body">{fastLabel}</span>

@@ -117,7 +117,7 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
         />
       </div>
       <div className="gg-room-pin">
-        <span><Pin size={20} aria-hidden />{t('chatArea.management.pin')}</span>
+        <span>{t('chatArea.management.pin')}</span>
         {/* @@@3079 Switch 原语:同一套 --switch-* token、hover/focus-visible/disabled 齐全、
             prefers-reduced-motion 下自动静止。 */}
         <Switch
