@@ -206,6 +206,28 @@ test('host start drops file-cache chunks older than an hour and keeps fresh ones
   } finally { await fx.close() }
 })
 
+test('the owner reads and writes a phone agent’s instructions and its next turn is told them', async () => {
+  const prompts = []
+  const fx = await fixture(async (_job, { systemPrompt }) => { prompts.push(systemPrompt); return { status: 'done', text: '[NO_REPLY]' } })
+  try {
+    const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'first' }], randomUUID())
+    await until(() => prompts.length === 1 && !fx.host.state().execution, fx.events)
+    const agent = fx.host.state().sessions[0].agentUserId
+    // Its turn was told there are none: none are in effect, as on a computer.
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: '', hash: '', inEffect: true })
+    assert.deepEqual(await fx.host.invoke('agents.instructionFiles', [agent]), { state: 'ready', project: [], global: [] })
+    const { hash } = await fx.host.invoke('agents.writeInstructions', [agent, 'Answer in one line.', ''])
+    // Edited from a text that is no longer there: refused, with the text that is.
+    assert.equal((await fx.host.invoke('agents.writeInstructions', [agent, 'other', ''])).current.text, 'Answer in one line.')
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'second', clientRequestId: randomUUID() }], randomUUID())
+    await until(() => prompts.length === 2 && !fx.host.state().execution, fx.events)
+    assert.doesNotMatch(prompts[0], /owner_instructions/)
+    assert.match(prompts[1], /<owner_instructions>\nAnswer in one line\.\n<\/owner_instructions>/)
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: 'Answer in one line.', hash, inEffect: true })
+    await assert.rejects(fx.host.invoke('agents.readInstructions', [randomUUID()]), /does not run that agent/)
+  } finally { await fx.close() }
+})
+
 test('a read phone failure stays an error and the next real failed turn becomes unseen again', async () => {
   const fx = await fixture(async () => ({ status: 'failed', text: '', error: 'controlled turn failure' }))
   try {

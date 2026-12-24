@@ -26,6 +26,8 @@ enum GuguIOSCloudOperation {
     case runtimeState([String: Any])
     case modelSelection(agentId: String, modelId: String)
     case sendMessage([String: Any])
+    /// A failed turn's notice (`deliveryDisclosureMessage`'s row): a system row under a stable id; a second post is a no-op.
+    case postNotice([String: Any])
     case birthGroup(String)
     case joinBirthGroup(chatId: String, agentId: String)
     case resolveChat(String)
@@ -253,6 +255,12 @@ final class GuguIOSCloudBroker {
         case .runtimeState(let body): return Spec(path: Self.runtimeStatePath, body: body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])
         case .sendMessage(let body): return rpc("send_message_idempotent", body, schema: "chat")
+        case .postNotice(let row):
+            guard row["content_type"] as? String == "system", let notice = row["id"] as? String, let chat = row["chat_id"] as? String, let sender = row["sender_user_id"] as? String else {
+                throw Self.failure("invalid_args", "A failure notice is a system row with its id, chat and sender")
+            }
+            _ = try [notice, chat, sender].map(id)
+            return Spec(path: "rest/v1/messages", schema: "chat", body: row, query: [.init(name: "on_conflict", value: "id")], prefer: "resolution=ignore-duplicates,return=minimal")
         case .birthGroup(let target):
             let numeric = !target.isEmpty && target.allSatisfy { $0.isASCII && $0.isNumber }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id,kind,status"), .init(name: numeric ? "public_id" : "id", value: "eq.\(numeric ? target : try id(target))")])
