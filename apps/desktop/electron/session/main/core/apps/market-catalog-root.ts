@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { egress } from '@gugu/core/shared/egress'
 import { app } from 'electron';
 import * as fs from 'node:fs';
@@ -37,6 +38,11 @@ function snapshotFileStore(file: string): MarketSnapshotStore {
   };
 }
 
+// The China build has no App market: every reader (the page, chat offers, the agents' app tools, updates) gets this.
+const noMarket = async (): Promise<never> => {
+  throw new Error('This edition has no App market');
+};
+
 let market: CloudAppMarket | null = null;
 
 /**
@@ -63,7 +69,7 @@ export function cloudAppMarket(): CloudAppMarket {
     const base = marketBase();
     // 读下载站走 Chromium 的网络栈和它的 HTTP 缓存:README、截图、包都是内容哈希路径、immutable,重启后从磁盘答,❌ 每次重取
     // (Node fetch 没有缓存,owner 10-30「既然曾经缓存过,为什么又要失效又要重新读取」);目录照它自己的 max-age=60。
-    market = new CloudAppMarket(new DownloadSiteMarketBackend(base, undefined, egress.fetch), {
+    market = new CloudAppMarket(new DownloadSiteMarketBackend(base, undefined, CN_BUILD ? noMarket : egress.fetch), {
       stagingRoot: path.join(marketDir(), 'staging'),
       heldRoot: path.join(marketDir(), 'held'),
       resolveHost: async () => currentMarketHost(await appVersion(), 'desktop'),
