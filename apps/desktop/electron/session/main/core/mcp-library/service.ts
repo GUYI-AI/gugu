@@ -32,8 +32,9 @@ import { checkLibraryMcp } from './check';
 import { dockerState, hasOwnRuntime, installRuntime, runtimeOf } from './runtime';
 import { forgetSignIn, saveSignIn, signInHeader } from './sign-in';
 
-/** The first start of a downloaded connector fetches its package (and for `uvx` a Python) before it answers. */
-const FIRST_START_MS = 5 * 60_000;
+/** A connector's first start fetches and unpacks its own packages before it answers: hundreds of megabytes for some,
+ * each file read by an antivirus as it lands. One that stops with a message still fails at once. */
+const FIRST_START_MS = 15 * 60_000;
 
 const libraryKV = new KV<{ servers: LibraryMcpServer[]; guguToolsOff: GuguToolsOff }>('mcp-library');
 
