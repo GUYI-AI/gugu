@@ -42,7 +42,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 每次安装依赖后执行 `rebuild:native`，为 Electron 编译原生模块。`GUGU_DB_TARGET=local` 选择 `.envs/local.env`；启动脚本设置隔离的 `GUGU_HOME` 和 `GUGU_USER_DATA_DIR`，并打印目录、调试端口与日志位置。开发目录自定义方式见[开发入口](development-tools.md)。
 
-登录并完成引导后，沿用本机 CLI 的登录，或在设置 → 订阅中连接自己的认证，再创建本地 Agent。
+登录后，沿用本机 CLI 的登录，或在设置 → 模型里登录订阅、添加模型，再创建本地 Agent。
 
 ### 连接另一台电脑
 
