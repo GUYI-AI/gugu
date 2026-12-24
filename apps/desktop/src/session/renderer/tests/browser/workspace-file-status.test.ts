@@ -150,3 +150,33 @@ it('resets the previous file badge when a pane reuses its editor, and still show
   for (const listener of statusListeners) listener('online');
   expect(badge.textContent).toBe('Read-only');
 });
+
+it('words the find box of a chat text file in the reader language', async () => {
+  const { doc, guest, start } = await workspaceFrame(515);
+  const entry = { id: 'notes', chat: 'group', name: 'notes.txt', type: 'text', size: 3 };
+  const noop = () => {};
+  Object.assign(guest, { gugu: {
+    getContext: async () => ({ locale: 'zh-CN', chat: { id: entry.chat, kind: 'group' }, file: entry, capabilities: ['files:read', 'files:write'] }),
+    onContextChanged: noop, onLink: noop, setTabTitle: async () => {}, codemirror: async () => codemirror,
+    files: {
+      onChanged: () => noop, forward: noop,
+      open: async () => ({
+        entry, type: 'text', text: 'one', readOnly: false, status: 'online',
+        onChange: () => noop, onStatus: () => noop, close: noop, presence: { others: [], onChange: () => noop },
+        bind: () => noop,
+      }),
+    },
+  } });
+  start();
+
+  await until('the text file is in the editor', () => !!doc.querySelector('#editor .cm-content'));
+  doc.querySelector('#editor .cm-content')!.dispatchEvent(new (guest as Window & typeof globalThis).KeyboardEvent('keydown', {
+    key: 'f', code: 'KeyF', keyCode: 70, ctrlKey: !navigator.platform.startsWith('Mac'), metaKey: navigator.platform.startsWith('Mac'), bubbles: true, cancelable: true,
+  }));
+  await until('the find box is open', () => !!doc.querySelector('.cm-search'));
+  const panel = doc.querySelector('.cm-search')!;
+  const words = [panel.textContent, ...[...panel.querySelectorAll('[placeholder], [aria-label]')]
+    .flatMap(element => [element.getAttribute('placeholder'), element.getAttribute('aria-label')])].join(' ');
+  expect(words).toContain('区分大小写');
+  expect(words).not.toMatch(/[A-Za-z]/);
+});
