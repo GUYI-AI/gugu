@@ -6,5 +6,5 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
  * backing: messages scroll behind the composer.
  */
 export function AiNotice() {
-  return CN_BUILD ? <p data-testid="session-ai-notice" className="pointer-events-auto mx-auto mt-1 w-fit rounded-full bg-[var(--chat-bg)] px-2 text-center text-[length:var(--font-caption)] leading-[18px] text-foreground-muted">{translateSessionMessage('composer.aiNotice')}</p> : null;
+  return CN_BUILD ? <p data-testid="session-ai-notice" className="pointer-events-auto relative mx-auto mt-1 w-fit rounded-full bg-[var(--chat-bg)] px-2 text-center text-[length:var(--font-caption)] leading-[18px] text-foreground-muted">{translateSessionMessage('composer.aiNotice')}</p> : null;
 }
