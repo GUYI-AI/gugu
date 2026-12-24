@@ -11,7 +11,7 @@
   border: 0;
   border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
-  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
   --room-trailing: calc(2 * var(--phone-header-hit-size));

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
 import '@/i18n/registerMainCatalog'
@@ -52,4 +52,19 @@ it('gives the session timeline Back the shared phone header glass', async () => 
   const screen = page.getByTestId('agent-watch-timeline-page')
   await expect.element(screen).toBeVisible()
   expectSharedPhoneBack(screen.element())
+})
+
+it('holds what waits elsewhere inside the Back of an agent chat', async () => {
+  await phone()
+  await renderWithAppProviders(harness, <AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" onBack={() => {}} phoneHeaderRow="session" backFrom={{ conversationId: 'codex' }} bodyFill>
+    <div />
+  </AgentWatchScreen>, { chat: { chats: [chat({ id: 'codex', kind: 'dm', calls: 4 }), chat({ id: 'other', kind: 'dm', calls: 2 })] } })
+  const screen = page.getByTestId('agent-watch-timeline-page')
+  await expect.element(screen).toBeVisible()
+  const back = screen.element().querySelector<HTMLElement>('[data-phone-page-back]')!
+  const count = back.querySelector<HTMLElement>('.gg-phone-back-count')!
+  expect(count.textContent).toBe('2')
+  const box = back.getBoundingClientRect()
+  const mark = count.getBoundingClientRect()
+  expect([box.height, box.right - mark.right, mark.width, mark.height]).toEqual([44, 10, 24, 24])
 })
