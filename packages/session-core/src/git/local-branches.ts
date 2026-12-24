@@ -1,6 +1,8 @@
 /**
  * Branch work that needs no remote: switch, create, merge into the local main line, and leave a
  * branch whose pull request merged. An action either finishes or leaves git as it found it.
+ * No action writes over a file that no commit holds, an ignored one (`.env`) included: git takes
+ * those for disposable unless told otherwise.
  */
 import { ExecError, type BoundExec } from '../exec';
 import { gitErrorMessage } from './errors';
@@ -59,11 +61,11 @@ export async function runBranchAction(exec: BoundExec, action: BranchAction): Pr
       case 'switch': {
         const path = await worktreeHolding(exec, action.name);
         if (path) return refused({ type: 'elsewhere', branch: action.name, path });
-        await exec.exec(['switch', '--end-of-options', action.name]);
+        await switchTo(exec, action.name, ['--end-of-options', action.name]);
         return done(action.name);
       }
       case 'create':
-        await exec.exec(['switch', '-c', action.name]);
+        await switchTo(exec, action.name, ['-c', action.name]);
         return done(action.name);
       case 'merge':
         return await mergeIntoBase(exec, action.base, action.deleteBranch);
@@ -85,16 +87,20 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
 
   const holder = await worktreeHolding(exec, base);
   if (holder) {
-    if (await hasTrackedChanges(exec, holder)) return refused({ type: 'elsewhere', branch: base, path: holder });
-    const failure = await merge(exec, ['-C', holder], base, branch);
+    // A merge of its own, even one that leaves nothing changed, would be cancelled by the abort of a failed one.
+    if ((await hasTrackedChanges(exec, holder)) || (await succeeds(exec, ['-C', holder, 'rev-parse', '-q', '--verify', 'MERGE_HEAD']))) {
+      return refused({ type: 'elsewhere', branch: base, path: holder });
+    }
+    const failure = await merge(exec, holder, base, branch);
     // This folder stays on the branch, so git cannot delete it.
     return failure ? refused(failure) : done(null, deleteBranch);
   }
 
-  await exec.exec(['switch', base]);
-  const failure = await merge(exec, [], base, branch);
+  const root = (await exec.exec(['rev-parse', '--show-toplevel'])).stdout.trim();
+  await switchTo(exec, base, [base]);
+  const failure = await merge(exec, root, base, branch);
   if (failure) {
-    await exec.exec(['switch', branch]);
+    await switchTo(exec, branch, [branch]);
     return refused(failure);
   }
   if (!deleteBranch) return done(base);
@@ -103,10 +109,13 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
   return done(base, !(await succeeds(exec, ['branch', '-d', branch])));
 }
 
-/** Null when merged; a failed merge is aborted before answering. */
-async function merge(exec: BoundExec, at: string[], base: string, branch: string): Promise<BranchActionError | null> {
+/** Null when merged; a failed merge is aborted before answering. `root`: the checkout of `base`. */
+async function merge(exec: BoundExec, root: string, base: string, branch: string): Promise<BranchActionError | null> {
+  const at = ['-C', root];
+  const blocking = await inTheWay(exec, root, `refs/heads/${branch}`);
+  if (blocking.length) return { type: 'overwrites', files: blocking };
   try {
-    await exec.exec([...at, 'merge', '--ff', '--no-edit', `refs/heads/${branch}`]);
+    await exec.exec([...at, 'merge', '--ff', '--no-edit', '--no-overwrite-ignore', `refs/heads/${branch}`]);
     return null;
   } catch (error) {
     const { stdout } = await exec.exec([...at, 'diff', '--name-only', '--diff-filter=U', '-z']);
@@ -119,6 +128,40 @@ async function merge(exec: BoundExec, at: string[], base: string, branch: string
   }
 }
 
+/**
+ * The files no commit holds where `incoming` adds something. `--no-overwrite-ignore` guards a switch and a
+ * fast-forward, but git ignores it when it makes a merge commit, so a merge looks first.
+ */
+async function inTheWay(exec: BoundExec, root: string, incoming: string): Promise<string[]> {
+  const list = async (args: string[]) => (await exec.exec(args)).stdout.split('\0').filter(Boolean);
+  const added = new Set(await list(['-C', root, 'diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', `HEAD...${incoming}`]));
+  const above = (file: string) => file.split('/').slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join('/'));
+  // A file standing where a folder has to go is in the way too.
+  const folders = new Set([...added].flatMap(above));
+  const asked = [...new Set([...added, ...folders])];
+  const found = new Set<string>();
+  // A few at a time: a big branch would overrun the command line.
+  for (let from = 0; from < asked.length; from += 100) {
+    // Without an exclude rule `--others` lists ignored files as well. `--directory` keeps a whole ignored folder to one line.
+    const others = await list(['--literal-pathspecs', '-C', root, 'ls-files', '--others', '--directory', '--no-empty-directory', '-z', '--', ...asked.slice(from, from + 100)]);
+    for (const entry of others) {
+      const folder = entry.endsWith('/');
+      const file = folder ? entry.slice(0, -1) : entry;
+      if (added.has(file) || (!folder && folders.has(file)) || above(file).some((parent) => added.has(parent))) found.add(file);
+    }
+  }
+  return [...found];
+}
+
+/** A failing `post-checkout` hook makes git report failure after it has switched; where the folder is counts. */
+async function switchTo(exec: BoundExec, name: string, args: string[]): Promise<void> {
+  try {
+    await exec.exec(['switch', '--no-overwrite-ignore', ...args]);
+  } catch (error) {
+    if ((await currentBranch(exec)) !== name) throw error;
+  }
+}
+
 /** The pull request merged on the server: back to base, fast-forwarded, then drop the branch. */
 async function backToBase(exec: BoundExec, base: string, mergedHead: string, deleteBranch: boolean): Promise<Done> {
   const branch = await currentBranch(exec);
@@ -127,11 +170,13 @@ async function backToBase(exec: BoundExec, base: string, mergedHead: string, del
   const holder = await worktreeHolding(exec, base);
   if (holder) return refused({ type: 'elsewhere', branch: base, path: holder });
 
-  await exec.exec(['switch', base]);
+  await switchTo(exec, base, [base]);
   try {
-    await exec.exec(['pull', '--ff-only', '--no-rebase']);
+    // `pull` cannot be told to spare ignored files, so it is its two halves.
+    await exec.exec(['fetch']);
+    await exec.exec(['merge', '--ff-only', '--no-overwrite-ignore', '@{upstream}']);
   } catch (error) {
-    await exec.exec(['switch', branch]);
+    await switchTo(exec, branch, [branch]);
     throw error;
   }
   if (!deleteBranch) return done(base);
@@ -205,8 +250,8 @@ async function conflictCount(exec: BoundExec, base: string): Promise<number> {
   }
 }
 
-/** The tab-indented list under git's "would be overwritten by checkout / merge". */
+/** The tab-indented list under git's "would be overwritten by checkout / merge", or "would lose untracked files". */
 function overwrittenFiles(message: string): string[] {
-  if (!message.includes('would be overwritten')) return [];
+  if (!/would be overwritten|would lose untracked files/.test(message)) return [];
   return message.split('\n').filter((line) => line.startsWith('\t')).map((line) => line.trim());
 }

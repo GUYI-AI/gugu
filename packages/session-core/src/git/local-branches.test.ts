@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -233,5 +233,90 @@ describe('back to the base after the pull request merged', () => {
 
     expect((await runBranchAction(exec, { kind: 'back', base: 'main', mergedHead: head, deleteBranch: true })).ok).toBe(false);
     expect(await git('branch', '--show-current')).toBe('feature');
+  });
+});
+
+/** `feature` committed files that `main` ignores, and the folder on `main` holds its own copies. */
+async function ignoredHere() {
+  const repo = await folder();
+  const { git, write, commit, root } = repo;
+  await commit('.gitignore', 'local.cfg\ncache\n');
+  await git('switch', '-c', 'feature');
+  await write('local.cfg', 'from the branch\n');
+  await write('cache', 'from the branch\n');
+  await git('add', '-f', 'local.cfg', 'cache');
+  await git('commit', '-m', 'commit ignored files');
+  await git('switch', 'main');
+  await write('local.cfg', 'mine\n');
+  await mkdir(path.join(root, 'cache'));
+  await write('cache/kept', 'mine\n');
+  const mine = async (dir = root) => [await readFile(path.join(dir, 'local.cfg'), 'utf8'), await readFile(path.join(dir, 'cache', 'kept'), 'utf8')];
+  return { ...repo, mine };
+}
+
+const blocking = (result: Awaited<ReturnType<typeof runBranchAction>>) =>
+  !result.ok && result.error.type === 'overwrites' ? result.error.files.map((file) => file.replace(/\/$/, '')).sort() : result;
+
+describe('ignored files', () => {
+  it('a switch leaves them alone and names them', async () => {
+    const { exec, git, mine } = await ignoredHere();
+
+    expect(blocking(await runBranchAction(exec, { kind: 'switch', name: 'feature' }))).toEqual(['cache', 'local.cfg']);
+    expect(await git('branch', '--show-current')).toBe('main');
+    expect(await mine()).toEqual(['mine\n', 'mine\n']);
+  });
+
+  it.each([['fast-forward', false], ['merge commit', true]])('a merge into the folder holding base leaves them alone (%s)', async (_how, moved) => {
+    const { git, commit, write, root } = await folder();
+    await commit('.gitignore', 'local.cfg\ncache\n');
+    const work = path.join(await temp(), 'work');
+    await git('worktree', 'add', '-q', '-b', 'feature', work);
+    await write('local.cfg', 'from the branch\n', work);
+    await write('cache', 'from the branch\n', work);
+    await execFileAsync('git', ['add', '-f', 'local.cfg', 'cache'], { cwd: work });
+    await execFileAsync('git', ['commit', '-m', 'commit ignored files'], { cwd: work });
+    if (moved) await commit('b.txt', 'main moved on\n');
+    await write('local.cfg', 'mine\n');
+    await mkdir(path.join(root, 'cache'));
+    await write('cache/kept', 'mine\n');
+    const before = await git('rev-parse', 'main');
+
+    const result = await runBranchAction(createGitExec({ cwd: work }), { kind: 'merge', base: 'main', deleteBranch: true });
+
+    expect(blocking(result)).toEqual(['cache', 'local.cfg']);
+    expect(await git('rev-parse', 'main')).toBe(before);
+    expect(await readFile(path.join(root, 'local.cfg'), 'utf8')).toBe('mine\n');
+    expect(await readFile(path.join(root, 'cache', 'kept'), 'utf8')).toBe('mine\n');
+  });
+
+  it('going back to base leaves alone an ignored file the pulled commits add', async () => {
+    const origin = await temp();
+    const { exec, git, commit, write, root } = await folder();
+    await execFileAsync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+    await commit('.gitignore', 'local.cfg\n');
+    await git('remote', 'add', 'origin', origin);
+    await git('push', '-q', '-u', 'origin', 'main');
+    await git('switch', '-c', 'feature');
+    await write('local.cfg', 'from the branch\n');
+    await git('add', '-f', 'local.cfg');
+    await git('commit', '-m', 'commit an ignored file');
+    const head = await git('rev-parse', 'HEAD');
+    await git('push', '-q', 'origin', 'feature:main');
+    await git('rm', '-q', '--cached', 'local.cfg');
+    await git('commit', '-qm', 'untrack it here');
+    await write('local.cfg', 'mine\n');
+
+    expect(blocking(await runBranchAction(exec, { kind: 'back', base: 'main', mergedHead: head, deleteBranch: true }))).toEqual(['local.cfg']);
+    expect(await git('branch', '--show-current')).toBe('feature');
+    expect(await readFile(path.join(root, 'local.cfg'), 'utf8')).toBe('mine\n');
+  });
+
+  it('a post-checkout hook that fails does not make a switch that happened count as failed', async () => {
+    const { exec, git, write, root } = await diverged();
+    await write('.git/hooks/post-checkout', '#!/bin/sh\nexit 1\n');
+    await chmod(path.join(root, '.git/hooks/post-checkout'), 0o755);
+
+    expect(await runBranchAction(exec, { kind: 'switch', name: 'main' })).toEqual({ ok: true, value: { switchedTo: 'main', kept: false } });
+    expect(await git('branch', '--show-current')).toBe('main');
   });
 });
