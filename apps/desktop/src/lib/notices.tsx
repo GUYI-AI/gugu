@@ -387,6 +387,15 @@ export function dismissNotice(key: string): void {
 }
 
 /**
+ * `dismissNotice` for a matter that ended while its card was not up (another account was on screen, the app was closed):
+ * the closed state is forgotten either way. Call it only on something actually read; 「not read yet」 is not 「over」.
+ */
+export function forgetNotice(key: string): void {
+  setOffDeck(key, null)
+  dismissNotice(key)
+}
+
+/**
  * The notice's raiser is going away (a component unmounts, an account's watch stops), not the matter: the notice leaves
  * the screen and whether the person closed the card stays, so raising it again does not bring a closed card back.
  */
