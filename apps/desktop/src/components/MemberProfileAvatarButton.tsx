@@ -1,3 +1,4 @@
+import { shownAs } from '../lib/contactDisplayName'
 import { Avatar } from './Avatar'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -56,7 +57,7 @@ export function MemberProfileAvatarButton({
       data-profile-member-id={member.id}
       data-profile-member-type={member.type}
       data-profile-member-role={member.role}
-      aria-label={t('profile.viewProfile', { name })}
+      aria-label={t('profile.viewProfile', { name: shownAs(name, member.alias) })}
       // 只开这张卡,❌ 再冒泡成点了这一行 / 这条消息。
       onClick={(event) => {
         event.stopPropagation()

@@ -249,11 +249,9 @@ export class SessionCell {
   private stoppedForMessageTurn: string | undefined;
   /** Cancellation would also withdraw inputs already admitted by the native adapter. */
   private nativeInputAfterStart = false;
-  /** 这一轮被这一家以「正常结束」掩盖的失败(见 `acp.turnFailure`)。 */
-  private providerTurnFailure: string | null = null;
   /**
-   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。两家的 stderr 失败说的都是「什么都没说就结束」
-   * 那一种(Antigravity 执行器开头就挂、MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
+   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。它说的是「什么都没说就结束」那一种
+   * (MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
    */
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
@@ -805,7 +803,6 @@ export class SessionCell {
   }
 
   private ignoreProviderFailureText(event: NormalizedEvent): boolean {
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
     if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
@@ -1717,7 +1714,6 @@ export class SessionCell {
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
     this.nativeInputAfterStart = false;
-    this.providerTurnFailure = null;
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
@@ -1872,7 +1868,7 @@ export class SessionCell {
     } : () => finish();
     // Some providers report a swallowed failure on stderr, independently of their result pipe.
     if (event.stopReason === 'end_turn' && this.deps.turnFailure?.watchesStderr
-      && !this.turnHadAgentOutput && !this.providerTurnFailure && !this.providerStderrFailure) {
+      && !this.turnHadAgentOutput && !this.providerStderrFailure) {
       void new Promise(resolve => setTimeout(resolve, STDERR_FAILURE_GRACE_MS)).then(settle);
     } else settle();
   }
@@ -2192,19 +2188,6 @@ export class SessionCell {
     this.providerStderrFailure = this.providerStderrFailure ? `${this.providerStderrFailure}\n${message}` : message;
   }
 
-  /** 见 `acp.turnFailure.fromAgentMessage`:只在回合进行中认;认出来就记下、这块文字不进转录(它会作为失败详情出现)。 */
-  private takeProviderFailureMessage(event: NormalizedEvent): boolean {
-    const classify = this.deps.turnFailure?.fromAgentMessage;
-    if (!classify || event.kind !== 'message' || event.role !== 'assistant') return false;
-    const failure = classify(event.text);
-    if (!failure) return false;
-    const phase = this.machine.phase.kind;
-    if (phase === 'working' || phase === 'cancelling') {
-      this.providerTurnFailure = this.providerTurnFailure ? `${this.providerTurnFailure}\n${failure}` : failure;
-    }
-    return true;
-  }
-
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
   private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
@@ -2221,13 +2204,12 @@ export class SessionCell {
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
     const stderrFailure = this.turnHadAgentOutput ? null : this.providerStderrFailure;
-    const failure = [this.providerTurnFailure, stderrFailure].filter(Boolean).join('\n');
-    if (stopReason === 'end_turn' && failure) {
+    if (stopReason === 'end_turn' && stderrFailure) {
       return {
         kind: 'error',
         reason: 'prompt_failed',
-        detail: failure,
-        ...(stderrFailure && this.providerTurnSignIn ? { signInRequired: true } : {}),
+        detail: stderrFailure,
+        ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
     }
     return outcomeFromStopReason(stopReason);

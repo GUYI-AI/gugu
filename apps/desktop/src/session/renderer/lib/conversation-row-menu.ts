@@ -114,7 +114,7 @@ export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | '
 export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
-export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'select'
+export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'select' | 'set-alias'
 /** `canArchive`: it is my active Agent. */
 type PersonalConversationMenuState = {
   canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
@@ -125,6 +125,8 @@ type PersonalConversationMenuState = {
   canOpenWindow?: boolean
   /** The list the row is in can select several conversations (the chat list; ❌ the topics column). */
   canSelect?: boolean
+  /** The DM's peer is a person who is my friend, and my name for them is read. */
+  canSetAlias?: boolean
 }
 export function personalConversationMenu(state: PersonalConversationMenuState): MenuTableItem<PersonalConversationAction>[] {
   const items: MenuTableItem<PersonalConversationAction>[] = [
@@ -141,5 +143,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
+  // 更多 — alias: set once per friend, as the contacts row has it.
+  if (state.canSetAlias) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true })
   return items
 }

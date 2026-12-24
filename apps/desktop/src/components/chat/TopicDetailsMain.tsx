@@ -12,6 +12,7 @@ import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { useChatStore } from '@/store/chatContext'
+import { useContactAliases } from '@/hooks/useContactAliases'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
 import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
@@ -134,11 +135,12 @@ function PhoneTopicMemberPreview({ ids, viewerId, identities }: {
   identities: Record<string, { display_name?: string | null; avatar?: string | null }>
 }) {
   const { t } = useTranslation('messaging')
+  const aliases = useContactAliases()
   if (!ids.length) return null
   return <ul data-testid="phone-topic-member-preview" className="gg-phone-topic-member-preview">
     {ids.slice(0, 9).map((id) => {
       const person = identities[id]
-      const label = id === viewerId ? t('topic.memberSelf') : person?.display_name
+      const label = id === viewerId ? t('topic.memberSelf') : aliases[id] || person?.display_name
       return <li key={id}>
         <Avatar name={person?.display_name ?? ''} avatarUrl={person?.avatar ?? null} seed={id} size={32} />
         {label && <span title={label}>{label}</span>}

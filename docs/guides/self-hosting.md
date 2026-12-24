@@ -42,7 +42,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 Run `rebuild:native` after each dependency installation to compile native modules for Electron. `GUGU_DB_TARGET=local` selects `.envs/local.env`; the launch script sets isolated `GUGU_HOME` and `GUGU_USER_DATA_DIR` paths and prints the directories, debugging port and log location. See [development tools](development-tools.md) to customize the development directories.
 
-After signing in and completing onboarding, use your local CLI login or connect your credentials under Settings → Subscriptions, then create a local Agent.
+After signing in, use your local CLI login, or sign in to a plan or add a model under Settings → Models, then create a local agent.
 
 ### Connect another computer
 

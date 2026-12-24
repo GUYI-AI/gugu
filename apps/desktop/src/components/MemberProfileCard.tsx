@@ -87,7 +87,10 @@ export interface MemberProfileCardModel {
   peerControls?: import('@/lib/messages/conversationPeer').PeerControls
   id: string
   guguNumber?: number | null
+  /** Their own name: an @, a send and a share write this one. */
   displayName: string; removedAt?: string | null
+  /** My alias for them, drawn in its place where only I read (memberShownName). */
+  alias?: string | null
   avatar: string | null
   email: string | null
   /** Bio text from ContactUser.bio or agent profile. Null = no bio set. */
@@ -95,6 +98,8 @@ export interface MemberProfileCardModel {
   type: GroupMemberType
   ownerUserId?: string | null
   ownerDisplayName?: string | null
+  /** My alias for the owner, drawn in place of their own name where I alone read it. */
+  ownerAlias?: string | null
   role: GroupMemberRole
   profileScope?: 'group' | 'direct'
   /**

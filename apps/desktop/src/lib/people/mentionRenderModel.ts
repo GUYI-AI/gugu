@@ -31,7 +31,7 @@ interface MentionRenderModel {
 function buildMentionRender(
   body: string,
   toUserIds: string[] | null | undefined,
-  opts: { nameOf: (id: string) => string | undefined; excludeIds?: readonly string[]; marker: string; selfName?: string },
+  opts: { nameOf: (id: string) => string | undefined; aliasOf?: (id: string) => string | null | undefined; excludeIds?: readonly string[]; marker: string; selfName?: string },
 ): MentionRenderModel {
   const ids = toUserIds ?? []
   const nameOfId = (id: string): string => (id === MENTION_ALL_USER_ID ? mentionAllName() : opts.nameOf(id) ?? id)
@@ -62,7 +62,7 @@ function buildMentionRender(
     seenId.add(id)
     const name = nameOfId(id)
     if (surviving.has(name)) continue // 正文里真高亮 → 单重靠高亮,不挂徽标
-    if (!exclude.has(id)) fallbackLabels.push(id === MENTION_ALL_USER_ID ? mentionAllBadge() : name) // 高亮不到 → 兜底
+    if (!exclude.has(id)) fallbackLabels.push(id === MENTION_ALL_USER_ID ? mentionAllBadge() : opts.aliasOf?.(id) || name) // 高亮不到 → 兜底(只给我看:备注优先)
   }
 
   const selfSpans = opts.selfName && surviving.has(opts.selfName) ? spans.filter(span => span.name === opts.selfName) : undefined
@@ -80,12 +80,12 @@ const MENTION_CACHE_ENTRY_CHARS = 16_384
 export function cachedMentionRender(
   body: string,
   toUserIds: string[] | null | undefined,
-  opts: { nameOf: (id: string) => string | undefined; excludeIds?: readonly string[]; locale: string; viewerId?: string },
+  opts: { nameOf: (id: string) => string | undefined; aliasOf?: (id: string) => string | null | undefined; excludeIds?: readonly string[]; locale: string; viewerId?: string },
 ): MentionRenderModel & { marker: string } {
   const names = new Map((toUserIds ?? []).map(id => [id, opts.nameOf(id)]))
   // Only an explicitly addressed viewer has an entry. A namesake or @all is not enough.
   const selfName = opts.viewerId ? names.get(opts.viewerId) : undefined
-  const key = JSON.stringify([body, [...names], opts.excludeIds ?? [], opts.locale, selfName])
+  const key = JSON.stringify([body, [...names], (toUserIds ?? []).map(id => opts.aliasOf?.(id) ?? null), opts.excludeIds ?? [], opts.locale, selfName])
   const cached = mentionRenders.get(key)
   if (cached) {
     mentionRenders.delete(key)

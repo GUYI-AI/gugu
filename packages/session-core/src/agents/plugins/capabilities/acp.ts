@@ -390,9 +390,8 @@ export interface IAcpBehavior {
    * 这一家把**失败的回合报成正常结束**时,认出它的信号。认出来 ⇒ 这一轮按失败结算
    * (界面「回合失败」那一行,原话进详情),❌ 不当成 agent 的一句回复、❌ 不发「干完了」。
    *
-   * 用于 Antigravity ACP 1.2.1:SDK 抛错一律被改写成一条 `agent_message_chunk`
-   * (「Agent execution error: …」「Usage Limit Reached …」等)+ `end_turn`;执行器在回合开头就失败的,
-   * 连这句都没有,只在 stderr 留一行「Agent run failed: …」(2026-09-24 实测)。
+   * ❌ 不认回复正文:模型自己写的字可以和那家的报错逐字相同。协议上没有信号的家,在自己的 `connect` 里
+   * 按那家的记录改结算(Antigravity 见它的 `executor-log.ts`)。
    */
   turnFailure?: {
     /**
@@ -402,8 +401,6 @@ export interface IAcpBehavior {
      * 出过字的回合照它自己的结局(复核 93;cell.ts `providerStderrFailure`)。
      */
     fromStderrLine?(line: string): string | { message: string; signInRequired: true } | null;
-    /** 这一家自己写进回复的一整块文字 ⇒ 失败说明;不是 ⇒ null。 */
-    fromAgentMessage?(text: string): string | null;
     /**
      * 这一家把**自己放弃的回合报成取消**:宿主没发过取消、它回 `stopReason: cancelled`,这一轮按失败结算。
      * CodeBuddy 2.187.0 对空模型流就这样回(`_meta` 也只有 `codebuddy.ai/outcome: CANCELLED`,没有一句话、

@@ -522,6 +522,37 @@ private func testPoison(root: URL, runtime: GuguPackagedRuntime, binding: GuguIO
         let missingStopped: [String: Any] = try wait { service.stopHost(["expectedBinding": raw], completion: $0) }
         try require(missingStopped.isEmpty, "Missing-inbox scenario did not stop cleanly")
         cases.append("acknowledged_private_subscriptions_without_inbox_withhold_runtimes_and_readiness")
+
+        // Sign-out, then a sign-in: the sign-in that configured the host is gone before anything can stop it.
+        let signOutThenIn: (GuguIOSHostBinding) throws -> Void = { following in
+            let before: [String: Any] = try wait { service.configure(["expectedBinding": raw], completion: $0) }
+            try require(before["ownerId"] as? String == owner, "Host did not configure before sign-out")
+            publicationAvailable = false
+            try lifecycle.stopAll()
+            service.abandonForLocalExit()
+            try require(service.backend.stopped, "Signed-out host kept running")
+            current = following; publicationAvailable = true
+            let next: [String: Any] = try wait { service.configure(["expectedBinding": ["ownerId": following.ownerId, "deviceId": following.deviceId, "installationId": following.installationId]], completion: $0) }
+            try require(next["ownerId"] as? String == following.ownerId && !service.backend.stopped, "Host did not start after sign-in: \((next["error"] as? [String: Any])?["code"] as? String ?? next["errorCode"] as? String ?? "no code")")
+            // A stopped lifecycle refuses before it ever builds a host.
+            struct Admitted: Error {}
+            do { _ = try lifecycle.host(binding: following, nativeKey: UUID().uuidString, create: { _ in throw Admitted() }) }
+            catch is Admitted {}
+            let ended: [String: Any] = try wait { service.stopHost(["expectedBinding": ["ownerId": following.ownerId, "deviceId": following.deviceId, "installationId": following.installationId]], completion: $0) }
+            try require(ended.isEmpty, "Host after sign-in could not stop")
+            current = binding
+        }
+        try signOutThenIn(binding)
+        cases.append("same_account_signs_in_again_after_local_sign_out")
+        let otherOwner = UUID().uuidString.lowercased()
+        try signOutThenIn(.init(ownerId: otherOwner, deviceId: "phone-\(install)-\(otherOwner)", installationId: install))
+        cases.append("another_account_configures_after_local_sign_out")
+        // A host already stopped (withdrawn while its sign-in still held) is dropped the same way.
+        _ = try wait { service.configure(["expectedBinding": raw], completion: $0) } as [String: Any]
+        _ = try wait { service.stopHost(["expectedBinding": raw], completion: $0) } as [String: Any]
+        let thirdOwner = UUID().uuidString.lowercased()
+        try signOutThenIn(.init(ownerId: thirdOwner, deviceId: "phone-\(install)-\(thirdOwner)", installationId: install))
+        cases.append("stopped_host_is_dropped_at_local_sign_out")
         try testPoison(root: root, runtime: runtime, binding: binding)
         cases.append("unreadable_message_and_unrunnable_commands_are_answered_without_taking_the_host_down")
         var failures: [String] = []
