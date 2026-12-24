@@ -142,7 +142,9 @@ describe('actions for other devices in Marketplace details', () => {
     await click(row('studio')!.querySelector<HTMLElement>('[role="checkbox"]')!);
     await click(row('backup')!.querySelector<HTMLElement>('[role="checkbox"]')!);
     const start = document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')!;
-    expect(start.textContent).toBe(translateSessionMessage('marketDetail.installOnDevices', { count: 2 }));
+    expect(start.textContent).toBe(translateSessionMessage('apps.installAction'));
+    expect(document.querySelector('[data-testid="market-detail-device-picker"] [role="status"]')?.textContent)
+      .toBe(translateSessionMessage('marketDetail.selectedDevices', { count: 2 }));
     await click(start);
     expect(mocks.api.installFromMarket).toHaveBeenCalledTimes(1);
     expect(mocks.backupApi.installFromMarket).toHaveBeenCalledTimes(1);
