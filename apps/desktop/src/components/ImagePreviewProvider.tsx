@@ -181,14 +181,14 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
   })
   // 缩略图打开的那几张:翻到哪张,取哪张的原图,换上(取不到就留着缩略图;item.full 自己记着结果,不重复下)。
   // 打开动画期间不换:它从缩略图的状态飞向这张幻灯片,换图会改掉它的起点和终点。
-  // Its neighbours are warmed with their thumbnails only (`current` false), so paging to one shows pixels at once, never
-  // an original nobody looks at (an item whose only bytes are its original is not warmed); what fails there is said once
-  // it is the one looked at.
+  // Its neighbours (`current` false) are filled while off screen, so paging to one slides in its final pixels: an original
+  // this device already has (swapped in under the eye, it flashes), else the thumbnail of an item that opened without
+  // one. Never a download of an original nobody looks at; what fails there is said once it is the one looked at.
   const upgrade = (index: number, current = true) => {
     if (!pswp.opener.isOpen) return
     const slides = pswp.options.dataSource
     const data = (Array.isArray(slides) ? slides[index] : undefined) as ViewerSlide | undefined
-    if (!data || (!data.item.preview && !data.item.full) || data.upgraded || (!current && (data.warmed || !data.item.preview || !data.item.full))) return
+    if (!data || (!data.item.preview && !data.item.full) || data.upgraded || (!current && data.warmed)) return
     if (current) data.upgraded = true
     else data.warmed = true
     const progress: FileProgress = (done, total, stalled) => {
@@ -205,7 +205,13 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
       pswp.contentLoader.getContentByIndex(index)?.loadImage(false)
     }
     void (async () => {
-      if (data.item.preview) {
+      if (!current) {
+        const kept = await data.item.kept?.()
+        if (kept) return replace(data.original = kept)
+        // Looked at meanwhile: that read owns the slide.
+        if (data.upgraded || !data.item.preview || !data.item.full) return
+      }
+      if (data.item.preview && !data.original) {
         try { replace(await data.item.preview(progress)) }
         catch (error) {
           if (!data.item.full) throw error

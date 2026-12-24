@@ -376,6 +376,28 @@ describe('ImagePreviewProvider', () => {
     await waitForCondition(() => release.mock.calls.length === 1, 'viewer-owned URLs were not released')
   })
 
+  // Swapping the bytes of a picture already on screen flashes it, so a neighbour changes while it is still off screen.
+  it('gives a neighbour its original before it is paged to when this device has it, and never downloads one', async () => {
+    const thumbs = ['one', 'two', 'three'].map(name => {
+      const thumb = document.body.appendChild(document.createElement('img'))
+      Object.defineProperties(thumb, { complete: { value: true }, naturalWidth: { value: 300 }, naturalHeight: { value: 200 } })
+      thumb.alt = name
+      return thumb
+    })
+    const loaders = thumbs.map(thumb => vi.fn(async () => `blob:${thumb.alt}-original`))
+    // This device has the first two originals, not the third.
+    const images = thumbs.map((thumb, i) => ({
+      url: `blob:${thumb.alt}-thumbnail`, alt: thumb.alt, thumb, size: { width: 3000, height: 2000 },
+      full: loaders[i]!, kept: async () => (i < 2 ? loaders[i]!() : null),
+    }))
+    await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null), {})
+    await act(async () => openImageViewer(images, 1))
+    const shown = (src: string) => document.querySelector(`img.pswp__img[src="${src}"]`) !== null
+    await waitForCondition(() => shown('blob:one-original') && shown('blob:two-original'), 'the kept neighbour kept its thumbnail')
+    expect(loaders[2]).not.toHaveBeenCalled()
+    thumbs.forEach(thumb => thumb.remove())
+  })
+
   it.each(['File preview HTTP 503', 'File has no media preview'])('still displays the original when the thumbnail fails: %s', async (failure) => {
     const full = vi.fn(async () => 'blob:original'), toast = vi.fn()
     await openViewer({ toast, images: [{ url: '', alt: 'original available', preview: async () => { throw new Error(failure) }, full }] })
