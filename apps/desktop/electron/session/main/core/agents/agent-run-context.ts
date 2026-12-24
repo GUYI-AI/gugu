@@ -99,6 +99,7 @@ export async function resolveLocalAgentRunContext(
     // 聊天(ACP)腿不吃上面那一格,连接的那几个参数单独递过去(见 `AgentRunContext.connectionArgs`)。
     ...(connection.extraArgs?.length ? { connectionArgs: [...connection.extraArgs] } : {}),
     configRootEnv: { ...configRootEnv, ...connection.configRootEnv },
+    ...(settings?.sandbox ? { sandbox: true as const } : {}),
   };
 }
 

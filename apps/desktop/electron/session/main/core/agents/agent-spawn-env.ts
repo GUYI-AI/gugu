@@ -44,7 +44,7 @@ export async function resolveLocalAgentSpawnEnv(
  */
 export async function readProviderSettings(
   providerId: string
-): Promise<{ env?: Record<string, string>; extraArgs?: string } | undefined> {
+): Promise<{ env?: Record<string, string>; extraArgs?: string; sandbox?: boolean } | undefined> {
   const { providerOverrideSettings } = await import(
     '@main/core/settings/provider-settings-service'
   );

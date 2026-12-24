@@ -14,6 +14,7 @@
     "./acp/transcript-parser": "./src/acp/reducer/index.ts",
     "./services/fs-watch/api": "./src/services/fs-watch/api/index.ts",
     "./agents/agent-run-context": "./src/agents/agent-run-context.ts",
+    "./agents/sandbox/agent-sandbox-profiles": "./src/agents/sandbox/agent-sandbox-profiles.ts",
     "./deps/runtime/install-failure-node": "./src/host-dependencies/runtime/install-failure-node.ts",
     "./deps/runtime/types": "./src/host-dependencies/runtime/types.ts",
     "./agents/browser-launch": "./src/agents/browser-launch.ts",

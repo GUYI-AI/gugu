@@ -525,6 +525,8 @@ export class LocalSessionProvider implements SessionProvider {
     });
     // 解析器对这一家可执行文件的诊断(没装 / 正在更新):harness 那一侧的事,原话给人看(#7103)。
     if (runContext.cli.kind === 'unresolved') throw new HarnessStartupError(runContext.cli.message);
+    // The sandbox wraps the chat (ACP) leg only; a terminal launch with it on would run unsandboxed, so it stops here.
+    if (runContext.sandbox) throw new HarnessStartupError('沙盒目前只支持聊天界面。要在终端里运行，请先在智能体设置里关掉沙盒。');
     const executableCli = runContext.cli.path;
     mark('agent-executable');
     const compatibleRuntime = await this.probeStartupRuntime(attempt, executableCli, runContext);
