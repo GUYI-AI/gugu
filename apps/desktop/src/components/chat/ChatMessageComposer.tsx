@@ -60,6 +60,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const [publicQuote, setPublicQuote] = useState<typeof quoteContent>(null)
   const replySource = quoteContent?.source
   const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
+  const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const whisperTo = props.whisperTarget?.userId ?? (chatId ? draftWhispers[chatId] : undefined)
   const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
     toUserIds: whisperTo ? [whisperTo] : [],
@@ -67,8 +68,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : quoteContent?.senderName ?? privatePeer), aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, quoteContent?.senderName, aliases])
+    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : identitiesById[privatePeer]?.display_name ?? quoteContent?.senderName ?? privatePeer), aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, props.whisperTarget, identitiesById, quoteContent?.senderName, aliases])
   const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
@@ -94,7 +95,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
   const takenOver = useComposerVerbTakeover(chatId)
-  const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId, isGroupChat: !!isGroupChat, groupMembers, currentUserId: currentUserId ?? null,
     agentStatuses, messages, replyToMessageId: quoteContent?.messageId, enabled: !whisperTarget })
   const activeIds = useSyncExternalStore(draft.live.subscribe, () => JSON.stringify(

@@ -33,7 +33,7 @@ type SendSubmission = {
 export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
   const { attachments, mentionTargets } = draft
-  const { writeDraft } = useChatStore('writeDraft')
+  const { writeDraft, setDraftQuote, setDraftWhisper } = useChatStore('writeDraft', 'setDraftQuote', 'setDraftWhisper')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -123,6 +123,11 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         // Conversation-owned files retry there. Restore only unsent files into the original chat.
         const unsent = filesOwned ? [] : attachments
         const mentions = sendOptions.toUserIds.length ? targets : []
+        // The words go back with who they were for: a private send restores its audience over whatever was set meanwhile.
+        if (chatId && isWhisper) {
+          setDraftQuote(chatId, current => quoteContent ?? (current?.source?.is_whisper ? null : current))
+          setDraftWhisper(chatId, quoteContent?.source?.is_whisper ? null : whisperTarget?.userId ?? null)
+        } else if (chatId && quoteContent) setDraftQuote(chatId, current => current ?? quoteContent)
         if (activeChatIdRef.current === draftChatId) {
           // Preserve edits made while sending; the restored draft reacquires the same files' previews.
           writeDraft(chatId, { at: 'start', text: typed })
@@ -166,7 +171,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, setDraftQuote, setDraftWhisper, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

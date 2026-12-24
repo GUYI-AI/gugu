@@ -1,14 +1,18 @@
+import type { ReplySource } from '@gugu/core/shared/replyDelivery'
 import { rendererLogger } from '../lib/log'
 import { clearViewState, readPanelEntries, readViewState, writeViewState, type ViewPanel } from '../lib/viewStateTable'
 import { viewStateCache } from '../session/renderer/lib/stores/view-state-cache'
 
-// #2383 群聊 / 私聊的输入框草稿(文字 + 选中的 @)落在本机,按账号隔离:整页重载、重启后还在;发出或清空后删掉。
+// #2383 群聊 / 私聊的输入框草稿(文字 + 选中的 @ + 引用和悄悄话对象)落在本机,按账号隔离:整页重载、重启后还在;发出或清空后删掉。
+// 文字和它发给谁存在同一条记录里:字还在、可见范围没了,下一次发送就会变成公开(privacy)。
 // 存在视图状态表里(lib/viewStateTable,面板 `draft`,条数和大小有上限,见 view-state-models.ts),账号的界面画出来之前就读好了。
 // 排队的附件是 File,存不进去,只在内存里跟着会话切换走(#1872),重载后不在。
 const log = rendererLogger('chat/draft-storage')
 
 type StoredDraftMention = { userId: string; displayName: string }
-type Entry = { text: string; mentions: StoredDraftMention[] }
+/** What a reply needs to keep its audience: whom it answers, and the words an excerpt carries. */
+export type StoredDraftQuote = { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource }
+type Entry = { text: string; mentions: StoredDraftMention[]; quote?: StoredDraftQuote; whisperTo?: string }
 const draftOf = (accountId: string, chatId: string): ViewPanel => ({ conversation: chatId, panel: 'draft', account: accountId })
 
 function isMention(value: unknown): value is StoredDraftMention {
@@ -40,25 +44,44 @@ viewStateCache.whenHeld(() => {
 })
 
 /** This account's stored drafts, by chat id. No account (signed out / inactive) = nothing stored. */
-export function readChatDrafts(accountId: string | null): { texts: Record<string, string>; mentions: Record<string, StoredDraftMention[]> } {
+export function readChatDrafts(accountId: string | null): {
+  texts: Record<string, string>; mentions: Record<string, StoredDraftMention[]>
+  quotes: Record<string, StoredDraftQuote>; whispers: Record<string, string>
+} {
   const texts: Record<string, string> = {}, mentions: Record<string, StoredDraftMention[]> = {}
-  if (!accountId) return { texts, mentions }
+  const quotes: Record<string, StoredDraftQuote> = {}, whispers: Record<string, string> = {}
+  if (!accountId) return { texts, mentions, quotes, whispers }
   for (const [chatId, entry] of readPanelEntries<Entry>('draft', accountId)) {
-    // @ picks without words mean nothing to restore (the composer drops them too). Drafts of a task (`task:…`) or of the
-    // account itself (`account:…`) are not a chat's.
-    if (!entry.text || chatId.includes(':')) continue
+    // Drafts of a task (`task:…`) or of the account itself (`account:…`) are not a chat's.
+    if (chatId.includes(':')) continue
+    if (entry.quote) quotes[chatId] = entry.quote
+    if (entry.whisperTo) whispers[chatId] = entry.whisperTo
+    // @ picks without words mean nothing to restore (the composer drops them too).
+    if (!entry.text) continue
     texts[chatId] = entry.text
     if (entry.mentions?.length) mentions[chatId] = entry.mentions
   }
-  return { texts, mentions }
+  return { texts, mentions, quotes, whispers }
 }
 
-/** Write one field of a chat's stored draft; the entry goes once both are empty (a send or clear empties both). */
-export function writeChatDraft(accountId: string | null, chatId: string, patch: Partial<Entry>): void {
+/** Only what decides the audience and the excerpt goes to disk, never the whole quoted message. */
+export function storedDraftQuote({ messageId, senderName, content, originalContent, source }: StoredDraftQuote): StoredDraftQuote {
+  return {
+    messageId, senderName, content,
+    // After a restart only whether the words are an excerpt matters (contentWithQuote), not the whole original.
+    originalContent: originalContent != null && originalContent !== content ? '' : originalContent,
+    ...(source ? { source: { sender_user_id: source.sender_user_id, to_user_ids: source.to_user_ids, is_whisper: source.is_whisper } } : {}),
+  }
+}
+
+/** Write one field of a chat's stored draft (null removes a quote or a whisper); the entry goes once nothing is left. */
+export function writeChatDraft(accountId: string | null, chatId: string, patch: Partial<Omit<Entry, 'quote' | 'whisperTo'>> & { quote?: StoredDraftQuote | null; whisperTo?: string | null }): void {
   if (!accountId) return
   const draft = draftOf(accountId, chatId)
   const stored = readViewState<Entry>(draft)
-  const next = { text: '', mentions: [] as StoredDraftMention[], ...stored, ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) }
-  if (!next.text && !next.mentions.length) clearViewState(draft)
+  const next = { text: '', mentions: [] as StoredDraftMention[], ...stored, ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) } as Entry
+  if (!next.quote) delete next.quote
+  if (!next.whisperTo) delete next.whisperTo
+  if (!next.text && !next.mentions.length && !next.quote && !next.whisperTo) clearViewState(draft)
   else if (JSON.stringify(next) !== JSON.stringify({ text: '', mentions: [], ...stored })) writeViewState<Entry>(draft, next)
 }

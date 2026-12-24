@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { EyeOff, X } from '@/lib/icons'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useAttachmentObjectUrl } from '@/lib/attachmentBytes'
+import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import type { ChatMessageComposerProps } from './chatComposerModels'
 import { FileStorageNotice } from './FileStorageNotice'
@@ -29,9 +30,12 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
   return <>
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
     {(whisperTarget || quote) && <ComposerContextRow phone={phone}>
-      {whisperTarget && <OneLineQuote variant="bar" testId="composer-whisper" mark={<EyeOff size={14} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />}
+      {whisperTarget && <OneLineQuote variant="bar" testId="composer-whisper" className="gg-composer-whisper" mark={<EyeOff size={14} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />}
         sender={t('composer.whisperTo', { name: whisperTarget.displayName })} text={t('composer.whisperOnlyYouTwo')}
-        end={onExitWhisper && <IconButton size="sm" aria-label={t('composer.exitWhisper')} title={t('composer.exitWhisper')} onClick={onExitWhisper}><X /></IconButton>} />}
+        // On a phone the lines stack: a second × here would sit right over the quote's, and this one makes the words public.
+        end={onExitWhisper && (phone
+          ? <Button variant="ghost" size="sm" className="gg-composer-exit-whisper" onClick={onExitWhisper}>{t('composer.exitWhisper')}</Button>
+          : <IconButton size="sm" aria-label={t('composer.exitWhisper')} title={t('composer.exitWhisper')} onClick={onExitWhisper}><X /></IconButton>)} />}
       {quote && <MessageQuotePreview quote={quote} onClear={onQuoteConsumed} testId={phone ? 'phone-composer-quote' : 'composer-quote'} />}
     </ComposerContextRow>}
   </>

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type SetStateAction } from 'react'
+import { useCallback, useRef, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { composerCardCopy } from '../lib/composerCardCopy'
@@ -16,12 +16,6 @@ export function useMessageQuote(chatId: string | null, senderNameOf: (id: string
   const { t } = useTranslation('messaging')
   const { draftQuotes, setDraftQuote } = useChatStore('draftQuotes', 'setDraftQuote')
   const quote = chatId ? draftQuotes[chatId] ?? null : null
-  const previous = useRef({ chatId, quote })
-  useLayoutEffect(() => {
-    const old = previous.current
-    previous.current = { chatId, quote }
-    if (old.chatId && old.chatId !== chatId) setDraftQuote(old.chatId, current => current === old.quote ? null : current)
-  }, [chatId, quote, setDraftQuote])
   const latest = useRef({ senderNameOf, t })
   latest.current = { senderNameOf, t }
   const setQuote = useCallback((next: SetStateAction<Quote | null | undefined>) => {

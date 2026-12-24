@@ -7,7 +7,7 @@ import { hasProfile, type ContactUser, type ContactWithProfile } from '@gugu/cor
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
-import { ChatStoreProvider, useDraftQuotesStore } from '../../apps/desktop/src/store/chatContext'
+import { ChatStoreProvider, useDraftQuotesStore, useDraftWhispersStore } from '../../apps/desktop/src/store/chatContext'
 import { createShellTabStore, ShellTabContext } from '../../apps/desktop/src/lib/shellTab'
 import type { SidebarTab } from '../../packages/core/src/shared/enums/sidebarTabModels'
 import type { ChatContextValue } from '../../apps/desktop/src/store/chatContext'
@@ -67,8 +67,8 @@ function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 function TestChatStore({ value, children }: { value: ChatContextValue; children?: ReactNode }) {
-  const quotes = useDraftQuotesStore()
-  return createElement(ChatStoreProvider, { value: { ...value, ...quotes } }, children)
+  const quotes = useDraftQuotesStore(), whispers = useDraftWhispersStore()
+  return createElement(ChatStoreProvider, { value: { ...value, ...quotes, ...whispers } }, children)
 }
 
 /**

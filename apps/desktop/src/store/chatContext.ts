@@ -15,7 +15,7 @@ import type { AccountRevisionEvent } from '../lib/account/accountEvents'
 import type { Named } from '../lib/sync/accountList'
 import type { AccountRevisionListener, AccountRevisionResync } from '../lib/account/accountLog'
 import { createDraftWriter } from './chatDraftWrites'
-import { readChatDrafts, writeChatDraft } from './chatDraftStorage'
+import { readChatDrafts, storedDraftQuote, writeChatDraft } from './chatDraftStorage'
 import { forgetConversation } from '../lib/viewStateTable'
 import type { ChatMessageComposerProps } from '../components/chat/chatComposerModels'
 export { appendToDraft } from './chatDraftWrites'
@@ -333,30 +333,6 @@ function dropChatKey<T>(setState: Dispatch<SetStateAction<Record<string, T>>>, c
   })
 }
 
-export function useDraftQuotesStore() {
-  const [draftQuotes, setQuotes] = useState<Record<string, DraftQuote>>({})
-  const setDraftQuote = useCallback((chatId: string, update: SetStateAction<DraftQuote | null | undefined>) => {
-    setQuotes(previous => {
-      const quote = typeof update === 'function' ? update(previous[chatId] ?? null) : update
-      if (quote === previous[chatId] || (!quote && !previous[chatId])) return previous
-      const next = { ...previous }
-      if (quote) next[chatId] = quote
-      else delete next[chatId]
-      return next
-    })
-  }, [])
-  return { draftQuotes, setDraftQuote }
-}
-
-export function useDraftWhispersStore() {
-  const [draftWhispers, setWhispers] = useState<Record<string, string>>({})
-  const setDraftWhisper = useCallback((chatId: string, userId: string | null) => {
-    if (userId) setWhispers(previous => previous[chatId] === userId ? previous : { ...previous, [chatId]: userId })
-    else dropChatKey(setWhispers, chatId)
-  }, [])
-  return { draftWhispers, setDraftWhisper }
-}
-
 // #2383 — text and @ picks persist per account (chatDraftStorage); a changed account loads its own drafts in the
 // same render, so one account's draft never shows under another. No account = in memory only (tests, signed out).
 function useAccountDrafts<T>(accountId: string | null, read: (accountId: string | null) => Record<string, T>) {
@@ -370,6 +346,36 @@ function useAccountDrafts<T>(accountId: string | null, read: (accountId: string 
     setStore(ref.current)
   }, [])
   return { value: current.value, ref, replace }
+}
+
+/** A draft's quote and whisper target persist with its words (chatDraftStorage): restored words keep their audience. */
+export function useDraftQuotesStore(accountId: string | null = null) {
+  const { value: draftQuotes, ref, replace } = useAccountDrafts<DraftQuote>(accountId, (account) => readChatDrafts(account).quotes)
+  const setDraftQuote = useCallback((chatId: string, update: SetStateAction<DraftQuote | null | undefined>) => {
+    const previous = ref.current.value
+    const quote = typeof update === 'function' ? update(previous[chatId] ?? null) : update
+    if (quote === previous[chatId] || (!quote && !previous[chatId])) return
+    const next = { ...previous }
+    if (quote) next[chatId] = quote
+    else delete next[chatId]
+    replace(next)
+    writeChatDraft(ref.current.accountId, chatId, { quote: quote ? storedDraftQuote(quote) : null })
+  }, [ref, replace])
+  return { draftQuotes, setDraftQuote }
+}
+
+export function useDraftWhispersStore(accountId: string | null = null) {
+  const { value: draftWhispers, ref, replace } = useAccountDrafts<string>(accountId, (account) => readChatDrafts(account).whispers)
+  const setDraftWhisper = useCallback((chatId: string, userId: string | null) => {
+    const previous = ref.current.value
+    if ((previous[chatId] ?? null) === userId) return
+    const next = { ...previous }
+    if (userId) next[chatId] = userId
+    else delete next[chatId]
+    replace(next)
+    writeChatDraft(ref.current.accountId, chatId, { whisperTo: userId })
+  }, [ref, replace])
+  return { draftWhispers, setDraftWhisper }
 }
 
 export function useTextDraftStore(accountId: string | null = null): {
