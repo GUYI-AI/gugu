@@ -833,6 +833,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     page, deviceId: location.deviceId, ready: installed.state === 'value', host, rootRef,
     hasSubject: (appId) => subjectOf(appId) !== undefined,
     onSubject: keepSubject,
+    // Dropped from the location, so the tab shows Installed and reopening the page does not ask again.
+    onNoMarket: () => moveAppsLocation((here) => ({ ...here, detail: undefined })),
     onPage: (settled) => moveAppsLocation((here) => here.detail
       ? { ...here, tab: settled === 'market' ? 'market' : here.tab, detail: { ...here.detail, page: settled } }
       : here),
