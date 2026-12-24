@@ -378,10 +378,11 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
           全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
           外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
-      {!selectMode && view.agentFloodNotice ? (
-        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
-      ) : !selectMode && notice?.kind === 'member-joined' ? (
-        <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
+      {/* A system notice is not a message to pick: while picking it looks as ever, and its buttons and names are inert. */}
+      {view.agentFloodNotice ? (
+        <div inert={selectMode || undefined}><AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} /></div>
+      ) : notice?.kind === 'member-joined' ? (
+        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
       ) : (
         <div
           data-message-select-row={selectMode ? msg.id : undefined} data-mine={selectMode && msg.is_mine ? '' : undefined}

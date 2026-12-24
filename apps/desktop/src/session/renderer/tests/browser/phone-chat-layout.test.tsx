@@ -782,6 +782,11 @@ it('phone: 「多选」 from the long-press menu starts with that message picked
   await menu.getByTestId('message-action-select').click()
   await expect.element(page.getByTestId('message-select-bar')).toHaveTextContent('已选 1 条')
   expect(host.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1)
+  // The read circle of my own message would read as an unticked box; the fixture has no receipts, so one is put in a row.
+  const receipt = document.createElement('button')
+  receipt.dataset.testid = 'message-read-receipt'
+  host.querySelector('[data-message-select-row] [data-select-body]')!.append(receipt)
+  expect(getComputedStyle(receipt).visibility).toBe('hidden')
 })
 
 it('Lane B F31: shows quick reactions without moving the selected outgoing message out of view', async () => {

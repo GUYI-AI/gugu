@@ -14,6 +14,8 @@
    tick's column at their own width (no line breaks again). The clip keeps that step from widening the page. */
 [data-message-select-row] { position: relative; overflow-x: clip; cursor: pointer; }
 [data-message-select-row] > [data-select-body] { pointer-events: none; }
+/* An unread message's empty circle reads as an unticked box: it steps out while picking, and keeps its place. */
+[data-message-select-row] [data-testid='message-read-receipt'] { visibility: hidden; }
 [data-message-select-row]:not([data-mine]) > [data-select-body] { margin-inline: var(--message-select-w) calc(-1 * var(--message-select-w)); }
 [data-message-select-row] { --message-select-w: 32px; }
 .gg-message-select-tick { position: absolute; inset-block: 0; inset-inline-start: 14px; z-index: 1; }
