@@ -14,6 +14,7 @@ import { discoverAntigravitySkills } from './skills';
 import { forkAntigravityCliSession } from './fork';
 import { readAntigravityRules } from './rules';
 import { antigravityFailureFromAgentMessage, antigravityFailureFromStderrLine } from './turn-failure';
+import { withLoggedTurnFailures } from './executor-log';
 import { ANTIGRAVITY_CLI_LOGIN_METHOD_ID, antigravityCliAuthStatus } from './auth';
 import { antigravityMcpAdapter } from './mcp';
 import { antigravitySubscriptionBehavior } from './subscription';
@@ -363,14 +364,17 @@ export const provider = registerPluginBehavior(plugin, {
     observeSessionMetadata: bindAgyTierObservation,
     // 连接会话(带着网关上线开关起的进程)在开第一条会话前选网关;别的会话原样过(见 ./api-key-connection.ts)。
     // 按需加载的 MCP 调用经通用的 `call_mcp_tool` 报上来 ⇒ 认回「哪台的哪个工具」,界面才画得出咕咕的卡片。
-    connect: (io, toClient) => withGatewayAuthentication(antigravityAcp.connect(io, withProxiedMcpIdentity(toClient))),
+    connect: (io, toClient, context) => withGatewayAuthentication(
+      antigravityAcp.connect(io, withProxiedMcpIdentity(withLoggedTurnFailures(toClient, context?.harnessLog))),
+    ),
     // 模型目录探针照同一份声明认证,否则连接会话的目录读成「需要登录」,输入框列不出连接的模型。
     authenticateWhenAdvertised: ANTIGRAVITY_GATEWAY_AUTH,
     // 用户 skill 它读进了系统提示却不经 ACP 报 ⇒ 咕咕按它认的四处目录补进「/」面板(见 ./skills.ts)。
     discoverCommands: discoverAntigravitySkills,
     // 规则文件它一处都不读 ⇒ 咕咕按官方文档的位置读出来,随会话级背景进第一轮(见 ./rules.ts)。
     readRules: readAntigravityRules,
-    // 失败的回合它报成 end_turn(错误写成一句回复,或只在 stderr 留一行)⇒ 认出来按失败结算(见 ./turn-failure.ts)。
+    // 失败的回合它报成 end_turn ⇒ 认出来按失败结算:Go 版看它自己的日志(见 ./executor-log.ts,接在 `connect` 上),
+    // 回复文字与 stderr 两路见 ./turn-failure.ts。
     turnFailure: {
       fromAgentMessage: antigravityFailureFromAgentMessage,
       fromStderrLine: antigravityFailureFromStderrLine,
