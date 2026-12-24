@@ -2,13 +2,14 @@ import { startBrandStartup } from '@gugu/edition/boot'
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
 import { brandWord, wordWidth } from '../brand'
 import motionDocument from '../startup-motion.html?raw'
+import { rendererLogger } from './log'
 import { mountStartupSlogan } from './startup-slogan'
 
 // This runs while the entry module loads: a throw here would leave a blank window on every launch.
 function editionPicture(host: HTMLElement): boolean {
   try { return startBrandStartup(host) }
   catch (error) {
-    console.warn('[startup] the edition could not draw its picture', error)
+    rendererLogger('startup').warn({ error: String(error) }, 'the edition could not draw its picture')
     host.replaceChildren()
     return false
   }
