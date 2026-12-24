@@ -16,7 +16,7 @@ import {
   resolveProjectPullRequestAuthContext,
   resolveProjectPullRequestContext,
 } from './project-pull-request-context';
-import { cancelDraft, draftPullRequest } from './draft/draft-pull-request';
+import { canDraftPullRequest, cancelDraft, draftPullRequest } from './draft/draft-pull-request';
 import type { DraftPullRequestParams } from '@shared/core/pull-requests/pull-request-draft';
 // @@@4865 曾是三处模块顶层 `await import(...)`(整个会话页主进程图里仅有的顶层 await)。CJS 产物不能
 // 带顶层 await:旧的 esbuild 配方靠一个插件把它们改写成同步 require;并入 rollup 后直接写成静态
@@ -242,6 +242,9 @@ export const pullRequestController = createRPCController({
   // ── Mutations ──────────────────────────────────────────────────────────────
 
   /** Runs where the project is: it reads the worktree and starts the session's harness there. */
+  // `projectId` routes the call to the machine that holds the session.
+  canDraftPullRequest: (_projectId: string, sessionId: string) => canDraftPullRequest(sessionId),
+
   draftPullRequest: (projectId: string, workspaceId: string, params: DraftPullRequestParams) =>
     draftPullRequest(projectId, workspaceId, params),
 

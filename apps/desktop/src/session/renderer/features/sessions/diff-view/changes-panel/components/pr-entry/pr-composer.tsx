@@ -2,6 +2,7 @@
 // (stablyai/orca, MIT; rewritten with Gugu's components): inline fields, Draft / Stop beside the heading, one wide
 // primary button, and "Create" drafts first when nothing was written.
 import type { GitBranchRef } from '@gugu/session-core/git';
+import { useQuery } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { ChevronDown, GitBranch, GitPullRequest, Sparkles, Square, TriangleAlert } from '@/lib/icons';
@@ -12,6 +13,7 @@ import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text
 import type { PrComposerStore } from '@renderer/features/sessions/diff-view/stores/pr-composer-store';
 import { composerOwnTierAgentName } from '@renderer/features/sessions/session-config/use-composer-model-options';
 import { useSessionViewContext, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
+import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
 import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { ProjectBranchSelector } from '@renderer/lib/components/project-branch-selector';
 import { RemoteSelectContent } from '@renderer/lib/components/remote-select-content';
@@ -153,6 +155,14 @@ export const PrComposer = observer(function PrComposer({
 
   useEffect(() => composer.follow(branchName), [composer, branchName]);
 
+  // Some harnesses cannot answer without tools; their sessions get no "Generate". The session's model decides, so a
+  // switch asks again.
+  const session = getSessionPageStore(projectId, sessionId)?.data;
+  const draftable = useQuery({
+    queryKey: ['pr-draft-available', projectId, sessionId, session?.providerId, session?.model, session?.customModel?.connectionId],
+    queryFn: () => rpc.pullRequests.canDraftPullRequest(projectId, sessionId),
+  }).data === true;
+
   const draft = () => {
     if (!base) return Promise.resolve(null);
     // A written description is tall: sections with nothing in them fold, so the note and "Create" stay in view.
@@ -160,7 +170,7 @@ export const PrComposer = observer(function PrComposer({
     return composer.draft({ projectId, workspaceId, sessionId, base });
   };
 
-  const requested = composer.draftRequested && Boolean(base) && !sameBase;
+  const requested = draftable && composer.draftRequested && Boolean(base) && !sameBase;
   useEffect(() => {
     // Once per request: `draft` is new on every render.
     if (requested) void draft();
@@ -170,7 +180,7 @@ export const PrComposer = observer(function PrComposer({
   // its reason shown; the next one creates with what the fields hold. null = do not create.
   const content = async () => {
     const typed = { title: title.trim(), body: composer.body };
-    if (composer.title !== null || composer.body || composer.draftError || composer.draftStopped) return typed;
+    if (!draftable || composer.title !== null || composer.body || composer.draftError || composer.draftStopped) return typed;
     const written = await draft();
     if (!written) return null;
     if ('title' in written) return written;
@@ -224,7 +234,7 @@ export const PrComposer = observer(function PrComposer({
             <Square className="size-3" />
             {translate('pr.composer.stop')}
           </Button>
-        ) : (
+        ) : draftable && (
           <Button variant="outline" size="xs" disabled={!base || sameBase || composer.creating} onClick={() => void draft()}>
             <Sparkles className="size-3" />
             {translate('pr.composer.draft')}

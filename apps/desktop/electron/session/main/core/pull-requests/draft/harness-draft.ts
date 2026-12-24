@@ -24,6 +24,15 @@ export type HarnessDraftAnswer =
   | { ok: true; text: string; model: string | null }
   | { ok: false; error: PullRequestDraftError };
 
+/** The harness's way to answer with no tool to call, if it has a measured one. */
+export function textOnlyHarness(providerId: string) {
+  const plugin = getPlugin(providerId);
+  const behavior = plugin.capabilities.acp.kind === 'supported' ? plugin.behavior.acp : undefined;
+  return behavior?.textOnly
+    ? { plugin, behavior, textOnly: behavior.textOnly }
+    : null;
+}
+
 /**
  * Asks the session's own harness, on the session's account and model, for one text answer. A separate process in an
  * empty scratch directory: the session itself, its history and the session list are not touched.
@@ -36,10 +45,9 @@ export async function draftWithHarness(input: {
   signal: AbortSignal;
 }): Promise<HarnessDraftAnswer> {
   const { providerId, sessionId, signal } = input;
-  const plugin = getPlugin(providerId);
-  const behavior = plugin.capabilities.acp.kind === 'supported' ? plugin.behavior.acp : undefined;
-  const textOnly = behavior?.textOnly;
-  if (!behavior || !textOnly) return { ok: false, error: { type: 'unsupported_harness' } };
+  const harness = textOnlyHarness(providerId);
+  if (!harness) return { ok: false, error: { type: 'unsupported_harness' } };
+  const { plugin, behavior, textOnly } = harness;
 
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'gugu-pr-draft-')));
   try {
