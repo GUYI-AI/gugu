@@ -84,6 +84,7 @@ private final class StopTransport {
         case "recover_orphaned_device_commands": respond(0)
         case "pull_agent_inbox_v2": respond([Any]())
         case "active_users": respond([["id": agent, "type": "agent", "owner_user_id": binding.ownerId, "device_id": binding.deviceId]])
+        case "capabilities": respond(["release": "fixture", "capabilities": ["platform_models"]])
         case "model-access":
             if body["action"] as? String == "issue" {
                 respond(["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions",
@@ -309,6 +310,74 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
     }
 }
 
+/// One message this phone cannot read and two commands it was never built for, as one stuck phone had them: each is
+/// answered for itself and the host stays ready.
+private func testPoison(root: URL, runtime: GuguPackagedRuntime, binding: GuguIOSHostBinding) throws {
+    let agent = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased(), source = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased()
+    let stop = UUID().uuidString.lowercased(), mystery = UUID().uuidString.lowercased(), dir = root.appendingPathComponent("poison")
+    let lock = NSRecursiveLock(); var offered = false, read = false, settled: [String: String] = [:], notices: [[String: Any]] = [], runtimes: [String]?
+    let access = GuguIOSOwnerAccess(root: dir.appendingPathComponent("owner"), verifiedIdentity: { binding },
+        requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in })
+    let service = try GuguIOSHostService(root: dir.appendingPathComponent("service"), runtime: runtime,
+        lifecycle: .init(root: dir.appendingPathComponent("journal"), verifiedIdentity: { binding }), ownerAccess: access,
+        configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"),
+        credentials: { expected in .init(binding: expected, accessToken: "synthetic", expiresAt: Date().addingTimeInterval(3600)) },
+        executor: { _ in Executor() }, deviceMetadata: { ["label": "Phone", "hostname": "fixture", "osName": "iOS", "tier": "mobile"] },
+        brokerSend: { request, done in
+            lock.lock(); defer { lock.unlock() }
+            let url = request.url!, body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            var reply: Any = NSNull()
+            switch url.lastPathComponent {
+            case "recover_orphaned_device_commands": reply = 0
+            case "fetch_fair_pending_device_commands":
+                let stopRow: [String: Any] = ["id": stop, "type": "agent.stop", "payload": ["agent_user_id": UUID().uuidString.lowercased()], "created_at": "2026-12-24T09:08:39.612893+00:00"]
+                let mysteryRow: [String: Any] = ["id": mystery, "type": "agent.mystery", "payload": ["agent_user_id": agent]]
+                let rows: [[String: Any]] = offered ? [] : [stopRow, mysteryRow]
+                reply = rows; offered = true
+            case "gugu_device_commands":
+                let id = url.query?.contains(stop) == true ? stop : mystery
+                if let status = body["status"] as? String, status != "running" { settled[id] = status }
+                reply = [["id": id]]
+            case "pull_agent_inbox_v2":
+                var row: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "channel", "seq": 1, "content": "unreadable", "content_type": "text"]
+                row["sender_user_id"] = sender; row["sender_type"] = "human"; row["to_user_ids"] = [agent]; row["created_at"] = "2026-11-08T00:00:00Z"
+                row["client_message_id"] = NSNull(); row["named_identities"] = [String: Any](); row["file_item_id"] = NSNull(); row["file_blob_id"] = NSNull()
+                let rows: [[String: Any]] = read ? [] : [row]
+                reply = rows
+            case "active_users": reply = [["id": agent, "type": "agent", "owner_user_id": binding.ownerId, "device_id": binding.deviceId]]
+            case "list_member_ids": reply = [["user_id": agent], ["user_id": sender]]
+            case "messages": notices.append(body)
+            case "mark_read_on_deliver": read = body["p_message_id"] as? String == source
+            case "gugu_devices":
+                if let capabilities = body["capabilities"] as? [String: Any] { runtimes = capabilities["runtimes"] as? [String] }
+                reply = [["device_id": binding.deviceId, "user_id": binding.ownerId, "capabilities": ["host_kind": "phone"]]]
+            default: break
+            }
+            done(try! JSONSerialization.data(withJSONObject: reply, options: [.fragmentsAllowed]), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
+        }, socketFactory: { _ in Socket(acknowledge: true) })
+    let input = ["expectedBinding": ["ownerId": binding.ownerId, "deviceId": binding.deviceId, "installationId": binding.installationId]]
+    let backend = service.backend
+    let _: [String: Any] = try wait { service.configure(input, completion: $0) }
+    try eventually("Host did not become ready") { (try? backend.state(binding: binding)["ready"] as? Bool) == true }
+    try backend.queue.sync {
+        _ = try backend.store!.admit("agents", id: agent, fingerprint: "poison") {
+            ["agentUserId": agent, "ownerId": binding.ownerId, "deviceId": binding.deviceId, "sessionId": UUID().uuidString.lowercased(),
+             "contextEpoch": UUID().uuidString.lowercased(), "modelId": "catalog-id", "displayName": "Fixture", "chatId": chat, "status": "idle"]
+        }
+        backend.commandTick(); backend.inboxTick()
+    }
+    try eventually("Commands or the unreadable row were not settled") { lock.lock(); defer { lock.unlock() }; return settled.count == 2 && read }
+    try eventually("Reconciliation did not finish") { backend.queue.sync { !backend.inboxRunning && !backend.commandRunning && !backend.heartbeatRunning } }
+    let state = try backend.state(binding: binding)
+    lock.lock(); let seen = settled, posted = notices, published = runtimes; lock.unlock()
+    try require(state["ready"] as? Bool == true && published == ["pi"], "A command or row took the host down: \(state) \(published ?? [])")
+    try require(seen[stop] == "error" && seen[mystery] == "error", "Unrunnable commands were not failed: \(seen)")
+    try require(posted.count == 1 && posted[0]["chat_id"] as? String == chat && posted[0]["reply_to_message_id"] as? String == source
+        && (posted[0]["client_message_id"] as? String)?.hasSuffix(":deliveryRejected") == true, "The unreadable message was not said on its chat: \(posted)")
+    let stopped: [String: Any] = try wait { service.stopHost(input, completion: $0) }
+    try require(stopped.isEmpty, "Poisoned host did not stop cleanly")
+}
+
 @main struct HostServiceTests {
     static func main() throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1]), asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
@@ -484,6 +553,8 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
         let thirdOwner = UUID().uuidString.lowercased()
         try signOutThenIn(.init(ownerId: thirdOwner, deviceId: "phone-\(install)-\(thirdOwner)", installationId: install))
         cases.append("stopped_host_is_dropped_at_local_sign_out")
+        try testPoison(root: root, runtime: runtime, binding: binding)
+        cases.append("unreadable_message_and_unrunnable_commands_are_answered_without_taking_the_host_down")
         var failures: [String] = []
         for mode in StopTransport.Mode.allCases {
             do {
