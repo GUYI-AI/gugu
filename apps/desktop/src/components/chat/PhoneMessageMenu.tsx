@@ -7,6 +7,7 @@ import {
 import { Menu, MenuItem } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
+import { useBackLayer } from '../ui/sheetStack'
 import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
 import './phoneMessageMenu.css'
 
@@ -37,6 +38,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
   const [expanded, setExpanded] = useState(false)
   // 「更多」点开:格子换成它那几行(带返回),浮层不关。
   const [showMore, setShowMore] = useState(false)
+  useBackLayer(() => setShowMore(false), showMore && !expanded) // Android Back = the 更多 list's own back row
   const [layout, setLayout] = useState<PhoneMenuLayout & { from: number }>()
   const frameRef = useRef<HTMLDivElement>(null)
   const reactionsRef = useRef<HTMLDivElement>(null)

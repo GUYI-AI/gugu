@@ -9,6 +9,7 @@ import { createRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { pressSystemBack } from '../../../../../../../tests/support/systemBack'
 import { getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { PhoneMessageMenu } from '@/components/chat/PhoneMessageMenu'
 import { messageActionItems } from '@/components/chat/messageActionItems'
@@ -61,6 +62,9 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
   await until('more rows', () => !!list.querySelector('[data-testid="message-action-more-back"]'))
   expect([...list.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(row => row.dataset.testid)).toEqual(
     ['more-back', 'openTopic', 'download', 'saveSticker', 'showInFolder', 'editMessage', 'forkTask', 'select', 'delete'].map(key => `message-action-${key}`))
+  // Android Back is that list's back row: the cells again, the menu still open.
+  expect(await pressSystemBack()).toBe(true)
+  await until('the cells again', () => !!list.querySelector('[data-testid="message-action-more"]'))
 })
 
 // Review 12-12: a landscape phone (568×320) with 更多 opened put its last rows 47px below the screen. The list now stops

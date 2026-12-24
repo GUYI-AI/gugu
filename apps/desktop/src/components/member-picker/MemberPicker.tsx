@@ -28,6 +28,7 @@ import { Marked, SelectionCheckbox } from '../contacts/ContactSearch'
 import { ContactsAzIndex } from '../contacts/ContactsLetterPicker'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
+import { useBackLayer } from '../ui/sheetStack'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
@@ -262,6 +263,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
     />
   )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
+  useBackLayer(onBack && (() => onBack(selected)), mobile)
   const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back" data-phone-header-round={mobile && phoneCreateGroup ? '' : undefined} data-phone-page-back={mobile && phoneCreateGroup ? '' : undefined}><ChevronLeft size={18} /></IconButton> : null
   const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0))()

@@ -384,6 +384,7 @@ export function MenuFold({ icon, label, search, 'data-testid': testId, children 
  * up a level, and the menu stays open. One back row for every phone menu (ContentMenu's levels, the long-press message's 更多).
  */
 export function MenuBackRow({ label, onBack, 'data-testid': testId }: { label: ReactNode; onBack: () => void; 'data-testid'?: string }) {
+  useBackLayer(onBack, useMobileShell()) // above the menu's own layer: Android Back goes up a level, not out of the menu
   return <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} data-testid={testId} onClick={onBack}>{label}</MenuItem><MenuSeparator /></>
 }
 
