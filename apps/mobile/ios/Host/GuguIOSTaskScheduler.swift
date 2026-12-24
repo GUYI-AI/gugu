@@ -552,6 +552,14 @@ final class GuguIOSTaskScheduler {
                 if case .failure(let error) = result {
                     self.cleanupError = error; self.completeTurn(context); return
                 }
+                if status != "done", status != "cancelled", let host = self.hosts[context.sessionId] {
+                    self.messages.discloseFailure(context: context, error: job["error"] as? String, project: { input, reply in try host.readFailureNotice(input, completion: reply) }) { result in self.queue.async {
+                        // The failure stays in the task and its attention either way; only the chat misses the notice.
+                        if case .failure(let error) = result { NSLog("Gugu turn-failure notice not posted (%@): %@", (error as? GuguHostFailure)?.code ?? "notice_failed", (error as? GuguHostFailure)?.message ?? "\(error)") }
+                        self.completeTurn(context)
+                    } }
+                    return
+                }
                 guard status == "done", let host = self.hosts[context.sessionId] else { self.completeTurn(context); return }
                 self.messages.finish(context: context, text: job["text"] as? String ?? "", authorize: {
                     try self.check(); _ = try host.readTask(jobId: id)
