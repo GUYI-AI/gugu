@@ -8,7 +8,9 @@ import { passwordGrantLevel, type PasswordUiCommand, type PasswordUiReply, type 
 import { privatePasswordVaultDirectory, PASSWORD_VAULT_STORAGE } from '@gugu/core/local/state/protectedPrivateStorage'
 import { protectedPrivateStorageStatus } from '@gugu/core/local/state/agentFileBoundary'
 import { createBetaPasswordAccess } from '../permissions/password-beta-access'
-import type { PermissionPolicy } from '../permissions/rules'
+import { parsePermissionPolicy, type PermissionPolicy } from '../permissions/rules'
+import { decidePasswordUsePermission } from '../permissions/password-policy'
+import { createLogger } from '../lib/logger'
 import { guguMcpToolScope, passwordNativeMcpIdentity } from '../mcp/password-native-identity'
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { createVaultStorage } from './host'
@@ -114,7 +116,20 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: host.deliverSave })
   const remote = new BetaRemoteLogins({ deviceId, changed })
   const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, refusal: host.runRefusal, deliver: host.deliverRun,
-    release: (reference, name, audit) => vault.releaseForRun(reference, name, audit) })
+    release: (reference, name, audit) => vault.releaseForRun(reference, name, audit),
+    // The owner's rules for password use, read fresh each time, as filling a page reads them.
+    denied: async ({ agentId, sessionId, toolScope }) => {
+      const installation = await vault.prepareInstallationIdentity()
+      assertCurrent(); installation.assertCurrent()
+      if (installation.value.status !== 'persisted') throw unavailable()
+      const caller = { ownerId, subjectId: agentId, sessionId, installationId: installation.value.installationId, deviceId, toolScope }
+      const policy = parsePermissionPolicy(await host.readPolicy(ownerId, controller.signal))
+      assertCurrent()
+      return decidePasswordUsePermission({ caller, policy, resource: { ownerId, agentOwnerId: ownerId, agentId, sessionId,
+        installationId: caller.installationId, deviceId, toolScope } }).effect === 'deny'
+    },
+    undelivered: (result, error) => createLogger('password-vault').error({ decision: result.decision, code: error instanceof Error ? error.message : 'unknown' },
+      'password run result not delivered: the Agent was not told how its request ended') })
   const keys = systemVaultKeyProtector(process.platform === 'darwin' ? reason => host.verifyOwner(reason) : null)
   // The vault publishes through this port before each local commit; the engine exists once the vault does.
   const port: { sync?: VaultSync } = {}
@@ -279,7 +294,7 @@ export const passwordBetaAgent = Object.freeze({
   status: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>
     ({ status: value.login.status(requestId, identity.sessionId) })),
   run: (context: GuguMcpContext, input: RunInput) => asCaller(context, async ({ value, identity }) =>
-    value.runs.request({ agentId: identity.subjectId, sessionId: identity.sessionId }, await value.vault.list(person), input)),
+    value.runs.request({ agentId: identity.subjectId, sessionId: identity.sessionId, toolScope: identity.toolScope }, await value.vault.list(person), input)),
   save: (context: GuguMcpContext, input: SaveProposal & { origin: string; credentialId?: string }) => asCaller(context, ({ value, identity, subjects }) =>
     agentSave(value, { agentId: identity.subjectId, sessionId: identity.sessionId }, subjects, input, context)),
   saveStatus: (context: GuguMcpContext, requestId: string) => asCaller(context, async ({ value, identity }) =>

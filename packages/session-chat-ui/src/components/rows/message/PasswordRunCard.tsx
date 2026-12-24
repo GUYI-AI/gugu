@@ -14,7 +14,8 @@ export const IconKey = () => <svg width="16" height="16" viewBox="0 0 24 24" ari
 
 // The card is the shared ask card (`ask-card.css`) and is laid out here before it is drawn, with the same fonts and
 // breaks, so the transcript knows its height from how wide it is and whether the command is shown. One geometry from
-// asking to answered: only the last row changes. A command past `CODE_LINES` scrolls in its box.
+// asking to answered: only the last row changes. A command past `CODE_LINES` scrolls in its box, and the box says how
+// many lines it has. Nothing is ever cut off sideways: what does not fit wraps.
 const PAD = 16, GAP = 12, FOOT = 32, TILE = 28, LINE = 20, TITLE_LINE = 24, FACT_LINE = 18, CODE_LINES = 10, BOX = 12, BOX_GAP = 8
 export const RUN_WIDTH = 600
 const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
@@ -35,13 +36,16 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
   const code = wrapped(request.command, inner - BOX * 2 - 8, CODE_FONT)
   const codeHeight = Math.min(code.lines, CODE_LINES) * LINE
-  const boxHeight = BOX * 2 + (request.secrets.length + where.lines) * FACT_LINE + BOX_GAP + codeHeight
+  const long = code.lines > CODE_LINES
+  const boxHeight = BOX * 2 + (request.secrets.length + where.lines + (long ? 1 : 0)) * FACT_LINE + BOX_GAP + codeHeight
   height += GAP + boxHeight
-  return { title, say, head, more: { where, code, codeHeight, boxHeight }, height }
+  return { title, say, head, more: { where, code, codeHeight, boxHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
 const line = { overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'min-width': 0 } as const
+// The breaks the layout measured are in the text; the browser may wrap further, never clip.
+const wraps = { 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'overflow-x': 'auto' } as const
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
 /**
@@ -106,6 +110,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     setBusy(false)
   }
   const agent = () => props.request.agentName || t('transcript.password.thisAgent')
+  const fieldName = (field: string) => field === 'password' ? t('transcript.password.password') : field === 'account' ? t('transcript.password.account') : field
   const status = () => {
     const ended = props.result
     if (ended) {
@@ -137,10 +142,12 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     <Show when={layout().more}>{more => <div style={{ height: `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0, overflow: 'hidden' }}>
       <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
         <For each={props.request.secrets}>{secret => <div style={{ ...line, height: `${FACT_LINE}px` }}>
-          {t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</div>}</For>
-        <div style={{ height: `${more().where.lines * FACT_LINE}px`, overflow: 'hidden', 'white-space': 'pre' }}>{more().where.value}</div>
+          {secret.field ? t('transcript.password.runSecretField', { env: `$${secret.env}`, credential: secret.credential, field: fieldName(secret.field) })
+            : t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</div>}</For>
+        <div style={{ ...wraps, height: `${more().where.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{more().where.value}</div>
+        <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
-      <pre style={{ margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-x': 'hidden', 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px`, 'white-space': 'pre' }}>{more().code.value}</pre>
+      <pre style={{ ...wraps, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>{more().code.value}</pre>
     </div>}</Show>
     <div class="gg-ask-foot" style={{ height: `${FOOT}px`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>

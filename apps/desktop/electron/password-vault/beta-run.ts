@@ -8,16 +8,19 @@ import { openPasswordRequest } from './beta-messages'
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
 const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|EDITOR|VISUAL|PAGER|GIT_(SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|CONFIG.*))$/
-/** Characters that draw a command differently from how bash reads it: controls (a lone \r), direction overrides,
- * zero-width ones, and every space that bash does not take for a space. */
-const HIDES = /[^\P{Cc}\t\n]|\p{Bidi_Control}|\u200b|\u200c|\u200d|\u2060|[^\S \t\n]/u
+/** What draws a command differently from how bash reads it, or pushes part of it out of sight on the card: controls (a
+ * tab, a lone \r), direction overrides, zero-width characters, every space that bash does not take for a space, and a
+ * long run of spaces. */
+const HIDES = /[^\P{Cc}\n]|\p{Bidi_Control}|\u200b|\u200c|\u200d|\u2060|[^\S \n]| {16}/u
 
 export interface RunInput { name: string; description: string; command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
 /** How a request ended, with the request as this process holds it. */
 export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
 type Source = { env: string; reference: CredentialReference; key: string }
-type Run = { view: PasswordRunRequest; sources: Source[]; status: 'pending' | 'running' | 'ended'; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
+/** Who asks, as the owner's password permission rules name them. */
+export type RunCaller = { agentId: string; sessionId: string; toolScope: string }
+type Run = { view: PasswordRunRequest; caller: RunCaller; sources: Source[]; status: 'pending' | 'running' | 'ended'; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
 
 export interface BetaRunHost {
   deviceId: string
@@ -25,8 +28,13 @@ export interface BetaRunHost {
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
   /** One saved value, for this approved run only. */
   release(reference: CredentialReference, key: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string>
-  /** Why the session may not run commands with saved secrets now (not in Full access, the engine's sandbox on or not readable), or null. */
+  /** Why the session may not run commands with saved secrets now (not a chat session, not in Full access, the engine's
+   * sandbox on or not readable), or null. */
   refusal(sessionId: string): Promise<string | null>
+  /** Whether the owner's password permission rules deny this Agent the use of saved values (a deny or locked deny). */
+  denied(caller: RunCaller): Promise<boolean>
+  /** A delivery that failed: said out loud, the Agent never heard how its request ended. */
+  undelivered(result: RunEnded, error: unknown): void
   execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal): Promise<RunOutput>
   /** Tells the Agent how the request ended, with the masked output of a run; ends the request's Ask. */
   deliver(result: RunEnded, output?: RunOutput | { error: string }): Promise<void>
@@ -47,11 +55,14 @@ export function maskValues(text: string, values: readonly string[]): string {
   return [...values].sort((a, b) => b.length - a.length).reduce((masked, value) => value ? masked.split(value).join('••••') : masked, text)
 }
 
+const DENIED = "The owner's password permission rules do not let this Agent use saved values."
 const invalid = (error: string) => ({ status: 'invalid_request' as const, retry: false, error })
 
 /** password_run: the person allows each run; the values are released into that one process and masked in what comes back. */
 export class BetaPasswordRuns {
   private readonly runs = new Map<string, Run>()
+  /** Sessions whose request is being checked: their place is taken. */
+  private readonly asking = new Set<string>()
   constructor(private readonly host: BetaRunHost) {}
   has(requestId: string): boolean { return this.runs.has(requestId) }
   pending(): PasswordRunRequest[] { return [...this.runs.values()].filter(run => run.status === 'pending').map(run => run.view) }
@@ -60,14 +71,22 @@ export class BetaPasswordRuns {
     return [...this.runs.values()].filter(run => run.status === 'running').map(run => ({ requestId: run.view.requestId, result: 'running' }))
   }
 
-  async request(caller: { agentId: string; sessionId: string }, items: readonly PasswordItem[], input: RunInput) {
-    // One open request per session: a looping Agent cannot stack requests in front of the person.
+  async request(caller: RunCaller, items: readonly PasswordItem[], input: RunInput) {
+    // One open request per session: a looping Agent cannot stack requests in front of the person. The session's place is
+    // taken before the first wait, so requests made at once cannot all pass this check.
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
-    if (open) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
+    if (open || this.asking.has(caller.sessionId)) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
+    this.asking.add(caller.sessionId)
+    try { return await this.ask(caller, items, input) }
+    finally { this.asking.delete(caller.sessionId) }
+  }
+
+  private async ask(caller: RunCaller, items: readonly PasswordItem[], input: RunInput) {
     if (process.platform === 'win32') return { status: 'not_available' as const, retry: false, error: 'password_run is not available on Windows yet.' }
     const refused = await this.host.refusal(caller.sessionId)
     if (refused) return { status: 'not_allowed' as const, retry: false, error: refused }
-    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove control, text-direction, zero-width and non-ASCII space characters: the card could not show the command as it runs.')
+    if (await this.host.denied(caller)) return { status: 'not_allowed' as const, retry: false, error: DENIED }
+    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove tabs, runs of spaces, control, text-direction, zero-width and non-ASCII space characters: the card could not show the command as it runs.')
     const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
     if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
     if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
@@ -81,12 +100,13 @@ export class BetaPasswordRuns {
       if (!key) return invalid(`Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.`)
       origin ||= item.origin
       sources.push({ env: entry.env, reference: item.reference, key })
-      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id })
+      const field = key === 'password' || key === 'account' ? key : item.fields.find(value => value.id === key)!.name
+      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id, field })
     }
     const requestId = randomUUID()
     const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, ...this.host.describe(caller.agentId, caller.sessionId),
       sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, name: input.name, description: input.description, command: input.command, cwd: input.cwd, secrets }
-    const run: Run = { view, sources, status: 'pending', abort: new AbortController() }
+    const run: Run = { view, caller, sources, status: 'pending', abort: new AbortController() }
     run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
     run.timer.unref?.()
     this.runs.set(requestId, run)
@@ -121,9 +141,10 @@ export class BetaPasswordRuns {
     const { view } = run, values: string[] = [], env: Record<string, string> = {}
     let output: RunOutput | { error: string }
     try {
-      // The person may have changed the session's tier or turned the sandbox on while the card waited.
+      // The person may have changed the session's tier, turned the sandbox on or denied the Agent while the card waited.
       const refused = await this.host.refusal(view.sessionId)
       if (refused) throw new Error(refused)
+      if (await this.host.denied(run.caller)) throw new Error(DENIED)
       for (const source of run.sources) {
         const value = await this.host.release(source.reference, source.key, { agentId: view.agent, sessionId: view.sessionId, requestId: view.requestId })
         values.push(value)
@@ -141,7 +162,8 @@ export class BetaPasswordRuns {
     if (run.status === 'ended') return
     clearTimeout(run.timer)
     run.status = 'ended'
-    void this.host.deliver({ request: run.view, decision, ...(run.note ? { note: run.note } : {}) }, output).catch(() => {})
+    const result: RunEnded = { request: run.view, decision, ...(run.note ? { note: run.note } : {}) }
+    void this.host.deliver(result, output).catch((error: unknown) => this.host.undelivered(result, error))
     this.host.changed()
   }
 }

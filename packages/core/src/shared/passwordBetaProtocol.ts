@@ -35,11 +35,12 @@ export interface PasswordSaveRequest { kind: 'save'; requestId: string; origin: 
   hint?: string; help?: string }
 interface PasswordSaveInput { key: string; name: string; secret: boolean }
 /** An Agent asking to run one command with saved values in its environment (password_run). Metadata only: the values go
- * into that process and nowhere else. `secrets`: which credential (its name) each variable comes from. */
+ * into that process and nowhere else. `secrets`: which credential (its name) each variable comes from, and which of its
+ * values (`field`: `password`, `account` or the field's name; absent in requests from before it was shown). */
 export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: string; agent: string; agentName: string; sessionTitle: string; sessionId: string; deviceId: string; expiresAt: number
   /** The Agent's plain words for the person: what this run is for, and what it does. */
   name: string; description: string
-  command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string }[] }
+  command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string; field?: string }[] }
 export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
 /** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
 export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string }

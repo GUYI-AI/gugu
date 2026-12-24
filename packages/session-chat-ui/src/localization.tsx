@@ -419,6 +419,8 @@ const fallbackMessages = {
   'transcript.password.runShow': "Show command ›",
   'transcript.password.runHide': "Hide",
   'transcript.password.runSecret': "{env} comes from “{credential}”",
+  'transcript.password.runSecretField': "{env} is the {field} of “{credential}”",
+  'transcript.password.runLines': "{count} lines: scroll the box to read them all",
   'transcript.password.runAllow': "Allow",
   'transcript.password.runAllowedWith': "Allowed: {note}",
   'composer.approvalNotePlaceholder': 'Tell {agent} what to do…',

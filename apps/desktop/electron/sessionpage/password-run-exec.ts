@@ -33,7 +33,8 @@ export function runPasswordCommand(command: string, cwd: string, secrets: Record
     child.stdout.on('data', take(stdout))
     child.stderr.on('data', take(stderr))
     const timer = setTimeout(() => stop('The command ran longer than 5 minutes and was stopped.'), RUN_MS)
-    // The run ends with bash: what it left in the background holds the values and the pipes, so it goes too.
+    // The run ends with bash: what it left in its process group holds the values and the pipes, so it goes too. A process
+    // that left the group (setsid) is not reached; the spec says so.
     child.on('exit', () => {
       clearTimeout(timer)
       setTimeout(() => {
