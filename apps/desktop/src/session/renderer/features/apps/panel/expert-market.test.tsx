@@ -238,7 +238,7 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
 给它画一张头像：扁平插画，人物头像，脸要大，纯色背景。
 
 只留用得上的做法。说法有冲突的，列出来问我。
-写好连头像一起给我看，我同意了再用 expert_save 保存。`);
+写好连头像一起给我看，我同意了再用咕咕自带的 expert_save 工具保存。`);
   await click(copy);
   expect(clipboard.write).toHaveBeenCalledWith(prompt());
   expect(copy.textContent).toBe(t('forge.copied'));

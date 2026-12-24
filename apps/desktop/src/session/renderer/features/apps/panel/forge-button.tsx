@@ -5,7 +5,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import './forge-button.css';
 
-/** 「专家熔炉」 on the market's bar: light runs round its edge and now and then a glint crosses its face. */
+/** 「自定义专家」 on the market's bar: light runs round its edge and now and then a glint crosses its face. */
 export function ForgeButton({ onClick }: { onClick: () => void }) {
   const { translate } = useSessionMessages();
   const light = useRef<HTMLSpanElement>(null);

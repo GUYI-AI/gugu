@@ -25,7 +25,7 @@ type Kind = Expert['kind'];
  * The market's 专家 tab (dev management msg:2fdb9cd1, design 「专家市场-定稿」): the rows, and the one clicked open on the
  * right with 「用这个专家 / 用这个专家团」. The rail chooses 专家 / 专家团 while the market has teams. The page's search box
  * narrows by name, profession, category, description and tags; the page's 市场 / 已安装 shows only the used and the
- * account's own. 「专家熔炉」 on the bar, and 「投进熔炉」 on an expert's page, open the forge in place of the rows.
+ * account's own. 「自定义专家」 on the bar, and 「自定义」 on an expert's page, open the forge in place of the rows.
  */
 export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, forging, onForge }: {
   query: string;

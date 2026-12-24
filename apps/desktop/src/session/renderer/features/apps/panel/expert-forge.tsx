@@ -61,7 +61,7 @@ function useMyAgents() {
 }
 
 /**
- * The forge (「专家熔炉」): pick agents, skills and experts on the left, a tab each (a search looks through all three); the
+ * The forge (「自定义专家」): pick agents, skills and experts on the left, a tab each (a search looks through all three); the
  * right is the prompt that makes an expert of them, as it will be copied. Nothing runs here: the person pastes it to
  * whichever agent they like, and that agent asks the others, writes the expert and saves it (expert_save).
  */
