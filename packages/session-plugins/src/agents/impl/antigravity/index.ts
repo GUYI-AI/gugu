@@ -13,7 +13,6 @@ import { ANTIGRAVITY_PERMISSION_MODES } from './permission-modes';
 import { discoverAntigravitySkills } from './skills';
 import { forkAntigravityCliSession } from './fork';
 import { readAntigravityRules } from './rules';
-import { antigravityFailureFromAgentMessage, antigravityFailureFromStderrLine } from './turn-failure';
 import { withLoggedTurnFailures } from './executor-log';
 import { ANTIGRAVITY_CLI_LOGIN_METHOD_ID, antigravityCliAuthStatus } from './auth';
 import { antigravityMcpAdapter } from './mcp';
@@ -364,6 +363,7 @@ export const provider = registerPluginBehavior(plugin, {
     observeSessionMetadata: bindAgyTierObservation,
     // 连接会话(带着网关上线开关起的进程)在开第一条会话前选网关;别的会话原样过(见 ./api-key-connection.ts)。
     // 按需加载的 MCP 调用经通用的 `call_mcp_tool` 报上来 ⇒ 认回「哪台的哪个工具」,界面才画得出咕咕的卡片。
+    // 放弃的回合它也回 `end_turn` ⇒ 按它自己的日志认成失败(见 ./executor-log.ts)。
     connect: (io, toClient, context) => withGatewayAuthentication(
       antigravityAcp.connect(io, withProxiedMcpIdentity(withLoggedTurnFailures(toClient, context?.harnessLog))),
     ),
@@ -373,12 +373,6 @@ export const provider = registerPluginBehavior(plugin, {
     discoverCommands: discoverAntigravitySkills,
     // 规则文件它一处都不读 ⇒ 咕咕按官方文档的位置读出来,随会话级背景进第一轮(见 ./rules.ts)。
     readRules: readAntigravityRules,
-    // 失败的回合它报成 end_turn ⇒ 认出来按失败结算:Go 版看它自己的日志(见 ./executor-log.ts,接在 `connect` 上),
-    // 回复文字与 stderr 两路见 ./turn-failure.ts。
-    turnFailure: {
-      fromAgentMessage: antigravityFailureFromAgentMessage,
-      fromStderrLine: antigravityFailureFromStderrLine,
-    },
   },
   // 用户级那一份;❌ 不加 `.agents/mcp_config.json` —— 这条路的 PluginFs 根是 `os.homedir()`,
   // 工作区相对路径会去家目录下找一个永远不存在的文件(静默读空)。
