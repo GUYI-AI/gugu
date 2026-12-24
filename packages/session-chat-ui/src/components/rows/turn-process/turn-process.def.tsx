@@ -124,7 +124,7 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
           <div data-slot="turn-silence" class={`${conversationTime} ${silentLine}`} style={{ height: `${silentLayout(props.ctx.measureCtx!()).height}px`, 'white-space': 'pre-wrap', 'line-height': '22px' }}>
             <span>{silentLayout(props.ctx.measureCtx!()).text}</span>
             <Show when={props.data.silentCopyText !== undefined}>
-              <UserMessageActions itemId={props.data.id} text={props.data.silentCopyText!} generating={false} readOnly vars={{ footerH: CONVERSATION_FOOTER_H }} />
+              <UserMessageActions agent itemId={props.data.id} text={props.data.silentCopyText!} generating={false} readOnly vars={{ footerH: CONVERSATION_FOOTER_H }} />
             </Show>
           </div>
         </Show>
