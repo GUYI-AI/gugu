@@ -654,8 +654,8 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
   if (await savedByMain(source, fileName, folder ? { folder } : {})) return
-  await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, track) => {
-    const file = await resolveAttachment(source, { progress: track() })
+  await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
+    const file = await open((progress) => resolveAttachment(source, { progress }))
     if (file.status !== 'ready') throw new Error(file.status)
     signal.addEventListener('abort', () => void file.dispose(), { once: true })
     if (signal.aborted) await file.dispose()

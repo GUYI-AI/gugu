@@ -1,4 +1,4 @@
-import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import type { FileProgress, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import { transferPercent } from './files/transferPercent'
 import { dismissNotice, notify } from './notices'
 
@@ -11,34 +11,38 @@ let current: AbortController | null = null
  * screen reads as a freeze. Closing the notice abandons the handover (`signal`): a sheet popping up after that would be a
  * surprise, and so would one from an earlier tap, so a new handover abandons the one before it.
  *
- * `track` gives one file's read a line to report on. False: abandoned.
+ * `open` resolves one file with a line for its read to report on; the files are resolved together and then read in the order
+ * opened, so one figure covers them all and only goes up. False: abandoned.
  */
 export async function withHandoverNotice(
   label: string,
-  run: (signal: AbortSignal, track: () => FileProgress) => Promise<void>,
+  run: (signal: AbortSignal, open: (resolve: (progress: FileProgress) => Promise<ResolvedFile>) => Promise<ResolvedFile>) => Promise<void>,
 ): Promise<boolean> {
   current?.abort()
   const controller = current = new AbortController()
-  const reads: Array<{ done: number; total: number }> = []
+  const files: Array<{ done: number; size: number }> = []
   const say = () => {
-    // A file already on this phone reports nothing, so it is not in the figure.
-    const done = reads.reduce((sum, read) => sum + read.done, 0), total = reads.reduce((sum, read) => sum + read.total, 0)
-    const percent = done > 0 ? transferPercent(done, total) : null
+    const done = files.reduce((sum, file) => sum + file.done, 0)
+    const percent = done > 0 ? transferPercent(done, files.reduce((sum, file) => sum + file.size, 0)) : null
     notify({ key: KEY, title: percent === null ? label : `${label} ${percent}%`, waiting: true, duration: Infinity, onDismiss: () => controller.abort() })
   }
-  const track = (): FileProgress => {
-    const read = { done: 0, total: 0 }
-    reads.push(read)
-    return (done, total) => {
+  const open = async (resolve: (progress: FileProgress) => Promise<ResolvedFile>) => {
+    const file = { done: 0, size: 0 }
+    const before = files.push(file) - 1
+    const resolved = await resolve((done, total) => {
       // A stalled line says (0, 0): the figure it had stands.
       if (!total || controller.signal.aborted) return
-      Object.assign(read, { done, total })
+      // The files ahead of this one have been read, downloaded or not (one already on this phone reports nothing).
+      for (const earlier of files.slice(0, before)) earlier.done = earlier.size
+      file.done = done
       say()
-    }
+    })
+    if (resolved.status === 'ready') file.size = resolved.revision.size_bytes
+    return resolved
   }
   say()
   try {
-    await run(controller.signal, track)
+    await run(controller.signal, open)
     return !controller.signal.aborted
   } catch (error) {
     if (controller.signal.aborted) return false

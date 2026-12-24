@@ -4,7 +4,7 @@
  * that it is preparing, and shows no sheet once the person gave up.
  */
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { FileHandle, FileRevision } from '@gugu/core/shared/fileResolver'
+import type { FileHandle, FileProgress, FileRevision } from '@gugu/core/shared/fileResolver'
 import { resolveFile } from '@/lib/fileAccess'
 import { withHandoverNotice } from '@/lib/handover'
 import { shareToApps } from '@/platform/capacitorShare'
@@ -68,15 +68,17 @@ it('shows no share sheet and lets the staged copy go once the person gives up', 
   expect(at.plugin.stage).toHaveBeenCalledWith({ op: 'abort', id: 'staged' })
 })
 
-it('says it is preparing at once, then how far the files being read have come', async () => {
-  await expect(withHandoverNotice('Preparing', async (_signal, track) => {
-    expect(at.notify).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Preparing', waiting: true }))
-    track() // already on this phone: reports nothing, and does not count
-    const report = track()
-    report(50, 200)
-    report(0, 0, true)
+it('says it is preparing at once, then one figure over all the files that only goes up', async () => {
+  const titles = () => at.notify.mock.calls.map(([notice]) => notice.title)
+  await expect(withHandoverNotice('Preparing', async (_signal, open) => {
+    expect(titles()).toEqual(['Preparing'])
+    const reports: FileProgress[] = []
+    for (const size of [100, 300, 400]) await open(async (progress) => { reports.push(progress); return { ...handle(), revision: { ...revision, size_bytes: size } } })
+    reports[0]!(100, 100)
+    reports[0]!(0, 0, true) // a stalled line leaves the figure
+    reports[2]!(200, 400) // the second was already on this phone: it reported nothing
   })).resolves.toBe(true)
-  expect(at.notify).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Preparing 25%' }))
+  expect(titles()).toEqual(['Preparing', 'Preparing 12%', 'Preparing 75%'])
   expect(at.dismiss).toHaveBeenCalledWith('handover')
 })
 

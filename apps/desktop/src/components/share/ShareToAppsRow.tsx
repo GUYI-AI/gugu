@@ -31,8 +31,8 @@ export function ShareToAppsRow({ messages, onClose, phoneForward }: {
   if (!plan) return null
   const share = () => {
     onClose()
-    withHandoverNotice(t('forward.preparingShare'), async (signal, track) => {
-      const payload = await resolveSharePlan(plan, (source) => resolveAttachment(source, { progress: track() }))
+    withHandoverNotice(t('forward.preparingShare'), async (signal, open) => {
+      const payload = await resolveSharePlan(plan, (source) => open((progress) => resolveAttachment(source, { progress })))
       await platform.shareToApps({ ...payload, signal })
     }).catch((error: unknown) => {
       log.error({ detail: error instanceof Error ? error.message : String(error) }, 'share to other apps failed')
