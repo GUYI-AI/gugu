@@ -30,7 +30,10 @@ vi.mock('@renderer/features/sessions/session-view-context', () => ({
   useWorkspace: () => ({ path: '/fixture' }),
 }))
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }))
-vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
+vi.mock('@renderer/localization/use-session-messages', () => {
+  const messages = { translate: (key: string) => key }
+  return { useSessionMessages: () => messages }
+})
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }))
 vi.mock('@renderer/lib/hooks/useTheme', () => ({ useTheme: () => ({ effectiveTheme: 'emlight' }) }))
 vi.mock('@renderer/lib/codemirror/languages', () => ({ loadLanguage: async () => null }))

@@ -14,16 +14,28 @@ const key = 'gugu.firstInstallImport.v1'
 const shown = new Set<string>()
 const log = rendererLogger('settings/first-install-import')
 
+/**
+ * @@@first-install-offer - the card offers what Data Import would: something in a group the import takes by default (hooks
+ * are not). A native directory alone is nothing to import: a harness leaves scratch files there on its first start
+ * (Codex writes `~/.codex/tmp`), including the one Gugu has just installed.
+ */
+function offersImport(home: AgentHomeScan): boolean {
+  return home.needsImport && !home.migration && !home.migrationPreparation
+    && home.groups.some(({ id, count }) => id !== 'hooks' && count > 0)
+}
+
+async function scanFirstInstallHomes(): Promise<AgentHomeScan[]> {
+  const client = await getAgentConfigRuntimeClient()
+  const result = await client.scanAgentHomes({ firstInstallOnly: true })
+  if (!result.success) throw new Error('Could not detect local configuration for import')
+  return result.data
+}
+
 export const firstInstallImportHomes = replica({
   name: 'firstInstallImportHomes',
   scope: 'device',
-  read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> => {
-    if (machine) return (await agentConfigImportHomes.fetch(machine)).filter(home => home.needsImport && !home.migration && !home.migrationPreparation && home.groups.some(group => group.count > 0))
-    const client = await getAgentConfigRuntimeClient()
-    const result = await client.scanAgentHomes({ firstInstallOnly: true })
-    if (!result.success) throw new Error('Could not detect local configuration for import')
-    return result.data
-  },
+  read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> =>
+    (await (machine ? agentConfigImportHomes.fetch(machine) : scanFirstInstallHomes())).filter(offersImport),
 })
 
 function noticeKeyFor(machine: string | null, accountId?: string): string {

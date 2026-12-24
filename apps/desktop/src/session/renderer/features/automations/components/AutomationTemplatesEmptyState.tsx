@@ -14,7 +14,7 @@ export function AutomationTemplatesEmptyState({
 }: AutomationTemplatesEmptyStateProps) {
   const { translate } = useSessionMessages();
   return (
-    <section className="flex flex-col gap-4 py-8">
+    <section className="flex flex-col gap-4 pt-4 pb-8">
       <div className="flex flex-col gap-1">
         <Label className="text-md text-foreground">
           {translate('automations.templatesTitle')}
@@ -23,7 +23,7 @@ export function AutomationTemplatesEmptyState({
           {translate('automations.templatesDescription')}
         </p>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 @min-[640px]:grid-cols-3">
         {templates.map((template) => (
           <div key={template.id} className="h-full min-w-0">
             <AutomationTemplateCard

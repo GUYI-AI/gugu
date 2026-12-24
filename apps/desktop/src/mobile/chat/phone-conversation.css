@@ -29,6 +29,7 @@
   justify-self: start;
 }
 .gg-room-chip {
+  position: relative;
   display: flex;
   gap: var(--room-chip-gap, 8px);
   padding: 6px 4px 6px 6px;

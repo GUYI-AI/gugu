@@ -1,6 +1,7 @@
 import { platform } from '../../platform'
 import { i18n } from '@/i18n'
 import { replica } from '../replica'
+import { notificationsNeverAsked } from '../devices/systemPermissions'
 
 /**
  * @@@5301 通知这一格的两个出口:**替用户去开权限**,以及**自己验一遍链路**。
@@ -38,7 +39,8 @@ async function readAndroidNotificationProblem(silent: boolean): Promise<AndroidN
   try {
     const status = await platform.androidNotificationSettings?.read(silent)
     if (!status) return undefined
-    if (!status.enabled) return 'app-disabled'
+    // Nothing was switched off if nobody has been asked yet.
+    if (!status.enabled) return await notificationsNeverAsked() ? null : 'app-disabled'
     if (status.importance === undefined || status.importance < 0) return undefined
     if (status.importance === 0) return 'channel-disabled'
     if (status.importance < 4) return 'below-high'

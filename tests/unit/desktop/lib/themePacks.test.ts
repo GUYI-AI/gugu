@@ -155,7 +155,7 @@ describe('themePackStylesheet', () => {
 
   it('a light theme replaces the whole warm family of the default light ground; dark leaves it to the seeds', () => {
     const [dark, light] = themePackStylesheet({ dark: pack, light: pack }).split(":root[data-theme='light']")
-    for (const name of ['--ground', '--shell-muted-fg', '--capsule-bg', '--capsule-hover', '--topic-mark-bg', '--topic-mark-fg']) {
+    for (const name of ['--ground', '--shell-muted-fg', '--topic-mark-bg', '--topic-mark-fg']) {
       expect(light, name).toContain(`${name}:`)
       expect(dark, name).not.toContain(`${name}:`)
     }

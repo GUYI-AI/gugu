@@ -1451,6 +1451,20 @@ html[data-gugu-dragging] :is(webview, iframe) {
 .conversation-capsule-layer::after {
   min-width: var(--capsule-actions-lane, 0px);
 }
+/* The capsule is a raised button, so that it reads as something to press (tokens.css --capsule-*: from --card and --fg,
+   which theme packs rewrite). */
+.conversation-capsule-layer > * {
+  background: var(--capsule-bg);
+  box-shadow: var(--capsule-shadow);
+}
+.conversation-capsule-layer > *:hover {
+  background: var(--capsule-hover);
+  box-shadow: var(--capsule-shadow-hover);
+}
+.conversation-capsule-layer > *:active {
+  background: var(--capsule-active);
+  box-shadow: var(--capsule-shadow-active);
+}
 .screen-block-grip {
   position: absolute;
   left: 10px;
