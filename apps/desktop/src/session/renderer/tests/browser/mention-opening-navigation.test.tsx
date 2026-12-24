@@ -17,9 +17,12 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
 import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
-import { announceLiveCalls, watchLiveCalls, liveCallsOf } from '@/lib/messages/liveCalls'
+import { announceLiveCalls, watchLiveCalls, liveCallsOf, whisperCallsOf } from '@/lib/messages/liveCalls'
+import { startCallStops, withLiveCalls } from '@/lib/messages/callStopCursor'
 import { readNextCalls } from '@/lib/messages/nextCalls'
 import { openingCalls } from '@/lib/messages/openingCalls'
+import type { Announced } from '@/lib/sync/listRead'
+import type { NewMessage } from '@gugu/core/shared/chat-list/conversation'
 import { attachChatLine } from '@/lib/chatLineChannel'
 import { conversationOpened, heldConversationEv, readConversationEvent } from '@/lib/conversationChannel'
 vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn() }))
@@ -547,6 +550,15 @@ it.each([1100,375])('keeps the list drawn while a reveal waits for its message a
   cleanups.push(()=>void reveal)
   expect(frames.filter(frame=>frame!=='visible')).toEqual([])
   expect(sees(40)).toBe(true)
+})
+
+// A whisper is no row on its conversation's channel: my own channel's first word of it is the live call.
+it('a whisper that calls me is a stop once, its files once, and an old one said again is none',()=>{
+  const said=(seq:number, more:Partial<NewMessage>={}, first=true):Announced=>({id:'group',first,message:{id:'w'+seq,seq,head_seq:null,mine:false,call:'explicit',whisper:true,send_group_id:null,
+    preview:{id:'w'+seq,seq,created_at:'2026-11-19T08:00:00Z',sender_user_id:'sender'},...more}})
+  const calls=whisperCallsOf([said(5), said(8), said(9,{send_group_id:'files'}), said(10,{send_group_id:'files'}),
+    said(11,{},false), said(12,{mine:true}), said(13,{call:null}), said(14,{whisper:false})])
+  expect(withLiveCalls(startCallStops('group',6),calls).live).toEqual([8,9])
 })
 
 // shuxue: a reply takes the list to the bottom, and the mentions above must still be there to step through. Only a
