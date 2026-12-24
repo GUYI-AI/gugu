@@ -110,7 +110,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
   const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
   return <>
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
-    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined}
+    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined} data-centred={layout?.centred || undefined}
       data-clipped-top={(layout?.clipTop ?? 0) > 0 || undefined} data-clipped-bottom={layout && origin.current && layout.clipTop + layout.preview.height < origin.current.rect.height || undefined}
       style={phoneMenuPreviewStyle(layout, origin.current)} />
     {!reactionsDisabled && (

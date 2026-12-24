@@ -40,6 +40,8 @@
   animation: gg-phone-menu-lift 340ms var(--gg-phone-menu-ease) both;
 }
 .gg-phone-menu-preview[data-mine] { transform-origin: 100% 50%; }
+/* A bubble as wide as a task's answer has no room beyond its own edge: it would be cut by the screen's. */
+.gg-phone-menu-preview[data-centred] { transform-origin: 50% 50%; }
 .gg-phone-menu-preview > * { margin-top: var(--clip-top); pointer-events: none; }
 /* 长消息只露手指附近那一截:被裁的那头渐隐,看得出后面还有。遮罩只看不透明度,取哪个实色都一样。 */
 .gg-phone-menu-preview[data-clipped-bottom] { -webkit-mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); }

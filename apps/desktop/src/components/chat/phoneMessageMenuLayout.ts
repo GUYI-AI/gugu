@@ -10,6 +10,8 @@ export type PhoneMenuLayout = {
   preview: Rect
   /** 气泡里从哪一行开始露出来(裁剪时 > 0)。 */
   clipTop: number
+  /** The far side has no room for the lifted bubble's growth: it grows to both sides instead. */
+  centred: boolean
   reactions: { top: number; left: number }
   /** maxHeight: the list is taller than the screen leaves it (a landscape phone, 更多 opened); it scrolls inside. */
   list: { top: number; left: number; maxHeight?: number }
@@ -60,6 +62,7 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   return {
     preview: { top, left: bubble.left, width: bubble.width, height },
     clipTop,
+    centred: bubble.width * (LIFT_SCALE - 1) > (mine ? bubble.left - viewport.left : viewport.left + viewport.width - bubble.left - bubble.width),
     reactions: { top: top - gap - reactions.height, left: along(reactions.width) },
     list: { top: top + height + gap, left: along(list.width), ...(listHeight < list.height ? { maxHeight: listHeight } : {}) },
   }
