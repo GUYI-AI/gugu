@@ -232,9 +232,15 @@ function isEvent({ tier, variant }: Pick<Notice, 'tier' | 'variant'>): boolean {
 
 function logIfRead({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
   if (isEvent({ tier, variant })) {
+    persistent().troubleAt = Date.now()
     const words = noticeText(description)
     noticeLog.warn({ tier: tier ?? 'error', key, title: noticeText(title), description: typeof words === 'string' ? words : undefined }, 'notice shown')
   }
+}
+
+/** When a failure or a warning was last said here, in any window of this run (0: none) — for what should not follow one. */
+export function lastTroubleNoticeAt(): number {
+  return persistent().troubleAt ?? 0
 }
 
 function dismissToast(key: string): void {
@@ -266,6 +272,7 @@ interface PersistentStore {
   offDeck: Map<string, string>
   listeners: Set<() => void>
   unwatch?: () => void
+  troubleAt?: number
 }
 const PERSISTENT = Symbol.for('gugu.notice.persistent')
 const OFF_DECK_KEY = 'gugu.notices.offDeck.v1'
