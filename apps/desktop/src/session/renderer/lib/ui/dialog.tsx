@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import * as React from 'react';
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives';
-import { Dialog as CommonDialog } from '@/components/ui/Dialog';
+import { Dialog as CommonDialog, useDialogBackLayer } from '@/components/ui/Dialog';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { cn } from '@renderer/utils/utils';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
@@ -9,7 +9,9 @@ import { DIALOG_SCROLL_BODY } from '@renderer/lib/modal/modal-chrome';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface-context';
 
 function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} onOpenChange={(next, details) => {
+  const actions = useDialogBackLayer(props.open, props.defaultOpen);
+  return <DialogPrimitive.Root data-slot="dialog" {...props} actionsRef={actions.ref} onOpenChange={(next, details) => {
+    actions.changed(next);
     try { onOpenChange?.(next, details) } finally { noteOverlayRequest(details, 'session-dialog', next) }
   }} />;
 }

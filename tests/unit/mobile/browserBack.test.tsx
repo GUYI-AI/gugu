@@ -24,7 +24,10 @@ function Root() {
   useBackLayer(() => setLayer(false), layer)
   return <p>{layer ? 'layer' : 'root'}</p>
 }
-const settled = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+// Two rounds: a back from outside React commits at the end of the first act, and the history follows in the second.
+const settled = async () => {
+  for (let round = 0; round < 2; round++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+}
 const browserBack = async () => { await act(async () => { history.back() }); await settled() }
 
 beforeEach(async () => {

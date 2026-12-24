@@ -43,6 +43,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { SettingsNote } from './SettingsPrimitives';
 import './ModelSettings.css';
 import { rendererLogger } from '../../lib/log';
+import { useBackLayer } from '../ui/sheetStack';
 
 const log = rendererLogger('settings/custom-model');
 
@@ -372,6 +373,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const authorizationQueue = useRef(Promise.resolve());
   // Adding a plan: step one picks the account, step two (after Sign in) is its authorization.
   const [signingIn, setSigningIn] = useState(false);
+  // Back on the account sign-in step returns to the dialog's first step, as that step's own back does (above the dialog's layer).
+  useBackLayer(() => setSigningIn(false), signingIn);
   const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
   const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog } = connectionSource;

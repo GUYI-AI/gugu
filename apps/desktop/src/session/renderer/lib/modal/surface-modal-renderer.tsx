@@ -1,5 +1,4 @@
 import { DialogSurface } from '@/components/ui/Dialog';
-import { useBackLayer } from '@/components/ui/sheetStack';
 import { useMemo, useState, type ComponentType } from 'react';
 import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives';
 import { modalRegistry, type ModalRegistryEntry } from '@renderer/app/modal-registry';
@@ -17,7 +16,6 @@ export function SurfaceModalRenderer({ id, args, onClosed }: { id: ModalId; args
   // Above the surface it was asked from (its DialogContent declares its layer), never below the modal layer.
   const zIndex = useUiPopupZIndex('var(--z-modal)');
   const probe = useOverlayOcclusionProbe(`surface-modal:${id}`);
-  useBackLayer(wrapped.onClose, open && !!entry);
   if (!entry) return null;
   const Component = entry.component as ComponentType<any>;
   return (

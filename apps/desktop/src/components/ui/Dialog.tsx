@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- compound component namespace is intentional. */
 
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
@@ -8,6 +8,7 @@ import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 import { X } from '@/lib/icons'
+import { useBackLayer } from './sheetStack'
 
 type ClassNameProp = { className?: string }
 
@@ -16,13 +17,27 @@ function DialogRoot({ children, open, onOpenChange, onOpenChangeComplete, ...pro
   // Keep the last committed portal until Base UI finishes closing.
   const [retained, setRetained] = useState(() => children)
   useLayoutEffect(() => { if (open && children != null) setRetained(() => children) }, [open, children])
-  return <DialogPrimitive.Root {...props} open={open} onOpenChange={(next, details) => {
+  const actions = useDialogBackLayer(open, props.defaultOpen)
+  return <DialogPrimitive.Root {...props} actionsRef={actions.ref} open={open} onOpenChange={(next, details) => {
+    actions.changed(next)
     try { onOpenChange?.(next, details) } finally { noteOverlayRequest(details, 'app-dialog', next) }
   }} onOpenChangeComplete={(next) => {
     if (!next && open) return
     if (!next) setRetained(null)
     onOpenChangeComplete?.(next)
   }}>{children ?? retained}</DialogPrimitive.Root>
+}
+
+/**
+ * A dialog over a phone page is a back layer (ui/sheetStack.ts), as Menu and Sheet are: the Android back key and the phone
+ * web's browser back close it as its own close does. ❌ Left to each caller: a dialog that forgot it let back fall to the page
+ * under it, which left the page with the dialog still on it (Settings → Model). Controlled: `open`; uncontrolled: onOpenChange.
+ */
+export function useDialogBackLayer(open: boolean | undefined, defaultOpen: boolean | undefined) {
+  const ref = useRef<DialogPrimitive.Root.Actions>(null)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(Boolean(defaultOpen))
+  useBackLayer((open ?? uncontrolledOpen) ? () => ref.current?.close() : undefined)
+  return { ref, changed: setUncontrolledOpen }
 }
 
 function DialogPortal(props: DialogPrimitive.Portal.Props) {

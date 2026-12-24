@@ -6,6 +6,7 @@ import { ContentMenu } from '../../../../apps/desktop/src/components/ContentMenu
 import { DeviceActionsPage } from '../../../../apps/desktop/src/components/settings/DeviceActionsPage'
 import { ModalBack } from '../../../../apps/desktop/src/components/ui/ModalClose'
 import { SignupConsentStep } from '../../../../apps/desktop/src/pages/login/SignupConsentStep'
+import { Dialog, DialogContent, DialogTitle } from '../../../../apps/desktop/src/session/renderer/lib/ui/dialog'
 import { pressSystemBack } from '../../../support/systemBack'
 import { clickElement, createReactHarness, device, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -67,4 +68,12 @@ it('a phone menu\'s nested level goes up one level and the menu stays open', asy
   await act(async () => {})
   expect(await pressSystemBack()).toBe(true)
   expect(close).toHaveBeenCalledOnce()
+})
+
+it('a dialog over a phone page (Settings → Model) closes itself and leaves the page under it', async () => {
+  const changed = vi.fn()
+  await renderWithAppProviders(h, <Dialog open onOpenChange={changed}><DialogContent><DialogTitle>Models</DialogTitle></DialogContent></Dialog>)
+  expect(await pressSystemBack()).toBe(true)
+  expect(changed).toHaveBeenCalledOnce()
+  expect(changed.mock.calls[0]![0]).toBe(false)
 })

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, Trash2 } from '@/lib/icons';
 import { Sheet } from '@/components/ui/Sheet';
-import { SheetPopup, useBackLayer } from '@/components/ui/sheetStack';
+import { SheetPopup } from '@/components/ui/sheetStack';
 import { ModalClose } from '@/components/ui/ModalClose';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { Button } from '@renderer/lib/ui/button';
@@ -65,7 +65,6 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
   const { active, enqueue, finish } = useMarketDetailQueue<Confirmation>();
   const request = active?.value;
   const cancel = () => finish(false);
-  useBackLayer(cancel, !!request);
   return (
     <ConfirmContext.Provider value={{ ask: enqueue, confirming: !!request }}>
       {children}

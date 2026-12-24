@@ -8,7 +8,6 @@ import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { Dialog as SessionDialog, DialogContent, DialogContentArea, DialogDescription, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
 import { Field } from '../ui/Field'
-import { useBackLayer } from '../ui/sheetStack'
 import { useToast } from '../toastContext'
 import { WebhookAvatar } from './MessageSenderAvatar'
 import { WebhookTargetSheet, WebhookTargetsSummary } from './WebhookTargets'
@@ -283,7 +282,6 @@ export function WebhookDialog({ testId, title, description, body, actions, onClo
   actions: ReactNode
   onClose: () => void
 }) {
-  useBackLayer(onClose, true)
   const [middle, setMiddle] = useState<HTMLDivElement | null>(null)
   const moreBelow = useMoreBelow(middle)
   // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen;
