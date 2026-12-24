@@ -3,7 +3,7 @@ import type { AcpMcpServer } from '../acp-engine-utils'
 import type { GuguMcpHostPersistence } from '../gugu-mcp-host'
 import { buildIntegrationBridge, createIntegrationMcpHost, type IntegrationMcpHost } from '../integration-mcp-bridge'
 import type { createLogger } from '../lib/logger'
-import { connectedSessionIntegrations, platformCredentials, providerAccountRegistry } from './host-api/session-state'
+import { connectedSessionIntegrations, mcpLibraryService, platformCredentials, providerAccountRegistry } from './host-api/session-state'
 
 export function installSessionIntegrationMcp({ getAuthProvider, persistence, logger }: {
   getAuthProvider: () => RuntimeAuthProvider | null
@@ -36,9 +36,28 @@ export function installSessionIntegrationMcp({ getAuthProvider, persistence, log
     }
   }
 
+  /**
+   * A library connector signed in on the web, as one session gets it: the same forwarder, so the session holds Gugu's
+   * grant and every call carries the sign-in current at that moment.
+   */
+  async function signedInServerFor(grantKey: string, subjectId: string, name: string): Promise<{ url: string; headers: Record<string, string> }> {
+    const { userId } = await readAuth()
+    const host = ensureHost()
+    await host.start()
+    const grant = await host.grant(`${grantKey}:library:${name}`, {
+      ownerUserId: userId,
+      subjectId,
+      entries: async () => {
+        if ((await readAuth()).userId !== userId) throw new Error('This session belongs to a different signed-in account.')
+        return [{ integrationId: name, bare: true, upstream: { kind: 'remote', endpoint: () => mcpLibraryService.signedInEndpoint(name) } }]
+      },
+    })
+    return { url: grant.url, headers: { Authorization: `Bearer ${grant.capability}` } }
+  }
+
   function ensureHost(): IntegrationMcpHost {
     return (integrationMcpHost ??= createIntegrationMcpHost(persistence()))
   }
 
-  return { serversFor, ensureHost, currentHost: () => integrationMcpHost }
+  return { serversFor, signedInServerFor, ensureHost, currentHost: () => integrationMcpHost }
 }

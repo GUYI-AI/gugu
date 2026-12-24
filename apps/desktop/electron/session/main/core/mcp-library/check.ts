@@ -42,7 +42,7 @@ function failureOf(server: LibraryMcpServer, stdio: OwnedStdioTransport | null, 
  * 然后关掉(stdio 连进程树一起)。读的就是开任务时送给各家的那条记录 —— 同一个命令、参数、env、URL;
  * 不同的只有 cwd(这里是主目录,任务里是任务目录)和起进程的是咕咕而不是那一家。
  */
-export async function checkLibraryMcp(server: LibraryMcpServer): Promise<LibraryMcpCheck> {
+export async function checkLibraryMcp(server: LibraryMcpServer, fetchWith?: typeof globalThis.fetch): Promise<LibraryMcpCheck> {
   const at = new Date().toISOString();
   const client = new Client({ name: 'gugu', version: '1.0.0' });
   const stdio = server.transport === 'stdio'
@@ -56,6 +56,7 @@ export async function checkLibraryMcp(server: LibraryMcpServer): Promise<Library
     : null;
   const transport: Transport = stdio ?? new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
     requestInit: { headers: server.headers ?? {} },
+    ...(fetchWith ? { fetch: fetchWith } : {}),
   });
   try {
     const tools = await within((async () => {

@@ -4,22 +4,29 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The task-name suggestion is a command (an LLM call whose answer fills an editable input), fired once per request from
- * an effect: ❌ a cached read keyed by the request. Until the setting is read nothing is asked.
+ * A task's name is drawn locally: no host call stands between the 新建智能体 box and send. The host here is unreachable —
+ * every rpc rejects with the message the live Beta showed when the new-agent page's name call failed and left send
+ * greyed out with no reason.
  */
 const io = vi.hoisted(() => ({
   settings: null as null | { autoGenerateName: boolean },
-  generate: vi.fn(),
+  hostCalls: [] as string[],
 }));
 vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
   useSessionSettings: () => ({ settings: io.settings ? { state: 'value', value: io.settings, stale: false, error: null } : { state: 'unknown' }, reload: () => {} }),
 }));
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { sessionCreate: { generateSessionName: (input: unknown) => io.generate(input) } } }));
+vi.mock('@renderer/lib/ipc', () => {
+  const unreachable = (path: string): unknown => new Proxy(() => {}, {
+    get: (_target, key) => unreachable(`${path}.${String(key)}`),
+    apply: () => {
+      io.hostCalls.push(path);
+      return Promise.reject(new Error('无法连接会话页宿主。请确认宿主已启动，然后重新加载。'));
+    },
+  });
+  return { rpc: unreachable('rpc') };
+});
 
-import { notifyManager } from '@tanstack/react-query';
 import { useCreateSessionState, type CreateSessionState } from './use-create-session-state';
-
-notifyManager.setScheduler((callback) => callback());
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,7 +44,7 @@ const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await Prom
 
 beforeEach(() => {
   io.settings = null;
-  io.generate.mockReset().mockResolvedValue('tidy-the-docs');
+  io.hostCalls = [];
   root = createRoot(document.createElement('div'));
 });
 
@@ -46,41 +53,40 @@ afterEach(() => {
   root = null;
 });
 
-describe('useCreateSessionState — the name suggestion', () => {
-  it('asks nothing while the setting is not read, and the name is pending meanwhile', async () => {
+describe('useCreateSessionState — the task name', () => {
+  it('names nothing while the setting is not read, and the name is pending meanwhile', async () => {
     await render(<Probe />);
     await settle();
-    expect(io.generate).not.toHaveBeenCalled();
     expect(current!.sessionName.isPending).toBe(true);
     expect(current!.isValid).toBe(false);
   });
 
-  it('asks once when the setting says so, fills the name, and does not ask again on a re-render', async () => {
-    io.settings = { autoGenerateName: true };
-    await render(<Probe />);
-    await settle();
-    await render(<Probe />);
-    await settle();
-    expect(io.generate).toHaveBeenCalledTimes(1);
-    expect(io.generate).toHaveBeenCalledWith({});
-    expect(current!.sessionName.isPending).toBe(false);
-    expect(current!.sessionName.effectiveSessionName).toBe('tidy-the-docs');
-  });
-
-  it('a box without a name field always gets a generated name, whatever the setting', async () => {
+  it('the 新建智能体 box (no name field) can send while the host cannot be reached: its name needs no host', async () => {
     io.settings = { autoGenerateName: false };
     await render(<Probe require />);
     await settle();
-    expect(io.generate).toHaveBeenCalledTimes(1);
-    expect(current!.sessionName.effectiveSessionName).toBe('tidy-the-docs');
+    expect(io.hostCalls).toEqual([]);
+    expect(current!.sessionName.effectiveSessionName).toMatch(/^[a-z0-9]+(-[a-z0-9]+)+$/);
+    expect(current!.sessionName.isPending).toBe(false);
+    expect(current!.isValid).toBe(true);
   });
 
-  it('a failed suggestion leaves the name to fill (not pending forever)', async () => {
+  it('draws the name once per box and keeps it across re-renders', async () => {
     io.settings = { autoGenerateName: true };
-    io.generate.mockRejectedValue(new Error('model unavailable'));
     await render(<Probe />);
     await settle();
-    expect(current!.sessionName.isPending).toBe(false);
+    const name = current!.sessionName.effectiveSessionName;
+    await render(<Probe />);
+    await settle();
+    expect(name).not.toBe('');
+    expect(current!.sessionName.effectiveSessionName).toBe(name);
+  });
+
+  it('with the setting off and a name field, the name is left to fill', async () => {
+    io.settings = { autoGenerateName: false };
+    await render(<Probe />);
+    await settle();
     expect(current!.sessionName.effectiveSessionName).toBe('');
+    expect(current!.isValid).toBe(false);
   });
 });

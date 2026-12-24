@@ -82,10 +82,11 @@ globalStyle(`${desktopComposerColumn}::before`, {
   background: 'linear-gradient(to top, var(--chat-bg) var(--radius-thread), transparent)',
 });
 
-// Seal only the gap below the card, leaving its top fade, side gutters and pointer routing unchanged.
+// Seal the gap below the card and the outside of its two bottom corners, leaving its top fade, side gutters and pointer
+// routing unchanged.
 globalStyle(`${desktopComposerColumn}::after`, {
   ...composerEdgeFade,
-  top: `anchor(${composerAnchor} bottom)`,
+  top: `calc(anchor(${composerAnchor} bottom) - var(--radius-thread))`,
   bottom: 0,
   background: 'var(--chat-bg)',
 });
@@ -116,4 +117,19 @@ globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:n
   transform: 'translateX(-50%)',
   background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
   pointerEvents: 'none',
+});
+
+// The composer with its keys in a row under the input: the input bar clips what is drawn outside it, so the whole composer
+// carries the fade above and the solid page color behind it, down past the keys, the slot's bottom gap and the safe area.
+const phoneDraft = `${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"][data-phone-chat-draft]:not([data-phone-expanded])`;
+globalStyle(phoneDraft, { position: 'relative' });
+globalStyle(`${phoneDraft}::before`, {
+  ...composerEdgeFade,
+  left: '50%',
+  right: 'auto',
+  width: '100vw',
+  transform: 'translateX(-50%)',
+  top: -CHAT_COMPOSER_EDGE_FADE_PX,
+  height: '100vh',
+  background: `linear-gradient(to bottom, transparent, var(--chat-bg) ${CHAT_COMPOSER_EDGE_FADE_PX}px)`,
 });

@@ -493,7 +493,8 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
       return children.length ? [{ ...shell, children } as TranscriptItem] : [];
     }
     const found = foundIn(index, shell, ref, settled || !!ref.final);
-    if (found && !found.short) return [found.item];
+    const kept = keptOf(found, ref, [turn, ...parts]);
+    if (kept) return kept;
     const name = ref.t ? `${ref.r}/${ref.t}` : ref.r;
     if (!ref.final && !missing.includes(name)) missing.push(name);
     if (!settled && !ref.final) return [];
@@ -506,6 +507,19 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
 
 /** The transcript's item for a reference; `short`: it holds fewer of a message's words (`had`) than were drawn (`len`). */
 type Found = { item: TranscriptItem; short?: true; had?: number };
+
+/**
+ * What a reference draws when nothing of it is lost; `undefined`: the transcript holds none, or only part, of it. A
+ * harness's notice that a request failed is drawn live as the agent's text, so it is journaled as a reference, while
+ * reading the record it is the turn's outcome and never words (`claude-jsonl`): it draws nothing and nothing is lost. It
+ * is known by its length, all the journal keeps of it, against what the turn says it failed with.
+ */
+function keptOf(found: Found | undefined, ref: JournalRef, turns: readonly TranscriptTurn[]): TranscriptItem[] | undefined {
+  if (found) return found.short ? undefined : [found.item];
+  if (ref.t !== 'text' || ref.from !== undefined || ref.len === undefined) return undefined;
+  const failedWith = turns.some(({ outcome }) => outcome?.kind === 'error' && (outcome.said?.length === ref.len || outcome.detail?.length === ref.len));
+  return failedWith ? [] : undefined;
+}
 
 /**
  * A call as the transcript holds it, under the id, place and title the journal drew it with, and with the answer a person

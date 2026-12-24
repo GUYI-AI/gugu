@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const SHIPPED = /^(apps\/(desktop|mobile)|packages)\/.*\.(ts|tsx|mts|mjs|js|css|json|swift|kt)$/
-const SKIPPED = /^apps\/desktop\/edition-team\/|\.test\.|\/tests\/|\/fixtures\//
+const SKIPPED = /\.test\.|\/tests\/|\/fixtures\//
 // Another product's plan name, the columns of "expert team", and two reason codes that transcripts already hold.
 const UNRELATED = /[Ee]xpert|team_member_ids|team_lead_id|MiMo Token Plan|`ttp-`|'team-(credits-exhausted|monthly-cap-reached)'/
 const NAMES = [

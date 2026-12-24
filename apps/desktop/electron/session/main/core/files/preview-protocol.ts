@@ -4,7 +4,7 @@
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import type { IFileSystem } from '@gugu/session-core/files';
+import { FileSystem } from '@gugu/session-core/files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { previewAssetChannel } from '@shared/core/fs/fsEvents';
 import { events } from '@main/lib/events';
@@ -22,16 +22,15 @@ import {
 } from '@shared/preview/preview-url';
 import { remotePageRoot } from '@shared/preview/remote-page-url';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
-import { resolveWorkspace } from '../projects/utils';
 import { changedOnItsMachine, workspaceFileRange } from './machine-file-streams';
 import { readRemotePreviewBytes, remotePreviewFailureStatus, withUtf8Charset, type RemoteChunk } from './remote-preview-read';
 
 /**
- * 字节从哪来:本机工作区的文件系统,或 #6264 别的机器上一条会话的工作目录
+ * 字节从哪来:这台电脑的磁盘,或 #6264 别的机器上一条会话的工作目录
  * (经渲染层走会话工作区那条既有的读文件动词,见 `readRemoteChunk`)。
  */
 type PreviewSource =
-  | { kind: 'local'; projectId: string; workspaceId: string }
+  | { kind: 'local' }
   | { kind: 'remote'; projectId: string; workspaceId: string; machine?: StreamMachine }
   /**
    * A document in a chat's folder: its page's relative URLs name the files beside it in that folder, read as the
@@ -125,6 +124,8 @@ interface ServedBytes {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
+const localFiles = new FileSystem();
+
 const registry = new Map<string, PreviewRegistration | DocumentPreviewRegistration | BytesPreviewRegistration>();
 
 export function createBytesPreview(sha256: string, contentType: string, file: ServedBytes): { url: string; previewId: string } {
@@ -213,25 +214,25 @@ export async function createChatFolderPreview(
 const MAX_PREVIEW_BYTES = 256 * 1024 * 1024;
 
 /**
- * 给一份文档登记一次预览,拿到它的地址。
+ * 给这台电脑上的一份文档登记一次预览,拿到它的地址。
  *
  * 每次打开都发一个新 id:上一次预览存下的东西不该被下一次读到,而 id 即 origin,换 id 就是换源。
+ *
+ * The registry and its reads belong to the process that draws the page, which holds no workspaces when accounts run in
+ * their own processes: the page asks whoever holds the workspace for its root (local-workspace-backend.ts) and passes it
+ * here. The fence is against the previewed page, which has no say in it.
  */
-export async function createPreview(
-  projectId: string,
-  workspaceId: string,
+export function createLocalPreview(
+  workspaceRoot: string,
   documentPath: string,
   documentHtml?: string
-): Promise<{ url: string; previewId: string } | null> {
-  // 工作区根由主进程自己查,❌ 不收渲染层传来的那一份 —— 围栏的边界不该由被围的那一侧给。
-  const env = await resolveWorkspace(projectId, workspaceId);
-  if (!env) return null;
-  const root = previewRootFor(env.path, documentPath);
+): { url: string; previewId: string } | null {
+  const root = previewRootFor(workspaceRoot, documentPath);
   const previewId = newPreviewId();
   const url = previewUrl(previewId, root, documentPath);
   if (!url) return null;
   registry.set(previewId, {
-    source: { kind: 'local', projectId, workspaceId },
+    source: { kind: 'local' },
     surface: 'pane',
     root,
     documentPath,
@@ -593,10 +594,7 @@ async function readPreviewBytes(
   }
 
   if (source.kind === 'chat') return { ok: false, response: notFound('a chat document is served by its own path') };
-  const fileSystem = await workspaceFileSystem(source);
-  if (!fileSystem) return { ok: false, response: notFound('workspace is gone') };
-
-  const result = await fileSystem.readBytes(resolved, { maxBytes: MAX_PREVIEW_BYTES });
+  const result = await localFiles.readBytes(resolved, { maxBytes: MAX_PREVIEW_BYTES });
   if (!result.success) return { ok: false, response: notFound('unreadable') };
   if (result.data.truncated) {
     log.warn('Preview resource too large to serve', {
@@ -749,11 +747,6 @@ const REMOTE_PANE_PREVIEW_CSP = [
 
 function isRemotePanePreview(registration: PreviewRegistration | DocumentPreviewRegistration): boolean {
   return registration.source.kind === 'remote' && registration.surface === 'pane';
-}
-
-async function workspaceFileSystem(source: Extract<PreviewSource, { kind: 'local' }>): Promise<IFileSystem | null> {
-  const env = await resolveWorkspace(source.projectId, source.workspaceId);
-  return env?.fileSystem ?? null;
 }
 
 function notFound(reason: string): Response {

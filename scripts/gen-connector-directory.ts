@@ -31,7 +31,8 @@ type Server = {
     isInOrganization?: boolean
   }
 }
-type Reviewed = { server: string; category: string; zh: string; login?: boolean; command?: string[]; env?: string[] }
+/** `skip`: reviewed and not listed, with the reason (a sign-in that cannot be reached, or that takes no new client). */
+type Reviewed = { server: string; category: string; zh: string; login?: boolean; command?: string[]; env?: string[]; skip?: string }
 
 const REGISTRY = 'https://api.mcp.github.com/v0.1/servers'
 const SECRET = /key|token|secret|password|authorization/i
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
       unreviewed.push(server.name)
       continue
     }
+    if (review.skip) continue
     const repo = server.gh?.nameWithOwner ?? server.repo?.replace(/^https:\/\/github\.com\//, '') ?? server.name
     const remote = review.command ? undefined : remoteOf(server, !!review.login)
     if (!review.command && !remote) {
@@ -118,7 +120,7 @@ async function main(): Promise<void> {
       ...(review.command ? { command: review.command, env: envOf(server, review.env ?? []) } : {})
     })
   }
-  entries.sort((a, b) => Number(!!a.login) - Number(!!b.login) || b.stars - a.stars || a.id.localeCompare(b.id))
+  entries.sort((a, b) => b.stars - a.stars || a.id.localeCompare(b.id))
   await writeFile(resolve('apps/desktop/src/components/connections/connector-directory.generated.json'),
     `[\n${entries.map((entry) => JSON.stringify(entry)).join(',\n')}\n]\n`)
   console.log(`${entries.length} entries; ${unreviewed.length} in the registry and not reviewed`)

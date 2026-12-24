@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupAliasRow, GroupChatFolderRow, GroupFoldersAndBotsRows, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupAnnouncementRow, GroupChatFolderRow, GroupFoldersAndBotsRows, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { GroupSidePages } from './GroupSidePages'
@@ -19,7 +19,6 @@ import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
 import { firstLine, groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { isBotPage, isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
-import { Settings } from '@/lib/icons'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
   settingsBodyStyle,
@@ -204,13 +203,13 @@ function renderGroupMainSettings({
 
       <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
       <GroupChatFolderRow chatId={chatId} />
-      <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
+      <GroupAnnouncementRow chatId={chatId} onOpen={() => push('announcement')} />
       <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
       <GroupFoldersAndBotsRows chatId={chatId} folderSummary={folderSummary} onOpenFolders={openFolders} onOpenBots={() => push('bots')} />
       <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
       <GroupAliasRow mobile chat={chat} />
       {viewerIsManager && settings ? (
-        <SettingsNavRow icon={<Settings size={20} aria-hidden />} title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
+        <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
       ) : null}
     </PhoneChatDetails>
   )

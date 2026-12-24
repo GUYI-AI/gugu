@@ -239,7 +239,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     let tailRow: RenderUnit | undefined;
     for (const output of [...sent, reply]) {
       const start = out.length;
-      processItem({ ...output, conversationProcess: undefined, conversationPart: 'body', conversationHead: head, ...(tail && output === reply ? { conversationTail: true } : {}) });
+      processItem({ ...output, conversationProcess: undefined, conversationPart: 'body', conversationHead: head, ...(output !== reply ? {} : tail ? { conversationTail: true } : { conversationTailHeld: true }) });
       if (tail && output === reply && out.length > start) tailRow = out.at(-1);
     }
     if (folded) {
