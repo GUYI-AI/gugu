@@ -59,8 +59,6 @@ export class BrowserTabResource implements TabResource {
       browserSessionStore.updateSession(this.browserId, {
         currentUrl: event.state.url,
         title: event.state.title,
-        // Chrome may finish between a stalled view being released and the user retrying.
-        ...(event.type === 'did-stop-loading' ? { isLoading: false } : {}),
         canGoBack: event.state.canGoBack,
         canGoForward: event.state.canGoForward,
       });

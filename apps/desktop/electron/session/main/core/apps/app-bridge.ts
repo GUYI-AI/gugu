@@ -14,7 +14,7 @@ import { resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
-import { appsService } from '@main/core/apps/apps-root';
+import { appsService, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -40,7 +40,6 @@ import {
   type ExtensionBridgeResponse,
   type ExtensionAppState,
   type ExtensionChat,
-  type ExtensionMember,
   type ExtensionHostContext,
   type ExtensionHostEvent,
   type ExtensionContextOperator,
@@ -67,10 +66,14 @@ import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, 
 import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
-import { coalescedReads } from '@shared/extensions/coalesced-reads';
+import { sameAppView, windowApps, type ReportedAppView } from './app-window-state';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
 import type { BridgeCaller } from './app-bridge-types';
+import { pageCaller, agentOf, handedFileOf } from './app-page-caller';
+import { handBackgroundCall, handPageCall, pageLink, postToWindow, releasePageDocument, windowPages } from './app-page-link';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
+import { windowWorkspaceRequest } from './app-workspace-account';
 import { bindingDispatchHandlers } from './app-bridge-bindings';
 import { bindings, deliver, reportFrom, sayAboutPage, type SurfaceBinding } from '../app-pages/bindings';
 import {
@@ -106,16 +109,13 @@ type BindingChange = { previousWorkspace: string | null };
 
 /** The session a surface works in: its workspace's, when that is a session's working copy. */
 const sessionOfBinding = (binding: Pick<SurfaceBinding, 'workspace'>): string | null => workspaceSession(binding);
-const bindingChanges = new Map<number, BindingChange>();
-/** The agent a page is worked as (a bare uuid; the operator names it `user:<uuid>`), or null when the person works it. */
-const agentOf = (binding: Pick<SurfaceBinding, 'operator'>): string | null => binding.operator.kind === 'agent' ? binding.operator.id.replace(/^user:/, '') : null;
 function closeNativePageResources(pageId: number): void {
   try { closeAppPageResources(pageId); }
   catch (error) { log.warn('App page resource cleanup failed', { pageId, error: String(error) }); }
 }
 function restoreBindingChange(id: number, prior: SurfaceBinding | undefined, change: BindingChange, error: unknown): never {
-  if (bindingChanges.get(id) === change) {
-    bindingChanges.delete(id);
+  if (windowApps.bindingChanges.get(id) === change) {
+    windowApps.bindingChanges.delete(id);
     if (prior && bindings.get(id) === prior) { prior.workspace = change.previousWorkspace; pushContext(id); }
   }
   throw error;
@@ -134,35 +134,6 @@ function observeDocument(contents: WebContents): void {
   observedContents.add(contents);
   contents.on('did-navigate', () => newDocument(contents.id));
   contents.once('destroyed', () => unbindAppSurface(contents.id));
-}
-
-function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boolean): BridgeCaller {
-  const filePage = () => ({
-    takeOpening: () => {
-      const opening = binding.opening;
-      delete binding.opening;
-      return opening;
-    },
-    pageId: webContentsId,
-    embedderId: binding.embedderId,
-    extensionId: binding.extensionId,
-    handed: handedFileOf(binding),
-    ...(binding.personOpened ? { personOpened: true as const } : {}),
-    boundChat: binding.resourceChat,
-    ...(agentOf(binding) ? { asAgent: agentOf(binding)! } : {}),
-  });
-  return {
-    extensionId: binding.extensionId,
-    kind: 'page',
-    binding,
-    pageId: webContentsId,
-    // Owner 10-14: a chat's files are opened, written and listed as whoever works the page — an agent through its own
-    // door (`*_as`: its membership, its name on what it makes, its presence), as a program's call for an agent is.
-    filePage,
-    resourcePage: filePage,
-    hear: hearOn(webContentsId),
-    gesture,
-  };
 }
 
 /** Internal host entry, absent from App verbs: derive all scope from this live webContents. */
@@ -209,7 +180,7 @@ function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
  * end there (file-sync.ts). Main hears the commit (`did-navigate`) ahead of the new document's first call.
  */
 function newDocument(webContentsId: number): void {
-  bindingChanges.delete(webContentsId);
+  windowApps.bindingChanges.delete(webContentsId);
   appProjections.closePage(webContentsId);
   void appModals.pageGone(webContentsId);
   stopPageWatches(webContentsId);
@@ -292,6 +263,7 @@ function cloudAppOf(caller: BridgeCaller) {
 const workingCopyPages = new Set<number>();
 
 export function stopPageWatches(pageId: number): void {
+  releasePageDocument(pageId);
   for (const stop of cloudWatches.get(pageId)?.values() ?? []) stop();
   cloudWatches.delete(pageId);
   for (const stop of scheduleWatches.get(pageId)?.values() ?? []) stop();
@@ -444,10 +416,11 @@ export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> 
   const change = beginSurfaceBindingChange(input, workspace, prior);
   const recover = (error: unknown) => restoreBindingChange(input.webContentsId, prior, change, error);
   const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
+  if (windowApps.bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
   // Bound again for another group or file (the host normally retargets instead): the open files the
   // page holds were granted under the old binding, so they go, as in `retargetExtensionSurface`.
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
-  if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  if (windowApps.bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
   const previous = bindings.get(input.webContentsId);
   if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null))) {
     fileSync.revoke(input.webContentsId, 'unbound');
@@ -458,11 +431,12 @@ export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> 
   // (`knownSessionMachine`), never asked of every machine per notification.
   const sessionId = workspace ? workspaceSession({ workspace }) : null;
   if (sessionId) {
-    void import('./app-programs-elsewhere').then(({ sessionMachine }) => sessionMachine(sessionId)).catch((error: unknown) => {
+    const owner = windowApps;
+    void import('./app-programs-elsewhere').then(({ sessionMachine }) => owner === windowApps ? sessionMachine(sessionId) : null).catch((error: unknown) => {
       log.warn('[extensions] a page\'s session was found on no machine; it hears no machine\'s program', { sessionId, error: error instanceof Error ? error.message : String(error) });
     });
   }
-  bindingChanges.delete(input.webContentsId);
+  windowApps.bindingChanges.delete(input.webContentsId);
   observeDocument(identity.contents);
   // 在这条线上等着的那些调用,现在可以往下走了。
   resolveBindingWaiters(input.webContentsId);
@@ -470,8 +444,8 @@ export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> 
 }
 
 function beginSurfaceBindingChange(input: BindAppSurfaceInput, workspace: string | null, prior: SurfaceBinding | undefined): BindingChange {
-  const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
-  bindingChanges.set(input.webContentsId, change);
+  const change = { previousWorkspace: windowApps.bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
+  windowApps.bindingChanges.set(input.webContentsId, change);
   if (prior) {
     if (prior.workspace !== workspace) prior.workspace = null;
     closeNativePageResources(input.webContentsId);
@@ -557,11 +531,13 @@ function createSurfaceBinding(
  * on it is told now; else the page about to open it, or be moved to it, when it binds there.
  */
 export async function deliverToSessionFilePage(candidate: Pick<FileOpenerCandidate, 'extensionId' | 'tabKind'>, at: FilePlace, sessionId: string, filePath: string): Promise<void> {
+  const selection = windowAppSelection();
   const workspace = sessionWorkspace(sessionId);
   const file = await workspaceRelativeFile({ workspace }, filePath);
+  if (selection !== windowAppSelection()) throw new Error('The account changed while opening a file link');
   if (!file) throw new Error(`${filePath} is not in this session's working copy`);
   const event = placeLink(candidate, at, file);
-  const open = [...bindings].filter(([, binding]) => binding.extensionId === candidate.extensionId && binding.workspace === workspace && binding.filePath === file);
+  const open = [...bindings].filter(([, binding]) => binding.extensionId === candidate.extensionId && binding.tabName === event.tab && binding.workspace === workspace && binding.filePath === file);
   for (const [webContentsId] of open) {
     const contents = webContents.fromId(webContentsId);
     if (contents && !contents.isDestroyed()) sendEvent(contents, event);
@@ -594,8 +570,8 @@ export async function retargetAppSurface(input: RetargetAppSurfaceInput): Promis
   const binding = liveRetargetBinding(input);
   // Moved to another place: a project's folder only stays its workspace for a file of it (G1).
   const workspace = input.workspace && workspaceSession({ workspace: input.workspace }) ? input.workspace : null;
-  const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? binding.workspace };
-  bindingChanges.set(input.webContentsId, change);
+  const change = { previousWorkspace: windowApps.bindingChanges.get(input.webContentsId)?.previousWorkspace ?? binding.workspace };
+  windowApps.bindingChanges.set(input.webContentsId, change);
   const previousWorkspace = change.previousWorkspace;
   if (previousWorkspace !== workspace) {
     binding.workspace = null;
@@ -604,6 +580,7 @@ export async function retargetAppSurface(input: RetargetAppSurfaceInput): Promis
   }
   const recover = (error: unknown) => restoreBindingChange(input.webContentsId, binding, change, error);
   const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
+  if (windowApps.bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, binding.operator, input.resourceChat).catch(recover);
   const conversation = input.conversation ?? null;
   verifyRetargetStillCurrent(input, binding, change, conversation);
@@ -614,7 +591,7 @@ export async function retargetAppSurface(input: RetargetAppSurfaceInput): Promis
   }
   const was = fileOf(binding);
   applySurfaceRetarget(binding, input, workspace, filePath, conversation, resourceChat);
-  bindingChanges.delete(input.webContentsId);
+  windowApps.bindingChanges.delete(input.webContentsId);
   pushContext(input.webContentsId);
   // Moved to a file a pill or a link is waiting to open: its place is this page's now.
   if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
@@ -637,7 +614,7 @@ function verifyRetargetStillCurrent(
   input: RetargetAppSurfaceInput, binding: SurfaceBinding, change: BindingChange, conversation: string | null,
 ): void {
   if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
-  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  if (bindings.get(input.webContentsId) !== binding || windowApps.bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
 }
 
 function applySurfaceRetarget(
@@ -669,7 +646,7 @@ function applySurfaceRetarget(
 
 export function unbindAppSurface(webContentsId: number): void {
   const appId = bindings.get(webContentsId)?.extensionId;
-  bindingChanges.delete(webContentsId);
+  windowApps.bindingChanges.delete(webContentsId);
   closeNativePageResources(webContentsId);
   appProjections.closePage(webContentsId);
   void appModals.pageGone(webContentsId);
@@ -757,13 +734,8 @@ function forgetUnheard(place: AppPlace, caller: BridgeCaller): void {
   for (const places of pageWatches.values()) for (const watch of places.values()) {
     if (placeKey(watch.resource) === placeKey(place) && hearsFiles(watch.caller, place.chat) && readerOf(watch.caller, place.chat) === reader) return;
   }
-  groupReads.forget(readKey(place.chat, reader));
+  windowApps.groupReads.forget(readKey(place.chat, reader));
 }
-
-/** One read at a time per chat and reader; a failed one's ids go with the next (`coalescedReads`). */
-const groupReads = coalescedReads((key, error) =>
-  log.error(`Reading the files a revision named (${key}) failed twice; they go with its next read:`, error),
-);
 
 /**
  * A chat's files changed (#7257): the account's revisions say which (`workspace_changed` names the file). Every caller
@@ -772,6 +744,7 @@ const groupReads = coalescedReads((key, error) =>
  * per chat and reader (`coalescedReads`: ids named while a read is out go in one more). Settles when those reads are done.
  */
 export function notifyGroupWorkspaceChanged(changes: readonly GroupFilesChange[]): Promise<void> {
+  const owner = windowApps;
   const reads: Promise<void>[] = [];
   for (const { chatId, itemIds } of changes) {
     for (const binding of bindings.values()) if (binding.resourceChat === chatId) openingFolders.delete(binding);
@@ -781,8 +754,10 @@ export function notifyGroupWorkspaceChanged(changes: readonly GroupFilesChange[]
       if (placeKey(watch.resource) === key && hearsFiles(watch.caller, chatId)) readers.add(readerOf(watch.caller, chatId));
     }
     for (const reader of readers) {
-      reads.push(groupReads.want(readKey(chatId, reader), itemIds, async (wanted) => {
+      reads.push(owner.groupReads.want(readKey(chatId, reader), itemIds, async (wanted) => {
+        if (owner !== windowApps) return;
         const change = await changedGroupFiles(chatId, reader, wanted);
+        if (owner !== windowApps) return;
         if (change.entries.length > 0 || change.gone.length > 0) tellGroupFiles(chatId, reader, change);
       }));
     }
@@ -865,10 +840,9 @@ export function updateAppSurfaceData(webContentsId: number, surfaceId: string, d
  * (摩擦单 F36 for Apps through API 26), read together when a page first asks. Newer Apps read members explicitly.
  * Roster changes tell only pages whose context includes members (`onContextChanged`).
  */
-const chatsDrawnIn = new Map<string, { chat: ExtensionChat | null; members?: ExtensionMember[] }>();
 const contextHasMembers = (binding: SurfaceBinding) => !(appsService().get(binding.extensionId).manifest.apiVersion >= 27);
 const chatIsRead = (binding: SurfaceBinding) => {
-  const read = binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat) : undefined;
+  const read = binding.resourceChat ? windowApps.chatsDrawnIn.get(binding.resourceChat) : undefined;
   return read !== undefined && (!contextHasMembers(binding) || read.members !== undefined);
 };
 
@@ -907,28 +881,34 @@ async function surfaceResourceChat(chatId: string | undefined, operator?: Extens
   if (!chatId) return null;
   const asAgent = operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null;
   if (asAgent) return resourceChatOf(resourceChat ?? chatId, { asAgent });
-  return resourceChat ?? chatsDrawnIn.get(chatId)?.chat?.id ?? resourceChatOf(chatId, { asAgent });
+  return resourceChat ?? windowApps.chatsDrawnIn.get(chatId)?.chat?.id ?? resourceChatOf(chatId, { asAgent });
 }
 
 async function readChatMembers(chatId: string, includeMembers = true): Promise<void> {
+  const owner = windowApps;
   if (![...bindings.values()].some((binding) => binding.resourceChat === chatId)) {
-    chatsDrawnIn.delete(chatId);
+    windowApps.chatsDrawnIn.delete(chatId);
     return;
   }
   const files = await import('@main/core/apps/app-files');
+  owner.check();
   const [members, read] = await Promise.all([includeMembers ? files.chatMembersOf(chatId) : undefined, files.surfaceChatOf(chatId)]);
+  owner.check();
   // Which of a group's folders are on this computer: the account's record cannot say, the machine reading it can.
   const others = read?.folders ? (await remoteMachines())() : null;
   const folders = others && read?.folders && await Promise.all(read.folders.map(async (folder) => ({ ...folder, thisMachine: await others.isThisDevice(workspaceFolder({ workspace: folder.workspace })!.deviceId) })));
-  chatsDrawnIn.set(chatId, { chat: read && folders ? { ...read, folders } : read, members });
+  owner.check();
+  owner.chatsDrawnIn.set(chatId, { chat: read && folders ? { ...read, folders } : read, members });
 }
 /** Pages of a chat not read yet wait on the one read under way, not a read each (a folder's page asks three ways at once). */
-const chatsBeingRead = new Map<string, Promise<void>>();
 function chatRead(chatId: string, includeMembers = true): Promise<void> {
+  const owner = windowApps;
+  const { chatsBeingRead } = owner;
   const pending = chatsBeingRead.get(chatId);
   // An older App joining a chat-only read still needs its members before its first answer.
   if (pending) return pending.then(() => {
-    const read = chatsDrawnIn.get(chatId);
+    owner.check();
+    const read = owner.chatsDrawnIn.get(chatId);
     if (includeMembers && read && read.members === undefined) return chatRead(chatId);
   });
   const reading = readChatMembers(chatId, includeMembers).finally(() => chatsBeingRead.delete(chatId));
@@ -940,10 +920,12 @@ const unread = (chatId: string) => (error: unknown) =>
 
 /** The account's mounts moved (the window heard `device_changed`, kind mounts, whoever mounted): a group's or private chat's pages read its folders again and are told. */
 export function groupMountsChanged(): void {
+  const owner = windowApps;
   for (const chatId of chatsWithPages()) {
-    const drawn = chatsDrawnIn.get(chatId);
+    const drawn = windowApps.chatsDrawnIn.get(chatId);
     if (drawn?.chat?.kind !== 'group' && drawn?.chat?.kind !== 'dm') continue;
     void chatRead(chatId, drawn.members !== undefined).then(() => {
+      if (owner !== windowApps) return;
       for (const [id, binding] of bindings) if (binding.resourceChat === chatId) pushContext(id);
     }, unread(chatId));
   }
@@ -956,11 +938,13 @@ export function chatsWithPages(): string[] {
 
 /** A row of this chat's members changed: if that moved who is in it (`rosterMoved`), read them again and tell its pages. */
 export async function chatMembersChanged(chatId: string, changes: readonly MemberChange[]): Promise<void> {
+  const owner = windowApps;
   // A reader that left the chat (taken out of the group) is cut off at once (read-contract §2.5): its pages there are
   // revoked, and what they read goes with them; its running calls handed this chat lose it, their reads with it.
   const left = new Set(changes.flatMap((change) => (change.left && change.memberId ? [change.memberId] : [])));
   if (left.size) {
     const token = await currentAccountAccessToken();
+    if (owner !== windowApps) return;
     const person = token ? userIdFromSupabaseAccessToken(token) : null;
     for (const [id, binding] of bindings) {
       if (binding.resourceChat === chatId && left.has(agentOf(binding) ?? person ?? '')) void fileSync.revoke(id, 'removed-from-group');
@@ -969,18 +953,19 @@ export async function chatMembersChanged(chatId: string, changes: readonly Membe
   }
   // No page drawn for it: nobody keeps its members current, so they are forgotten — read afresh when a page is (`pushContext`).
   if (![...bindings.values()].some((binding) => binding.resourceChat === chatId)) {
-    chatsDrawnIn.delete(chatId);
+    windowApps.chatsDrawnIn.delete(chatId);
     return;
   }
-  if (!rosterMoved(chatsDrawnIn.get(chatId)?.members ?? null, changes)) return;
+  if (!rosterMoved(windowApps.chatsDrawnIn.get(chatId)?.members ?? null, changes)) return;
   const pages = [...bindings].filter(([, binding]) => binding.resourceChat === chatId && contextHasMembers(binding));
   if (pages.length === 0) {
-    const read = chatsDrawnIn.get(chatId);
+    const read = windowApps.chatsDrawnIn.get(chatId);
     if (read) delete read.members;
     return;
   }
   await readChatMembers(chatId).catch(unread(chatId));
-  for (const [webContentsId] of pages) pushContext(webContentsId);
+  if (owner !== windowApps) return;
+  for (const [id, page] of pages) if (bindings.get(id) === page) pushContext(id);
 }
 
 /**
@@ -998,7 +983,9 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   const sessionId = workspaceSession({ workspace: id });
   if (!sessionId) return await appFolderWorkspace(id, mayReachWorkspace);
   // A session on another machine: where it is, and what that machine's list says of it. Its path is that machine's.
+  const selection = windowAppSelection();
   const elsewhere = await sessionMachineOf(sessionId);
+  if (selection !== windowAppSelection()) throw new Error('The account changed while identifying the session');
   if (elsewhere) {
     return {
       id,
@@ -1009,16 +996,15 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
   }
-  const [facts, agents] = await Promise.all([
-    import('@main/core/apps/app-agent-context').then(({ agentSessionContext }) => agentSessionContext(sessionId)),
-    appAgentRoster(process.env),
-  ]);
-  const agentId = agents.get(sessionId);
+  const { agentSessionContext } = await import('./app-agent-context');
+  const facts = await agentSessionContext(sessionId, true);
+  if (selection !== windowAppSelection()) throw new Error('The account changed while reading the session');
+  const agentId = facts?.agentId;
   return {
     id,
     sessionId,
     ...(agentId ? { agentId } : {}),
-    ...sessionFactsOf(facts?.projectId, (await (await import('@main/core/sessions/session-birth-group')).sessionBirthGroup(sessionId))?.chatId),
+    ...sessionFactsOf(facts?.projectId, facts?.birthChatId),
     ...(mayReachWorkspace && facts?.workspaceRoot ? { root: facts.workspaceRoot } : {}),
   };
 }
@@ -1048,18 +1034,12 @@ async function sessionMachineOf(sessionId: string): Promise<SessionMachine | nul
   });
 }
 
-/** The file this page was opened for (`ctx.file`), named where it lives. */
-function handedFileOf(binding: SurfaceBinding): (AppFileRef & { id: string }) | null {
-  if (binding.resourceChat && binding.itemId) return { chat: binding.resourceChat, id: binding.itemId };
-  if (binding.workspace && binding.filePath) return { workspace: binding.workspace, id: binding.filePath };
-  return null;
-}
-
 /** Which page a message or a call came from (`ExtensionPageFrom`): the place facts of its context, filled by the host. */
-async function pageFrom(binding: SurfaceBinding): Promise<ExtensionPageFrom> {
+async function pageFrom(caller: BridgeCaller): Promise<ExtensionPageFrom> {
+  const binding = thePage(caller);
   const workspace = await workspaceOf(binding);
   // Where a project's folders are is the page's own to know (`contextFor`), not told with what it says.
-  const { folders: _folders, ...drawn } = (binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat)?.chat : undefined) ?? {};
+  const { folders: _folders, ...drawn } = caller.drawnIn?.chat ?? {};
   const chat = 'id' in drawn ? drawn as ExtensionChat : undefined;
   const file = handedFileOf(binding);
   return { tabId: binding.tabId, ...(workspace ? { workspace } : {}), ...(chat ? { chat } : {}), ...(file ? { file } : {}), operator: binding.operator };
@@ -1073,23 +1053,22 @@ function personOperator(): ExtensionContextOperator {
 const scriptDigest = (script: string) => createHash('sha256').update(script).digest('hex');
 
 /** API 81 The computer picked in each App's `<gugu-device-picker>`, as the window reports it; none: this computer. */
-let pickedDevices: Readonly<Record<string, ExtensionDevice>> = {};
 export function setPickedDevices(next: Readonly<Record<string, ExtensionDevice>>): void {
-  const previous = pickedDevices;
-  pickedDevices = next;
+  const previous = windowApps.pickedDevices;
+  windowApps.pickedDevices = next;
   for (const [id, { extensionId }] of bindings) if (!isDeepStrictEqual(previous[extensionId], next[extensionId])) pushContext(id);
 }
 
 /** The person's pick is for the pages they work; a page an agent works stays on this computer (`callOnSessionMachine`). */
 function pickedDevice({ extensionId, operator }: SurfaceBinding): Pick<ExtensionHostContext, 'device'> {
-  const device = pickedDevices[extensionId];
+  const device = windowApps.pickedDevices[extensionId];
   return device && operator.kind === 'person' ? { device } : {};
 }
 
 function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | undefined): ExtensionHostContext {
   const capabilities = appsService().grantedCapabilities(binding.extensionId);
   const { locale, themeMode, themeColors, fullscreen } = requireHost().presentation();
-  const drawnIn = binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat) : undefined;
+  const drawnIn = binding.resourceChat ? windowApps.chatsDrawnIn.get(binding.resourceChat) : undefined;
   const handed = handedFileOf(binding);
   // Still absolute once bound (`workspaceRelativeFile`): outside the working copy, only read (`@@@outside-file`). The page is told so.
   const file = handed && 'workspace' in handed && path.isAbsolute(handed.id) ? { ...handed, readOnly: true as const } : handed;
@@ -1129,7 +1108,7 @@ function pushContext(webContentsId: number): void {
   const chatId = binding.resourceChat;
   if (chatId && !chatIsRead(binding)) {
     // Never pushed without its chat: no `chat` would read as not in a chat. Unread, `getContext` says so.
-    void chatRead(chatId, contextHasMembers(binding)).then(() => chatsDrawnIn.has(chatId) && pushContext(webContentsId), unread(chatId));
+    void chatRead(chatId, contextHasMembers(binding)).then(() => bindings.get(webContentsId) === binding && windowApps.chatsDrawnIn.has(chatId) && pushContext(webContentsId), unread(chatId));
     return;
   }
   const send = (workspace: ExtensionWorkspace | undefined) => {
@@ -1150,74 +1129,26 @@ export function pushContextToAllSurfaces(): void {
   for (const [appId, id] of runningAppBackgrounds()) hearOn(id)({ type: 'context', context: contextOutside(appId) });
 }
 
-/**
- * The renderer's half of the app state, before any surface's consent is applied.
- *
- * Held raw on purpose: the renderer reports what is actually on screen, and this
- * module — the one place that already knows each surface's capabilities — decides
- * what each surface gets to see. Redacting in the renderer instead would mean the
- * reporter had to know every surface's grants, and there would be two places that
- * could get it wrong.
- */
-interface ReportedPane {
-  paneId: string;
-  focused: boolean;
-  activeTab: { tabId: string; kind: string; agentId?: string; filePath?: string } | null;
-}
-
-interface ReportedAppView {
-  activeSessionId: string | null;
-  activeProjectId: string | null;
-  panes: readonly ReportedPane[];
-}
-
-let appView: ReportedAppView = { activeSessionId: null, activeProjectId: null, panes: [] };
-
-function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
-  if (a.activeSessionId !== b.activeSessionId || a.activeProjectId !== b.activeProjectId) return false;
-  if (a.panes.length !== b.panes.length) return false;
-  return a.panes.every((pane, i) => {
-    const other = b.panes[i];
-    if (!other) return false;
-    if (pane.paneId !== other.paneId || pane.focused !== other.focused) return false;
-    const l = pane.activeTab;
-    const r = other.activeTab;
-    if (!l || !r) return l === r;
-    return (
-      l.tabId === r.tabId && l.kind === r.kind && l.agentId === r.agentId && l.filePath === r.filePath
-    );
-  });
-}
-
-/**
- * The renderer reports what the workspace panel is showing.
- *
- * Identical reports are dropped rather than re-pushed: MobX reactions fire on
- * every observable touch, and a surface that had to diff an unchanged payload on
- * every keystroke would be paying for the privilege of learning nothing.
- */
+// The window reports the raw view. Filter per App when answering, and skip unchanged reports from the renderer.
 export function setInstalledAppView(next: ReportedAppView): void {
   if (next.activeSessionId && next.activeProjectId) {
     rememberSessionOnScreen(next.activeSessionId);
   }
-  if (sameAppView(appView, next)) return;
-  appView = next;
+  const owner = windowApps;
+  if (sameAppView(owner.appView, next)) return;
+  owner.appView = next;
   // The tabs report their sessions; an App sees them by the id it names agents with (F35), read once per view. A newer
   // view that takes over reads its own.
-  appViewNamed = appAgentRoster(process.env)
+  owner.appViewNamed = (windowWorkspaceRequest()?.roster() ?? appAgentRoster(process.env))
     .then(
       (ids) => {
-        if (appView !== next) return;
-        appViewAgentIds = ids;
+        if (owner !== windowApps || owner.appView !== next) return;
+        owner.appViewAgentIds = ids;
         pushAppStateToAllSurfaces();
       },
       (error: unknown) => log.warn('Extension app state: the shown agents could not be named', { error: error instanceof Error ? error.message : String(error) }),
     );
 }
-
-/** `appView`'s sessions → the App ids of their agents; `appViewNamed` settles once they are read. */
-let appViewAgentIds = new Map<string, string>();
-let appViewNamed: Promise<void> = Promise.resolve();
 
 /**
  * What the app is showing, the same for every page of an App wherever it is (真源原则 13): a page that wants to know
@@ -1229,7 +1160,7 @@ function appStateFor(appId: string): ExtensionAppState {
   const { windowFocused } = requireHost().presentation();
   const mayReadAgents = appsService().hasCapability(appId, 'agents:read');
   const mayReachWorkspace = capabilities.includes('files:read') || capabilities.includes('files:write');
-  return appStateOf(appView, windowFocused, { agents: mayReadAgents, files: mayReachWorkspace }, appViewAgentIds);
+  return appStateOf(windowApps.appView, windowFocused, { agents: mayReadAgents, files: mayReachWorkspace }, windowApps.appViewAgentIds);
 }
 
 /** Pushes the current app state to every page and background page. Silent for one that has gone away. */
@@ -1247,8 +1178,6 @@ export function pushAppStateToAllSurfaces(): void {
  * status light and a hot path. The window is short enough that a human cannot
  * see it.
  */
-const pendingAgentChanges = new Set<string>();
-let agentChangeFlush: ReturnType<typeof setTimeout> | null = null;
 const AGENT_CHANGE_COALESCE_MS = 50;
 
 /**
@@ -1257,27 +1186,32 @@ const AGENT_CHANGE_COALESCE_MS = 50;
  * (见 `listAgents` 那条惰性 import 的理由)。
  */
 export function notifyAppAgentsChanged(agentId: string): void {
-  pendingAgentChanges.add(agentId);
-  if (agentChangeFlush) return;
-  agentChangeFlush = setTimeout(() => {
-    agentChangeFlush = null;
-    const ids = [...pendingAgentChanges];
-    pendingAgentChanges.clear();
+  const owner = windowApps;
+  owner.pendingAgentChanges.add(agentId);
+  if (owner.agentChangeFlush) return;
+  owner.agentChangeFlush = setTimeout(() => {
+    owner.agentChangeFlush = null;
+    const ids = [...owner.pendingAgentChanges];
+    owner.pendingAgentChanges.clear();
     void flushAgentChanges(ids);
   }, AGENT_CHANGE_COALESCE_MS);
 }
 
 async function flushAgentChanges(changed: string[]): Promise<void> {
   if (changed.length === 0) return;
+  const owner = windowApps;
   const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
+  if (owner !== windowApps) return;
   // One visibility computation per (extension, scope), not per page: every page of an App asks the same question.
   const visibleByKey = new Map<string, Map<string, string>>();
   // Every page that may call listAgents hears of the agents it would list — wherever it is, the background page too.
-  const surfaces: [number, { extensionId: string }][] = [
+  const surfaces: [number, { extensionId: string; document?: string }][] = [
     ...bindings,
+    ...await windowPages(),
     ...runningAppBackgrounds().map(([appId, id]): [number, { extensionId: string }] => [id, { extensionId: appId }]),
   ];
   for (const [id, surface] of surfaces) {
+    if (owner !== windowApps) return;
     // Never subscribed without the consent — same rule `filesChanged` follows for
     // `files:read`. The narrow word is what is checked; `agents:read:all`
     // satisfies it and widens the answer instead of unlocking a different event.
@@ -1297,12 +1231,14 @@ async function flushAgentChanges(changed: string[]): Promise<void> {
         });
         continue;
       }
+      if (owner !== windowApps) return;
       visibleByKey.set(key, visible);
     }
     // `changed` are sessions; the App hears of them by the id it names agents with (F35).
     const agentIds = [...visible].filter(([, conversationId]) => changed.includes(conversationId)).map(([agentId]) => agentId);
     if (agentIds.length === 0) continue;
-    hearOn(id)({ type: 'agentsChanged', agentIds });
+    if (surface.document) postToWindow({ kind: 'event', pageId: id, document: surface.document, event: { type: 'agentsChanged', agentIds } });
+    else hearOn(id)({ type: 'agentsChanged', agentIds });
   }
 }
 
@@ -1439,7 +1375,7 @@ const selectionNames = new WeakMap<SurfaceBinding, Map<string, FileReference | n
 /** The page's conversation, and whether a file is one this page shows: its own working copy's, its chat's folders', its chat's. */
 function selectionPlace(page: SurfaceBinding, ref: AppFileRef) {
   const conversation = selectionConversationOf({ session: sessionOfBinding(page), chat: page.conversation });
-  const folders = (page.resourceChat ? chatsDrawnIn.get(page.resourceChat)?.chat?.folders : undefined) ?? [];
+  const folders = (page.resourceChat ? windowApps.chatsDrawnIn.get(page.resourceChat)?.chat?.folders : undefined) ?? [];
   const own = 'workspace' in ref
     ? ref.workspace === page.workspace || folders.some((folder) => folder.workspace === ref.workspace)
     : Boolean(ref.chat ?? page.resourceChat);
@@ -1524,6 +1460,7 @@ const pageDispatchHandlers = {
     return false;
   },
   async getContext(caller) {
+    const owner = windowApps;
     const { binding, extensionId: appId } = caller;
     if (!binding) return contextOutside(appId);
     // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
@@ -1534,11 +1471,16 @@ const pageDispatchHandlers = {
       if (!handedFileOf(binding) || !unanswered(error)) throw error;
       log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
     });
-    return contextFor(binding, await workspaceOf(binding));
+    owner.check();
+    const workspace = await workspaceOf(binding);
+    owner.check();
+    return contextFor(binding, workspace);
   },
   async getAppState(caller) {
     const { extensionId: appId } = caller;
-    await appViewNamed;
+    const owner = windowApps;
+    await owner.appViewNamed;
+    owner.check();
     return appStateFor(appId);
   },
   async setTabTitle(caller, args) {
@@ -1582,21 +1524,14 @@ const pageDispatchHandlers = {
     // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
     if (backgroundId === null) throw new Error('This App has no background instance');
     // 宿主填的,不是视图自报 —— 一个能自报上下文的视图等于能冒充别的会话。形状就是它 context 里的那几项。
-    hearOn(backgroundId)({ type: 'from-view', message: args.message, from: await pageFrom(thePage(caller)) });
+    hearOn(backgroundId)({ type: 'from-view', message: args.message, from: await pageFrom(caller) });
     return undefined;
   },
   async broadcastToViews(caller, args) {
     const { extensionId: appId } = caller;
-    let delivered = 0;
-    for (const [webContentsId, page] of bindings) {
-      if (page.extensionId !== appId) continue;
-      const contents = webContents.fromId(webContentsId);
-      if (!contents || contents.isDestroyed()) continue;
-      sendEvent(contents, { type: 'from-background', message: args.message });
-      delivered += 1;
-    }
-    // 如实回「送到了几个」,❌ 不假装成功:一个视图都没开着是常态(后台本来就不依赖视图),
-    // 但后台想据此决定要不要省点活儿,它得看得见这个数。
+    const event: ExtensionHostEvent = { type: 'from-background', message: args.message };
+    const window = pageLink();
+    const delivered = window ? await window({ kind: 'broadcast', appId, event }) : deliverWindowEvent(appId, event);
     return { delivered };
   },
   // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
@@ -1741,7 +1676,7 @@ const appDispatchHandlers = {
       throw Object.assign(new Error('A binding is the person\'s: a page an agent works puts no draft into it'), { code: 'denied' });
     }
     const { dispatchForApp } = await import('@main/core/apps/app-send');
-    const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
+    const drawnIn = caller.drawnIn;
     const operator = page?.operator;
     return await dispatchForApp(
       appId,
@@ -2133,7 +2068,7 @@ async function dispatchFilePresentation(
 function pageGroupFolder(caller: BridgeCaller, args: Record<string, unknown>) {
   const page = thePage(caller);
   const chatId = page.resourceChat;
-  const folder = chatId ? chatsDrawnIn.get(chatId)?.chat?.folders?.find((one) => one.workspace === args.workspace) : undefined;
+  const folder = chatId ? windowApps.chatsDrawnIn.get(chatId)?.chat?.folders?.find((one) => one.workspace === args.workspace) : undefined;
   const at = folder ? workspaceFolder(folder) : null;
   if (!chatId || !folder || !at) throw Object.assign(new Error("Say one of this chat's folders, as getContext().chat.folders lists it"), { code: 'invalid' });
   const base = at.path.split(/[\\/]/).filter(Boolean).pop() ?? at.path;
@@ -2382,17 +2317,62 @@ const machineDispatchHandlers = {
   async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
 } satisfies Record<MachineVerb, DispatchHandler>;
 
+// Page state, file handles, streams and projections are tied to a live document. All other
+// implementations run with the account that owns the programs, agent records and background.
+const { sendToBackground, ...documentHandlers } = pageDispatchHandlers;
+const { taskMessage, showTaskPages, ...projectionHandlers } = surfaceDispatchHandlers;
+const { showSession, openLink, ...filePageHandlers } = fileDispatchHandlers;
+const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...projectionHandlers };
 const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
-  ...machineDispatchHandlers,
-  ...surfaceDispatchHandlers,
-  ...fileDispatchHandlers,
-  ...appDispatchHandlers,
-  ...pageDispatchHandlers,
-  ...bindingDispatchHandlers({
-    thePage,
-    watchSchedules,
-  }),
+  ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages, showSession, openLink,
+  ...bindingDispatchHandlers({ thePage, watchSchedules }),
 };
+
+async function answerPage(page: SurfaceBinding, gesture: boolean, method: string, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  const owner = windowApps;
+  const clicked = method === 'taskMessage' ? { ...page } : page;
+  try {
+    const chat = clicked.resourceChat ? owner.chatsDrawnIn.get(clicked.resourceChat) : undefined;
+    const result = accountProcessModeOn() && !Object.hasOwn(windowHandlers, method)
+      ? await handPageCall(clicked, gesture, method, args, chat)
+      : await answerCall(pageCaller(clicked, page.pageId, gesture, chat), method, args);
+    owner.check();
+    return result;
+  } catch (error) {
+    return failure(page.extensionId, method, error);
+  }
+}
+
+export async function answerBoundPage(
+  page: SurfaceBinding, gesture: boolean, method: string, args: Record<string, unknown>, hear: BridgeCaller['hear'],
+  drawnIn?: BridgeCaller['drawnIn'],
+): Promise<ExtensionBridgeResponse> {
+  const service = appsService();
+  if (!service.isInstalled(page.extensionId) || !service.isEnabled(page.extensionId)) return denied('This App is not active');
+  if (Object.hasOwn(windowHandlers, method)) return denied('This action belongs to the drawing window');
+  return answerCall({ ...pageCaller(page, page.pageId, gesture, drawnIn), hear }, method, args);
+}
+
+/** From the background page this process runs. With its account in a process of its own, most of it is answered there. */
+async function backgroundPageCall(
+  appId: string, webContentsId: number, method: string, args: Record<string, unknown>,
+): Promise<ExtensionBridgeResponse> {
+  if (!accountProcessModeOn() || Object.hasOwn(windowHandlers, method)) {
+    return answerCall(backgroundCaller(appId, webContentsId), method, args);
+  }
+  try { return await handBackgroundCall(appId, method, args); }
+  catch (error) { return failure(appId, method, error); }
+}
+
+/** In an account's process: a call from the background page the window runs for it (app-background.ts). */
+export async function answerBackgroundCall(
+  appId: string, method: string, args: Record<string, unknown>,
+): Promise<ExtensionBridgeResponse> {
+  const id = appBackgroundWebContentsId(appId);
+  if (id === null) return denied('This App is not active');
+  if (Object.hasOwn(windowHandlers, method)) return denied('This action belongs to the drawing window');
+  return answerCall(backgroundCaller(appId, id), method, args);
+}
 
 function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
   if (Object.hasOwn(dispatchHandlers, method)) return dispatchHandlers[method](caller, args);
@@ -2427,12 +2407,25 @@ export async function deliverProgramNotificationFrom(
   }
 }
 
+export function deliverWindowEvent(appId: string, event: ExtensionHostEvent): number {
+  let delivered = 0;
+  for (const [id, page] of bindings) {
+    if (page.extensionId !== appId) continue;
+    const sessionId = sessionOfBinding(page);
+    if (event.type === 'programNotification' && sessionId && knownSessionMachine(sessionId)) continue;
+    if (hearOn(id)(event)) delivered++;
+  }
+  return delivered;
+}
+
 export function registerAppBridge(): void {
   onAppProgramNotification((appId, server, notification) => {
     const params = notification.params === undefined ? {} : { params: notification.params };
     // This computer's program speaks to the pages of this computer's places: a page drawn in a session on another machine
     // has that machine's program (and hears it through deliverProgramNotificationFrom).
-    deliverToEveryPage(appId, { type: 'programNotification', server, method: notification.method, ...params },
+    const event: ExtensionHostEvent = { type: 'programNotification', server, method: notification.method, ...params };
+    postToWindow({ kind: 'broadcast', appId, event });
+    deliverToEveryPage(appId, event,
       (binding) => { const sessionId = sessionOfBinding(binding); return !sessionId || !knownSessionMachine(sessionId); });
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
     events.emit(appProgramNotifiedChannel, { extensionId: appId, server, method: notification.method, ...params });
@@ -2621,26 +2614,28 @@ async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: E
   // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
   // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
   if (appBackgroundWebContentsId(appId) === event.sender.id) {
-    return await answerCall(backgroundCaller(appId, event.sender.id), method, args);
+    return await backgroundPageCall(appId, event.sender.id, method, args);
   }
   // A person's task shortcut belongs to the binding at admission. Runtime startup
   // calls may wait below; a click must never borrow a task bound after it arrived.
   if (method === 'taskMessage') {
     const atClick = bindings.get(event.sender.id);
-    if (!atClick || atClick.extensionId !== appId || bindingChanges.has(event.sender.id)) {
+    if (!atClick || atClick.extensionId !== appId || windowApps.bindingChanges.has(event.sender.id)) {
       return denied('A task message needs a page bound when the click arrives');
     }
-    return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
+    return answerPage(atClick, request.gesture === true, method, args);
   }
   // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
   // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
+  const owner = windowApps;
   if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
+  if (owner !== windowApps) return denied('The account showing this App changed');
   if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
   const binding = bindings.get(event.sender.id);
   if (!binding || binding.extensionId !== appId) {
     return { ok: false, code: 'failed', message: 'This page is not bound yet' };
   }
-  return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
+  return answerPage(binding, request.gesture === true, method, args);
 }
 
 async function answerModalHost(event: IpcMainInvokeEvent, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {

@@ -392,7 +392,9 @@ afterEach(async () => {
 it('subscriptions contains only Gugu membership and does not turn membership errors into Free', async () => {
   control.membershipError = true;
   root.render(<SessionSettingsContent section="subscriptions" portalContainer={layer} />);
-  await until('membership error is visible', () => host.querySelector('[data-testid="subscription-row-gugu"]')?.textContent?.includes('offline') === true);
+  // A phone says it as the retry standing where the credits would (components/ui/ReadFailed), no sentence on the page.
+  await page.viewport(390, 844);
+  await until('the failed read offers a retry where the credits go', () => !!host.querySelector('[data-testid="subscription-credits-balance"] button[aria-label*="offline"]'));
   const gugu = host.querySelector('[data-testid="subscription-row-gugu"]')!;
   expect(gugu.querySelector('.subscription-plan-badge')).toBeNull();
   expect(host.querySelector('[data-testid="subscription-row-claude"]')).toBeNull();
@@ -1020,7 +1022,7 @@ it('shows a localized connection-read failure and retries the same real reading'
   control.connectionsError = true;
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
   const card = () => host.querySelector('[data-testid="settings-coding-plans"]');
-  await until('the model list reports the failed read', () => card()?.textContent?.includes('暂时无法读取 Claude Code 的连接。') === true);
+  await until('the model list reports the failed read', () => card()?.textContent?.includes('暂时无法读取 Claude Code 的连接') === true);
   expect(card()?.textContent).not.toContain('Connections offline');
   control.connectionsError = false;
   const retry = [...card()!.querySelectorAll('button')].find(button => button.textContent === '重试')!;
@@ -1046,8 +1048,13 @@ it('renames a saved subscription with Enter and cancels a later edit with Escape
   control.connectionsByProvider.claude = [{ id: 'saved-name', kind: 'account', name: 'Before', current: true }];
   root.render(<ModelsFixture />);
   await until('the saved subscription has its editable name', () => !!host.querySelector('[data-subscription-model="claude:saved-name"] .gg-model-name'));
+  const row = host.querySelector<HTMLElement>('[data-subscription-model="claude:saved-name"]')!;
+  await until('the signed-in quota is read', () => !!row.querySelector('[role="meter"]'));
+  const height = row.offsetHeight;
   await userEvent.click(page.getByTestId('model-more-saved-name'));
   await userEvent.click(page.getByTestId('model-rename-saved-name'));
+  await expect.element(page.getByRole('textbox', { name: '重命名', exact: true })).toHaveFocus();
+  expect(row.offsetHeight).toBe(height);
   await userEvent.fill(page.getByRole('textbox', { name: '重命名', exact: true }), 'After');
   await userEvent.keyboard('{Enter}');
   await until('the existing device mutation is reflected by the list', () => host.querySelector('[data-subscription-model="claude:saved-name"] .gg-model-name')?.textContent === 'After');

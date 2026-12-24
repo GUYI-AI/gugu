@@ -95,6 +95,13 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     return { ...store, [viewId]: stripped } as ViewParamsStore;
   }
 
+  /** Back to where a start is, with nothing remembered of any view. */
+  forgetAccount(): void {
+    this.currentViewId = 'home';
+    this.pageViewId = 'home';
+    this.viewParamsStore = {};
+  }
+
   revalidate(): void {
     const result = this._runGuard(this.currentViewId, this.viewParamsStore[this.currentViewId]);
     if (!result.ok) this._applyNavigation(result.redirect, result.params as WrapParams<ViewId>);

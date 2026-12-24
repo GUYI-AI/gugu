@@ -7,7 +7,6 @@ import type { AppSettings } from '@shared/core/app-settings';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
-import { BrowserKernelSettingsConnected } from './BrowserKernelSettingsConnected';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
@@ -43,6 +42,7 @@ import {
   type BrowsingDataKind,
 } from '@shared/browser';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { isImeComposing } from '@/lib/ime';
 
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
@@ -66,7 +66,6 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
   const [isBrowsingDataExpanded, setIsBrowsingDataExpanded] = useState(false);
   const [isClearingBrowsingData, setIsClearingBrowsingData] = useState(false);
   const addInputRef = useRef<HTMLInputElement>(null);
-  const renameInputRef = useRef<HTMLInputElement>(null);
 
   const profiles = browserSettings.profiles;
   const selectedDefault = normalizeBrowserProfileSelection(
@@ -84,16 +83,12 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
     update({ profiles: [...profiles, profile] });
   };
 
-  const renameProfile = (profileId: string, name: string) => {
-    setEditingProfileId(null);
-    const nextName = name.trim();
-    if (!nextName) return;
-    update({
+  const renameProfile = (profileId: string, name: string) =>
+    updateAsync({
       profiles: profiles.map((profile) =>
-        profile.id === profileId ? { ...profile, name: nextName } : profile
+        profile.id === profileId ? { ...profile, name } : profile
       ),
     });
-  };
 
   const clearProfileStorage = (profile: BrowserProfile) => {
     showConfirm({
@@ -187,7 +182,6 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
         }
       />
 
-      <BrowserKernelSettingsConnected />
       <ImportLoginsRow
         profileId={isNamedBrowserProfileId(selectedDefault) ? selectedDefault : null}
         profileName={browserProfileLabel(selectedDefault, profiles, translate('browserSettings.isolatedPerTask'))}
@@ -216,99 +210,54 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
           {profiles.map((profile) => (
             <SettingsRow key={profile.id}>
             <div className="flex min-h-7 items-center gap-2">
-              {editingProfileId === profile.id ? (
-                <>
-                  <Input
-                    ref={renameInputRef}
-                    autoFocus
-                    defaultValue={profile.name}
-                    disabled={disabled}
-                    aria-label={translate('browserSettings.renameProfileLabel', {
-                      name: profile.name,
-                    })}
-                    className="h-7 min-w-0 flex-1"
-                    onFocus={(event) => event.currentTarget.select()}
-                    onKeyDown={(event) => {
-                      if (isImeComposing(event)) return;
-                      if (event.key === 'Enter')
-                        renameProfile(profile.id, event.currentTarget.value);
-                      if (event.key === 'Escape') setEditingProfileId(null);
-                    }}
+              <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                {editingProfileId === profile.id ? (
+                  <InlineNameInput
+                    name={profile.name}
+                    label={translate('browserSettings.renameProfileLabel', { name: profile.name })}
+                    onCommit={(name) => renameProfile(profile.id, name)}
+                    onClose={() => setEditingProfileId((current) => (current === profile.id ? null : current))}
                   />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0 text-foreground-muted"
-                    disabled={disabled}
-                    aria-label={translate('browserSettings.saveProfileNameLabel', {
-                      name: profile.name,
-                    })}
-                    onClick={() => renameProfile(profile.id, renameInputRef.current?.value ?? '')}
+                ) : profile.name}
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 shrink-0 text-foreground-muted"
+                      disabled={disabled}
+                      aria-label={translate('browserSettings.profileActionsLabel', {
+                        name: profile.name,
+                      })}
+                    />
+                  }
+                >
+                  <Ellipsis className="size-4" />
+                </DropdownMenuTrigger>
+                {/* Rename puts the focus in the name; the closing menu must not take it back. */}
+                <DropdownMenuContent align="end" finalFocus={() => editingProfileId !== profile.id}>
+                  <DropdownMenuItem onClick={() => setEditingProfileId(profile.id)}>
+                    <Pencil className="size-4" />
+                    {translate('browserSettings.rename')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => clearProfileStorage(profile)}>
+                    <Eraser className="size-4" />
+                    {translate('browserSettings.clearStorage')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={profiles.length <= 1}
+                    onClick={() => deleteProfile(profile)}
                   >
-                    <Check className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0 text-foreground-muted"
-                    disabled={disabled}
-                    aria-label={translate('browserSettings.cancelRenameLabel', {
-                      name: profile.name,
-                    })}
-                    onClick={() => setEditingProfileId(null)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                    {profile.name}
-                  </span>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-7 shrink-0 text-foreground-muted"
-                          disabled={disabled}
-                          aria-label={translate('browserSettings.profileActionsLabel', {
-                            name: profile.name,
-                          })}
-                        />
-                      }
-                    >
-                      <Ellipsis className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      finalFocus={renameInputRef}
-                    >
-                      <DropdownMenuItem onClick={() => setEditingProfileId(profile.id)}>
-                        <Pencil className="size-4" />
-                        {translate('browserSettings.rename')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => clearProfileStorage(profile)}>
-                        <Eraser className="size-4" />
-                        {translate('browserSettings.clearStorage')}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={profiles.length <= 1}
-                        onClick={() => deleteProfile(profile)}
-                      >
-                        <Trash2 className="size-4" />
-                        {translate('browserSettings.delete')}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </>
-              )}
+                    <Trash2 className="size-4" />
+                    {translate('browserSettings.delete')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             </SettingsRow>
           ))}
@@ -596,8 +545,7 @@ function ImportLoginsRow({
 
 /**
  * The row while an import runs, with Cancel throughout: the import can wait for the person at macOS's keychain dialogs (the
- * row then says they come twice in a row; the read gives up by itself after 10 minutes, browser-keychain-reader.ts) or
- * at the standalone Chrome's own keychain dialog (standalone-cookie-key.ts).
+ * row then says they come twice in a row; the read gives up by itself after 10 minutes, browser-keychain-reader.ts).
  */
 function ImportingRow() {
   const { translate } = useSessionMessages();

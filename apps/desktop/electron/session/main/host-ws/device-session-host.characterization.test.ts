@@ -9,6 +9,9 @@ import { OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
 import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, REMOTE_MACHINE_FACTS, setDeviceSessionHostShellHandlers } from './device-session-host';
 import { FrameSessionHost } from './frame-host';
 
+const synced = vi.hoisted(() => vi.fn());
+vi.mock('../core/apps/app-background', () => ({ syncAppBackgrounds: synced }));
+
 const client = 'fixture-client';
 const echoChannel = 'sessionTimeline.sessionOlder';
 
@@ -42,6 +45,18 @@ function frame(seq: number) {
 }
 
 describe('session host windows over device RPC', () => {
+  it('names the App background pages again when this computer\'s window opens, and never for another computer', async () => {
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => new FrameSessionHost() });
+    const open = { client, protocol: REMOTE_PROTOCOL_VERSION };
+    try {
+      await handlers[SESSION_HOST_RPC.open]!(open, requestContext());
+      await handlers[SESSION_HOST_RPC.open]!(open, { ...requestContext(), window: true });
+      await vi.waitFor(() => expect(synced).toHaveBeenCalledTimes(1));
+    } finally {
+      dispose();
+    }
+  });
+
   it('keeps a replacement window open when the old asker detaches, then closes it with its own asker', async () => {
     const host = new FrameSessionHost();
     const reads: unknown[] = [];
@@ -126,7 +141,7 @@ describe('session host windows over device RPC', () => {
   it('answers the window of this computer what the page sends its account process, and still refuses another computer', async () => {
     const host = new FrameSessionHost();
     const reached: string[] = [];
-    const accountOnly = ['app.openInMenu', 'app.rememberOpenIn', 'extensions.openLink', 'sessions.reportSessionsOnScreen', ...OWN_WINDOW_CHANNELS, ...Object.keys(NAMESPACE_ROUTES.viewState).map((name) => `viewState.${name}`)];
+    const accountOnly = ['app.openInMenu', 'app.rememberOpenIn', 'extensions.openLink', 'extensions.activate', 'sessions.reportSessionsOnScreen', ...OWN_WINDOW_CHANNELS, ...Object.keys(NAMESPACE_ROUTES.viewState).map((name) => `viewState.${name}`)];
     for (const channel of accountOnly) host.ipcMain.handle(channel, () => { reached.push(channel); return 'answered'; });
     const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
     const fromWindow: DeviceRpcHandlerContext = { ...requestContext(), window: true };

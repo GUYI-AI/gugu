@@ -7,7 +7,7 @@ export async function currentGroupAdmin() {
 }
 
 /**
- * The owner hands the group to a human member and becomes an admin (gugu-supabase chat.transfer_group_owner_as).
+ * The owner hands the group to a human member and becomes an admin (gugu-backend chat.transfer_group_owner_as).
  * A backend without that RPC answers PostgREST PGRST202: say the server cannot do it yet, never pretend it happened.
  */
 export async function transferGroupOwner(chatId: string, newOwnerUserId: string): Promise<void> {

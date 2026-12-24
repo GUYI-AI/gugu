@@ -35,9 +35,10 @@ import { conversationRoot, conversationHeader, conversationHeadBreak, conversati
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
 function conversationContext(ctx: MeasureCtx, item: ChatMessage): MeasureCtx {
+  const full = item.role === 'assistant' && ctx.theme.layout?.phone;
   return { ...ctx,
     expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null,
-    theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: conversationGutter(ctx.width) } } };
+    theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: full ? 0 : conversationGutter(ctx.width) } } };
 }
 
 function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {

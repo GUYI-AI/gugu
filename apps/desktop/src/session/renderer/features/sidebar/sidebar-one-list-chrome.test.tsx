@@ -242,7 +242,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     const plus = row.appendChild(document.createElement('button'));
     Object.defineProperty(row, 'clientWidth', { value: 260 });
     followTopRow(row, 0.5, false);
-    expect(plus.style.transform).toBe('translate(-100.5px, 0px)');
+    expect(plus.style.transform).toBe('translate(-102.5px, 0px)');
     followTopRow(row, 0, true);
     expect(plus.style.transform).toBe('');
     expect(row.style.paddingInline).toBe('17px');

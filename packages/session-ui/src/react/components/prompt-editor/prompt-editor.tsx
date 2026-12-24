@@ -74,7 +74,7 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
   const name = item.name ?? item.label;
   const isFile = item.kind === 'file';
-  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine })
+  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine, size: 20 })
     ?? (isFile ? <FileMark name={name} size={14} /> : undefined);
   const agentTitle = item.role === 'agent' ? item.description?.trim() ?? '' : '';
   const isStackedAgent = item.role === 'agent' && agentTitle.length > 0;
@@ -88,7 +88,8 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
     description: mentionPopupDescription(item, name, isStackedAgent, filePath),
-    stacked: isStackedAgent || isFile,
+    // A folder is a short note: at the row's end, as a member's owner is. Only a sentence takes a second line.
+    stacked: isStackedAgent,
     descriptionMono: isStackedAgent || isFile,
   };
 }

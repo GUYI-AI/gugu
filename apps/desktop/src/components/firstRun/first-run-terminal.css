@@ -1,8 +1,0 @@
-/* 终端模式(规范 3):外框里只有录屏和唯一的开关,都靠左。 */
-.first-run-terminal-film-frame { position: relative; width: min(492px, 100%); }
-.first-run-terminal-film { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: var(--radius-surface); background: var(--muted); object-fit: cover; }
-img.first-run-terminal-film { width: min(492px, 100%); }
-.first-run-terminal-film-toggle { position: absolute; right: 10px; bottom: 10px; background: var(--card); }
-.first-run-terminal-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing-xs); width: 100%; }
-.first-run-terminal-switch { display: flex; align-items: center; gap: var(--spacing-md); font-size: var(--font-body); line-height: var(--lh-body); color: var(--fg); cursor: pointer; }
-.first-run-terminal-later { font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); }

@@ -6,6 +6,7 @@ import { activitySignal } from '../activity/signals';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { conversationLink, parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { events } from '@main/lib/events';
+import { sessionEvents } from './session-events';
 import { sessionLife } from './session-life';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
@@ -184,9 +185,10 @@ function persistDeliveredSessionDirect(
   sessionDirectAccepted(params.sessionId, message);
 }
 
-/** A session-direct message its recipient accepted: the delivery activity hears of it. */
+/** A session-direct message its recipient accepted: the delivery activity and whoever waits for it hear of it. */
 export function sessionDirectAccepted(sessionId: string, message: { id: string; text: string }): void {
   recordDeliveryActivity(sessionId, message);
+  sessionEvents._emit('session:message-accepted', sessionId);
 }
 
 function recordDeliveryActivity(sessionId: string, message: { id: string; text: string }): void {

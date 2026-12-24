@@ -74,11 +74,9 @@ function GithubConnectModalBody({ onSuccess, onClose, host, onDeviceFlow }: Base
       }
 
       if (result.importedAccountIds.length === 0) {
-        if (host?.connectionMetadataExpected) notify({ tier: 'error',title: translate('github.noCliSession') });
-        setError({
-          method: 'cli',
-          message: translate('github.noCliSession'),
-        });
+        const message = translate(result.cliOutdated ? 'github.cliOutdated' : 'github.noCliSession');
+        if (host?.connectionMetadataExpected) notify({ tier: 'error',title: message });
+        setError({ method: 'cli', message });
         return;
       }
 

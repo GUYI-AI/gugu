@@ -12,6 +12,7 @@ import { cancelIdle, scheduleIdle } from '@session-chat/components/engine/dom-ut
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { AppShowSessionDetail } from '@/session/shared/extensions/app-runtime-protocol'
 import { useDevicesStore } from '@/store/devicesContext'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { navigateMobile, skipMobileTransition } from '../navigateMobile'
 import { useAgentWatchAlerts, useAgentWatchFocus } from './useAgentWatchAlerts'
@@ -79,7 +80,8 @@ export function AgentWatchPage({
   const { t: tMessaging } = useTranslation('messaging')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
+  const phoneAgents = usePhoneAgentsOffered()
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
   const { toast } = useToast()
   const { routes, route, navigate, setRoute, goBack } =
     useAgentWatchNavigation({ active, onExit, onRouteChange, openRequest, createRequest, createFromCurrentRoute })

@@ -56,6 +56,12 @@ function getMeasureHost(): HTMLElement {
   return host;
 }
 
+/** A paragraph of pictures at the height it was last drawn at; before that, the one its stylesheet holds for it. */
+export function holdPictures(root: HTMLElement, height: number | undefined): void {
+  const row = root.querySelector<HTMLElement>('.gg-md-pictures');
+  if (row && height !== undefined) row.style.height = `${height}px`;
+}
+
 function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined): HtmlMetrics {
   const el = document.createElement('div');
   el.className = htmlBlockClass(block);
@@ -65,6 +71,7 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeig
   host.appendChild(el);
   // A figure's box is sized as it is painted (a diagram's by `.gg-md--transcript` alone).
   if (block.figure) layFigures(el, () => pageHeight);
+  if (block.figure?.kind === 'pictures') holdPictures(el, pageHeight);
   el.style.width = 'max-content';
   el.style.maxWidth = `${width}px`;
   const natural = el.getBoundingClientRect().width;

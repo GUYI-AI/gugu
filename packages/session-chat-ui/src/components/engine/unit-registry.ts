@@ -38,6 +38,7 @@ import {
 } from '@session-chat/components/rows/tools/diff/diff.def';
 import { executeFromItem, executeUnitDef } from '@session-chat/components/rows/tools/execute/execute.def';
 import { plainRawOutput } from '@session-chat/components/rows/tools/execute/execute.presenter';
+import { approvalReceiptFromItem, approvalReceiptUnitDef } from '@session-chat/components/rows/tools/approval-receipt/approval-receipt.def';
 import { planReviewFromItem, planReviewUnitDef } from '@session-chat/components/rows/tools/plan-review/plan-review.def';
 import {
   fileOpUnitDef,
@@ -66,6 +67,7 @@ import type {
   ChatDiff,
   ChatExecute,
   ChatFileOpToolCall,
+  ChatApprovalReceipt,
   ChatItem,
   ChatMessage,
   ChatPlan,
@@ -278,6 +280,16 @@ export const SEGMENTERS: Record<string, ItemSegmenter> = {
       return [row];
     },
   },
+  'approval-receipt': {
+    kind: 'approval-receipt',
+    chrome: MESSAGE_CHROME,
+    segment(item, ctx) {
+      // Its words are read when the row draws: a settled turn is laid out without them.
+      const row = projectedToolUnit('approval-receipt', item as ChatApprovalReceipt, approvalReceiptFromItem, ctx);
+      row.chrome = MESSAGE_CHROME;
+      return [row];
+    },
+  },
   // 引擎重开会话的界线：同样是一条 item 一行。
   'context-reset': nativePassthrough<ChatItem>('context-reset', (item) => item, COMPOSITE_CHROME),
   'session-notice': nativePassthrough<ChatItem>('session-notice', (item) => item, COMPOSITE_CHROME),
@@ -373,6 +385,7 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   'tool-run': toolRunUnitDef as unknown as RegistryUnitDef,
   'conversation-step': conversationStepUnitDef as unknown as RegistryUnitDef,
   'plan-review': planReviewUnitDef as unknown as RegistryUnitDef,
+  'approval-receipt': approvalReceiptUnitDef as unknown as RegistryUnitDef,
   'file-change-summary': fileChangeSummaryUnitDef as unknown as RegistryUnitDef,
   'turn-outputs': turnOutputsUnitDef as unknown as RegistryUnitDef,
   'agent-send-to': agentSendToUnitDef as unknown as RegistryUnitDef,

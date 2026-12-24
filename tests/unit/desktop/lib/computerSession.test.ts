@@ -123,7 +123,7 @@ describe('the js tool’s session', () => {
     expect(said(await js('(await cua.getState()).apps'))).toContain("[ { app: 'Notes', title: 'Shopping', windowId: 3 } ]")
     expect((await js('var notes = await cua.getApp("Notes"); await notes.click(5)')).error).toMatch(/Read getAXState/)
     await js('await notes.getAXState(); await notes.click(5); await notes.pressKey(null, "Meta+Enter"); await notes.typeText(6, "tea"); await notes.getAXState()')
-    expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
+    expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
       ['launch_app', { name: 'Notes' }], ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false }],
       ['click', { element_token: 's7:5' }], ['hotkey', { pid: 44, window_id: 3, keys: ['cmd', 'return'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
       ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
@@ -156,7 +156,7 @@ describe('the js tool’s session', () => {
     await js('var chat = await cua.getApp("WeChat"); await chat.typeText("hi"); await chat.typeText([10, 20], "there"); await chat.pressKey([10, 20], "Enter"); await chat.paste(undefined, "end"); await chat.pressKey("Escape")')
     const target = { pid: 44, window_id: 3 }
     // A point goes with the input in one call: the driver types only where its click took the focus.
-    expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
+    expect(use.mock.calls.slice(1).filter(([tool]) => tool !== 'list_windows').map(([tool, args]) => [tool, args])).toEqual([
       ['type_text', { ...target, text: 'hi' }],
       ['type_text', { ...target, x: 10, y: 20, text: 'there' }],
       ['press_key', { ...target, x: 10, y: 20, key: 'return' }],
@@ -180,6 +180,169 @@ describe('the js tool’s session', () => {
     expect(text).toContain('Sent (unverified) 3 char(s) via CGEvent.')
     expect(text).not.toMatch(/delivery_mode|re-call/)
     expect(text).toMatch(/Never bring the window forward or work it with osascript, System Events/)
+  })
+
+  it('works an app’s own popup while it is open, and the window again after', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Telegram', title: 'Telegram', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 1000, z_index: 1, is_on_screen: true, bounds: { x: 216, y: 480, width: 202, height: 132 } }
+    let popups: object[] = [menu, { ...menu, window_id: 11, layer: 1000, z_index: 2, bounds: { ...menu.bounds, height: 18 } }, { ...menu, window_id: 12, layer: 3, z_index: 3 }]
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: tool === 'get_window_state' ? [{ type: 'text', text: `part of ${args.window_id}` }, { type: 'image', data: 'cG5n', mimeType: 'image/png' }] : [{ type: 'text', text: tool }],
+      structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}` } : { windows: 'pid' in args ? [main, ...popups] : [main] } }))
+    const { js } = session(undefined, use)
+    const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id ?? args.element_token, args.x])
+    await js('var app = await cua.getApp("Telegram")')
+    // The tooltip and the floating panel are not what the app is asking about; the menu is.
+    expect(said(await js('await app.getAXState()'))).toBe('A popup of this app is open over the window. This is the popup:\npart of 9')
+    await js('await app.getScreenshot(); await app.click([60, 49]); await app.click(2)')
+    expect(sent()).toEqual([['get_window_state', 9, undefined], ['get_window_state', 9, undefined], ['click', 9, 60], ['click', 's9:2', undefined]])
+    popups = []
+    use.mockClear()
+    // A point read off the popup is not a point of the window.
+    expect((await js('await app.click([60, 49])')).error).toMatch(/popup has closed or changed; nothing was sent/)
+    expect(said(await js('await app.getAXState()'))).toBe('part of 3')
+    await js('await app.click([60, 49])')
+    expect(sent()).toEqual([['get_window_state', 3, undefined], ['click', 3, 60]])
+    expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')![1]).not.toHaveProperty('since')
+  })
+
+  it('reads a system menu’s items from the window that holds them', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 720, width: 88, height: 82 } }
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id === 3 ? '- [7] AXMenuItem "Pin"' : '' }],
+      structuredContent: tool !== 'get_window_state' ? { windows: 'pid' in args ? [main, menu] : [main] } : args.window_id === 9 ? { ax_host_window_id: 3 } : { snapshot_id: 's4' } }))
+    const { js } = session(undefined, use)
+    const text = said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))
+    expect(text).toMatch(/system menu[\s\S]*\[7\] AXMenuItem "Pin"/)
+    await js('await app.click(7)')
+    expect(use.mock.calls.at(-1)!.slice(0, 2)).toEqual(['click', { element_token: 's4:7' }])
+  })
+
+  it('keeps keys and text on the window while a menu or list is open, and gives them to a modal panel', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const over = { window_id: 9, pid: 44, title: '', z_index: 1, is_on_screen: true, bounds: { x: 216, y: 480, width: 202, height: 132 } }
+    let layer = 101
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool }], structuredContent: { windows: 'pid' in args ? [main, { ...over, layer }] : [main] } }))
+    const { js } = session(undefined, use)
+    const sent = () => use.mock.calls.filter(([tool]) => tool !== 'list_windows' && tool !== 'launch_app').map(([tool, args]) => [tool, args.window_id])
+    const keys = 'await app.pressKey(null, "Escape"); await app.typeText(null, "te"); await app.pressKey(null, "Meta+A")'
+    await js(`var app = await cua.getApp("Notes"); ${keys}`)
+    expect(sent()).toEqual([['press_key', 3], ['type_text', 3], ['hotkey', 3]])
+    layer = 8
+    use.mockClear()
+    await js(keys)
+    expect(sent()).toEqual([['press_key', 9], ['type_text', 9], ['hotkey', 9]])
+  })
+
+  it('works a sheet in front of the window, sends a file panel nothing by point, and leaves another window alone', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 452 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const panel = { ...main, window_id: 9, title: 'Open', z_index: 1, bounds: { x: 0, y: 460, width: 880, height: 448 } }
+    let other = '- [0] AXWindow "Another note"'
+    // The window's own parts hold its sheet, at the sheet's place on the screen.
+    const held = [{ role: 'AXSheet', frame: { x: panel.bounds.x, y: panel.bounds.y, w: panel.bounds.width, h: panel.bounds.height } }]
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id === 9 ? other : tool }],
+      structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: held } : {}) } : { windows: 'pid' in args ? [main, panel] : [main] } }))
+    const sent = () => use.mock.calls.filter(([tool]) => tool === 'click' || tool === 'press_key').map(([tool, args]) => [tool, args.window_id ?? args.element_token])
+    const first = session(undefined, use)
+    await first.js('var app = await cua.getApp("Notes"); await app.getAXState(); await app.click([5, 5])')
+    expect(sent()).toEqual([['click', 3]])
+
+    other = '- [0] AXSheet (open) [id=open-panel actions=[raise]]'
+    use.mockClear()
+    const { js } = session(undefined, use)
+    expect(said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))).toMatch(/system file panel[\s\S]*AXSheet/)
+    expect((await js('await app.click([60, 49])')).error).toContain('does not reach a system file panel; nothing was sent')
+    await js('await app.click(4); await app.pressKey(null, "Escape")')
+    expect(sent()).toEqual([['click', 's9:4'], ['press_key', 9]])
+    // It is asked what it is once: a second ask would replace the numbers just read.
+    expect(use.mock.calls.filter(([tool, args]) => tool === 'get_window_state' && args.max_elements === 1)).toHaveLength(1)
+  })
+
+  it('leaves a sheet of another window of the same app alone', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 452 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'A', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const second = { ...main, window_id: 4, title: 'B', z_index: 1, bounds: { ...bounds, x: 330 } }
+    const panel = { ...main, window_id: 9, title: 'Save', z_index: 2, bounds: { x: 385, y: 521, width: 370, height: 210 } }
+    const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id === 9 ? '- [0] AXSheet (save) [id=save-panel]' : `- [0] AXWindow "${args.window_id}"` }],
+      structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: [] } : {}) } : { windows: 'pid' in args ? [main, second, panel] : [main] } }))
+    const { js } = session(undefined, use)
+    expect(said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))).toContain('AXWindow "3"')
+    await js('await app.click(4); await app.typeText(null, "hello"); await app.pressKey(null, "Return")')
+    expect(use.mock.calls.filter(([tool]) => ['click', 'type_text', 'press_key'].includes(tool)).map(([tool, args]) => [tool, args.window_id ?? args.element_token]))
+      .toEqual([['click', 's3:4'], ['type_text', 3], ['press_key', 3]])
+    // Asked once: each ask replaces the numbers the agent holds for the window.
+    expect(use.mock.calls.filter(([, args]) => args.tree_format)).toHaveLength(1)
+  })
+
+  it('does not report a press that opened a menu as failed', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 500, width: 88, height: 58 } }
+    let opened = false
+    const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click'
+      ? { isError: true, content: [{ type: 'text', text: 'AX action failed: AXUIElementPerformAction(AXPress) returned -25204' }] }
+      : { content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' } : { windows: 'pid' in args && opened ? [main, menu] : [main] } })
+    const { js } = session(undefined, use)
+    await js('var app = await cua.getApp("Notes"); await app.getAXState()')
+    expect((await js('await app.click(1)')).error).toContain('-25204')
+    opened = true
+    expect((await js('await app.click(1)')).error).toBeFalsy()
+  })
+
+  it('reports a press that failed inside a popup which then closed', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 352 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'Notes', layer: 0, is_on_screen: true, bounds }
+    const menu = { window_id: 9, pid: 44, title: '', layer: 101, is_on_screen: true, bounds: { x: 460, y: 500, width: 88, height: 58 } }
+    let opened = true
+    const use = vi.fn<ComputerUse>(async (tool, args) => {
+      if (tool === 'click') {
+        opened = false
+        return { isError: true, content: [{ type: 'text', text: 'AX action failed: AXUIElementPerformAction(AXPress) returned -25204' }] }
+      }
+      return { content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' } : { windows: 'pid' in args && opened ? [main, menu] : [main] } }
+    })
+    const { js } = session(undefined, use)
+    await js('var app = await cua.getApp("Notes"); await app.getAXState()')
+    expect((await js('await app.click(1)')).error).toContain('-25204')
+  })
+
+  it('takes neither of two sheets at one place, and the front one of a sheet on a sheet', async () => {
+    const bounds = { x: 200, y: 400, width: 480, height: 452 }
+    const main = { window_id: 3, pid: 44, app_name: 'Notes', title: 'A', layer: 0, z_index: 0, is_on_screen: true, bounds }
+    const panel = { ...main, window_id: 9, title: 'Save', z_index: 1, bounds: { x: 255, y: 521, width: 370, height: 210 } }
+    const frame = ({ bounds: at }: typeof panel) => ({ role: 'AXSheet', frame: { x: at.x, y: at.y, w: at.width, h: at.height } })
+    const run = async (over: (typeof panel)[], held: (typeof panel)[]) => {
+      const use = vi.fn<ComputerUse>(async (tool, args) => ({ content: [{ type: 'text', text: tool === 'get_window_state' && args.window_id !== 3 ? `- [0] AXSheet of ${args.window_id}` : `- [0] AXWindow "${args.window_id}"` }],
+        structuredContent: tool === 'get_window_state' ? { snapshot_id: `s${args.window_id}`, ...(args.tree_format ? { elements: held.map(frame) } : {}) } : { windows: 'pid' in args ? [main, ...over] : [main] } }))
+      const { js } = session(undefined, use)
+      const outline = said(await js('var app = await cua.getApp("Notes"); await app.getAXState()'))
+      await js('await app.pressKey(null, "Return")')
+      return [outline, use.mock.calls.find(([tool]) => tool === 'press_key')![1].window_id] as const
+    }
+    // Another window exactly behind this one has a panel of the same size.
+    const theirs = { ...panel, window_id: 10, z_index: 2 }
+    const [twins, sentTo] = await run([panel, theirs], [panel])
+    expect(twins).toContain('AXWindow "3"')
+    expect(sentTo).toBe(3)
+    // "Replace?" over the Save panel: both are the window's own, and the front one is the one to answer.
+    const alert = { ...panel, window_id: 11, title: '', z_index: 2, bounds: { x: 310, y: 560, width: 260, height: 180 } }
+    const [nested, answered] = await run([panel, alert], [panel, alert])
+    expect(nested).toContain('AXSheet of 11')
+    expect(answered).toBe(11)
+  })
+
+  it('takes a point under an app’s own dropdown to the dropdown', async () => {
+    const use = vi.fn<ComputerUse>(async (tool, args) => tool === 'click' && args.window_id === 3
+      ? { isError: true, content: [{ type: 'text', text: 'Background pointer press refused' }], structuredContent: { code: 'target_occluded', covering_window: 9, covering_bounds: { x: 199, y: 125, width: 738, height: 218 }, screen_point: [384, 205] } }
+      : { content: [{ type: 'text', text: `${tool} ${args.window_id}` }], structuredContent: tool === 'get_window_state' ? { screenshot_width: 1476 } : { windows: [{ window_id: 3, pid: 44, title: 'A page', is_on_screen: true }] } })
+    const { js } = session(undefined, use)
+    expect(said(await js('var page = await cua.getApp("Google Chrome"); await page.click([284, 105])'))).toMatch(/popup of this app was open over that point[\s\S]*click 9/)
+    expect(use.mock.calls.filter(([tool]) => tool === 'get_window_state' || tool === 'click').map(([tool, args]) => [tool, args.window_id, args.x, args.y])).toEqual([
+      ['click', 3, 284, 105], ['get_window_state', 9, undefined, undefined], ['click', 9, 370, 160],
+    ])
   })
 
   it('tells the person how to let a closed, hidden or far window be worked from behind', async () => {

@@ -6,6 +6,7 @@ import { ChevronRight, Monitor, MonitorSmartphone } from '@/lib/icons'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { formatRelativeTime } from '@/i18n/format'
 import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
@@ -40,7 +41,8 @@ export function MachinesPage({
   const { devices: allDevices, phones = [], loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
   // #7199 个人助理住的那台不列(规定「它住在哪」):那台不接人开的任务。
-  const candidates = [...new Map([...allDevices, ...phones].map((device) => [device.device_id, device])).values()]
+  const phoneAgents = usePhoneAgentsOffered()
+  const candidates = [...new Map([...allDevices, ...(phoneAgents ? phones : [])].map((device) => [device.device_id, device])).values()]
   const devices = visibleMachines(workspaceDevices(candidates), isHome)
 
   return (
@@ -71,7 +73,7 @@ export function MachinesPage({
 
       {devices.length === 0 && !loading && !error ? (
         <div className="gg-aw-placeholder">
-          <div>{platform.capabilities.phoneAgentHost ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
+          <div>{platform.capabilities.phoneAgentHost && phoneAgents ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
           <PhoneHostSetupEntry />
         </div>
       ) : null}

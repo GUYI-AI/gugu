@@ -40,6 +40,14 @@ describe('a turn its host journaled as drawn', () => {
     expect(merged(record, [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', 1, 'the whole output'));
   });
 
+  it('keeps on that call the answer a person gave on its approval card, which the record does not have', () => {
+    const call = (id: string, more: object = {}) => ({ kind: 'tool', id, seq: 1, toolCallId: 'call-1', title: 'ls', status: 'completed', ...more }) as unknown as TranscriptTurn['items'][number];
+    const approval = { title: 'ls', about: 'command', answer: 'reject_once', note: 'wait' };
+    const drawn = turn('S:turn:3', [prompt('S:turn:3', 'write'), call('S:turn:3:tool:call-1', { approval })], { outcome: { kind: 'done' } });
+    const record = [turn('rec-3', [prompt('rec-3', 'write'), call('rec-3:tool:call-1', { outputText: 'the whole output' })])];
+    expect(merged(record, [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', { outputText: 'the whole output', approval }));
+  });
+
   it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
     // CodeBuddy's empty model stream as its record reads back (`turn_failed` with its sentence): detail and what it said.
     const sentence = 'Empty stream: upstream gateway sent only placeholder chunks without any model output (chunks=0, bytes=0, elapsed=0ms)';

@@ -24,14 +24,22 @@ export interface NotificationEntry {
   title: string
   /** The second line: what happened, in this surface's words. */
   detail?: string
+  /** A message that was not delivered: the chat it is in. Its row opens that chat; its lines fold by it. */
+  chatId?: string
   /** When it happened (ms; 0 = not known, drawn without a time). */
   at: number
   read: boolean
   tone?: NotificationTone
   /** A card's or event's tier: its icon, as on the deck. */
   tier?: 'error' | 'warning' | 'success' | 'info'
+  /** A card's own web page (`Notice.link`). */
+  link?: string
   /** An agent's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
+  /** Who a request of 「新的请求」 is from: its row's face. Never stored, like the rest of a request's content. */
+  from?: { id: string; isAgent: boolean }
+  /** A request already decided: the word of it, in place of its buttons. Never stored either. */
+  outcome?: string
 }
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
@@ -138,6 +146,7 @@ export type RequestNotification = {
   at: number
   title: string
   detail: string
+  from?: NotificationEntry['from']
   /** Decided (accepted, declined, …): it is read. */
   outcome: string | null
 }
@@ -157,7 +166,7 @@ export function setRequestNotifications(account: string, source: readonly Reques
     if (keys.has(key) || !keeps(item.at, now)) continue
     keys.add(key)
     const mark = state.requestReadMarks.get(key)
-    rows.push({ key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail,
+    rows.push({ key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail, from: item.from, outcome: item.outcome ?? undefined,
       read: item.outcome !== null || (mark?.at === item.at && mark.read) })
   }
   let discarded = false

@@ -1,3 +1,4 @@
+import { memberShownName } from '@/components/memberProfileModels'
 import { openPhoneSidebarSession } from './phone-sidebar-navigation'
 import { useId, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -83,7 +84,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
         {roster.failed ? <PhoneMenuState kind="failed" title={t('failed')} onRetry={roster.retry} />
           : !roster.ready ? <PhoneMenuState kind="loading" title={t('loading')} />
           : agents.length === 0 ? <PhoneMenuState kind="empty" title={t('noAgents')} />
-          : <PhoneMenuRows items={agents} nameOf={agent => agent.displayName}>
+          : <PhoneMenuRows items={agents} nameOf={memberShownName}>
           {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
         </PhoneMenuRows>}
@@ -106,7 +107,7 @@ function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close
   const entry = roomAgentEntry(profile, userId, !!session && !!onOpen)
   const mention = useAgentCardMention(draftChatId, profile.id, close)
   const waitsFor = useAgentWaitLabel(profile.id)
-  return <PhoneAgentMenuItem name={profile.displayName} seed={profile.id} avatar={profile.avatar} status={profile.agentStatus} waitsFor={waitsFor}
+  return <PhoneAgentMenuItem name={memberShownName(profile)} seed={profile.id} avatar={profile.avatar} status={profile.agentStatus} waitsFor={waitsFor}
     row={{ 'data-testid': 'phone-room-agent', 'data-agent-id': profile.id, 'data-entry': entry }} onLongPress={mention}
     onClick={() => {
       if (entry === 'session' && session) onOpen?.({ id: profile.id, displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',

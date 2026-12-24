@@ -60,7 +60,7 @@ vi.mock('./sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }))
 vi.mock('./rail-row-hint', () => ({ RailRowHint: () => null }));
 vi.mock('./sidebar-one-list-chrome', () => ({
   SidebarOneListTop: ({ onCreateAgent }: { onCreateAgent: () => void }) => <button type="button" onClick={onCreateAgent}>Create agent</button>,
-  SidebarOneListHead: () => null, SidebarOneListFoot: () => null, followListOffset: vi.fn(), ONE_LIST_ROW_SIZE_PX: 52,
+  SidebarOneListHead: () => null, SidebarOneListFoot: () => null, ONE_LIST_ROW_SIZE_PX: 52,
 }));
 
 const { LeftSidebar } = await import('./left-sidebar');

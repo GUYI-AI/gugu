@@ -60,13 +60,14 @@ import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } fro
 import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
-import type { ExtensionManifest } from '@shared/extensions/manifest';
+import { windowApps } from './app-window-state';
 import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import type { HandedFile } from '@main/core/apps/working-copy-files';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
+import { windowWorkspaceRequest } from './app-workspace-account';
 import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
@@ -75,21 +76,21 @@ import { isValidOpenInAppId } from '@shared/openInApps';
  * Never kept past that pass (摩擦单 F87): an App installed a moment ago names its files in the very next list — kept for
  * a second, the list the install's resync asked for could still name the old claimant, and nothing asked again.
  */
-let enabled: { manifest: ExtensionManifest; rootDir: string }[] | null = null;
 function enabledApps() {
-  if (!enabled) {
+  const owner = windowApps;
+  if (!owner.enabled) {
     const service = appsService();
-    enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
+    owner.enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
     queueMicrotask(() => {
-      enabled = null;
+      owner.enabled = null;
     });
   }
-  return enabled;
+  return owner.enabled;
 }
-const icons = new Map<string, string | null>();
 
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
 async function claimant(typedName: string) {
+  const { icons } = windowApps;
   const apps = enabledApps();
   const defaults = appsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
@@ -557,8 +558,10 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
  */
 export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown; text?: unknown }): Promise<string | null | void> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
+  const window = windowWorkspaceRequest();
   const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...(args.text === undefined ? {} : { text: args.text }) });
   if (there.there) return there.value as string | null;
+  if (window) return window.draft(ref.workspace, ref.id, args.text);
   return draftHere(ref, args.text);
 }
 

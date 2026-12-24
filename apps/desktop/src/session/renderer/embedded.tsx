@@ -15,6 +15,7 @@ import { installRemoteHostSessionpageBridges } from './features/remote-hosts/ins
 import './lib/install-sessionpage-history-bridge';
 import { setupNavigationGuards } from '@renderer/app/view-registry';
 import { prefetchAllAppSettings, wireNewSessionMemoryRefresh } from '@renderer/features/settings/app-settings-client';
+import { tellWindowSettings } from '@renderer/features/settings/tell-window-settings';
 // @@@task-fusion (#2802) — session-ui 的 CSS 栈按它自己文档的契约显式引一次。
 // 从前这里是一行 `@gugu/session-ui/style.css`,那是 tsdown/vite lib 把下面这些打成的
 // 产物;并入本体后包按源码消费,VE 桶(layers/tokens/surfaces/reset/sprinkles/
@@ -83,6 +84,9 @@ import { wireGroupParticipantAccount } from './features/chats/group-participant-
 import { openSidebarPin, unpinSessionFromSidebar } from './features/sidebar/sidebar-pin-actions';
 import { installSessionTabViews, prewarmSessionTabViews } from './features/sessions/session-tab-views';
 import { appState } from './lib/stores/app-state';
+import { disposeAcpChatResources } from './features/sessions/acp/acp-chat-resource-manager';
+import { composerDrafts } from './features/sessions/composer-drafts';
+import { expertChoices } from './features/sessions/expert-choice';
 import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
 import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
@@ -243,6 +247,7 @@ function wireProcess(): void {
   wireModelRegistryInvalidation(modelRegistry);
   wireAgentReadings();
   wireNewSessionMemoryRefresh();
+  tellWindowSettings();
   wireExternalLinkRequests();
   // 屏上的会话报给主进程:闲置回收不停人正看着的会话(spec idle-reclaim「不在屏上」)。
   wireSessionsOnScreenReport();
@@ -315,6 +320,7 @@ async function mountSessionPage(): Promise<void> {
   if (sidebarResult) {
     appState.sidebar.restoreSnapshot(sidebarResult as Partial<SidebarSnapshot>);
   }
+  appState.keepShell();
 
   renderSessionTree(container, mountEl);
 }
@@ -323,10 +329,17 @@ async function mountSessionPage(): Promise<void> {
 // 它落地后自己广播一次重测,见 terminal-font-ready.ts。
 watchTerminalFontReady();
 
-/** The account's product went away: drop its tree. The next `mountSessionPage` starts from a fresh root. */
+/**
+ * The account's product went away: drop its tree, and what its stores hold (they are module singletons and would outlive
+ * the tree). The next `mountSessionPage` starts from a fresh root and reads that account's own.
+ */
 function unmountSessionPage(): void {
   const container = window.__EMDASH_MOUNT__ ?? document.getElementById('root');
   if (container) unmountEntryRoot(container);
+  appState.forgetAccount();
+  disposeAcpChatResources();
+  composerDrafts.discardAll();
+  expertChoices.clear();
 }
 
 let commandsReady = false;

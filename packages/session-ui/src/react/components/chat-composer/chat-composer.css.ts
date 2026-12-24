@@ -249,19 +249,23 @@ export const attachmentChip = style({
   alignItems: 'center',
   gap: '0.625rem',
   overflow: 'hidden',
-  // Desktop keeps content-sized wrapping cards; mobile uses five small square columns.
+  // Every desktop chip is the same card, a third of a full-width row and half of a narrow one, whatever its name or state;
+  // mobile uses five small square columns.
   flexShrink: 0,
+  boxSizing: 'border-box',
+  width: 'max(min(15rem, calc((100cqi - 2.625rem) / 3)), min(13.5rem, calc((100cqi - 2.125rem) / 2)))',
+  minHeight: '3.25rem',
   // 上游是 14px。14 不在 design.md 的 shape 表上(表是 0/6/6/8/10/12/16/9999),
   // chip 是压出来的控件 ⇒ 落到 `radiusMd`(= --radius-control,8px)。
   borderRadius: tokenVars.radiusMd,
   paddingTop: '0.375rem',
   paddingBottom: '0.375rem',
-  paddingLeft: '0.375rem',
-  paddingRight: '0.625rem',
+  paddingLeft: '0.5rem',
+  paddingRight: '0.5rem',
   backgroundColor: vars.surfaceBaseSelected,
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      width: '100%', minWidth: 0, aspectRatio: '1', boxSizing: 'border-box', padding: 0,
+      width: '100%', minWidth: 0, minHeight: 0, aspectRatio: '1', padding: 0,
     },
     '&[data-viewable]': {
       cursor: 'pointer',
@@ -313,6 +317,7 @@ export const attachmentThumbImg = style({
 export const attachmentLabel = style({
   display: 'flex',
   flexDirection: 'column',
+  flexGrow: 1,
   minWidth: 0,
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { display: 'none' },
@@ -320,7 +325,6 @@ export const attachmentLabel = style({
 });
 
 export const attachmentName = style({
-  maxWidth: '9rem',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -335,21 +339,16 @@ export const attachmentMeta = recipe({
   base: {
     fontSize: tokenVars.textTiny,
     lineHeight: 1.5,
-    whiteSpace: 'nowrap',
-    color: vars.foregroundPassive,
-    selectors: {
-      [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { whiteSpace: 'nowrap', maxWidth: 'none' },
-    },
+    display: 'flex',
+    whiteSpace: 'pre',
+    color: vars.foregroundMuted,
   },
   variants: {
     error: {
       // 语义 token 在 embedded 入口(theme.css)下有值;主 app 树 / 浏览器测试装置没加载 theme.css,
       // 那里退到 noticeBand 同款的 destructive 前景,别让红字静默变白。
-      // 失败原因是一句话(「那台机器上的咕咕 server 版本太旧…」),允许折行、限宽,❌ 把 chip 撑成一整行。
       true: {
         color: fallbackVar(vars.foregroundError, vars.surfaceDestructiveForeground),
-        whiteSpace: 'normal',
-        maxWidth: '15rem',
       },
       false: {},
     },
@@ -357,8 +356,17 @@ export const attachmentMeta = recipe({
   defaultVariants: { error: false },
 });
 
+/** The size or the state; it is cut before what can be pressed beside it. */
+export const attachmentMetaText = style({
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  selectors: { [`${composerRoot}:not([data-mobile], [data-phone-shell] *) ${attachmentChip}:is(:hover, :focus-within) &:has(+ button[aria-pressed='false']:not(:disabled))`]: { display: 'none' } },
+});
+
 // 失败原因后面那段「重试」:句子里的一段强调色文字(与会话里状态行的「重新连接」同一个样子),❌ 另起一颗按钮。
 export const attachmentRetry = style({
+  flexShrink: 0,
   padding: 0,
   border: 'none',
   background: 'none',
@@ -373,16 +381,40 @@ export const attachmentRetry = style({
   },
 });
 
+// Off, the toggle is an action: it takes the size's place while the chip is pointed at or holds focus, so it always fits.
+// On, it is a fact about the file and stays beside the size, in ink with a lock.
+export const attachmentReadOnly = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  gap: '0.25rem',
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  font: 'inherit',
+  color: vars.foreground,
+  cursor: 'pointer',
+  selectors: {
+    "&[aria-pressed='false']": { position: 'absolute', opacity: 0, textDecoration: 'underline', textUnderlineOffset: '2px' },
+    [`${attachmentChip}:is(:hover, :focus-within) &[aria-pressed='false']:not(:disabled)`]: { position: 'static', opacity: 1 },
+    // A phone has nothing to point with, and never offered it there.
+    [`${composerRoot}[data-mobile] &[aria-pressed='false'], [data-phone-shell] &[aria-pressed='false']`]: { display: 'none' },
+    '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}`, outlineOffset: '1px' },
+    '&:disabled': { cursor: 'default' },
+  },
+});
+export const attachmentReadOnlyIcon = style({ width: '0.75rem', height: '0.75rem' });
+
 export const attachmentTrailing = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'flex-end',
   flexShrink: 0,
-  width: '1.25rem',
-  marginLeft: '0.25rem',
+  width: '1.5rem',
+  marginLeft: '-0.25rem',
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      position: 'absolute', top: '0.125rem', right: '0.125rem', marginLeft: 0,
+      position: 'absolute', top: '0.125rem', right: '0.125rem', width: '1.25rem', marginLeft: 0,
       borderRadius: '9999px', backgroundColor: vars.surfaceBase,
     },
   },
@@ -394,19 +426,23 @@ export const attachmentCheck = style({
   color: fallbackVar(vars.foregroundSuccess, vars.foregroundMuted),
 });
 
-// 上游 `ghostButton` size-5:圆形、透明底、hover 起 6% 墨、按下缩 0.96。
+// 圆形、透明底、hover 起 6% 墨、按下缩 0.96。24px,可点的范围再放到 chip 的右缘和上下缘:点偏一点不会变成打开预览。
 export const attachmentRemove = style({
+  position: 'relative',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: '1.25rem',
-  height: '1.25rem',
+  width: '1.5rem',
+  height: '1.5rem',
   padding: 0,
   borderRadius: '9999px',
   color: vars.foregroundMuted,
   outline: 'none',
   transition: `background-color ${durFast}, color ${durFast}, scale ${durFast}`,
   selectors: {
+    '&::after': { content: '""', position: 'absolute', inset: '-0.75rem -0.5rem -0.75rem -0.25rem' },
+    [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { width: '1.25rem', height: '1.25rem' },
+    [`${composerRoot}[data-mobile] &::after, [data-phone-shell] &::after`]: { content: 'none' },
     '&:hover': { backgroundColor: vars.surfaceHover, color: vars.foreground },
     '&:active': { scale: '0.96' },
     '&:focus-visible:not([data-pointer-focus])': { boxShadow: `0 0 0 1px ${vars.border1}` },
@@ -417,8 +453,9 @@ export const attachmentRemove = style({
 });
 
 export const attachmentRemoveIcon = style({
-  width: '0.75rem',
-  height: '0.75rem',
+  width: '0.875rem',
+  height: '0.875rem',
+  selectors: { [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { width: '0.75rem', height: '0.75rem' } },
 });
 
 // 底边进度条:只在 uploading 时挂载;done 直接卸掉,不停在 100% 上。
@@ -475,6 +512,8 @@ export const editorArea = style({
     [`${composerRoot}:not([data-mobile]):not([data-phone-shell] *) &`]: {
       // Restore the desktop editor's previous empty height; phones keep one line.
       minHeight: 'calc(2.875rem + var(--spacing-xl))',
+      // Twelve lines on a tall window, seven on a low one, so a long draft can be read over while it is written.
+      maxHeight: 'max(200px, min(40dvh, 20rem))',
     },
   },
   maxHeight: '200px',
@@ -734,9 +773,10 @@ export const stopIcon = style({
 // ── Context usage indicator ────────────────────────────────────────────────────
 
 export const usageRing = style({ color: vars.foregroundMuted });
-export const usageRingTrack = style({ stroke: vars.border });
+// The track is a gauge's, not a hairline: too faint, the filled part alone reads as a spinner.
+export const usageRingTrack = style({ stroke: 'currentColor', opacity: 0.28 });
 export const usageRingWarn = style({ color: vars.surfaceWarningForeground });
-export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' });
+export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingInline: 12 });
 export const usageTitle = style({ color: vars.foregroundMuted, fontSize: tokenVars.textTiny });
 export const usageHeaderActions = style({ display: 'flex', alignItems: 'center', gap: '0.25rem', minWidth: 0 });
 export const usageHarness = style({
@@ -747,17 +787,18 @@ globalStyle(`${usageHarness} svg, ${usageHarness} img`, { width: 14, height: 14,
 export const usageClose = style({
   display: 'grid', placeItems: 'center', width: '1.5rem', height: '1.5rem',
   borderRadius: tokenVars.radiusMd, color: vars.foregroundMuted,
+  // Its × over the chevrons below it.
+  marginInlineEnd: -5,
   selectors: { '&:hover, &:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover } },
 });
 
 export const contextUsageFooter = style({
-  marginTop: '0.75rem', paddingTop: '0.375rem', borderTop: `1px solid ${vars.border}`,
+  margin: '12px -4px 0', padding: '4px 4px 0', borderTop: `1px solid ${vars.border}`,
   textAlign: 'center', color: vars.foregroundMuted, fontSize: tokenVars.textSm,
 });
 // A passive row uses the same horizontal inset as the acting rows, without their button behavior.
 export const modelDetailRow = style([menu.menuRow, {
-  justifyContent: 'space-between', minHeight: 'auto', paddingBlock: '0.375rem',
-  cursor: 'inherit', userSelect: 'text', color: vars.foreground, fontSize: tokenVars.textSm,
+  justifyContent: 'space-between', cursor: 'inherit', userSelect: 'text',
 }]);
 /**
  * The model card's rows that act (thinking ›, context ›, Fast) and the choices of the lists they open are menu rows
@@ -765,11 +806,8 @@ export const modelDetailRow = style([menu.menuRow, {
  */
 export const plainMenuRow = style([menu.menuRow, menu.menuButtonRow]);
 export const plainSubmenuRow = style([plainMenuRow, menu.menuSubmenuRow]);
-/** A rate in the card, its text aligned with the tip of the chevrons above and below it. */
-export const modelDetailRateValue = style({
-  display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: vars.foregroundMuted,
-  paddingInlineEnd: '0.375rem',
-});
+/** A rate in the card: a menu row's trailing note, ending where the notes before a chevron end. */
+export const modelDetailRateValue = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums', marginInlineEnd: 'var(--model-rate-inset, 0px)' }]);
 export const modelDetailFastSwitch = style({
   display: 'inline-flex', alignItems: 'center', flexShrink: 0, width: '1.5rem', height: '0.875rem',
   border: `1px solid ${vars.borderPrimary}`, borderRadius: tokenVars.radiusFull, backgroundColor: vars.background,
@@ -792,27 +830,30 @@ export const modelDetailFastThumb = style({
 export const detailSubmenu = style({ width: '11.5rem' });
 export const contextThresholdInput = style({
   width: '100%', minHeight: '2rem', borderRadius: tokenVars.radiusMd, background: 'transparent',
-  padding: '0.375rem 0.5rem', fontSize: tokenVars.textSm,
+  padding: '0.375rem 0.75rem', fontSize: tokenVars.textSm,
   selectors: { '&[aria-invalid="true"]': { color: vars.foregroundDestructive } },
 });
 export const contextThresholdError = style({
-  padding: '0.25rem 0.5rem', color: vars.foregroundDestructive, fontSize: tokenVars.textTiny,
+  padding: '0.25rem 0.75rem', color: vars.foregroundDestructive, fontSize: tokenVars.textTiny,
 });
 export const effortMenuLockedReason = style({
-  padding: '0.25rem 0.5rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,
+  padding: '0.25rem 0.75rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,
 });
 
 /** Provider-reported cost. Rendered only for an explicitly known BYOK route. */
 export const usageCostRow = style({
   marginTop: '0.625rem',
+  marginInline: 12,
   fontSize: tokenVars.textTiny,
   color: vars.foregroundMuted,
 });
 
-export const usagePopover = style({ width: '16rem', padding: '0.75rem', gap: '0.375rem' });
-export const usagePopoverBody = style({ minWidth: 0 });
+export const usagePopover = style({ width: '16rem', padding: '8px 4px 4px', gap: '4px', selectors: { '&&': { backgroundColor: 'var(--menu-bg)' } } });
+// Without the auto-compact row the last line is text, not a row: it keeps the surface's 12px.
+export const usagePopoverBody = style({ minWidth: 0, selectors: { [`&:not(:has(${contextUsageFooter}))`]: { paddingBottom: 8 } } });
 
 export const usageStatsRow = style({
+  marginInline: 12,
   display: 'flex',
   alignItems: 'baseline',
   gap: '0.5rem',
@@ -838,7 +879,7 @@ export const usageTokenCount = style({
 });
 
 export const usageBarTrack = style({
-  marginTop: '0.5rem',
+  margin: '8px 12px 0',
   height: '0.375rem',
   overflow: 'hidden',
   borderRadius: tokenVars.radiusFull,
@@ -864,6 +905,7 @@ export const modelPanelList = style({ minWidth: '11rem' });
 // A scrollbar that takes room (mac1: 4px) would sit on the right only and break the rows' left/right symmetry
 // (owner 11-25): the model list's scroll area reserves the same gutter on both edges. Overlay scrollbars take none.
 globalStyle(`.scroll-fade__viewport:has(> ${modelPanelList})`, { scrollbarGutter: 'stable both-edges' });
+const mouseHost = '(hover: hover) and (pointer: fine)';
 
 // ── Model trigger（底排右侧「5.6 Sol 轻度 ∨」）─────────────────────────────────
 
@@ -1015,6 +1057,10 @@ export const modelPanelContent = style({
   minWidth: 'min(19.5rem, var(--available-width))',
   maxWidth: 'var(--available-width)',
 });
+// The list's scrollbar gutter stands in for the surface's own 4px, not beside it: rows start on every menu's edge.
+// The setting notice keeps that 4 itself, handed down as a variable so `:has()` stays on the element it styles.
+globalStyle(`${modelPanelContent}:has(${modelPanelList})`, { '@media': { [mouseHost]: { paddingInline: 0, vars: { '--model-panel-inset': '4px' } } } });
+globalStyle(`${modelPanelContent} > ${modelSettingNotice}`, { marginInline: 'var(--model-panel-inset, 0px)' });
 
 /**
  * @@@composer-panel-row — The composer's lists (model / agent / permission) use the menu's row (@@@one-menu-look);
@@ -1041,7 +1087,10 @@ export const composerRowName = style({
  * scrolls in its own area below it). It reserves the same scrollbar gutter as the list, so the magnifier and the typed
  * text start where a row's icon and name start whatever the platform's scrollbar takes.
  */
-export const modelSearchField = style({ position: 'static', flexShrink: 0, overflow: 'hidden', scrollbarGutter: 'stable both-edges' });
+export const modelSearchField = style({
+  position: 'static', flexShrink: 0, overflow: 'hidden', scrollbarGutter: 'stable both-edges',
+  '@media': { [mouseHost]: { marginInline: 0, paddingInline: 12 } },
+});
 
 /** A model row; the one whose detail card is open stays highlighted (`menuSubmenuRow`). */
 export const modelRow = style([menu.menuSubmenuRow, {
@@ -1060,16 +1109,20 @@ export const modelPanelItemTrailing = style({ display: 'flex', alignItems: 'cent
 export const modelPanelItemRate = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums' }]);
 
 /** The card's inline padding: the list a card row opens sits this far out, beside the card rather than over it. */
-export const MODEL_DETAIL_PAD_X = 12;
+export const MODEL_DETAIL_PAD_X = 4;
+/** What a card or list beside a menu leaves between the two surfaces, whichever menu it is. */
+export const BESIDE_GAP = 4;
 
 /** 悬浮详情卡本体。宽度随内容、但夹在一个窄区间里:卡跟着鼠标换行时不该忽宽忽窄得太厉害。 */
 export const modelDetailCard = style({
   width: '16rem',
   maxWidth: 'var(--available-width)',
-  padding: `0.625rem ${MODEL_DETAIL_PAD_X}px`,
+  padding: MODEL_DETAIL_PAD_X,
+  // The menu's own ground (in the dark theme a step above a popover's): it stands beside one and holds its rows.
+  selectors: { '&&': { backgroundColor: 'var(--menu-bg)' } },
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.375rem',
+  gap: 0,
   color: vars.foreground,
 });
 
@@ -1086,9 +1139,13 @@ export const modelDetailHead = style({
   alignItems: 'flex-start',
   gap: '0.25rem',
   minWidth: 0,
-  paddingBottom: '0.375rem',
+  // Its text on the rows' text line, its rule across the surface like a menu's.
+  margin: `0 -${MODEL_DETAIL_PAD_X}px 4px`,
+  padding: '4px 16px 8px',
   borderBottom: `1px solid ${vars.border}`,
 });
+// 14px of chevron and the row's 8px gap.
+globalStyle(`${modelDetailBody}:has([data-slot="popover-trigger"])`, { vars: { '--model-rate-inset': '22px' } });
 
 export const modelDetailName = style({
   minWidth: 0,
@@ -1109,6 +1166,7 @@ export const modelDetailTier = style({
 
 export const modelDetailSummary = style({
   margin: 0,
+  padding: '4px 12px 8px',
   fontSize: tokenVars.textTiny,
   lineHeight: 1.45,
   color: vars.foreground,
@@ -1130,6 +1188,8 @@ export const modelPanelFooterAction = style({
     '&:hover, &:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover, color: vars.foreground },
   },
 });
+
+globalStyle(`${modelDetailBody} > ${modelPanelFooterAction}`, { alignSelf: 'flex-start', marginInline: 6, marginBottom: 4 });
 
 /** 触发器上那枚,不需要 `mt` —— 触发器是单行、垂直居中。 */
 export const modelTriggerIcon = style({
@@ -1168,7 +1228,7 @@ globalStyle(`${composerRoot}[data-mobile] [data-slot="composer-toolbar"] button`
 export const permissionModeProvidedIcon = style({ display: 'inline-flex', flexShrink: 0 });
 globalStyle(`${permissionModeProvidedIcon} svg`, { width: '0.75rem', height: '0.75rem' });
 export const permissionModeDetail = style({
-  width: '18rem', padding: '0.75rem', fontSize: tokenVars.textSm, lineHeight: 1.5,
+  width: '18rem', padding: '0.75rem 1rem', borderRadius: 'inherit', backgroundColor: 'var(--menu-bg)', fontSize: tokenVars.textSm, lineHeight: 1.5,
 });
 export const permissionModeCost = style({
   marginTop: '0.375rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,

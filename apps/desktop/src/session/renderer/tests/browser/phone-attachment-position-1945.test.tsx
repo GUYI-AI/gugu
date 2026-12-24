@@ -127,7 +127,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
     await act(async () => { requestGroupAgentCreation('position-task') })
     await until('group creation page mounts', () => !!document.querySelector('[data-testid="agent-watch-create-page"]'))
     composerHost = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
-    await page.getByTestId('agent-watch-create-folder').click()
+    await page.getByTestId('phone-task-target-place').click()
     await page.getByTestId('phone-task-folder').click()
   }
   await until('normal file picker mounts', () => !!composerHost.querySelector('input[type="file"][multiple]'))
@@ -147,7 +147,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   expect(input.closest('[data-phone-chat-draft]')).not.toBeNull()
   expect(chips[0]!.getBoundingClientRect().left).toBe(contentLeft - textBeyondAttachment)
   expect(chips[0]!.getBoundingClientRect().top).toBeLessThan(input.getBoundingClientRect().top)
-  if (count > 5) expect(chips[5]!.getBoundingClientRect().top).toBeGreaterThan(chips[0]!.getBoundingClientRect().top)
+  expect(new Set(chips.map(chip => chip.getBoundingClientRect().top)).size, 'one row, however many').toBe(1)
   const permission = harness.container.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')?.closest('button')
   if (surface === 'agent') {
     expect(permission).not.toBeNull()

@@ -43,6 +43,11 @@ describe('chat list preview words', () => {
     expect(markdownPlainText(source)).toBe(words)
   })
 
+  it('shows the words of a task list without its boxes, and keeps brackets the writer typed', () => {
+    expect(markdownPlainText('周会前待办清单\n\n- [x] 汇总进度\n- [ ] 订会议室\n1. [X] 发议程')).toBe('周会前待办清单 汇总进度 订会议室 发议程')
+    expect(markdownPlainText('- [1] 引用\n按 [x] 轴画')).toBe('[1] 引用 按 [x] 轴画')
+  })
+
   it('draws a single message as its stored preview', () => {
     expect(chatPreviewText({ last_message_preview: 'hello', last_message_notice: null, last_message_send_group_size: null })).toBe('hello')
     expect(chatPreviewText({ last_message_preview: 'a.png', last_message_notice: null, last_message_send_group_size: 1 })).toBe('a.png')

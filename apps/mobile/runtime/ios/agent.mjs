@@ -10,7 +10,11 @@ import { collapseSystemMessages, getCurrentTools } from '@earendil-works/pi-ai/u
 import { getSystemMessageText } from '@earendil-works/pi-ai'
 import { readNativeTimeline } from './timeline.mjs'
 import { nativeChatDelivery } from './delivery.mjs'
+import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
+import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
+import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
+import { agentFailureReason } from '../../../../packages/core/src/shared/agentQuotaReason.ts'
 
 // JSC has ECMAScript primitives, but no browser/Node host API. The native boundary
 // below is deliberately narrower than fetch/filesystem and never receives a token.
@@ -139,19 +143,23 @@ async function run(command) {
   const agent = new Agent({ initialState: { model, systemPrompt: command.systemPrompt, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
     streamFn: streamFor(context), toolExecution: 'sequential', sessionId: context.sessionId })
   active.set(context.sessionId, { context, agent })
+  let loop = null
+  const guard = createRefusedCallGuard((reason) => { loop = reason; agent.abort() })
   agent.subscribe(async (event) => {
+    guard(event)
     await native('journal.event', { context, event, ...(event.type === 'message_end' ? { messages: agent.state.messages } : {}) })
     __guguNativeEvent(JSON.stringify({ context, event }))
   })
   try {
     await agent.prompt(command.prompt)
     const last = agent.state.messages.at(-1)
-    const status = last?.stopReason === 'aborted' ? 'cancelled' : last?.stopReason === 'error' ? 'failed' : 'done'
-    const result = { context, status, messages: agent.state.messages, ...(last?.errorMessage ? { error: last.errorMessage } : {}),
+    const status = loop ? 'failed' : last?.stopReason === 'aborted' ? 'cancelled' : last?.stopReason === 'error' ? 'failed' : 'done'
+    const error = loop ?? last?.errorMessage
+    const result = { context, status, messages: agent.state.messages, ...(error ? { error } : {}),
       text: status === 'done' && last?.role === 'assistant' ? last.content.filter((block) => block.type === 'text').map((block) => block.text).join('') : '' }
     await native('turn.finished', result)
   } catch (error) {
-    await native('turn.finished', { context, status: agent.signal?.aborted ? 'cancelled' : 'failed', text: '', error: error.message, messages: agent.state.messages })
+    await native('turn.finished', { context, status: !loop && agent.signal?.aborted ? 'cancelled' : 'failed', text: '', error: loop ?? error.message, messages: agent.state.messages })
   } finally {
     if (active.get(context.sessionId)?.agent === agent) active.delete(context.sessionId)
   }
@@ -191,7 +199,20 @@ globalThis.GuguIOSRuntime = Object.freeze({
   delivery(id, json) {
     void Promise.resolve().then(() => nativeChatDelivery(JSON.parse(json))).then(
       data => __guguNativeProjection(id, JSON.stringify({ ok: true, data })),
-      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'delivery_invalid', message: error.message })),
+      // A throw here is about the row and will be the same next time; Swift keeps `delivery_invalid` for its own timeout.
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'delivery_rejected', message: error.message })),
+    )
+  },
+  mergeDeliveries: envelopes => mergeDeliveryEnvelopes(envelopes),
+  // The chat's failure notice for a failed turn, the row Android and desktop post (`deliveryDisclosureMessage`), or for a
+  // message the phone could not read (`reason: deliveryRejected`); Swift derives its stable id and posts it.
+  failureNotice(id, json) {
+    void Promise.resolve().then(() => {
+      const { messageId, agentUserId, chatId, error, reason, addressed } = JSON.parse(json)
+      return disclosureRow(messageId, { agentUserId, chatId, reason: reason ?? agentFailureReason(error) ?? 'generic', ...(error ? { error } : {}), ...(addressed ? { addressed } : {}) })
+    }).then(
+      data => __guguNativeProjection(id, JSON.stringify({ ok: true, data })),
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: 'notice_invalid', message: error.message })),
     )
   },
   start(json) {

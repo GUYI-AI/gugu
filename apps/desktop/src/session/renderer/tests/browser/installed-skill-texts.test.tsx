@@ -117,10 +117,18 @@ it("says the Apps' texts could not be read, and clicking that row reads them aga
 
 it("keeps the person's own texts, to edit and to add to, while the picked device is offline", async () => {
   const { host, groups, rows } = await renderPage({ deviceId: 'away' }, 1)
-  expect(groups()[0]!.textContent).toContain('My skills')
+  expect(groups()[0]!.textContent).toContain('My prompts')
   expect(host.querySelector('[data-testid="machine-connection-empty"]')).not.toBeNull()
   expect(listSkills).not.toHaveBeenCalled()
-  expect(button(host, 'New skill')!.disabled).toBe(false)
+  expect(button(host, 'New prompt')!.disabled).toBe(false)
+  expect(groups()[0]!.textContent).toContain('3 prompts')
+  // Writing a prompt is the account's, so it is offered here too; a folder can only be picked for this computer.
+  await userEvent.click(button(host, 'Add skill')!)
+  const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) => one.textContent === name)
+  await until('both ways to add', () => !!item('Add prompt') && !!item('Add skill from folder'))
+  expect(item('Add prompt')!.getAttribute('aria-disabled')).not.toBe('true')
+  expect(item('Add skill from folder')!.getAttribute('aria-disabled')).toBe('true')
+  await userEvent.keyboard('{Escape}')
   await userEvent.click(groups()[0]!)
   await until('the texts', () => rows().join() === 'mine:notes,mine:review,mine:standup')
   expect(host.querySelector<HTMLButtonElement>('[data-installed-id="mine:notes"]')!.disabled).toBe(false)
@@ -132,7 +140,7 @@ it("keeps the person's own texts when the device's skills cannot be read", async
   listSkills.mockRejectedValue(new Error('no library'))
   const { host, groups } = await renderPage({}, 1)
   await until('the failed read is said', () => !!host.textContent?.includes('Could not read installed items'))
-  expect(groups()[0]!.textContent).toContain('My skills')
+  expect(groups()[0]!.textContent).toContain('My prompts')
 })
 
 it('removes several one after another; one that fails stays listed and selected, the rest go', async () => {

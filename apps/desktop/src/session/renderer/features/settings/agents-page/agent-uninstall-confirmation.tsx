@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { Ask } from '@/components/ui/Ask';
 import { Button } from '@/components/ui/Button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { uninstallAgentWithToast } from './uninstall-agent-with-toast';
 
@@ -13,24 +14,21 @@ export function useAgentUninstallConfirmation() {
 
   const confirmation = request && (
     <Dialog open onOpenChange={(open) => { if (!open) cancel(); }}>
-      <DialogContent className="rounded-2xl bg-background sm:max-w-[480px]" data-testid="agent-uninstall-confirmation">
-        <DialogHeader className="pb-4" showCloseButton={false}>
-          <DialogTitle className="text-base font-semibold">
-            {translate('apps.uninstallConfirmTitle', { name: request.name })}
-          </DialogTitle>
-        </DialogHeader>
-        <DialogDescription className="mx-6 mb-5 text-foreground-muted">
-          {translate('marketDetail.agentUninstallBody', { name: request.name })}
-        </DialogDescription>
-        <DialogFooter className="flex-row justify-end border-0 bg-transparent px-6 pt-0 pb-6">
-          <Button variant="secondary" onClick={cancel}>{translate('common.cancel')}</Button>
-          <Button variant="danger" onClick={() => {
-            cancel();
-            uninstallAgentWithToast(request.name, request.uninstall, translate);
-          }}>
-            {translate('apps.uninstallAction')}
-          </Button>
-        </DialogFooter>
+      <DialogContent className="sm:max-w-[400px]" data-testid="agent-uninstall-confirmation">
+        <Ask
+          title={<DialogTitle className="gg-askbox-title">{translate('apps.uninstallConfirmTitle', { name: request.name })}</DialogTitle>}
+          actions={<>
+            <Button onClick={cancel}>{translate('common.cancel')}</Button>
+            <Button variant="danger" onClick={() => {
+              cancel();
+              uninstallAgentWithToast(request.name, request.uninstall, translate);
+            }}>
+              {translate('apps.uninstallAction')}
+            </Button>
+          </>}
+        >
+          <DialogDescription className="leading-[inherit]">{translate('marketDetail.agentUninstallBody', { name: request.name })}</DialogDescription>
+        </Ask>
       </DialogContent>
     </Dialog>
   );

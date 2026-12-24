@@ -82,15 +82,13 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(state.root, { recursive: true, force: true }); });
 
-it('detects native records on a new installation without probing a CLI or copying anything', async () => {
-  await mkdir(join(state.root, '.codex'));
-  await writeFile(join(state.root, '.codex', 'config.toml'), 'model = "fixture"\n');
-  await mkdir(join(state.root, '.claude'));
+it('scans every never-imported home on a new installation without probing a CLI or copying anything', async () => {
   const api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
   const rows = await api.scanAgentHomes(undefined, false, true);
   expect(rows.map(({ providerId, needsImport, migration }) => ({ providerId, needsImport, migration }))).toEqual([
     { providerId: 'codex', needsImport: true, migration: false },
+    { providerId: 'claude', needsImport: true, migration: false },
   ]);
   expect(state.probe).not.toHaveBeenCalled();
   expect(state.importHome).not.toHaveBeenCalled();
@@ -135,17 +133,7 @@ it('still admits the other provider when a lazy root fails in shared import plan
   expect(state.kv.get('carriedFromHarnessHome')).toEqual(['claude']);
 });
 
-it('does not treat a filesystem failure as an unavailable profile', async () => {
-  await writeFile(join(state.root, '.codex'), 'not a directory');
-  const api = await import('./agent-homes');
-  api.initializeAgentHomeUpgrade(false);
-  await expect(api.scanAgentHomes(undefined, false, true)).rejects.toHaveProperty('code', 'ENOTDIR');
-  expect(state.report).not.toHaveBeenCalled();
-});
-
 it('still offers unhandled records after restarting a fresh profile with a saved empty inventory', async () => {
-  await mkdir(join(state.root, '.codex'));
-  await writeFile(join(state.root, '.codex', 'config.toml'), 'fixture');
   let api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
   await api.scanAgentHomes(undefined, false, true);
@@ -153,7 +141,7 @@ it('still offers unhandled records after restarting a fresh profile with a saved
   vi.resetModules();
   api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
-  expect((await api.scanAgentHomes(undefined, false, true)).map(({ providerId }) => providerId)).toEqual(['codex']);
+  expect((await api.scanAgentHomes(undefined, false, true)).map(({ providerId }) => providerId)).toEqual(['codex', 'claude']);
   expect(state.importHome).not.toHaveBeenCalled();
 });
 
@@ -175,13 +163,11 @@ it('treats an old task database as an upgrade even without the earlier profile r
   expect(await api.scanAgentHomes(undefined, false, true)).toEqual([]);
 });
 
-it('does not offer missing directories or homes the person has already imported', async () => {
-  await mkdir(join(state.root, '.codex'));
-  await writeFile(join(state.root, '.codex', 'config.toml'), 'fixture');
+it('does not offer a home the person has already imported', async () => {
   state.markers.set('codex', { importedAt: 'fixture' });
   const api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
-  expect(await api.scanAgentHomes(undefined, false, true)).toEqual([]);
+  expect((await api.scanAgentHomes(undefined, false, true)).map(({ providerId }) => providerId)).toEqual(['claude']);
   expect(state.importHome).not.toHaveBeenCalled();
 });
 

@@ -97,7 +97,7 @@ describe('Settings has nothing of the assistant', () => {
     if (mobile) expect(q('settings-nav-connectors')).toBeNull()
   })
 
-  // The person's prompts are 「我的技能」 on the Apps page's skills Installed page (owner msg:bdfed5e1), not a Settings page.
+  // The person's prompts are 「我的提示词」 on the Apps page's skills Installed page (owner msg:bdfed5e1), not a Settings page.
   it.each(['legacy', 'owner'] as const)('desktop settings has no prompts page in %s mode', async mode => {
     authority.mode = mode
     await render(createNode(SettingsPanel, { inline: true }), awake)

@@ -42,6 +42,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import './usage.css'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 /** The picker's first row: every device at once. No device has this id. */
 const ALL_DEVICES = 'usage-all-devices'
@@ -98,25 +99,29 @@ export function ActivitySection({ preset }: { preset: RangePreset }) {
       </div>
       {data.syncError && <span className="gg-usage-caption" data-testid="usage-sync-error" title={data.syncError}>{t('usage.syncError')}</span>}
 
-      <Summary data={data} usage={usage} current={current} previous={previous} preset={preset} />
+      {mobile && data.usage.status === 'error' ? (
+        <ReadFailed kind="block" data-testid="usage-error" message={t('usage.unread')} onRetry={data.usage.retry} />
+      ) : <>
+        <Summary data={data} usage={usage} current={current} previous={previous} preset={preset} />
 
-      <section className="gg-usage-section" aria-labelledby="usage-activity">
-        <Activity usageState={data.usage} today={data.today} metric={metric} onMetric={setMetric} range={current} />
-      </section>
+        <section className="gg-usage-section" aria-labelledby="usage-activity">
+          <Activity usageState={data.usage} today={data.today} metric={metric} onMetric={setMetric} range={current} />
+        </section>
 
-      <section className="gg-usage-section" aria-labelledby="usage-engines">
-        <SectionLabel id="usage-engines">{t('usage.engines')}</SectionLabel>
-        <Guarded state={data.usage} height={120}>
-          {usage && <Engines usage={usage} range={current} />}
-        </Guarded>
-      </section>
+        <section className="gg-usage-section" aria-labelledby="usage-engines">
+          <SectionLabel id="usage-engines">{t('usage.engines')}</SectionLabel>
+          <Guarded state={data.usage} height={120}>
+            {usage && <Engines usage={usage} range={current} />}
+          </Guarded>
+        </section>
 
-      <section className="gg-usage-section" aria-labelledby="usage-rhythm">
-        <SectionLabel id="usage-rhythm">{t('usage.rhythm')}</SectionLabel>
-        <Guarded state={data.usage} height={120}>
-          {usage && <Rhythm usage={usage} range={current} />}
-        </Guarded>
-      </section>
+        <section className="gg-usage-section" aria-labelledby="usage-rhythm">
+          <SectionLabel id="usage-rhythm">{t('usage.rhythm')}</SectionLabel>
+          <Guarded state={data.usage} height={120}>
+            {usage && <Rhythm usage={usage} range={current} />}
+          </Guarded>
+        </section>
+      </>}
     </div>
   )
 }
@@ -129,7 +134,7 @@ function Guarded<T>({ state, height = 120, placeholder, children }: { state: Loa
   const { t } = useTranslation('settings')
   if (state.status === 'loading') return placeholder ?? <div className="gg-usage-skeleton" style={heightPx(height)} data-testid="usage-loading" />
   // 失败原因只进 title(悬停可见、方便截图报障),❌ 不拼进句子:对用户不可操作(user-copy-leak-check)。
-  if (state.status === 'error') return <span className="gg-usage-muted" data-testid="usage-error" title={state.error}>{t('usage.loadError')}</span>
+  if (state.status === 'error') return <div data-testid="usage-error" title={state.error}><ReadFailed kind="block" message={t('usage.unread')} onRetry={state.retry} /></div>
   return <>{children}</>
 }
 
@@ -202,7 +207,7 @@ function Activity({ usageState, today, metric, onMetric, range }: {
   const usage = usageState.status === 'ready' ? usageState.value : EMPTY_USAGE
   const series = useMemo(() => heatSeries(metric, usage), [metric, usage])
   const active = useMemo(() => activeDays(usage), [usage])
-  const settled = usageState.status !== 'loading'
+  const settled = usageState.status === 'ready'
   const { current, longest } = streaks(active, today)
   const busiest = busiestDay(usage, range)
   const totals = totalsFor(usage, range)

@@ -24,3 +24,11 @@ it('omits read for a contact without a chat but catches a missing unread handler
     .toEqual(['open-chat', 'pin', 'notifications']);
   expect(() => conversationMenu('contacts', { kind: 'dm', hasUnread: true }, handlers)).toThrow('mark-read');
 });
+
+it('offers a friend\'s DM row 设置备注 in its 更多, as the contacts row does', () => {
+  const state = { canHide: true, hasUnread: false };
+  expect(personalConversationMenu({ ...state, canSetAlias: true }).find((row) => row.id === 'set-alias')).toEqual(
+    conversationMenu('contacts', { kind: 'dm', hasUnread: false, friend: true },
+      new Set<ConversationRowAction>(['open-chat', 'set-alias', 'pin', 'mark-unread', 'notifications', 'remove-contact'])).find((row) => row.id === 'set-alias'));
+  expect(personalConversationMenu(state).some((row) => row.id === 'set-alias')).toBe(false);
+});

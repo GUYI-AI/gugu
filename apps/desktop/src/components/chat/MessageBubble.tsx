@@ -23,7 +23,7 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem, MessageSendState } from '@gugu/core/shared/types/chat'
 import { MemberProfileAvatarButton } from '../MemberProfileAvatarButton'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
-import type { MemberProfileOpener } from '../memberProfileModels'
+import { memberShownName, type MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
 import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
@@ -229,7 +229,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   // @@@whisper (#820) — resolve recipient name for whisper label (my side shows name, their side generic)
   const whisperRecipientName = msg.is_whisper && msg.is_mine && msg.to_user_ids?.[0]
-    ? (memberProfiles?.[msg.to_user_ids[0]]?.displayName ?? null)
+    ? (memberProfiles?.[msg.to_user_ids[0]] ? memberShownName(memberProfiles[msg.to_user_ids[0]]) : null)
     : null
 
   const mentionRender = useMentionRender(addressed, isGroup, memberProfiles, addressed.is_mine ? undefined : user?.id)
@@ -247,7 +247,7 @@ export const MessageBubble = memo(function MessageBubble({
   // A whisper I am neither in nor sent reached me as the owner of an agent in it: it names both sides (only its sender
   // while the recipient's profile is not known).
   const whisperBetween = msg.is_whisper && !msg.is_mine && !!user && !msg.to_user_ids?.includes(user.id)
-    ? { from: avatarName, to: memberProfiles?.[msg.to_user_ids?.[0] ?? '']?.displayName ?? '' }
+    ? { from: memberShownName({ displayName: avatarName, alias: memberProfile?.alias }), to: memberProfiles?.[msg.to_user_ids?.[0] ?? ''] ? memberShownName(memberProfiles[msg.to_user_ids![0]]) : '' }
     : null
   // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
@@ -328,7 +328,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
           targetingLabels={failure ? [] : mentionRender.fallbackLabels}
-          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
+          sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : memberShownName({ displayName: avatarName, alias: memberProfile?.alias })}
         />
         {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>
@@ -336,7 +336,7 @@ export const MessageBubble = memo(function MessageBubble({
         <MessageActionRow mine={msg.is_mine} actions={compactMobile ? null : {
           live: !streaming && !isRetracted,
           react: { open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
-            <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
+            <DeferredEmojiQuickPicker onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
           ) },
           more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false), menuTarget)} hasHoverBar={!narrow} /> },
           onReply: () => { onQuote(msg) },

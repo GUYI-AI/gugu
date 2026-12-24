@@ -44,6 +44,7 @@ export function useMentionRender(
     if (!isGroup || msg.is_whisper) return { content: undefined, mentionMarker: undefined, fallbackLabels: [] }
     const model = cachedMentionRender(msg.content ?? '', msg.to_user_ids, {
       nameOf: (id) => memberProfiles?.[id]?.displayName,
+      aliasOf: (id) => memberProfiles?.[id]?.alias,
       excludeIds: msg.reply_to_sender_user_id ? [msg.reply_to_sender_user_id] : [],
       viewerId, locale,
     })

@@ -121,3 +121,22 @@ it('a turn whose line never comes is stored once the host runs a later turn', as
   expect(said('run E').map((turn) => turn.id)).toEqual([E.id]);
   expect(said('run F').map((turn) => turn.id)).toEqual([F.id]);
 });
+
+it('a turn interrupted by a message is drawn once though the record has that message before the turn\'s line is written', async () => {
+  const { timeline, record, journal } = await stage();
+  await settle();
+  // The message is in the record a moment before the interrupted turn ends there; the turn's line follows both.
+  await appendFile(record, [...KILLED, ...[
+    line(19.9, 'event_msg', { type: 'task_started', turn_id: 'turn-f' }),
+    line(19.9, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'run F' }] }),
+    line(22, 'response_item', { type: 'message', id: 'msg_f1', role: 'assistant', content: [{ type: 'output_text', text: 'F5' }] }),
+  ]].join('\n') + '\n');
+  await settle();
+  await appendFile(journal, journalLine({ ...E, outcome: { kind: 'cancelled', reason: 'interrupted_for_message' } }));
+  await settle();
+
+  const turns = (await timeline.getSnapshot({ limit: 100 })).turns;
+  const said = (text: string) => turns.filter((turn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.text === text));
+  expect(said('run E').map((turn) => turn.id)).toEqual([E.id]);
+  expect(said('run F').map((turn) => turn.id)).toEqual([F.id]);
+});

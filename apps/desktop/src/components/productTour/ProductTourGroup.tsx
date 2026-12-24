@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GroupCollabSnapshot, MessageItem } from '@gugu/core/shared/types/chat'
 import { replySource, sourceChatMatches } from '@gugu/session-core/session-record/reply-process'
-import { isCreditExhaustion } from '@gugu/session-core/session-record/team-credits'
+import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exhaustion'
 import { useAgentWatchSession } from '@/components/session-watch/useAgentWatchSession'
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge'
 import { findTourReply, ProductTourCardResult, publishProductTourResult, shouldOpenGroupCreation, tourSourceCard, useProductTourRun, type TourLaunch, type TourResult } from '@/lib/productTourTask'

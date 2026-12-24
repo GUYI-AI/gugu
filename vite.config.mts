@@ -33,6 +33,7 @@ import {
   desktopPreloadEntry,
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
+import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -129,6 +130,7 @@ const changelogUrls = {
 }
 
 const workspaceAliases = {
+  ...editionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -189,7 +191,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
       // 找自己的文件,打进主进程包会断;根 dependencies 声明两者,electron-builder 原样带进包。
       // sharp draws image previews in the plain-Node server (core local/files/nodeImagePreview); never loaded in Electron.
       // The desktop-only Cursor reader ships as an npm dependency with its license and uses the same native SQLite module.
-      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'classic-level', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
+      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
       output: {
         paths: id => id.replaceAll('\\', '/').endsWith('/server-boot.cjs') ? './server-boot.cjs' : id,
         // Electron 28 = Node 18:`globalThis.crypto` 不是全局,会话页 runtime 裸用
@@ -666,6 +668,8 @@ export default defineConfig(({ command }) => ({
     // 数组形式:顺序有意义。会话页的精确子路径别名必须排在咕咕的 '@' 之前。
     alias: [
       ...sessionAliases,
+      // @@@edition — without these the renderer falls back to tsconfig paths and ignores GUGU_EDITION_DIR.
+      ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
       { find: '@gugu/core', replacement: workspaceAliases['@gugu/core'] },
       { find: '@', replacement: workspaceAliases['@'] },
     ],
@@ -721,6 +725,7 @@ export default defineConfig(({ command }) => ({
     ),
   },
   plugins: [
+    editionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

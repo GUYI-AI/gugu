@@ -24,13 +24,13 @@ export function nativeChatDelivery(input) {
   if (!Number.isSafeInteger(row.seq) || row.seq < 1 || typeof row.content !== 'string') throw fail('cloud_protocol_error', 'Inbox message content or sequence is invalid')
   if (!['dm', 'group', 'topic'].includes(row.chat_kind)) throw fail('unsupported', 'Inbox chat kind is unsupported')
   if (!['file_item_id', 'file_blob_id'].every(key => Object.hasOwn(row, key))) throw fail('cloud_protocol_error', 'Inbox has no authoritative private attachment reference columns')
-  if (!['text', 'system'].includes(row.content_type) || row.file_item_id != null || row.file_blob_id != null) throw fail('unsupported', 'Verified private inbox attachment adapter is required')
   if (!Object.hasOwn(row, 'client_message_id') || !Object.hasOwn(row, 'named_identities')) throw fail('cloud_protocol_error', 'Inbox has no client_message_id or named identities')
   if (row.client_message_id != null && typeof row.client_message_id !== 'string') throw fail('cloud_protocol_error', 'Inbox client_message_id is invalid')
   if (row.named_identities != null && !object(row.named_identities)) throw fail('cloud_protocol_error', 'Inbox named identities are invalid')
   if (typeof row.created_at !== 'string' || !Number.isFinite(new Date(row.created_at).getTime())) throw fail('cloud_protocol_error', 'Inbox timestamp is invalid')
   const sender = optionalUUID(row.sender_user_id, 'Sender')
-  if (!sender && row.content_type !== 'system') throw fail('cloud_protocol_error', 'Only a system message may have no sender')
+  const viaWebhook = typeof row.via_webhook === 'string' && typeof row.via_webhook_name === 'string' ? { id: row.via_webhook, name: row.via_webhook_name } : null
+  if (!sender && !viaWebhook && row.content_type !== 'system') throw fail('cloud_protocol_error', 'Only a system or webhook message may have no sender')
   const identities = new Map(Object.entries(row.named_identities ?? {}).map(([id, value]) => {
     uuid(id, 'Named identity')
     if (!object(value)) throw fail('cloud_protocol_error', 'Named identity row is invalid')
@@ -43,12 +43,13 @@ export function nativeChatDelivery(input) {
   // A server notice whispered to this agent (a reaction) has no sender; its one recipient is the agent.
   if (row.is_whisper === true && (recipients?.length !== 1 || recipients[0] === '*' || (!sender && recipients[0] !== agent))) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
   const replyId = optionalUUID(row.reply_to_message_id, 'Reply message'), replySender = optionalUUID(row.reply_to_sender_user_id, 'Reply sender')
-  const content = row.content
+  // This host has no tool that opens a file: the agent reads what was sent, and that it cannot see inside it.
+  const content = row.content_type === 'attachment' ? `${row.content}\n[This iPhone cannot open files. Reply from the name, type and caption above, and say so if the contents are needed.]` : row.content
   const messageContext = buildAgentMentionContext(content, recipients, identities, agent)
   const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, seq: row.seq, senderUserId: sender,
-    contentType: row.content_type, content,
+    contentType: row.content_type, widgetId: typeof row.widget_id === 'string' ? row.widget_id : null, content,
     replyTo: replyId && replySender ? { messageId: replyId, senderUserId: replySender, content: typeof row.reply_to_content === 'string' ? row.reply_to_content : '' } : null,
-    whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,
+    whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null, viaWebhook }, identities,
   { publicId: typeof row.chat_public_id === 'number' ? row.chat_public_id : null, name: typeof row.chat_name === 'string' ? row.chat_name : null, kind: row.chat_kind,
     ownDm: row.chat_kind === 'dm' && sender === owner }, formatDeliveryTimestamp(row.created_at), null,
   { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext })

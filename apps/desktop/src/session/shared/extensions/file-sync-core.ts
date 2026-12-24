@@ -1,4 +1,5 @@
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
+import { ownServer } from '@gugu/core/cloud/ownServer';
 import { accessTokenExpirySeconds, userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import type { ExtensionCapability } from './manifest';
@@ -163,7 +164,8 @@ const LET_GO_MS = 5_000;
 
 // A desktop override is resolved at launch. Both hosts otherwise use the address in the build.
 export function fileServiceUrl(override?: string): string {
-  const configured = override?.trim() || (import.meta.env.VITE_GUGU_FILES_URL as string | undefined)?.trim();
+  // An own server never talks to the address this build or this computer was given for the official one.
+  const configured = ownServer() ? undefined : override?.trim() || (import.meta.env.VITE_GUGU_FILES_URL as string | undefined)?.trim();
   return (configured || `${getSupabaseUrl().replace(/\/+$/, '')}/files`).replace(/\/+$/, '');
 }
 

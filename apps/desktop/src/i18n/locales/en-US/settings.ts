@@ -155,9 +155,12 @@ export default {
     }
   },
   "account": {
+    "switch": "Switch account",
+    "switchNote": "Sign out and sign in with another account.",
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
+    "occupationUnread": "Could not read your occupation",
     "occupationUnset": "Not set",
     "intro": "Your avatar, name and bio are what others see of you in Gugu.",
     "avatar": "Avatar",
@@ -977,7 +980,6 @@ export default {
       "sshNote": "Gugu server stays installed. To delete it, use “Uninstall Gugu server”.",
       "title": "Remove \"{{name}}\"?"
     },
-    "renameFailed": "Could not rename it. Try again later.",
     "replaced": {
       "hint": "May have been replaced by “{{name}}”",
       "why": "It has the same host name and kind as “{{name}}”, which is online, while this one is offline and appeared before it. That is what a reinstall or a new data directory leaves behind: the old row does not go away on its own. Two machines can also share a name; remove it only if it is the same one.",
@@ -988,7 +990,6 @@ export default {
     "retry": "Retry",
     "runsAsRoot": "Runs as administrator",
     "runsAsRootHint": "Runs as root; agents can change any file on the machine.",
-    "save": "Save",
     "search": "Search by name, system, or address",
     "serverVersion": "Gugu server {{version}}",
     "title": "Devices",
@@ -1173,6 +1174,7 @@ export default {
     },
     "hours": "{{value}} h",
     "loadError": "Could not load. Try again later.",
+    "unread": "Could not load usage",
     "metric": "Heatmap metric",
     "metrics": {
       "sessions": "Agents",
@@ -1380,10 +1382,10 @@ export default {
     "recoverBody": "After restoring, this device can use your passwords. The current recovery code stops working and a new one is generated.",
     "unlock": "Unlock",
     "recover": "Restore",
-    "notifySave": "Request to save a password",
-    "notifyUse": "Request to use a password",
-    "notifyRun": "Request to run a command with your secrets",
-    "notifyDevice": "\"{{name}}\" requests access to your passwords",
+    "bellSave": "Asks to save a password for {{site}}",
+    "bellUse": "Asks to use your password for {{site}}",
+    "bellRun": "Asks to run \"{{name}}\" with your secrets",
+    "bellDevice": "Asks to use your passwords",
     "errors": {
       "systemStorage": "The system password storage on this computer is unavailable. Try again later.",
       "cannotUnlock": "Identity verification failed.",

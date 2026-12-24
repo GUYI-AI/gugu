@@ -10,14 +10,14 @@ import { requestSettingsFocus } from '../../components/settings/settings-focus'
 /** Opening settings at a section, and the window event other surfaces (the session page, menus) use to ask for it. */
 export function useOpenSettingsSection({ mobile, linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel }: {
   mobile: boolean
-  linkSettings: () => void
+  linkSettings: (onReturn?: () => void) => void
   setSettingsModalOpen: (open: boolean) => void
   setSettingsSection: (section: ActiveSection) => void
   setSettingsPane: (pane: 'nav' | 'detail') => void
   setAddCustomModel: (on: boolean) => void
 }) {
   // @@@1507 直达指定设置 section(侧栏「额度」→ quota)。移动端无设置弹窗:直达「我的」tab 对应 detail 面。
-  const openSettingsSection = useCallback((section: ActiveSection) => {
+  const openSettingsSection = useCallback((section: ActiveSection, onReturn?: () => void) => {
     if (!mobile && isAssistantSettingsSection(section)) {
       setSettingsModalOpen(false)
       openRetiredAssistantPage(section === 'assistant' ? 'settings' : 'connected-apps')
@@ -26,7 +26,7 @@ export function useOpenSettingsSection({ mobile, linkSettings, setSettingsModalO
     if (mobile && section === 'assistant') return
     setSettingsSection(section)
     if (mobile) {
-      navigateMobile(() => { setSettingsPane('detail'); linkSettings() }, 'push')
+      navigateMobile(() => { setSettingsPane('detail'); linkSettings(onReturn) }, 'push')
       return
     }
     setSettingsModalOpen(true)
@@ -36,7 +36,8 @@ export function useOpenSettingsSection({ mobile, linkSettings, setSettingsModalO
   // 指了格就落到那一格;没指就照原样打开(上次停在哪一格就是哪一格)。
   useEffect(() => {
     const open = (event: Event) => {
-      const { section, action, deviceId, machine } = (event as CustomEvent<{
+      const { section, action, deviceId, machine, onReturn } = (event as CustomEvent<{
+        onReturn?: () => void
         machine?: string | null
         deviceId?: string
         section?: ActiveSection
@@ -46,7 +47,7 @@ export function useOpenSettingsSection({ mobile, linkSettings, setSettingsModalO
       if (section === 'devices' && typeof deviceId === 'string') deviceRecoveryTarget.set(deviceId)
       setAddCustomModel(section === 'model' && action === 'add-custom-model')
       requestSettingsFocus(section === 'model' && action === 'review-model' ? 'review-model' : null)
-      if (section) openSettingsSection(section)
+      if (section) openSettingsSection(section, onReturn)
       else setSettingsModalOpen(true)
     }
     // Feedback replaces the settings modal; sibling modal focus layers otherwise block its form.

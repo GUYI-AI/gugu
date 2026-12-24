@@ -55,7 +55,7 @@
 import type { MeasureCtx } from '@session-chat/core/define';
 import { measureSoftWrap } from '@session-chat/core/measure/soft-wrap';
 import { readableLabel, rowTranslator, wrappedRowHeight } from '../readable-label';
-import { isCreditExhaustion } from '@gugu/session-core/session-record/team-credits';
+import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exhaustion';
 import { ROW_H } from '@session-chat/components/engine/row-metrics';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { IconRestorePrompt } from '@session-chat/components/primitives/icons';

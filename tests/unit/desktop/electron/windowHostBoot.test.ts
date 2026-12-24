@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 /**
  * Accounts in their own processes: the window boots no session host and answers only the requests the routing table
  * gives it (account-process-routes.ts) — picking a folder among them — while the account's own requests get no handler
@@ -7,25 +8,33 @@ import { describe, expect, it, vi } from 'vitest'
 
 const setupPreviewProtocol = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/electron/session/main/core/files/preview-protocol', () => ({ setupPreviewProtocol }))
+const page = vi.hoisted(() => ({
+  register: vi.fn(), relay: vi.fn(), unbind: vi.fn(), release: vi.fn(), ids: new Set<string>(),
+}))
+vi.mock('../../../../apps/desktop/electron/session/main/core/apps/app-bridge', () => ({
+  registerAppBridge: page.register, unbindAppSurfaces: page.unbind,
+}))
+vi.mock('../../../../apps/desktop/electron/session/main/core/apps/app-bridge-relay', () => ({ installAppBridgeRelay: page.relay }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/apps/app-session', () => ({ releaseAppSession: page.release }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/app-pages/partitions', () => ({ configuredAppIds: () => page.ids }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/apps/apps-service', () => ({
+  AppsService: class { constructor(readonly root: string) {} },
+}))
 
 const handled = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
 const pickFolder = vi.fn(async () => '/picked/folder')
 const listApps = vi.fn()
 
 vi.mock('electron', () => ({
+  app: { getPath: () => '/window' },
   BrowserWindow: { getAllWindows: () => [] },
   MessageChannelMain: class {},
 }))
 
-const BROWSER_HOST = '../../../../apps/desktop/electron/session/main/core/browser/desktop-browser-host'
-
 vi.mock('../../../../apps/desktop/electron/session/main/rpc', async () => {
   const { NAMESPACE_ROUTES, windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
-  const { DESKTOP_BROWSER_PROCEDURES, withDesktopBrowser } = await import('../../../../apps/desktop/electron/session/main/core/browser/desktop-browser-host')
   const router: Record<string, Record<string, unknown>> = {}
-  // As rpc.ts: the desktop's browser procedures are not in rpcRouter; the window's entry provides them.
-  const desktopOnly = new Set(Object.keys(DESKTOP_BROWSER_PROCEDURES).map(name => `browser.${name}`))
-  for (const channel of windowChannels(NAMESPACE_ROUTES).filter(channel => !desktopOnly.has(channel))) {
+  for (const channel of windowChannels(NAMESPACE_ROUTES)) {
     const path = channel.split('.')
     let node: Record<string, unknown> = router
     for (const key of path.slice(0, -1)) node = (node[key] ??= {}) as Record<string, unknown>
@@ -33,10 +42,12 @@ vi.mock('../../../../apps/desktop/electron/session/main/rpc', async () => {
   }
   router.app!.openSelectDirectoryDialog = pickFolder
   router.extensions!.list = listApps
-  return { rpcRouter: router, hostRpcRouter: () => withDesktopBrowser(router as { browser: object }) }
+  return { rpcRouter: router }
 })
 
-const { bootWindowHost, windowRouter } = await import('../../../../apps/desktop/electron/session/main/window-host-boot')
+const state = await import('../../../../apps/desktop/electron/session/main/core/apps/app-window-state')
+const { appsRoot, appsService } = await import('../../../../apps/desktop/electron/session/main/core/apps/apps-root')
+const { bootWindowHost, windowRouter, setWindowAppAccount } = await import('../../../../apps/desktop/electron/session/main/window-host-boot')
 const { NAMESPACE_ROUTES, windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
 
 const ipcMain = {
@@ -45,11 +56,6 @@ const ipcMain = {
   on: vi.fn(),
   removeListener: vi.fn(),
 }
-
-const kernelStatus = vi.fn(() => ({ state: 'installed' }))
-const { hostDesktopBrowser } = await import(BROWSER_HOST)
-// What window-entry.ts does before main loads (desktop-browser-provider.ts), with a stand-in controller.
-hostDesktopBrowser(async () => ({ browserDesktopController: { kernelStatus } }) as never)
 
 describe('window host (accounts in their own processes)', () => {
   it('answers picking a folder and every other request the table gives the window, and none of the account\'s', async () => {
@@ -64,17 +70,44 @@ describe('window host (accounts in their own processes)', () => {
     expect(handled.has('extensions.list')).toBe(false)
     expect(handled.has('app.openInMenu')).toBe(false)
     expect(handled.has('app.rememberOpenIn')).toBe(false)
+    expect(handled.has('extensions.activate')).toBe(false)
+    expect(page.register).toHaveBeenCalledOnce()
+    expect(page.relay).toHaveBeenCalledOnce()
     expect(handled.has('app.getSessionHomeDir')).toBe(false)
     expect(handled.has('viewState.restoreNavigation')).toBe(false)
   })
 
-  it('answers the desktop\'s browser procedures the window entry provided (Chrome install, login import, data clearing)', async () => {
-    bootWindowHost(ipcMain as never)
-    for (const channel of ['browser.kernelStatus', 'browser.kernelAction', 'browser.defaultBrowser', 'browser.importDefaultBrowserCookies',
-      'browser.importStatus', 'browser.cancelImport',
-      'browser.clearData', 'browser.clearProfileStorage', 'browser.clearBrowsingData']) expect(handled.has(channel)).toBe(true)
-    await expect(handled.get('browser.kernelStatus')!({ sender: { id: 1, once: vi.fn(), on: vi.fn() } })).resolves.toEqual({ state: 'installed' })
-    expect(kernelStatus).toHaveBeenCalledOnce()
+  it('drops old page bindings and grants only when the account changes', () => {
+    setWindowAppAccount('first')
+    const previous = appsService()
+    const first = state.windowApps
+    first.chatsDrawnIn.set('group', { chat: null })
+    first.chatsBeingRead.set('group', Promise.resolve())
+    first.icons.set('shared', 'first-icon')
+    first.appViewAgentIds.set('session', 'agent')
+    expect(appsRoot()).toBe(join('/window', 'accounts', 'first', 'apps'))
+    page.ids.add('workspace')
+    setWindowAppAccount('first')
+    expect(appsService()).toBe(previous)
+    expect(state.windowApps).toBe(first)
+    expect(page.release).not.toHaveBeenCalled()
+    setWindowAppAccount('second')
+    expect(page.unbind).toHaveBeenCalledWith('workspace')
+    expect(page.release).toHaveBeenCalledWith('workspace')
+    expect(appsService()).not.toBe(previous)
+    expect(() => first.check()).toThrow('account')
+    expect(state.windowApps.chatsDrawnIn.size).toBe(0)
+    expect(state.windowApps.chatsBeingRead.size).toBe(0)
+    expect(state.windowApps.icons.size).toBe(0)
+    expect(state.windowApps.appViewAgentIds.size).toBe(0)
+    const second = state.windowApps
+    expect(appsRoot()).toBe(join('/window', 'accounts', 'second', 'apps'))
+    setWindowAppAccount(null)
+    expect(() => second.check()).toThrow('account')
+    expect(page.unbind).toHaveBeenCalledTimes(2)
+    expect(page.release).toHaveBeenCalledTimes(2)
+    expect(() => appsService()).toThrow('No account')
+    page.ids.clear()
   })
 
   it('refuses a window row that names no procedure of the session host', () => {

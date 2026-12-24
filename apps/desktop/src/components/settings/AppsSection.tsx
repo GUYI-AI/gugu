@@ -3,7 +3,7 @@ import { AppMonogram } from '@/session/renderer/features/apps/panel/app-monogram
 import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ResourceMenu } from '../ResourceMenu'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight } from '@/lib/icons'
 import type { InstalledApps, MarketUpdates } from '../../session/renderer/features/apps/installed-apps'
@@ -13,7 +13,7 @@ import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { phoneApps } from '../appSlot/phoneApps'
 import { Button } from '../ui/Button'
-import { Sheet } from '../ui/Sheet'
+import { AskSheet, AskText } from '../ui/Ask'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 
 /**
@@ -40,7 +40,6 @@ export function AppsSection({ installed, offered, onManage }: {
 }) {
   const { t, i18n } = useTranslation('main')
   const { t: tm } = useTranslation('messaging')
-  const titleId = useId()
   const [asking, setAsking] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -114,24 +113,16 @@ export function AppsSection({ installed, offered, onManage }: {
         </SettingsNote>
       ) : null}
       {asking ? (
-        <Sheet onClose={() => setAsking(null)} testId="settings-apps-uninstall-sheet" titleId={titleId}>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
-            <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
-              {translateSessionMessage('apps.uninstallConfirmTitle', { name: asking })}
-            </div>
-            <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">
-              {translateSessionMessage('apps.uninstallConfirmDescription', { name: asking })}
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setAsking(null)}>
-                {tm('common.cancel')}
-              </Button>
-              <Button data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall(asking)}>
-                {translateSessionMessage('apps.uninstallAction')}
-              </Button>
-            </div>
-          </div>
-        </Sheet>
+        <AskSheet onClose={() => setAsking(null)} testId="settings-apps-uninstall-sheet" title={translateSessionMessage('apps.uninstallConfirmTitle', { name: asking })}
+          actions={<>
+            <Button onClick={() => setAsking(null)}>{tm('common.cancel')}</Button>
+            <Button variant="danger" data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall(asking)}>
+              {translateSessionMessage('apps.uninstallAction')}
+            </Button>
+          </>}
+        >
+          <AskText>{translateSessionMessage('apps.uninstallConfirmDescription', { name: asking })}</AskText>
+        </AskSheet>
       ) : null}
     </SettingsPage>
   )

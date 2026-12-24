@@ -10,6 +10,8 @@ import { OneLineQuote } from './OneLineQuote'
 import { quoteLineText } from './quoteLineText'
 import { useChatStore } from '../../store/chatContext'
 import { shownMemberName } from '../../lib/memberFallbackName'
+import { shownAs } from '../../lib/contactDisplayName'
+import { useContactAliases } from '../../hooks/useContactAliases'
 
 export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & {
   /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
@@ -17,9 +19,13 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
 }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
-  // The band shows a removed sender marked (#4028); the draft keeps the bare name, which an excerpt quote sends as text.
-  const quotedRemovedAt = quoteContent?.source?.sender_user_id ? identitiesById[quoteContent.source.sender_user_id]?.removed_at : null
-  const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(quoteContent.senderName, quotedRemovedAt) }
+  const aliases = useContactAliases()
+  // The band shows my alias and marks a removed sender (#4028); the draft keeps the bare name, which an excerpt quote
+  // sends as text. A head that is not the sender's name (a card's, a file's) stays.
+  const quotedId = quoteContent?.source?.sender_user_id
+  const quoted = quotedId ? identitiesById[quotedId] : undefined
+  const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(shownAs(quoteContent.senderName,
+    quoted && quoted.display_name === quoteContent.senderName ? aliases[quoted.id] : null), quoted?.removed_at) }
   return <>
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
     {(whisperTarget || quote) && <ComposerContextRow phone={phone}>

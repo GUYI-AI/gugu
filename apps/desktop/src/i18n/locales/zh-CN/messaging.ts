@@ -1,6 +1,12 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "正在下载…",
+    "done": "已保存",
+    "keepOpen": "请让咕咕留在前台",
+    "cancel": "取消"
+  },
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
@@ -109,9 +115,10 @@ export default {
     },
     "attachment": "[附件]",
     "backToList": "返回对话列表",
+    "backToListUnread": "返回对话列表，别处有 {{count}} 条未读",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInChatFolder": "在聊天文件夹中显示", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览", "emptyTable": "表格是空的", "column": "第 {{index}} 列", "firstRows": "前 {{shown}} 行", "firstColumns": "前 {{shown}} 列", "tableCut": "只显示{{parts}}", "tableCutJoin": "、", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -150,6 +157,10 @@ export default {
     "selectedMessages": "已选 {{count}} 条",
     "selectedMessages_one": "已选 {{count}} 条",
     "selectedMessages_other": "已选 {{count}} 条",
+    "deleteSelectedTitle_one": "删除 {{count}} 条消息",
+    "deleteSelectedTitle_other": "删除 {{count}} 条消息",
+    "deleteSelectedConfirm_one": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
+    "deleteSelectedConfirm_other": "在这台设备上隐藏这 {{count}} 条消息？你的其他设备和其他成员仍然可以看到。",
     "settings": {
       "conversation": "对话设置",
       "members": "聊天成员"
@@ -217,6 +228,23 @@ export default {
     }
   },
   "chatList": {
+    "selectMany": "多选",
+    "selectedCount": "已选 {{count}} 个",
+    "selectAll": "全选",
+    "exitSelection": "退出多选",
+    "switchModel": "换模型",
+    "archiveAgents": "归档智能体",
+    "nameSeparator": "、",
+    "modelSwitched": "{{name}}已换成 {{model}}",
+    "modelsSwitched": "{{count}} 个智能体已换成 {{model}}",
+    "modelSwitchFailed": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
+    "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelListFailed": "读不到 {{names}} 的模型列表",
+    "modelSignedOut": "{{names}} 的引擎还没登录",
+    "modelNoneShared": "这几个没有都能用的模型",
+    "modelNone": "没有可换的模型",
+    "batchFailed": "{{count}} 个没有改成",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
     "createAgent": "新建智能体",
@@ -465,6 +493,8 @@ export default {
     "selected_one": "已选 {{count}} 个",
     "selected_other": "已选 {{count}} 个",
     "shareFailed": "分享失败，请稍后重试",
+    "preparingShare": "正在准备分享…",
+    "preparingOpen": "正在准备打开…",
     "shareToApps": "分享到其他应用",
     "title": "转发"
   },
@@ -813,8 +843,10 @@ export default {
     "directTopicSource": "来自私聊「{{name}}」",
     "backToDirect": "回到私聊",
     "backToGroup": "回到群",
+    "search": "搜索",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",
+    "peopleAndAgents": "{{people}}，{{agents}}",
     "people": "{{count}} 人",
     "people_one": "{{count}} 人",
     "agents": "{{count}} 个智能体",
@@ -987,7 +1019,6 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "notDelivered": "「{{chatName}}」中的消息未送达",
     "chatById": "会话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"

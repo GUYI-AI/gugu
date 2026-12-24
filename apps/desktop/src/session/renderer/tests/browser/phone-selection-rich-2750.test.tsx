@@ -76,3 +76,15 @@ it('keeps the actual root foreground when CSS resolves it in sRGB rather than rg
   expect(CSS.supports('color', 'color-mix(in srgb,black 90%,white 10%)')).toBe(true)
   expect(phoneTextSelectionAppearance(bubble).color).toBe('#1a1a1a')
 })
+
+it('hands the selection page the whole bubble around the text, where a tap does not close it', () => {
+  bubble = document.createElement('div')
+  bubble.setAttribute('data-message-bubble', '')
+  bubble.style.cssText = 'position:fixed;left:16px;top:16px;width:300px;padding:6px 10px;font:16px/24px sans-serif'
+  bubble.innerHTML = '<div>Ayaka</div><div class="gg-md">harbor</div>'
+  document.body.append(bubble)
+  const appearance = phoneTextSelectionAppearance(bubble.querySelector<HTMLElement>('.gg-md')!)
+  const { x, y, width, height } = bubble.getBoundingClientRect()
+  expect(appearance.bubble).toEqual({ x, y, width, height })
+  expect(appearance.y).toBeGreaterThan(appearance.bubble.y)
+})

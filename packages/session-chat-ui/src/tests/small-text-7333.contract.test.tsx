@@ -190,14 +190,14 @@ const documentCard: TurnOutputsItem = {
 }
 const withMenu: ChatCommands = { onOpenOutput: () => undefined, outputOpenMode: () => ({ label: '侧边栏', menu: true }), onOutputMenu: () => undefined }
 
-describe('the delivery tile typography', () => {
-  it('keeps the title, format and open method within the square', async () => {
+describe('the delivered file typography', () => {
+  it('keeps the title, format and open method within the card', async () => {
     for (const width of [240, 420]) {
       const reading = await renderAndMeasureUnit(turnOutputsUnitDef, documentCard, makeContractCtx({ width }), host => {
         const tile = host.querySelector<HTMLElement>('[data-output-id="report"]')!
         const box = tile.getBoundingClientRect()
         const read: Record<string, number> = {}
-        for (const [name, selector] of [['title', 'strong'], ['format', 'small'], ['icon', '[data-file-icon]'], ['menu', '[data-slot="file-change-mode"]']]) {
+        for (const [name, selector] of [['title', '.gg-file-row-name'], ['format', '.gg-file-row-detail'], ['icon', '[data-file-icon]'], ['menu', '[data-slot="file-card-open-with"]']]) {
           readSlot(read, name, tile.querySelector(selector), box)
         }
         return read

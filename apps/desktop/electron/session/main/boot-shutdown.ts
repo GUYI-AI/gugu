@@ -59,7 +59,6 @@ export function createSessionHostShutdown(stopAllAppBackgrounds: () => void, sto
     })
     await runPhase('automations', () => automationsService.stop())
     await runPhase('extension-programs', stopAllAppPrograms)
-    await runPhase('browser-pages', async () => (await import('./core/browser/browser-page-views')).disposeBrowserPages())
     await runPhase('agent-hooks', () => agentHookService.dispose())
     await runPhase('agent-status', () => agentStatusWriter.dispose())
     await runPhase('resource-sampler', stopResourceSampler)

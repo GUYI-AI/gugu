@@ -1,0 +1,13 @@
+<!doctype html>
+<title>controls-page</title>
+<body style="font:18px sans-serif;margin:20px">
+<p><select id="choice" style="font-size:18px;width:200px" onchange="document.title='select:'+value"><option>Alpha</option><option>Bravo</option></select></p>
+<div id="rows" style="height:100px;width:300px;overflow:auto;border:1px solid #888" onscroll="document.title='scroll:'+Math.round(scrollTop)"></div>
+<p><div id="area" style="width:300px;height:60px;background:#8cc;user-select:none;touch-action:none">Drag here</div></p>
+<script>
+for (let i = 1; i <= 80; i++) rows.insertAdjacentHTML('beforeend', '<div>row ' + i + '</div>')
+let from
+area.onpointerdown = event => { from = event.clientX; area.setPointerCapture(event.pointerId) }
+area.onpointerup = event => { document.title = 'drag:' + Math.round(event.clientX - from) }
+</script>
+</body>

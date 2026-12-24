@@ -1632,7 +1632,7 @@ function useInitialRemoteInstall(
 ) {
   const remoteInstall = useRemoteInstallBeforeCreate(option?.machine ?? null, providerId);
   const replacesNotice = remoteInstall.beforeCreate && remoteInstall.note && option?.showNote
-    && option.machine?.deviceId === machine && notice?.key === 'harnessCatalog.notInstalled';
+    && (option.machine?.deviceId ?? null) === (machine ?? null) && notice?.key === 'harnessCatalog.notInstalled';
   return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
 }
 

@@ -150,6 +150,7 @@ const { HostLocaleStore, installHostLocaleStore } = await import('../../../../ap
 // The refusal sentences are host copy; these cases read the Chinese host's.
 installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron/model-access')
+const { edition } = await import('@gugu/edition/main')
 const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
 const { codexPlatformModelFacts } = await import('../../../../packages/session-plugins/src/agents/impl/codex/platform-models')
@@ -220,6 +221,38 @@ describe('#2503 session-page sessions carry the designated model', () => {
     getSessions.mockResolvedValue([])
     revokePlatformModelAccess.mockResolvedValue(undefined)
     checkpointPlatformModelAccess.mockResolvedValue(undefined)
+  })
+  // A turn refused mid-turn: the cloud revokes the ticket, the gateway answers 401, and the relay asks the payer why.
+  it('tells the session why a funded turn was refused mid-turn, before answering the harness', async () => {
+    const upstream = createServer((_request, response) => { response.writeHead(401); response.end('{}') })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
+    const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => '' })
+    const delivered: Array<[string, string | null]> = []
+    configurePlatformCredentialRefusalSink(async (sessionId, code) => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      delivered.push([sessionId, code])
+    })
+    // Its own conversation: what was told to a session is remembered for the life of the process.
+    const sessionId = 'conv-funded'
+    try {
+      listAgents.mockResolvedValue([{ gugu_user_id: 'agent-1', cache: { emdash_session_id: sessionId } }])
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'sess-1', `http://127.0.0.1:${(upstream.address() as { port: number }).port}`)
+      const launch = await resolveAgentModelLaunch() as { access: object }
+      resolveAgentModelLaunch.mockResolvedValue({ ...launch, access: { ...launch.access, payer: {} } })
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider })
+      const response = await fetch(`${local!.baseUrl}/responses`, { method: 'POST', headers: { authorization: `Bearer ${local!.apiKey}`, connection: 'close' }, body: '{}' })
+      // Already delivered when the harness gets its answer: the turn settles with the reason in hand.
+      expect(delivered).toContainEqual([sessionId, 'gugu-models:team-credits-exhausted'])
+      expect(response.ok).toBe(false)
+    } finally {
+      verify.mockRestore()
+      stop.mockRestore()
+      configurePlatformCredentialRefusalSink(null)
+      await releasePlatformModelForSession(sessionId)
+      await new Promise(resolve => upstream.close(resolve))
+    }
   })
   it.each([['tui', 'expired'], ['cui', 'expired'], ['tui', 'rejected'], ['cui', 'rejected']] as const)('keeps %s Claude on loopback for a %s credential', async (surface, recovery) => {
     const forwarded: Array<{ authorization: unknown; apiKey: unknown; body: string }> = []

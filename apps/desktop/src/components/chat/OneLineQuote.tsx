@@ -44,7 +44,7 @@ function snapCutName(name: HTMLElement) {
  * attached to: a whisper); `inline` is the line at the top of a bubble that
  * replies to another message: a tinted line led by the quote bar, which follows the bubble (`mine`).
  */
-export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply', mine, mark, lead }: {
+export function OneLineQuote({ sender, senderPrivate, text, label, onOpen, end, className, testId, variant = 'reply', mine, mark, lead }: {
   variant?: 'reply' | 'bar' | 'inline'
   /** `inline` only: the bubble is the reader's own. */
   mine?: boolean
@@ -53,6 +53,8 @@ export function OneLineQuote({ sender, text, label, onOpen, end, className, test
   /** After the bar, before the sender: what the quoted message is when that is not words alone (a card's mark, a picture's thumbnail). */
   lead?: ReactNode
   sender: string | null
+  /** `sender` is my alias for someone: it stays out of a selection (@@@private-name). */
+  senderPrivate?: boolean
   text: string
   /** What pressing the line does (its tooltip); its accessible name stays the line it shows. */
   label?: string
@@ -90,7 +92,7 @@ export function OneLineQuote({ sender, text, label, onOpen, end, className, test
     {mark ?? (variant !== 'reply' ? <span className="gg-one-line-quote-bar" aria-hidden /> : <PhoneChatReply aria-hidden />)}
     {lead}
     <span className="gg-one-line-quote-text">
-      {sender && <span className="gg-one-line-quote-sender"><Trans i18nKey="quoteLine.sender" ns="messaging" values={{ name: sender }}
+      {sender && <span className="gg-one-line-quote-sender" data-private-name={senderPrivate ? '' : undefined}><Trans i18nKey="quoteLine.sender" ns="messaging" values={{ name: sender }}
         components={{ name: <span ref={nameRef} className="gg-one-line-quote-name" /> }} /></span>}
       <span className="gg-one-line-quote-words">{text}</span>
     </span>

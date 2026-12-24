@@ -31,7 +31,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, completeCodexAccountLogin, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -152,6 +152,20 @@ async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> 
 
 export async function getAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeClient> {
   return withHostResolvedCli((await getAgentConfigRuntimeHandle()).client);
+}
+
+/**
+ * Model menus name the Codex plan from the last usage answer, and opening one asks for none. So the current account's
+ * usage is read when it becomes the one they show: at start and when the selection moves. The runtime's reuse window
+ * and request de-duplication apply, so Settings opened right after asks no second time.
+ */
+export function readCurrentCodexUsage(runtime?: AgentConfigRuntimeClient): void {
+  void Promise.resolve(runtime ?? getAgentConfigRuntimeClient())
+    .then((client) => client.readSubscriptionUsage({ providerId: 'codex' }))
+    .then((result) => {
+      if (!result.success) log.warn('Could not read the current Codex account usage', { error: result.error });
+    })
+    .catch((error: unknown) => log.warn('Could not read the current Codex account usage', { error: String(error) }));
 }
 
 /** Read the worker's published status without launching an auth probe. */
@@ -289,11 +303,13 @@ export function withHostResolvedCli(
       // 主读数跟着选择走(同 `selectConnection`)。
       const refreshed = await client.refreshAuthStatus({ providerId: input.providerId, runContext: await runContextFor({ providerId: input.providerId }) });
       if (!refreshed.success) throw new Error('Connection removed, but the sign-in status could not be refreshed');
+      if (input.providerId === 'codex') readCurrentCodexUsage(withHostResolvedCli(client));
     }),
     selectConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
       if (input.providerId === 'codex') {
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
         await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), {}, { stopBusySessions });
+        readCurrentCodexUsage(withHostResolvedCli(client));
         return;
       }
       const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) });
@@ -351,10 +367,22 @@ export function withHostResolvedCli(
     },
     modelCredential: async (input, options) =>
       client.modelCredential({ ...input, runContext: await runContextFor(input) }, options),
-    readSubscription: async (input, options) =>
-      client.readSubscription({ ...input, runContext: await runContextFor(input) }, options),
-    readSubscriptionUsage: async (input, options) =>
-      client.readSubscriptionUsage({ ...input, runContext: await runContextFor(input) }, options),
+    readSubscription: async (input, options) => {
+      const runContext = await runContextFor(input);
+      const result = await client.readSubscription({ ...input, runContext }, options);
+      if (input.providerId !== 'codex' || !result.success) return result;
+      return ok(await codexPlanAsReported(runContext.connectionId ?? 'native', result.data));
+    },
+    readSubscriptionUsage: async (input, options) => {
+      const runContext = await runContextFor(input);
+      const result = await client.readSubscriptionUsage({ ...input, runContext }, options);
+      // The answer stands whether or not its plan can be remembered.
+      if (input.providerId === 'codex' && result.success) {
+        await recordCodexReportedPlan(runContext.connectionId ?? 'native', result.data).catch((error: unknown) =>
+          log.warn('Could not record the reported Codex plan', { error: String(error) }));
+      }
+      return result;
+    },
   };
 }
 

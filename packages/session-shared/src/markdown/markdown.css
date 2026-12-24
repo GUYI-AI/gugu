@@ -119,7 +119,7 @@
 .gg-md ul ul ul { list-style-type: square; }
 .gg-md ol { list-style-type: decimal; }
 .gg-md ol ol { list-style-type: lower-alpha; }
-.gg-md li { margin: 0; padding: 0; }
+.gg-md li { position: relative; margin: 0; padding: 0; }
 .gg-md li:not(:first-child) { margin-top: var(--md-li-gap); }
 .gg-md li > :is(ul, ol) { margin-top: var(--md-li-gap); }
 .gg-md li > p { display: block; margin: 0; }
@@ -129,13 +129,23 @@
 .gg-md li::marker { color: var(--md-faint); }
 /* task list: the checkbox sits in the indent, wrapped lines hang at the same column as the text */
 .gg-md li:has(> input[type='checkbox'], > p:first-child > input[type='checkbox']) { list-style: none; }
-.gg-md li :is(> input, > p:first-child > input)[type='checkbox'] {
-  width: 0.95em;
-  height: 0.95em;
-  margin: 0 calc(var(--md-indent) - 1.05em) 0 calc(0.1em - var(--md-indent));
-  vertical-align: -0.12em;
+/* Said by class too: WebView before 105 drops the whole `:has()` rule, and a bullet would sit on the checkbox. */
+.gg-md li.task-list-item { list-style: none; }
+.gg-md li > input[type='checkbox'],
+.gg-md li > p:first-child > input[type='checkbox'] {
+  position: absolute;
+  left: calc(-1 * var(--md-indent));
+  top: calc(0.75em - 8px); /* kernels before 109 have no `lh` */
+  top: calc((1lh - 16px) / 2);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+  cursor: default;
   accent-color: var(--md-link);
 }
+.gg-md li input[type='checkbox']:disabled:not(:checked) { background: transparent; border-color: color-mix(in oklab, currentColor 40%, transparent); }
 
 /* ── quote, rule, footnotes ──────────────────────────────────────────────── */
 .gg-md blockquote {
@@ -565,56 +575,115 @@
 .gg-md-tail-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)),
 .gg-md.gg-md-tail-room:has(> :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--gg-md-tail-line, var(--lh-caption)); }
 
-/* ── transcript rhythm: a long reply is scanned before it is read ──
-   Steps of 4, the same on a phone (`--text-scale` is its system font size): list items 4, a heading and its text 8,
-   paragraphs 12, a code block or a quote 16 clear, a section 24 above its heading. What belongs together is always
-   closer than what does not. */
-.gg-md--transcript {
+/* ── chat rhythm: a long reply is scanned before it is read ──
+   One rhythm for an agent's transcript and for chat bubbles. Steps of 4, the same on a phone (`--text-scale` is its
+   system font size): list items 4, a heading and its text 8, paragraphs 12, a code block or a quote 16 clear, a section
+   24 above its heading. What belongs together is always closer than what does not. */
+.gg-md--transcript,
+[data-message-bubble] .gg-md--compact {
   --md-step: calc(4px * var(--text-scale, 1));
   --md-gap: calc(3 * var(--md-step));
   --md-li-gap: var(--md-step);
   --md-indent: calc(7 * var(--md-step));
 }
 /* Numbers and bullets share one text edge; 28 holds `12.` whole. */
-.gg-md--transcript ol { padding-left: var(--md-indent); }
-.gg-md--transcript :is(h1, h2) { margin: calc(6 * var(--md-step)) 0 calc(2 * var(--md-step)); }
-.gg-md--transcript :is(h3, h4, h5, h6) { margin: calc(5 * var(--md-step)) 0 var(--md-step); }
-.gg-md--transcript > hr { margin: calc(4 * var(--md-step)) 0; }
-.gg-md--transcript > :is(.gg-md-code, blockquote) { margin-block: calc(4 * var(--md-step)); }
+.gg-md--transcript ol,
+[data-message-bubble] .gg-md--compact ol { padding-left: var(--md-indent); }
+.gg-md--transcript :is(h1, h2),
+[data-message-bubble] .gg-md--compact :is(h1, h2) { margin: calc(6 * var(--md-step)) 0 calc(2 * var(--md-step)); }
+.gg-md--transcript :is(h3, h4, h5, h6),
+[data-message-bubble] .gg-md--compact :is(h3, h4, h5, h6) { margin: calc(5 * var(--md-step)) 0 var(--md-step); }
+.gg-md--transcript > hr,
+[data-message-bubble] .gg-md--compact > hr { margin: calc(4 * var(--md-step)) 0; }
+.gg-md--transcript > :is(.gg-md-code, blockquote),
+[data-message-bubble] .gg-md--compact > :is(.gg-md-code, blockquote) { margin-block: calc(4 * var(--md-step)); }
 /* A table's cells bring 8 of their own above its first line and under its last: 16 to the eye. */
-.gg-md--transcript > .gg-md-table-scroll { margin-block: calc(2 * var(--md-step)); }
-.gg-md--transcript li > :is(.gg-md-code, blockquote) { margin-block: calc(2 * var(--md-step)) calc(3 * var(--md-step)); }
-.gg-md--transcript li > .gg-md-table-scroll { margin-block: 0 var(--md-step); }
-.gg-md--transcript > :is(h1, h2, h3, h4, h5, h6):where([id]) + * { margin-top: 0; }
+.gg-md--transcript > .gg-md-table-scroll,
+[data-message-bubble] .gg-md--compact > .gg-md-table-scroll { margin-block: calc(2 * var(--md-step)); }
+.gg-md--transcript li > :is(.gg-md-code, blockquote),
+[data-message-bubble] .gg-md--compact li > :is(.gg-md-code, blockquote) { margin-block: calc(2 * var(--md-step)) calc(3 * var(--md-step)); }
+.gg-md--transcript li > .gg-md-table-scroll,
+[data-message-bubble] .gg-md--compact li > .gg-md-table-scroll { margin-block: 0 var(--md-step); }
+.gg-md--transcript > :is(h1, h2, h3, h4, h5, h6):where([id]) + *,
+[data-message-bubble] .gg-md--compact > :is(h1, h2, h3, h4, h5, h6):where([id]) + * { margin-top: 0; }
 /* Its first line's own 8 is the gap a heading keeps: 8 to the eye, like a paragraph's. */
 /* `[id]`, weightless: a sibling rule keyed on tags alone re-matches on every insertion in the document. */
-.gg-md--transcript > :is(h1, h2):where([id]) + .gg-md-table-scroll { margin-top: calc(-2 * var(--md-step)); }
-.gg-md--transcript > :is(h3, h4, h5, h6):where([id]) + .gg-md-table-scroll { margin-top: calc(-1 * var(--md-step)); }
-.gg-md--transcript > :is(h3, h4, h5, h6):where([id]) + :is(.gg-md-code, blockquote) { margin-top: calc(2 * var(--md-step)); }
-.gg-md--transcript > :first-child { margin-top: 0; }
-.gg-md--transcript > :last-child { margin-bottom: 0; }
+.gg-md--transcript > :is(h1, h2):where([id]) + .gg-md-table-scroll,
+[data-message-bubble] .gg-md--compact > :is(h1, h2):where([id]) + .gg-md-table-scroll { margin-top: calc(-2 * var(--md-step)); }
+.gg-md--transcript > :is(h3, h4, h5, h6):where([id]) + .gg-md-table-scroll,
+[data-message-bubble] .gg-md--compact > :is(h3, h4, h5, h6):where([id]) + .gg-md-table-scroll { margin-top: calc(-1 * var(--md-step)); }
+.gg-md--transcript > :is(h3, h4, h5, h6):where([id]) + :is(.gg-md-code, blockquote),
+[data-message-bubble] .gg-md--compact > :is(h3, h4, h5, h6):where([id]) + :is(.gg-md-code, blockquote) { margin-top: calc(2 * var(--md-step)); }
+.gg-md--transcript > :first-child,
+[data-message-bubble] .gg-md--compact > :first-child { margin-top: 0; }
+.gg-md--transcript > :last-child,
+[data-message-bubble] .gg-md--compact > :last-child { margin-bottom: 0; }
 /* A table is read along its rows: a rule between them, none between columns, no frame; its text starts on the prose's
    own edge. Digits line up. */
-.gg-md--transcript .gg-md-table-scroll { border: 0; border-radius: 0; }
-.gg-md--transcript .gg-md-table-scroll > table { font-variant-numeric: tabular-nums; }
-.gg-md--transcript .gg-md-table-scroll :is(th, td) { min-width: 4em; padding: 8px 12px; }
-:where(:root[data-phone-root]) .gg-md--transcript .gg-md-table-scroll :is(th, td) { padding-inline: 8px; }
-.gg-md--transcript .gg-md-table-scroll :is(th, td):first-child { padding-left: 0; }
-.gg-md--transcript .gg-md-table-scroll :is(th, td):last-child { padding-right: 0; }
-.gg-md--transcript .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 0; }
-.gg-md--transcript .gg-md-table-scroll th { background: transparent; border-bottom-color: var(--md-rule); }
+.gg-md--transcript .gg-md-table-scroll,
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll { border: 0; border-radius: 0; }
+.gg-md--transcript .gg-md-table-scroll > table,
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll > table { font-variant-numeric: tabular-nums; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td),
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll :is(th, td) { min-width: 4em; padding: 8px 12px; }
+:where(:root[data-phone-root]) .gg-md--transcript .gg-md-table-scroll :is(th, td),
+:where(:root[data-phone-root]) [data-message-bubble] .gg-md--compact .gg-md-table-scroll :is(th, td) { padding-inline: 8px; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td):first-child,
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll :is(th, td):first-child { padding-left: 0; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td):last-child,
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll :is(th, td):last-child { padding-right: 0; }
+.gg-md--transcript .gg-md-table-scroll :is(th, td):not(:first-child),
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 0; }
+.gg-md--transcript .gg-md-table-scroll th,
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll th { background: transparent; border-bottom-color: var(--md-rule); }
 /* A quote is often the very text asked for (a message to send, a line for the report): full ink, the bar says it is
    one. Its text and a code block's stand on the same edge, 16. */
-.gg-md--transcript blockquote { padding-left: 13px; border-left: 3px solid color-mix(in oklab, currentColor 32%, transparent); color: inherit; }
+.gg-md--transcript blockquote,
+[data-message-bubble] .gg-md--compact blockquote { padding-left: 13px; border-left: 3px solid color-mix(in oklab, currentColor 32%, transparent); color: inherit; }
 /* Code is read character by character: `>=` stays two characters, as it will be when copied. */
-.gg-md--transcript :is(pre, code) { font-variant-ligatures: none; }
-.gg-md--transcript .gg-md-code > pre { padding: 4px 16px 12px; }
-.gg-md--transcript .gg-md-code-head { min-height: 32px; padding: 8px 8px 0 16px; }
+.gg-md--transcript :is(pre, code),
+[data-message-bubble] .gg-md--compact :is(pre, code) { font-variant-ligatures: none; }
+.gg-md--transcript .gg-md-code > pre,
+[data-message-bubble] .gg-md--compact .gg-md-code > pre { padding: 4px 16px 12px; }
+.gg-md--transcript .gg-md-code-head,
+[data-message-bubble] .gg-md--compact .gg-md-code-head { min-height: 32px; padding: 8px 8px 0 16px; }
 /* Wider than its column, a table, a code block or a formula fades on each side that has more. */
-.gg-md--transcript .gg-md-table-scroll, .gg-md--transcript .gg-md-code > pre { animation: gg-md-more-inline linear; animation-timeline: scroll(self inline); }
+.gg-md--transcript .gg-md-table-scroll,
+[data-message-bubble] .gg-md--compact .gg-md-table-scroll,
+.gg-md--transcript .gg-md-code > pre,
+[data-message-bubble] .gg-md--compact .gg-md-code > pre { animation: gg-md-more-inline linear; animation-timeline: scroll(self inline); }
 @keyframes gg-md-more-inline {
   from, 1% { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   1.01%, 98.99% { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent); }
   99%, to { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
 }
-.gg-md--transcript a.gg-md-image { font-size: 0.875em; line-height: 1.3; }
+.gg-md--transcript a.gg-md-image,
+[data-message-bubble] .gg-md--compact a.gg-md-image { font-size: 0.875em; line-height: 1.3; }
+
+/* A bubble's own edges: the last block leaves no room under itself, a rule after a table keeps the step the table's
+   cells already give, and footnotes sit a block apart. */
+[data-message-bubble] .gg-md--compact > :is(ul, ol):last-child > li:last-child > :last-child { margin-bottom: 0; }
+[data-message-bubble] .gg-md--compact > .gg-md-table-scroll + hr { margin-top: calc(2 * var(--md-step)); }
+[data-message-bubble] .gg-md--compact :is(section[data-footnotes], .footnotes) { margin-top: calc(4 * var(--md-step)); }
+[data-message-bubble] .katex-display { animation: gg-md-more-inline linear; animation-timeline: scroll(self inline); }
+/* On a phone a cell is at most ten characters wide, so the next column shows. */
+:root[data-phone-root] .gg-md--transcript .gg-md-table-scroll :is(th, td),
+:root[data-phone-root] .gg-md--compact .gg-md-table-scroll :is(th, td) { max-width: 10em; }
+
+/* ── pictures the reply names, drawn (pictures.ts) ──
+   Never larger than they are, never taller than 320: a chart's labels can be read, and the words after it stay in view. */
+.gg-md-pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+/* The height held until they are read; after that, their own. */
+.gg-md-pictures:not([data-settled]) { height: 320px; }
+.gg-md-pictures[data-many]:not([data-settled]), :root[data-phone-root] .gg-md-pictures:not([data-settled]) { height: 160px; }
+.gg-md--transcript .gg-md-pictures > a.gg-md-image:not([data-failed]) { display: block; position: relative; max-width: 100%; padding: 0; border-radius: 8px; overflow: hidden; box-shadow: none; }
+.gg-md--transcript .gg-md-pictures > a.gg-md-image:not([data-failed])::before { display: none; }
+/* Not read yet: a quiet box of a picture's usual shape. */
+.gg-md--transcript .gg-md-pictures > a.gg-md-image:not([data-failed], [data-drawn]) { height: 100%; aspect-ratio: 4 / 3; background: var(--md-fill); color: transparent; }
+.gg-md--transcript .gg-md-pictures > a[data-drawn] { background: none; cursor: zoom-in; }
+/* Its edge is drawn on the picture: outside it, the message's own box would cut three sides off. */
+.gg-md--transcript .gg-md-pictures > a[data-drawn]::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--md-rule-soft); pointer-events: none; }
+/* The focus ring goes inside for the same reason. */
+.gg-md--transcript .gg-md-pictures > a[data-drawn]:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--md-link); outline-offset: -2px; }
+.gg-md-pictures img { display: block; width: auto; height: auto; max-width: 100%; max-height: 320px; }
+.gg-md-pictures[data-many] img { max-height: 160px; }

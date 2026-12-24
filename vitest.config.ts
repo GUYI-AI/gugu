@@ -14,6 +14,7 @@ import { provenance } from './packages/session-chat-ui/src/tests/render-verify/p
 import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
+import { editionAliases } from './scripts/edition/edition.mjs'
 
 // The Mac Studio CI slots all share one 32-core host, and vitest sizes its worker pool from the
 // core count of the *machine*, not of the slot. Eight slots left uncapped therefore ask for roughly
@@ -116,6 +117,7 @@ const sessionAliases = emdashAliasEntries.map(([find, replacement]) => ({ find, 
 
 const alias = [
   ...sessionAliases,
+  ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
   {
     find: '@gugu/core',
     replacement: fileURLToPath(new URL('./packages/core/src', import.meta.url)),
@@ -548,7 +550,7 @@ export default defineConfig({
             ...SCROLLBARS_SHOWN,
           ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
-          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
+          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
       },
       {

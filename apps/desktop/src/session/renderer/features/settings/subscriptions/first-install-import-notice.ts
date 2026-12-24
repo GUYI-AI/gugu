@@ -1,27 +1,41 @@
 import { i18n } from '@/i18n'
 import { customModels } from '@renderer/features/sessions/session-config/custom-models'
-import { dismissNotice, notify, persistentNotices } from '@/lib/notices'
+import { notify, persistentNotices, withdrawNotice } from '@/lib/notices'
 import { replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentConfigImportHomes, openAgentHomeImportPage } from './ensure-agent-home'
 import { machineLabel, machineLinkState, onEachMachine, subscribeMachineLink } from '@renderer/lib/machine-clients'
 import { rendererLogger } from '@/lib/log'
+import { events } from '@renderer/lib/ipc'
+import { sessionAgentStatusChangedChannel } from '@shared/core/sessions/sessionEvents'
 
 const key = 'gugu.firstInstallImport.v1'
 const shown = new Set<string>()
 const log = rendererLogger('settings/first-install-import')
 
+/**
+ * @@@first-install-offer - the card offers what Data Import would: something in a group the import takes by default (hooks
+ * are not). A native directory alone is nothing to import: a harness leaves scratch files there on its first start
+ * (Codex writes `~/.codex/tmp`), including the one Gugu has just installed.
+ */
+function offersImport(home: AgentHomeScan): boolean {
+  return home.needsImport && !home.migration && !home.migrationPreparation
+    && home.groups.some(({ id, count }) => id !== 'hooks' && count > 0)
+}
+
+async function scanFirstInstallHomes(): Promise<AgentHomeScan[]> {
+  const client = await getAgentConfigRuntimeClient()
+  const result = await client.scanAgentHomes({ firstInstallOnly: true })
+  if (!result.success) throw new Error('Could not detect local configuration for import')
+  return result.data
+}
+
 export const firstInstallImportHomes = replica({
   name: 'firstInstallImportHomes',
   scope: 'device',
-  read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> => {
-    if (machine) return (await agentConfigImportHomes.fetch(machine)).filter(home => home.needsImport && !home.migration && !home.migrationPreparation && home.groups.some(group => group.count > 0))
-    const client = await getAgentConfigRuntimeClient()
-    const result = await client.scanAgentHomes({ firstInstallOnly: true })
-    if (!result.success) throw new Error('Could not detect local configuration for import')
-    return result.data
-  },
+  read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> =>
+    (await (machine ? agentConfigImportHomes.fetch(machine) : scanFirstInstallHomes())).filter(offersImport),
 })
 
 function noticeKeyFor(machine: string | null, accountId?: string): string {
@@ -46,12 +60,33 @@ export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], ma
   })
 }
 
+const pendingKey = (accountId: string) => `gugu.firstResultPending.v1:${encodeURIComponent(accountId)}`
+
+/** A new account: its import card waits for the first finished turn, so nothing sits over the first screen. */
+export function holdFirstInstallImportNotices(accountId: string): void {
+  try { localStorage.setItem(pendingKey(accountId), '1') } catch { /* The card then shows right away. */ }
+}
+
+export function watchFirstInstallImportNotices(accountId: string): () => void {
+  let pending = false
+  try { pending = localStorage.getItem(pendingKey(accountId)) !== null } catch { /* Nothing was held. */ }
+  if (!pending) return watchNow(accountId)
+  let stop: (() => void) | undefined
+  const off = events.on(sessionAgentStatusChangedChannel, ({ reading }) => {
+    if (stop || reading?.status !== 'idle' || reading.detail !== 'done') return
+    off()
+    try { localStorage.removeItem(pendingKey(accountId)) } catch { /* It waits for one more result next time. */ }
+    stop = watchNow(accountId)
+  })
+  return () => { off(); stop?.() }
+}
+
 /**
  * Reuse the same notice on connected machines; no new notice entry point or automatic import. The watch lives as long as
  * the signed-in account: stopping it (sign-out, another account) withdraws the notices it raised for that account, which
- * come back on its next sign-in unless they were handled.
+ * come back on its next sign-in unless the person handled or closed them.
  */
-export function watchFirstInstallImportNotices(accountId: string): () => void {
+function watchNow(accountId: string): () => void {
   let active = true
   const raised = new Set<string>()
   const read = (machine: string | null) => {
@@ -74,7 +109,7 @@ export function watchFirstInstallImportNotices(accountId: string): () => void {
     stop()
     for (const noticeKey of raised) {
       if (!shown.delete(noticeKey)) continue
-      dismissNotice(noticeKey)
+      withdrawNotice(noticeKey)
     }
   }
 }

@@ -257,6 +257,8 @@ export interface ChatComposerProps {
   queryCommands?: import('../prompt-editor/types').PromptEditorProps['queryCommands'];
   /** Called when a / command with behavior='execute' is selected. */
   onCommand?: (item: CommandItem) => void;
+  /** What the draft is attached to (a quote), right above the input: the messages that wait stand above it. */
+  above?: React.ReactNode;
   /** Session-state notice shown flush above the input (e.g. ACP stop reasons). */
   notice?: ComposerNotice | null;
   /** A pending agent request: drawn as an approval card in the composer's place (the input is hidden meanwhile). */
@@ -843,6 +845,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
       {approval}
       <div data-slot="composer-inputs" style={{ display: approval ? 'none' : 'contents' }}>
         {renderComposerQueueBand(props, state)}
+        {props.above}
         {renderComposerTopBand(props, state.retainedNotice)}
         {renderComposerBar(props, state, translate, promptEditor, () => renderComposerToolbar(props, state, menus, translate, renderHeader, modelControl))}
         {phoneCapsule && props.phoneChatActions ? props.phoneChatActions(renderHeader?.(modelControl)) : renderHeader?.(modelControl)}

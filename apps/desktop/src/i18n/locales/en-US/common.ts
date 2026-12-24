@@ -4,7 +4,10 @@ export default {
   },
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "refreshing": "Refreshing",
+    "notLatest": "Not the latest",
+    "pullFailed": "Couldn't refresh"
   },
   "menu": {
     "search": "Search",
@@ -117,6 +120,7 @@ export default {
   },
   "errors": {
     "offline": "Could not connect. Check your network and try again.",
+    "renameFailed": "Could not rename it. Try again later.",
     "transferNotConfigured": "File transfers are not configured on this server. Ask the administrator to finish setup.",
     "transferFull": {
       "download": {

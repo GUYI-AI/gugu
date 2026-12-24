@@ -11,7 +11,7 @@ import { expressionBackendError } from '../../../packages/core/src/shared/ui/age
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../packages/core/src/cloud/recipientsRequired.ts'
-import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
+import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
 import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
@@ -139,7 +139,8 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     emit({ type: 'message_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, chatId: id, messageId })
     return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, message: data })
   }
-  const messageSend = async (callId, args) => {
+  const messageSend = async (callId, given) => {
+    const args = withoutUnsetSendOptions(given)
     const stickerName = stickerNameForSend(args)
     if (stickerName !== undefined) {
       return sendFile.savedSticker(args, callId, async () => {
@@ -182,8 +183,8 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. ' + RECIPIENTS_REQUIRED_RULE + ' With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
-        sticker_name: { type: 'string', minLength: 1, maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
-        reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
+        sticker_name: { type: 'string', maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
+        reuse_sticker_from: { type: 'string', maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },
         mime_type: { type: 'string', description: 'Only if the suffix does not tell.' },

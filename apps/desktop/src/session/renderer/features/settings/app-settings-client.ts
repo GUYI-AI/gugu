@@ -1,6 +1,6 @@
 import { reportHandledError } from '../../../../lib/diagnostics/errorSummaryReporting';
 import { rendererLogger } from '@/lib/log';
-import { replica } from '@/lib/replica';
+import { onAccountChange, replica } from '@/lib/replica';
 import { writeOver } from '../../../../lib/messages/replicaWrite';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { newSessionMemoryChangedChannel } from '@shared/core/sessions/sessionEvents';
@@ -46,8 +46,10 @@ export function settingsRpcOn(host: string): SettingsRpc['appSettings'] {
 }
 
 let startupRead: Promise<void> | null = null;
+// The settings are the account's, and its own process may keep them: another account shown reads its own.
+onAccountChange(() => { startupRead = null; });
 
-/** Once per document; a failed read is tried again by the next caller. */
+/** Once per account shown; a failed read is tried again by the next caller. */
 export function prefetchAllAppSettings(): Promise<void> {
   startupRead ??= (async () => {
     const all = await rpc.appSettings.getAll() as { [K in AppSettingsKey]: SettingsMeta<K> };

@@ -66,10 +66,8 @@ vi.mock('../../../../apps/desktop/src/rpc-renderer/rendererRpc', () => ({
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => ({
   firstRunDoneHere: vi.fn(() => false),
   rememberFirstRunDone: vi.fn(),
-  readFirstRunProgress: vi.fn(async () => ({ stage: 'done', occupation: null })),
+  enterFirstRun: vi.fn(async () => false),
   writeOccupation: vi.fn(),
-  finishFirstRun: vi.fn(),
-  readOccupation: vi.fn(async () => null),
 }))
 
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/agent-config/runtime-client', () => ({
@@ -124,10 +122,6 @@ vi.mock('../../../../apps/desktop/src/layouts/MainLayout', async () => {
 })
 
 // The team wrapper reads the organization from the backend; only what it leaves around the product matters here.
-vi.mock('../../../../apps/desktop/src/features/team/context', () => ({
-  TeamProvider: ({ children }: { children: ReactNode }) => children,
-  TeamAccessGate: ({ children }: { children: ReactNode }) => children,
-}))
 vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({ AgentInstallHost: () => null }))
 
 vi.mock('../../../../apps/desktop/src/components/ImagePreviewProvider', async () => {

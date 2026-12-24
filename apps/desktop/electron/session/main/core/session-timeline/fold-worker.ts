@@ -165,7 +165,11 @@ const recordOf = ({ locator }: FoldRequest) => locator
  * @@@follow-record - an open of a pty session folded live names its record as the session's row does now: once that is
  * another (the agent forked onto a new one, a model switch), the live fold folds again from it. An ACP session's open
  * names none (`locator` null): its journal names its records, and the fold goes on to the next itself (`fold.ts`).
- * Deleted once every session's journal names its records. ❌ Attached as it is: a
+ * Deleted once every session's journal names its records, with the rest of the pty-only path: `followRecord` and
+ * `TurnFold.recordRenamed`, `recordMoved` and `knownRecordPath` (`timeline-entries.ts`), `TimelineEntry.row`, the row-id
+ * branch in `subscriptions.ts`, the pty locator from `locateRow`, the ACP/pty forks in `indexSource` and `acquire`, and
+ * the `!providerSessionId && journalHasTurns` clause in `opensOnJournal`. ❌ A new ACP/pty fork beside these: an ACP
+ * session follows its journal's `source` lines only. ❌ Attached as it is: a
  * reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both would go on
  * reading the record it was opened on for as long as it lives. ❌ Followed from an index fold: an entry held past its
  * eviction (`journal-fill.ts`) still folds with the locator it was opened on, and would move the fold back.
@@ -237,15 +241,18 @@ function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
   live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
     ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}) };
-  if (first) setImmediate(() => {
-    const next = live.queued!;
-    live.queued = null;
-    for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
-  });
+  if (first) setImmediate(() => flush(live));
   live.timer ??= setTimeout(() => {
     live.timer = null;
     void live.opened.write().catch((error: unknown) => send({ warning: `checkpoint not written: ${String(error)}` }));
   }, CHECKPOINT_DELAY_MS);
+}
+
+function flush(live: Live): void {
+  const next = live.queued;
+  if (!next) return;
+  live.queued = null;
+  for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
 }
 
 function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): FeedPush {
@@ -332,7 +339,12 @@ async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
     else if ('recordedPicture' in asked) {
       const { toolCallId, index } = asked.recordedPicture;
       result = await fold.readRecordedPicture({ kind: 'execute-tool-call', id: '', seq: 0, toolCallId } as unknown as TranscriptItem, index);
-    } else { await fold.catchUp(); result = null; }
+    } else {
+      await fold.catchUp();
+      // What this read found goes first: a caller answered reads the feed as of the catch-up (`journal-fill.ts`).
+      flush(live);
+      result = null;
+    }
     send({ id, result });
   } catch (error) {
     fail(id, error);

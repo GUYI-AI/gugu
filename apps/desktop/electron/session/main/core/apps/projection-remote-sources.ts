@@ -4,7 +4,8 @@ import type { ProjectionRemoteSources } from '../app-pages/projection-remote-hos
 import { nativeSessionScreenModule } from '../session-extension-services';
 
 export const appProjectionSources: ProjectionRemoteSources = {
-  list: async sessionId => (await import('./live-window-sources')).readLiveWindowSources(sessionId),
+  // Watched from a phone or another computer: not this computer's window.
+  list: async sessionId => (await import('./live-window-sources')).readLiveWindowSources(sessionId, false),
   observe: observeLiveWindowSources,
   connect: async (input, send) => (await import('./projection-remote-admit')).admitRemoteProjection(input, send),
   page: async (session, send, state, presentation) => {

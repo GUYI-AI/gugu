@@ -4,6 +4,7 @@
 import React from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
+import { DEVICE_PREFERENCES_FACTORY } from '../../../apps/desktop/shared/device-preferences'
 
 vi.mock('../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ logout: vi.fn() }) }))
 
@@ -25,7 +26,7 @@ async function desktop(answer: () => Promise<unknown>) {
   })
   let home: unknown = { accountId: 'acc', deviceId: null, down: false }
   let homeChanged: (next: unknown) => void = () => {}
-  vi.stubGlobal('guguFirstFrame', { devicePreferences: null })
+  vi.stubGlobal('guguFirstFrame', { devicePreferences: DEVICE_PREFERENCES_FACTORY })
   vi.stubGlobal('electronAPI', {
     invoke: (channel: string) => channel === 'account-process:home' ? Promise.resolve(home) : Promise.reject(new Error(channel)),
     eventOn: (channel: string, listener: (data: unknown) => void) => { if (channel === 'account-process:home') homeChanged = listener; return () => {} },

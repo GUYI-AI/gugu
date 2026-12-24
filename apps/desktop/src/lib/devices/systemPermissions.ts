@@ -68,6 +68,7 @@ export async function changeSystemPermission(permission: SystemPermission, state
   try {
     if (action === 'request') {
       await platform.requestSystemPermission(permission)
+      if (permission === 'notifications') rememberNotificationAsked()
       return true
     }
     return await platform.openSystemPermissionSettings(permission)
@@ -91,6 +92,14 @@ export function requestAlertPermissionOnce(): void {
   notificationAsk = askNotificationPermission()
     .then(rememberNotificationAsked, () => undefined)
     .finally(() => { notificationAsk = null })
+}
+
+/**
+ * @@@never-asked - Android 13+ reads notifications as off and the permission as 'prompt' both before anyone was asked and
+ * after an allowed permission is switched off in system settings. Only this device's own record tells the two apart.
+ */
+export async function notificationsNeverAsked(): Promise<boolean> {
+  return !notificationAskedHere() && await platform.checkSystemPermission('notifications') === 'prompt'
 }
 
 async function askNotificationPermission(): Promise<void> {

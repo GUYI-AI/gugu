@@ -434,7 +434,7 @@ export const MARKDOWN_SANITIZE_SCHEMA = {
   protocols: {
     ...defaultSchema.protocols,
     href: [...(defaultSchema.protocols?.href ?? []), 'tel', 'msg', 'session', 'file', 'gugu-file', 'gugu-chat', 'gugu-widget', guguLinkScheme({ tier: 'production', devLaunch: false }), guguLinkScheme({ tier: 'beta', devLaunch: false }), guguLinkScheme({ tier: undefined, devLaunch: true }), ...DRIVE_LETTERS],
-    src: [...(defaultSchema.protocols?.src ?? []), 'gugu-file'],
+    src: [...(defaultSchema.protocols?.src ?? []), 'gugu-file', ...DRIVE_LETTERS],
   },
   // A fence's header (```html-render height=320), which a code renderer reads as `meta`; text, never a URL.
   attributes: { ...defaultSchema.attributes, code: [...(defaultSchema.attributes?.code ?? []), 'metastring'] },

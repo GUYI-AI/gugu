@@ -136,7 +136,7 @@ function ImageSidePanel({ label, reading, side }: { label: string; reading: Read
   const state = valueOf(reading);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-baseline gap-2 border-b border-border px-3 py-2">
+      <div className="flex shrink-0 items-baseline gap-2 border-b border-border px-4 py-2">
         <span className="font-sans text-xs text-foreground-muted">{label}</span>
         {state?.status === 'ready' && (
           // 一次性 10px caption → MicroLabel(design.md Reject:tiny muted prose);
@@ -160,13 +160,13 @@ function ImageSideContent({ state, side }: { state: SideState; side: Side }) {
   switch (state.status) {
     case 'missing':
       return (
-        <div className="text-xs text-foreground-passive">
+        <div className="text-center text-xs text-foreground-muted">
           {translate(side === 'original' ? 'diff.fileAdded' : 'diff.fileDeleted')}
         </div>
       );
     case 'unavailable':
       return (
-        <div className="text-xs text-foreground-passive">{translate(unavailableMessageKey(state.reason))}</div>
+        <div className="text-center text-xs text-foreground-muted">{translate(unavailableMessageKey(state.reason))}</div>
       );
     case 'ready':
       return <PreviewImage state={state} alt={side} />;
@@ -184,7 +184,7 @@ function PreviewImage({
   const [decodeFailed, setDecodeFailed] = useState(false);
 
   if (decodeFailed) {
-    return <div className="text-xs text-foreground-passive">{translate('diff.imageDecodeFailed')}</div>;
+    return <div className="text-center text-xs text-foreground-muted">{translate('diff.imageDecodeFailed')}</div>;
   }
 
   return (

@@ -149,6 +149,11 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     return status === 'working' || status === 'needs_user';
   }
 
+  /** The error this session is stopped on, as the failing side said it; null when it is not, or not since this process began. */
+  currentError(sessionId: string): string | null {
+    return this.logs.get(sessionId)?.state.error ?? null;
+  }
+
   currentReading(sessionId: string): AgentStatusReading | null {
     const entry = this.logs.get(sessionId);
     return entry ? readStatusLog(entry.state) : null;

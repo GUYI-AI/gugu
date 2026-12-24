@@ -4,7 +4,10 @@ export default {
   },
   "staleRead": {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
-    "retry": "重试"
+    "retry": "重试",
+    "refreshing": "正在刷新",
+    "notLatest": "不是最新内容",
+    "pullFailed": "刷新失败"
   },
   "menu": {
     "search": "搜索",
@@ -117,6 +120,7 @@ export default {
   },
   "errors": {
     "offline": "网络连接失败，请检查网络后重试",
+    "renameFailed": "重命名失败，请稍后重试。",
     "transferNotConfigured": "服务器尚未配置文件传输，请联系管理员完成配置。",
     "transferFull": {
       "download": {

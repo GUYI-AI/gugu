@@ -11,6 +11,8 @@ const { openIn, notify, extensionsOpenLink } = vi.hoisted(() => ({ openIn: vi.fn
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openIn, openPath: vi.fn(), showItemInFolder: vi.fn() }, extensions: { openLink: extensionsOpenLink } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 
+// Loaded before the clicks: imports of a mocked module that overlap its first load are handed the real one.
+await import('@renderer/lib/ipc')
 const { followLink } = await import('../guguLinks')
 const { followMessageLink } = await import('./followMessageLink')
 
@@ -80,28 +82,6 @@ it('opens a group invite or contact link of this app where a scan of its code go
       { kind: 'share', route: { nav: 'group_join', publicId: 200123, joinToken: token } },
       { kind: 'share', route: { nav: 'add_friend', query: '108369' } },
       { kind: 'share', route: { nav: 'add_friend', query: '108369' } },
-    ])
-    expect(extensionsOpenLink).not.toHaveBeenCalled()
-  } finally { window.removeEventListener('gugu:open-link-target', take) }
-})
-
-it('hands a team invitation of this app to the invitation inbox, and leaves another site\'s page to the browser', () => {
-  const asked: unknown[] = []
-  const take = (event: Event) => {
-    const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
-    event.preventDefault()
-    asked.push(detail.target)
-    detail.resolve()
-  }
-  window.addEventListener('gugu:open-link-target', take)
-  try {
-    const page = `https://gugu.nextmind.space/team/invite?region=cn#invitation_token=${'d'.repeat(64)}`
-    expect(followMessageLink(page)).toBe(true)
-    expect(followMessageLink('gugu-dev://team/invite?region=cn#invitation_token=short')).toBe(true)
-    expect(followMessageLink(`https://example.com/team/invite?region=cn#invitation_token=${'d'.repeat(64)}`)).toBe(false)
-    expect(asked).toEqual([
-      { kind: 'team-invitation', link: page },
-      { kind: 'team-invitation', link: 'gugu-dev://team/invite?region=cn#invitation_token=short' },
     ])
     expect(extensionsOpenLink).not.toHaveBeenCalled()
   } finally { window.removeEventListener('gugu:open-link-target', take) }

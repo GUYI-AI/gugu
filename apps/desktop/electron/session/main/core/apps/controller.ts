@@ -4,31 +4,17 @@ import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-cor
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
+import { APP_WINDOW_ABSENT, notifyAppWatchers, onAppWindow, refreshAppLists } from './app-window-link';
 import {
-  clearAppSessionData,
-  clearAppStorage,
-  appSessionBytes,
-  configureAppSession,
-  reloadAppSurfaces,
-} from '@main/core/apps/app-session';
-import {
-  chatMembersChanged,
-  chatsWithPages,
-  groupMountsChanged,
   bindAppSurface,
   captureWidgetSurface,
   retargetAppSurface,
-  notifyGroupWorkspaceChanged,
-  notifyWatchedChatsChanged,
-  notifyInstalledAppsChanged,
   invokeAppCommand,
-  deliverToSessionFilePage,
   setInstalledAppView,
-  unbindAppSurfaces,
   setPickedDevices,
   updateAppSurfaceLayout,
 } from '@main/core/apps/app-bridge';
-import { deliverToChatFilePage } from './app-surface-events';
+import { sendAppLink } from './app-link-events';
 import {
   appDataRoot,
   appsService,
@@ -37,7 +23,7 @@ import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
 import { events, log, readAppSkills } from '../session-extension-services';
-import { placeFor, placeLink } from '@shared/extensions/file-openers';
+import { placeFor } from '@shared/extensions/file-openers';
 import { bridgeFailure, type ExtensionDevice } from '@shared/extensions/bridge-protocol';
 import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
@@ -240,17 +226,9 @@ export const appsController = createRPCController({
       if (!appsService().isEnabled(installed.manifest.id)) {
         throw new Error(`Extension is switched off: ${installed.manifest.id}`);
       }
-      // 它的页又被要了 —— 不管从哪儿打开的:「退出」到此为止,后台照常拉起(#7050)。
+      // Configure the real partition first. Only a successful open ends a previous Quit.
+      await onAppWindow({ kind: 'activate', appId: installed.manifest.id });
       if (appOpened(installed.manifest.id)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      configureAppSession({
-        extensionId: installed.manifest.id,
-        apiVersion: installed.manifest.apiVersion,
-        rootDir: installed.rootDir,
-        // What it may reach, not what it asked for: a host the user took back
-        // is enforced away here and mirrored out of the served CSP.
-        networkHosts: appsService().grantedHosts(installed.manifest.id),
-        declaredHosts: installed.manifest.permissions?.network ?? [],
-      });
       return {
         success: true,
         data: {
@@ -329,7 +307,10 @@ export const appsController = createRPCController({
       const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
-      if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
+      if (place) await sendAppLink({
+        kind: 'chatFile', appId: place.candidate.extensionId, tabKind: place.candidate.tabKind,
+        at: place.at, chatId: target.chatId, itemId: target.itemId,
+      });
       const images = await among(target, choice);
       return { success: true as const, data: { ...target, choice, ...(images.length ? { among: images } : {}) } };
     } catch (error) {
@@ -346,8 +327,10 @@ export const appsController = createRPCController({
   sessionFilePlace: async (args: { sessionId: string; filePath: string; extensionId: string; tabKind: string; at: Record<string, string> }) => {
     try {
       const at = Object.fromEntries(Object.entries(args?.at ?? {}).filter(([, value]) => typeof value === 'string'));
-      const candidate = { extensionId: String(args?.extensionId ?? ''), tabKind: String(args?.tabKind ?? '') };
-      if (Object.keys(at).length > 0) await deliverToSessionFilePage(candidate, at, String(args?.sessionId ?? ''), String(args?.filePath ?? ''));
+      if (Object.keys(at).length > 0) await sendAppLink({
+        kind: 'sessionFile', appId: String(args?.extensionId ?? ''), tabKind: String(args?.tabKind ?? ''), at,
+        sessionId: String(args?.sessionId ?? ''), filePath: String(args?.filePath ?? ''),
+      });
       return { success: true as const };
     } catch (error) {
       log.warn('Failed to hand a working-copy file link\'s place to its App:', error);
@@ -378,19 +361,19 @@ export const appsController = createRPCController({
     const changes = (Array.isArray(args?.changes) ? args.changes : [])
       .filter((change) => typeof change?.chatId === 'string' && Array.isArray(change.itemIds))
       .map((change) => ({ chatId: change.chatId, itemIds: change.itemIds.filter((id) => typeof id === 'string') }));
-    void notifyGroupWorkspaceChanged(changes);
+    await notifyAppWatchers({ kind: 'workspace', changes });
     return { success: true };
   },
 
   /** A device of the account went on or off: the folders on screen read their files again, so each says where it is kept now. */
   /** The account's folder mounts moved (`device_changed`, kind mounts): the group pages read their folders again. */
   groupMountsChanged: async () => {
-    groupMountsChanged();
+    await notifyAppWatchers({ kind: 'mounts' });
     return { success: true as const };
   },
 
   devicesOnlineChanged: async () => {
-    void notifyWatchedChatsChanged();
+    await notifyAppWatchers({ kind: 'devices' });
     return { success: true };
   },
 
@@ -399,8 +382,7 @@ export const appsController = createRPCController({
    * page reads its chats' files and members again.
    */
   accountRevisionsSkipped: async () => {
-    groupMountsChanged();
-    await Promise.all([notifyWatchedChatsChanged(), ...chatsWithPages().map((chatId) => chatMembersChanged(chatId, [{ memberId: null, left: false }]))]);
+    await notifyAppWatchers({ kind: 'skipped' });
     return { success: true as const };
   },
 
@@ -508,10 +490,7 @@ export const appsController = createRPCController({
       byChat.set(change.chatId, [...(byChat.get(change.chatId) ?? []), { memberId: typeof change.memberId === 'string' ? change.memberId : null, left: change.left === true }]);
     }
     const renamed = (Array.isArray(args?.renamed) ? args.renamed : []).filter((id): id is string => typeof id === 'string' && id !== '');
-    if (renamed.length > 0) {
-      for (const chatId of chatsWithPages()) byChat.set(chatId, [...(byChat.get(chatId) ?? []), ...renamed.map((memberId) => ({ memberId, left: false, renamed: true }))]);
-    }
-    await Promise.all([...byChat].map(([chatId, changes]) => chatMembersChanged(chatId, changes)));
+    await notifyAppWatchers({ kind: 'members', changes: [...byChat], renamed });
     return { success: true as const };
   },
 
@@ -865,7 +844,7 @@ export const appsController = createRPCController({
       const { setUnreadBinding } = await import('./app-unread-bindings');
       await setUnreadBinding(args);
       events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
-      void notifyInstalledAppsChanged();
+      refreshAppLists();
       return { success: true as const };
     } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
@@ -927,22 +906,9 @@ export const appsController = createRPCController({
       )) {
         void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after permission change:', error));
       }
-      configureAppSession({
-        extensionId: installed.manifest.id,
-        apiVersion: installed.manifest.apiVersion,
-        rootDir: installed.rootDir,
-        networkHosts: service.grantedHosts(installed.manifest.id),
-        declaredHosts: installed.manifest.permissions?.network ?? [],
-      });
-      // The filter binds at once; the CSP does not — it was stamped when the
-      // document loaded. Reloading is what stops an open surface from carrying a
-      // header that names a host the session has just started blocking.
-      //
-      // Capabilities need no reload: the bridge asks for the granted set on every
-      // call, so a withdrawn capability stops working on the next call either way.
-      reloadAppSurfaces(installed.manifest.id);
+      await onAppWindow({ kind: 'permissions', appId: installed.manifest.id });
       if (args.permission === 'chat:unread') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
-      void notifyInstalledAppsChanged();
+      refreshAppLists();
       return { success: true, data: { revoked: service.revokedPermissions(args.extensionId) } };
     } catch (error) {
       log.error('Failed to change extension permission:', error);
@@ -980,8 +946,10 @@ export const appsController = createRPCController({
   appData: async (args: { extensionId: string }) => {
     try {
       appsService().get(args.extensionId);
-      const [folder, storage] = await Promise.all([folderBytes(appDataRoot(args.extensionId)), appSessionBytes(args.extensionId)]);
-      return { success: true as const, data: { bytes: folder + storage } };
+      const [folder, storage] = await Promise.all([folderBytes(appDataRoot(args.extensionId)), onAppWindow({ kind: 'bytes', appId: args.extensionId })]);
+      if (storage !== APP_WINDOW_ABSENT && typeof storage !== 'number') throw new Error('Missing App storage size');
+      const data = storage === APP_WINDOW_ABSENT ? { bytes: folder, storageUnavailable: true } : { bytes: folder + storage };
+      return { success: true as const, data };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
@@ -998,8 +966,7 @@ export const appsController = createRPCController({
       refuseBuiltIn(args.extensionId);
       quitApp(installed.manifest.id);
       events.emit(appsQuitChangedChannel, { quit: quitApps() });
-      await retireAppPrograms(args.extensionId);
-      await clearAppStorage(args.extensionId);
+      await onAppWindow({ kind: 'clear', appId: args.extensionId }, () => retireAppPrograms(args.extensionId));
       await removeAppData(appDataRoot(args.extensionId));
       return { success: true as const, data: { bytes: 0 } };
     } catch (error) {
@@ -1031,18 +998,18 @@ export const appsController = createRPCController({
       if (!args.enabled) {
         void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after being disabled:', error));
       }
-      if (!args.enabled) reloadAppSurfaces(args.extensionId);
       if (forgetQuit(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       // 后台与**启用状态**同生死,不与 tab 同生死:停用即销毁,启用即拉起。
       syncAppBackgrounds();
       // Switched back on, it is brought up to date at once, as VS Code checks on an enablement change
       // (https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L1157-L1161 ).
       if (args.enabled) void autoUpdateApps();
+      else await onAppWindow({ kind: 'disable', appId: args.extensionId });
       if (service.get(args.extensionId).manifest.permissions?.capabilities?.includes('chat:unread')) {
         events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       }
       // 摩擦单 F87: who opens which group file changed with it — open group pages list again.
-      void notifyInstalledAppsChanged();
+      refreshAppLists();
       return { success: true, data: { disabled: service.disabledIds() } };
     } catch (error) {
       log.error('Failed to switch extension:', error);
@@ -1125,7 +1092,7 @@ export const appsController = createRPCController({
     try {
       const data = appsService().setSettings(args.extensionId, args.settings);
       void retireAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not retire after settings changed:', error));
-      void notifyInstalledAppsChanged();
+      refreshAppLists();
       return { success: true as const, data };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -1205,26 +1172,25 @@ export const appsController = createRPCController({
       });
       // F87: open group pages list again with the removed App's file claims withdrawn; device capability follows too,
       // before asynchronous storage cleanup can yield to a heartbeat.
-      void notifyInstalledAppsChanged();
-      // Its tabs may still be open. Unbound in the same tick as the delete, so no callback of theirs
-      // runs against an extension that is gone.
-      unbindAppSurfaces(args.extensionId);
-      // The bundle is gone; its storage must go with it, or a reinstall would
-      // silently inherit state the user believed they had removed.
-      // Uninstall cancels now, unlike an upgrade's drain. Do not clear data while its old process can still write it.
+      refreshAppLists();
       const { extensionId: appId } = args;
-      await stopped;
-      const grants = identity ? await import('@main/core/apps/app-given') : null;
-      if (!appsService().isInstalled(appId)) {
-        if (identity) void grants!.forgetAccountGrants(identity);
-        await clearAppSessionData(appId);
-        await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
-      }
       if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       syncAppBackgrounds();
-      // #6264 卸载也可能来自另一台桌面(设备 RPC):这台的窗口据此撤下 provider,开着的 tab 退回占位。
-      events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
-      return { success: true };
+      events.emit(appsInventoryChangedChannel, { extensionId: appId });
+      const removal = await onAppWindow({ kind: 'remove', appId }, async () => {
+        try {
+          await onAppWindow({ kind: 'unbind', appId });
+        } finally {
+          // Programs can still be writing. A concurrent reinstall owns its new account files.
+          await stopped;
+          const grants = identity ? await import('@main/core/apps/app-given') : null;
+          if (!appsService().isInstalled(appId)) {
+            if (identity) void grants!.forgetAccountGrants(identity);
+            await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
+          }
+        }
+      });
+      return { success: true, ...(removal === APP_WINDOW_ABSENT ? { storagePending: true } : {}) };
     } catch (error) {
       log.error('Failed to uninstall extension:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };

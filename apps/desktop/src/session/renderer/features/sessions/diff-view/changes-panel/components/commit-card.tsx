@@ -200,9 +200,8 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       : diffView.effectiveCommitAction;
 
   return (
-    // 密度面板,不画框 —— 与 action-card.tsx 同一次去 border(design.md:prefer a change of
-    // density over a box;2026-09-22)。
-    <div className="mx-2 mb-2 flex shrink-0 flex-col items-center justify-between gap-2 rounded-lg bg-background-1 p-2">
+    // On the page's two edges, no box: as action-card.tsx.
+    <div className="flex shrink-0 flex-col items-center justify-between gap-2 px-4 pt-2 pb-4">
       {identity && (
         <GitIdentityForm
           draft={identity}

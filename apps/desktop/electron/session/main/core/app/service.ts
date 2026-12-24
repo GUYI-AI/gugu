@@ -491,7 +491,8 @@ class AppService implements IInitializable, IDisposable {
     }
     const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      properties: ['openDirectory'],
+      // createDirectory is macOS-only: without it the panel has no "New Folder" button.
+      properties: ['openDirectory', 'createDirectory'],
       message: args.message,
       defaultPath: args.defaultPath,
     });

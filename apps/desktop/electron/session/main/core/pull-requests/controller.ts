@@ -81,6 +81,7 @@ function mapPrSyncEngineError(
       type: 'github_token_missing' as const,
       host: e.host,
       accountId: e.accountId,
+      login: e.login,
       message: e.message,
     }))
     .with({ type: 'not_found_or_no_access' }, (e) => ({

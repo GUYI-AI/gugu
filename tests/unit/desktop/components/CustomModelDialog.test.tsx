@@ -257,8 +257,10 @@ describe('the forms it opens', () => {
 describe('Test connection', () => {
   it.each([
     ['an address that took a protocol', probe({ endpoints: [RESPONSES], models: ['m1'] }), 'Connected'],
-    ['an address that lists models and took none', probe({ models: ['m1', 'm2'], failures: [{ step: 'openai-chat-completions', reason: 'no-model' }] }), 'Connected'],
-    ['a relay that does not serve the model', probe({ failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }], unserved: [CHAT] }), 'The relay does not offer m1.'],
+    ['a listed model the address does not offer', probe({ models: ['m1', 'm2'], unserved: [CHAT], failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }] }), 'This address does not offer m1 for this key.'],
+    ['a listed model every protocol answered with an error', probe({ models: ['m1', 'm2'], failures: [{ step: 'openai-chat-completions', reason: 'refused' }] }), 'This address answered a request to m1 with an error.'],
+    ['a public list whose requests refuse the key', probe({ models: ['m1'], failures: [{ step: 'openai-chat-completions', reason: 'unauthorized' }, { step: 'openai-responses', reason: 'refused' }] }), 'This address refused the key.'],
+    ['a relay that does not serve the model', probe({ failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }], unserved: [CHAT] }), 'This address does not offer m1 for this key.'],
     ['a check that ran out of time', probe({ failures: [{ step: 'models', reason: 'no-list' }, { step: 'openai-responses', reason: 'timeout' }] }), PROBE_TIMEOUT],
     ['a refused key', probe({ failures: [{ step: 'models', reason: 'unauthorized' }] }), 'This address refused the key.'],
     ['an unresolvable host', probe({ failures: [{ step: 'models', reason: 'dns' }] }), 'Cannot resolve this hostname.'],
@@ -312,6 +314,8 @@ describe('Test connection', () => {
     ['a refused saved key as one to replace', { kind: 'unlisted', reason: 'unauthorized' }, 'This address refused the key; enter a new one.'],
     ['a listed model', { kind: 'listed', models: ['deepseek-chat'] }, 'Connected'],
     ['a connected model', { kind: 'connected' }, 'Connected'],
+    ['a listed model it does not offer', { kind: 'model-refused', reason: 'model-not-found', models: ['deepseek-chat'] }, 'This address does not offer deepseek-chat for this key.'],
+    ['a model answered with an error', { kind: 'model-refused', reason: 'refused', models: [] }, 'This address answered a request to deepseek-chat with an error.'],
     ['an address failure as what is known of a platform', { kind: 'unlisted', reason: 'dns' }, 'Could not read the model list.'],
     ['a timeout', { kind: 'unlisted', reason: 'timeout' }, 'The connection timed out.'],
     ['no list', { kind: 'unlisted', reason: 'no-list' }, 'This provider does not list its models. Enter model names below.'],
@@ -738,6 +742,24 @@ describe('Save sends', () => {
       ['refresh', null],
     ])
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['is slower than six seconds', never],
+    ['answered every protocol with an error', () => answer(probe({ failures: [{ step: 'models', reason: 'no-list' }, { step: 'anthropic-messages', reason: 'refused' }] }))],
+    ['refused the key on every path', () => answer(probe({ failures: [{ step: 'models', reason: 'unauthorized' }], refused: [{ protocol: 'openai-chat-completions', baseUrl: 'https://ark.cn-beijing.volces.com/api/coding' }] }))],
+  ] as const)('an official Anthropic address as Anthropic when its check %s', async (_case, detect) => {
+    await open()
+    await type('custom-model-address-0', 'https://ark.cn-beijing.volces.com/api/coding')
+    await type('custom-model-key', 'sk-typed')
+    await advance(400)
+    await addByName('ark-code-latest')
+    h.detect = detect
+    await submit()
+    await advance(6_000)
+    expect(h.calls.find(([action]) => action === 'save')?.[1]).toMatchObject({
+      endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://ark.cn-beijing.volces.com/api/coding' }], unverified: true,
+    })
   })
 
   it('a new platform connection with the preset’s name and endpoints', async () => {

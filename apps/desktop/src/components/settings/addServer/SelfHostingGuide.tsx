@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
-import { GUGU_REPO_URL } from '../../../lib/githubStar'
+import { GUGU_REPO_URL } from '../../../lib/guguRepo'
 import { InlineAction } from './InlineAction'
 
 export function MissingDownloadSite() {

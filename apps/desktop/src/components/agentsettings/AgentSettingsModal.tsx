@@ -32,6 +32,7 @@ import { useContact } from '../../hooks/useContact'
 import { personProfile } from '../../lib/contactsReplicas'
 import { retryOf, useReplica } from '../../lib/replica'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 interface AgentSettingsModalProps {
   agent: ContactUser
@@ -44,7 +45,6 @@ interface AgentSettingsModalProps {
 export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = 'profile', zIndex }: AgentSettingsModalProps) {
   const { t } = useTranslation('agents')
   const { t: messaging } = useTranslation('messaging')
-  const { t: common } = useTranslation('common')
   // 打开时拿到的是一份快照(通讯录把选中的人存在自己的 state 里);资料一保存,头部头像与各页要看到新的那份 ——
   // 它的身份那一格有就读最新的。
   const agent = useContact(openedAgent.id) ?? openedAgent
@@ -296,10 +296,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   function renderUnread() {
     if (unread.state !== 'error') return <Unknown className="w-48" />
     return (
-      <p role="alert" className="!m-0 flex items-center gap-2 text-[length:var(--font-body)] text-[var(--danger-fg)]">
-        {t('settings.profileUnread')}
-        <Button variant="ghost" size="sm" onClick={retryOf(unread)}>{common('staleRead.retry')}</Button>
-      </p>
+      <ReadFailed kind="block" message={t('settings.profileUnread')} onRetry={retryOf(unread)} />
     )
   }
 

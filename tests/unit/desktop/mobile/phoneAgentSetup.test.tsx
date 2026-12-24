@@ -12,8 +12,6 @@ const mocks = vi.hoisted(() => ({
   runtimeRequest: vi.fn(), dataRequest: vi.fn(), healthRequest: vi.fn(), nativeSettings: vi.fn(),
   check: vi.fn(), request: vi.fn(), settings: vi.fn(), foreground: [] as Array<() => void>, os: null as PhoneOsState | null, osError: null as Error | null, refresh: vi.fn(),
 }))
-// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
-vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', async original => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/sessionPublication')>(),
@@ -121,8 +119,20 @@ describe('single phone permissions destination', () => {
       await render(PhoneDeviceActionsPage)
       expect(byId('phone-permissions-list')).toBeNull()
       await clickElement(byId('phone-device-open-permissions')!)
-      expect(opened).toEqual([{ section: 'permissions' }, { section: 'permissions' }])
+      expect(opened).toEqual([{ section: 'permissions', onReturn: expect.any(Function) }, { section: 'permissions' }])
       expect(mocks.request).not.toHaveBeenCalled(); expect(mocks.runtimeRequest).not.toHaveBeenCalled()
+    } finally { window.removeEventListener(UI_EVENTS.openSettings, listener) }
+  })
+  it('brings the guide back when the person returns from My permissions, without recording a later', async () => {
+    let onReturn: (() => void) | undefined
+    const listener = (e: Event) => { onReturn = (e as CustomEvent<{ onReturn?: () => void }>).detail.onReturn }
+    window.addEventListener(UI_EVENTS.openSettings, listener)
+    try {
+      await renderGate(); await clickElement(byId('phone-setup-open-permissions')!)
+      expect(byId('phone-agent-setup-form')).toBeNull()
+      expect(readPhoneAgentSetup(mocks.owner, phoneInstallId(mocks.installKey, `registration-${mocks.installKey}`))).toMatchObject({ dismissed: false, completed: false })
+      await act(async () => onReturn!())
+      expect(byId('phone-agent-setup-form')).not.toBeNull()
     } finally { window.removeEventListener(UI_EVENTS.openSettings, listener) }
   })
   it('keeps task hosting an independent explicit choice', async () => {

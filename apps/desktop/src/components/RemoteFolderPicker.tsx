@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { rendererLogger } from '../lib/log'
 import { Button } from './ui/Button'
+import { menuRowClassName, menuRowIconClassName, menuRowLabelClassName, menuSurfaceClassName } from './ui/Menu'
 import { IconButton } from './ui/IconButton'
 import { SearchField } from './ui/SearchField'
 import { Sheet } from './ui/Sheet'
@@ -438,11 +439,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             id="remote-folder-path-suggestions"
             role="listbox"
             data-testid="remote-folder-path-suggestions"
-            // 浮层公式(docs/design/ui-visual-spec.md §6.3):--radius-surface + 唯一那档 lift,❌ 再叠一圈 border。
-            className="absolute top-full right-2 left-9 z-10 m-0 mt-1 list-none rounded-[var(--radius-surface)] bg-[var(--popover)] p-1 shadow-[var(--shadow-lift)]"
+            // 画在输入框下面的下拉建议:菜单的浮层与行(Menu.tsx menuSurfaceClassName),高亮同样挂 data-highlighted。
+            className={cn(menuSurfaceClassName, 'absolute top-full right-2 left-9 z-10 m-0 mt-1 list-none')}
           >
             {completionError ? (
-              <li role="status" data-testid="remote-folder-path-completion-error" className="truncate px-2 py-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]">
+              <li role="status" data-testid="remote-folder-path-completion-error" className="truncate px-3 py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">
                 {navErrorMessage(completionError, t)}
               </li>
             ) : null}
@@ -453,13 +454,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 aria-selected={index === highlight}
                 // mousedown 而不是 click:click 之前输入框先失焦,草稿就被收掉了。
                 onMouseDown={(event) => { event.preventDefault(); acceptSuggestion(entry) }}
-                className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2 py-1 text-[length:var(--font-body)] text-[var(--fg)]',
-                  index === highlight ? 'bg-[var(--selected)]' : 'hover:bg-[var(--hover)]',
-                )}
+                data-highlighted={index === highlight ? '' : undefined}
+                className={cn(menuRowClassName, 'hover:bg-[var(--menu-item-hover)]')}
               >
-                <span className="inline-flex text-[var(--primary)]">{entryIcon(entry)}</span>
-                <span className="truncate font-mono">{entry.name}</span>
+                <span className={menuRowIconClassName}>{entryIcon(entry)}</span>
+                <span className={cn(menuRowLabelClassName, 'truncate font-mono')}>{entry.name}</span>
               </li>
             ))}
           </ul>

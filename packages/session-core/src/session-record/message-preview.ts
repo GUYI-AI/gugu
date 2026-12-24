@@ -23,7 +23,7 @@ export const MESSAGE_PREVIEW_RPC = {
 
 export const MESSAGE_PREVIEW_EVENT = 'preview';
 
-/** 与 gugu-supabase `chat.message_preview_relay` 拼的 topic 逐字相同。 */
+/** 与 gugu-backend `chat.message_preview_relay` 拼的 topic 逐字相同。 */
 export function messagePreviewTopic(chatId: string, agentId: string): string {
   return `gugu:preview:${chatId}:${agentId}`;
 }

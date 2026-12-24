@@ -10,6 +10,8 @@ import { Button } from '../ui/Button'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives'
 import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 type Action = 'email' | 'link' | 'unlink'
 
@@ -92,7 +94,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     } else setStage(action === 'email' ? 'email' : 'unlink')
   }
   const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason)
-  const alert = error || (reading.state === 'error' ? errorText(reading.error) : '')
+  const alert = error
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
   const verificationRow = (methods: LoginMethodsView) => {
@@ -179,8 +181,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       {reading.state === 'value' && <RefreshFailed reading={reading} />}
     </>}>
     {!methods ? (reading.state === 'error'
-      ? <SettingsRow title={t('loginMethods.email')} control={button(t('loginMethods.retry'), () => void reading.retry?.())} />
-      : ['email', 'google'].map(method => (
+      ? <SettingsRow title={t('loginMethods.email')} control={<ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />: ['email', 'google'].map(method => (
           <SettingsRow key={method} title={method === 'email' ? t('loginMethods.email') : 'Google'} description={<Unknown className="w-40" />} />
         ))) : linkedMethods(methods)}
     {stage === 'signout' && <SettingsRow description={t('loginMethods.unlinkNote')} control={button(t('loginMethods.retrySignOut'), () => { void run(controller => controller.finishUnlink()) })} />}

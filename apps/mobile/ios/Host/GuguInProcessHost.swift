@@ -88,6 +88,10 @@ final class GuguInProcessHost {
 
     /// Internal backend read, not a capability declaration. The registry must
     /// supply its verified session context; renderer input cannot create one.
+    func readFailureNotice(_ input: [String: Any], completion: @escaping ([String: Any]) -> Void) throws {
+        try runtime.readFailureNotice(input, completion: completion)
+    }
+
     func readTimeline(context: GuguHostContext, method: String, cursor: [String: Any]? = nil,
                       limit: Int? = nil, beforeTurnId: String? = nil, trim: Bool = true,
                       pendingRequests: [[String: Any]] = [], queuedPrompts: [[String: Any]] = [], settlements: [[String: Any]] = [], retriedJobIds: [String] = [], interruptedInputs: [[String: Any]] = [], inputOrder: [String] = [],
