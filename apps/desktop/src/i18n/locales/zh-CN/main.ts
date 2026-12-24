@@ -580,6 +580,7 @@ export default {
     "emailNotAuthorized": "这台服务器还不能给这个邮箱发信，请让管理员配置发信服务（SMTP）。",
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
