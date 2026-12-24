@@ -164,7 +164,8 @@ interface UpdateHostDeps {
   focusMainWindow: () => void
   noteQuitIntent: () => void
   sendUiEvent: <T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]) => void
-  loadEmdashBridge: () => { sessionpageVersionSwitchActivity(): { busyAgents: number } } | null
+  /** The sessions a restart would interrupt, wherever they run; null when this host cannot count them. */
+  busyAgents: () => Promise<number | null>
 }
 
 /**
@@ -173,7 +174,7 @@ interface UpdateHostDeps {
  */
 export function createUpdateHost(deps: UpdateHostDeps) {
   const { updaterLogger, updateChannel, updateFeed, updateFeedConfig, localSigning } = deps.setup
-  const { buildDistribution, isTestMode, focusMainWindow, noteQuitIntent, sendUiEvent, loadEmdashBridge } = deps
+  const { buildDistribution, isTestMode, focusMainWindow, noteQuitIntent, sendUiEvent, busyAgents } = deps
 
   const updaterPolicy = resolveUpdaterPolicy({
     isPackaged: app.isPackaged,
@@ -380,7 +381,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       start: startMacDmgDownload,
     },
     updateQuit,
-    busyAgents: () => loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
+    busyAgents,
     confirmInterrupt: async (count) => {
       focusMainWindow()
       const copy = updateRestartCopy(hostCopy(), count)

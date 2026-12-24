@@ -190,6 +190,8 @@ export function createAccountProcessHost(
     localSocket(deviceId: string): string | null {
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
+    /** The sessions a restart of the app would interrupt, the shown account's and the background ones'. */
+    busyAgents: () => processes.busyAgents(),
     /** A fresh sign-in for the window's page of `accountId`, from its process (page-sign-ins.ts, design §2). */
     pageSignIn: (accountId: string) => processes.pageSignIn(accountId),
     /** Which account's process `deviceId` is, the shown one or one in the background: null for any other device. */

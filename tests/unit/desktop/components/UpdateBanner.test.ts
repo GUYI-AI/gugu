@@ -162,7 +162,7 @@ describe('#1342 replacement download and installation state', () => {
       onReady: () => {}, rejectTarget: () => false,
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
-      busyAgents: () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
+      busyAgents: async () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
     })
     await query()
     updateState.mockImplementation(async () => host.current)
@@ -220,7 +220,7 @@ describe('#1342 replacement download and installation state', () => {
       onReady: () => {}, rejectTarget: () => false,
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
-      busyAgents: () => 2, confirmInterrupt,
+      busyAgents: async () => 2, confirmInterrupt,
       logInfo: () => {}, logWarn: () => {},
     })
     const metadata = { version: '9.0.0', files: [{ url: 'ready.zip', sha512: 'ready-digest' }] }

@@ -103,7 +103,7 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
     rejectTarget: () => false,
     dmg: { applies: () => false, start: () => {} },
     updateQuit,
-    busyAgents: options.busyAgents ?? (() => 0),
+    busyAgents: async () => (options.busyAgents ?? (() => 0))(),
     confirmInterrupt: options.confirmInterrupt ?? (async () => true),
     logInfo: () => {},
     logWarn: () => {},
@@ -190,6 +190,7 @@ describe('desktop restart consent', () => {
     const r = await staged(undefined, { busyAgents: () => 2, confirmInterrupt: async n => { asked.push(n); await answer.promise; return true } })
     const first = r.clickInstall()
     const second = r.clickInstall()
+    await flush()
     expect(asked).toEqual([2])
     answer.resolve()
     await Promise.all([first, second])

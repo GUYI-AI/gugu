@@ -69,7 +69,7 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountAuth } from './account-ready'
+import { serveAccountAuth, serveAccountBusyAgents } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL, ACCOUNT_UNREAD_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -480,6 +480,7 @@ if (SERVER_MODE) {
   state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   state.authProvider = state.serverAuth
   serveAccountAuth(readAuth)
+  serveAccountBusyAgents(() => loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null)
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -980,7 +981,8 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  loadEmdashBridge,
+  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own to count.
+  busyAgents: async () => accountProcessHost ? accountProcessHost.busyAgents() : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 
