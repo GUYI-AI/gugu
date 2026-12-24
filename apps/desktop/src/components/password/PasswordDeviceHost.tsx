@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next'
 import type { PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { usePasswordVault, useOpenPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import { useNotice } from '@/lib/notices'
+import { replicaAccount } from '@/lib/replica'
 import { Button } from '../ui/Button'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { AskSheet, AskText } from '../ui/Ask'
@@ -34,7 +35,8 @@ export function PasswordDeviceHost() {
   const putAside = (deviceId: string) => { clear(); setAside(previous => new Set([...previous, deviceId])) }
   const stale = <RefreshFailed error={failure} onRetry={retry} />
   // One persistent notice (the deck; 「以后再说」 and ✕ put it in the bell, lib/notices).
-  useNotice('password-join', joining ? {
+  // Named by account: a card one account closed says nothing about another's request.
+  useNotice(`password-join:${replicaAccount().id}`, joining ? {
     title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true,
     description: <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
       {joining.state === 'refused'

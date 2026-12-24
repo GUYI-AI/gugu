@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { AgentProviderId } from '@gugu/session-plugins/agents'
-import { dismissNotice, notify, type NoticeSpec } from '@/lib/notices'
+import { dismissNotice, notify, withdrawNotice, type NoticeSpec } from '@/lib/notices'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useInstalledAgentRows } from '@renderer/features/apps/panel/installed-agent-rows'
 import { agentOperationNoticeKey, useAgentOperationFailures } from '@renderer/lib/stores/use-agent-installation-statuses'
@@ -70,9 +70,9 @@ export function HarnessUpdateNotices() {
     // `wanted` is rebuilt every render; what each notice says (the signature) is what this effect follows.
   }, [signature])
 
-  // Gone with this component (the session page closing): nothing would take them back, so they go too.
+  // Gone with this component (the session page closing): nothing would take them back, so they are withdrawn.
   useEffect(() => () => {
-    for (const id of posted.keys()) dismissNotice(agentOperationNoticeKey(id))
+    for (const id of posted.keys()) withdrawNotice(agentOperationNoticeKey(id))
     posted.clear()
   }, [])
 

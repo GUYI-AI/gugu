@@ -5,8 +5,9 @@ import type { PasswordBetaUi, PasswordSnapshot, PasswordSyncView } from '@gugu/c
 import { PasswordSection } from '@/components/settings/PasswordSection';
 import { PasswordDeviceHost } from '@/components/password/PasswordDeviceHost';
 import { NoticeHost } from '@/components/NoticeHost';
+import { dismissNotice } from '@/lib/notices';
 import { Pane, PaneHeader } from '@/components/ui/Pane';
-import { followRendererSession, queryClient } from '@/lib/replica';
+import { followRendererSession, queryClient, replicaAccount } from '@/lib/replica';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
@@ -85,6 +86,8 @@ it.each(['light', 'dark'])('uses the full-page entry and grouped code while reta
   await page.elementLocator(joinCard()!.querySelector<HTMLButtonElement>('[data-notice-close]')!).click();
   await vi.waitFor(() => expect(joinCard()).toBeNull());
   expect(harness.container.querySelector('[data-testid="password-unlock-settings"]')).not.toBeNull();
+  // A closed card stays closed when its host leaves; the next case starts with the matter over.
+  dismissNotice(`password-join:${replicaAccount().id}`);
 });
 
 it('shows only a pending comparison code until the real joining code arrives', async () => {

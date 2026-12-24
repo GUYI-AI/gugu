@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { notify } from '@/lib/notices';
 import { replicaAccount, startupAccountId } from '@/lib/replica';
 import { takeKeyboardUpdateNotice } from './keyboard-update-notice';
+import { useViewStateHeld } from '@/lib/viewStateTable';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { focusComposer, KeyboardRegionEdge, moveRegion, navigationBlocked } from '@renderer/app/keyboard-regions';
@@ -29,12 +30,13 @@ export function AppKeyboardShortcuts() {
   const settingsRead = settings.state === 'value' && !settings.stale;
   const vim = settings.state === 'value' && settings.value.value.vimNavigation === true;
   const account = replicaAccount().id;
+  const toldRead = useViewStateHeld(account);
   const { translate } = useSessionMessages();
   useEffect(() => {
     if (!takeKeyboardUpdateNotice(account, startupAccountId, settingsRead)) return;
     notify({ key: 'keyboard-regions-update', tier: 'info', title: translate('keyboard.shortcutsUpdated'),
       action: { label: translate('keyboard.cheatSheetTitle'), onClick: () => { commandRegistry.dispatch('app.showKeyboardShortcuts'); } } });
-  }, [account, settingsRead, translate]);
+  }, [account, toldRead, settingsRead, translate]);
   const showGlobalSearch = useShowModal('globalSearchModal');
   const { toggleLeft } = useWorkspaceLayoutContext();
   const { currentView } = useWorkspaceSlots();

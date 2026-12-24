@@ -1,6 +1,6 @@
 import { i18n } from '@/i18n'
 import { customModels } from '@renderer/features/sessions/session-config/custom-models'
-import { dismissNotice, notify, persistentNotices } from '@/lib/notices'
+import { notify, persistentNotices, withdrawNotice } from '@/lib/notices'
 import { replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
@@ -84,7 +84,7 @@ export function watchFirstInstallImportNotices(accountId: string): () => void {
 /**
  * Reuse the same notice on connected machines; no new notice entry point or automatic import. The watch lives as long as
  * the signed-in account: stopping it (sign-out, another account) withdraws the notices it raised for that account, which
- * come back on its next sign-in unless they were handled.
+ * come back on its next sign-in unless the person handled or closed them.
  */
 function watchNow(accountId: string): () => void {
   let active = true
@@ -109,7 +109,7 @@ function watchNow(accountId: string): () => void {
     stop()
     for (const noticeKey of raised) {
       if (!shown.delete(noticeKey)) continue
-      dismissNotice(noticeKey)
+      withdrawNotice(noticeKey)
     }
   }
 }

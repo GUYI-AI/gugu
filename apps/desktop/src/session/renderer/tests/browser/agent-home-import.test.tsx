@@ -15,8 +15,8 @@ import { persistentNotices } from '@/lib/notices'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
-const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[], status: null as null | ((change: unknown) => void) }))
-vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss }))
+const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), withdraw: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[], status: null as null | ((change: unknown) => void) }))
+vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss, withdrawNotice: calls.withdraw }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async (machine: string | null = null) => { calls.machines.push(machine); return ({
     listCustomModels: async () => ({ success: true, data: [] }), scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
@@ -356,7 +356,9 @@ it('withdraws the account\'s notice when its watch stops, and shows it again on 
   const stop = watchFirstInstallImportNotices('leaving-account')
   await expect.poll(() => calls.notice.mock.calls.filter(([notice]) => notice.key === key).length).toBe(1)
   stop()
-  expect(calls.dismiss).toHaveBeenCalledWith(key)
+  // Withdrawn, not dismissed: a card the person closed stays closed on the next sign-in (lib/notices).
+  expect(calls.withdraw).toHaveBeenCalledWith(key)
+  expect(calls.dismiss).not.toHaveBeenCalledWith(key)
 
   const again = watchFirstInstallImportNotices('leaving-account')
   await expect.poll(() => calls.notice.mock.calls.filter(([notice]) => notice.key === key).length).toBe(2)
