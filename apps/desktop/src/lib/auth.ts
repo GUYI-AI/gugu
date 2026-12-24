@@ -31,7 +31,16 @@ interface AuthResult {
   otpRejected?: boolean
 }
 
-type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
+type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' | 'signup_refused' }
+/** The server takes no new account for this address: sign-up is off, or its sign-up hook turned it away. No code was
+ *  sent. A hook's words are the administrator's own, shown as written. */
+function signupRefusal(detail: { code?: string; message?: string } | undefined, status: number | undefined): string | undefined {
+  if (detail?.code === 'signup_disabled') return i18n.t('auth.signupClosed', { ns: 'main' })
+  // GoTrue reports a hook's error with no code of its own.
+  const fromHook = detail?.code === 'unknown' && status !== undefined && status >= 400 && status < 500 && status !== 429
+  return fromHook ? detail.message : undefined
+}
+
 function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: LoginOtpIntent): LoginOtpResult {
   const detail = error as { status?: number; code?: string; message?: string } | undefined
   const status = metadata.status ?? detail?.status
@@ -44,6 +53,8 @@ function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: Lo
   const cause = metadata.networkError ?? (status !== undefined && status !== detail?.status
     ? { status, code: detail?.code, message: detail?.message ?? String(error) } : error)
   const needsConsent = signupConsentRequired(error, status)
+  const refused = signupRefusal(detail, status)
+  if (refused) return { success: false, error: refused, reason: 'signup_refused', status, code: detail!.code }
   return {
     success: false,
     error: needsConsent ? i18n.t('auth.signup.consentRequired', { ns: 'main' })
