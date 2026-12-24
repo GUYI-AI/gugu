@@ -18,7 +18,14 @@ vi.mock('@/lib/auth', () => ({ authService: {} }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { beginInteractiveLogin: () => 1, acceptInteractiveSession: sms.accept } }))
 const googleIdle = { phase: 'idle', busy: false }
 vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: false, subscribe: () => () => {}, getSnapshot: () => googleIdle } }))
+const phoneUser = { id: 'u1', email: '', phone: '8613800138000', app_metadata: { provider: 'phone' }, user_metadata: {}, identities: [] }
+vi.mock('@/lib/accountLinkingAdapter', () => ({ createAccountLinking: () => ({ read: async () => phoneUser, dispose: () => {}, hasPendingUnlink: () => false }),
+  accountGoogleAvailable: () => false, cancelAccountGoogle: async () => {} }))
 const { LoginPage } = await import('@/pages/LoginPage')
+const { AccountLoginMethods } = await import('@/components/settings/AccountLoginMethods')
+const { followRendererSession } = await import('@/lib/replica')
+await import('@/i18n/registerSettingsCatalog')
+const { setCnConsentChecked } = await import('@/lib/account/cnConsent')
 
 let root: Root, host: HTMLDivElement
 const main = (key: string, values?: object) => i18n.t(key, { ns: 'main', ...values }) as string
@@ -34,6 +41,7 @@ beforeEach(async () => {
   sms.verifyOtp.mockReset()
   sms.accept.mockReset().mockResolvedValue(undefined)
   await page.viewport(1180, 820)
+  setCnConsentChecked(false)
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
 afterEach(() => { root.unmount(); host.remove(); document.documentElement.removeAttribute('data-theme') })
@@ -42,8 +50,10 @@ async function open() {
   root.render(<LoginPage />)
   await until('the phone form is there', () => !!host.querySelector('input[type="tel"]'))
 }
+const box = () => host.querySelector<HTMLInputElement>('[data-testid="cn-agree-check"]')!
 async function askFor(number: string) {
   await userEvent.fill(input(), number)
+  if (!box().checked) await userEvent.click(box())
   await userEvent.click(submit())
 }
 
@@ -56,6 +66,14 @@ it('asks for a phone number only, then signs in with the code sent to it', async
   await shot('desktop-light')
   await userEvent.fill(input(), '+86 138-0013-8000')
   expect(input().value).toBe('138 0013 8000')
+  // Unticked, the button still answers, and nothing is sent.
+  await userEvent.click(submit())
+  await until('the box is asked for', () => alert() !== '')
+  expect(alert()).toContain(main('auth.phone.agreeFirst'))
+  expect(sms.signInWithOtp).not.toHaveBeenCalled()
+  await userEvent.click(box())
+  await until('ticking answers it', () => alert() === '')
+  expect(host.querySelector('.gugu-auth-legal')).toBeNull()
   await userEvent.click(submit())
   await until('the code step is there', () => !!host.querySelector('#gugu-auth-otp'))
   expect(sms.signInWithOtp).toHaveBeenCalledExactlyOnceWith({ phone: '+8613800138000', options: { channel: 'sms' } })
@@ -68,6 +86,16 @@ it('asks for a phone number only, then signs in with the code sent to it', async
   await until('the session is taken', () => sms.accept.mock.calls.length === 1)
   expect(sms.verifyOtp).toHaveBeenCalledExactlyOnceWith({ phone: '+8613800138000', token: '123456', type: 'sms' })
   expect(sms.accept).toHaveBeenCalledWith(1, session)
+})
+
+it('keeps the box ticked when the number is changed, and asks for it on the number step only', async () => {
+  await open()
+  await askFor('13800138000')
+  await until('the code step is there', () => host.querySelector('#gugu-auth-otp') !== null && host.querySelectorAll('.gugu-auth-form').length === 1)
+  expect(box()).toBeNull()
+  await userEvent.click(page.getByRole('button', { name: main('auth.phone.change') }))
+  await until('the number step is back', () => box() !== null)
+  expect(box().checked).toBe(true)
 })
 
 it('says a wrong or expired code is one, and keeps the step', async () => {
@@ -118,4 +146,18 @@ for (const theme of ['light', 'dark']) it(`fits the phone, ${theme}`, async () =
   expect(field.right).toBeLessThanOrEqual(390)
   expect(host.querySelector('.gugu-auth-phone > span')!.getBoundingClientRect().right).toBeLessThan(field.left + parseFloat(getComputedStyle(input()).paddingLeft))
   await shot(`phone-${theme}`)
+})
+
+for (const mobile of [false, true]) it(`shows a phone account its number on the account page, ${mobile ? 'phone' : 'desktop'}`, async () => {
+  await page.viewport(mobile ? 390 : 760, 240)
+  document.documentElement.setAttribute('data-theme', 'light')
+  host.style.padding = '16px'
+  host.style.background = 'var(--bg)'
+  host.style.color = 'var(--fg)'
+  followRendererSession('SIGNED_IN', 'u1')
+  root.render(<AccountLoginMethods userId="u1" mobile={mobile} onEmailChanged={() => {}} />)
+  await until('the number is read', () => host.textContent!.includes('+86'))
+  expect(host.textContent).toContain(mobile ? '+86 138 **** 8000' : '+86 138 0013 8000')
+  expect(host.querySelectorAll('button')).toHaveLength(0)
+  await shot(`account-${mobile ? 'phone' : 'desktop'}`)
 })

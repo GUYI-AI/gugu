@@ -222,12 +222,11 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   // What only the official sign-in says, under the form.
   const officialNotes = () => <>
     {step === 'email' && <HelpImproveCheck />}
-    {legalLine()}
+    {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
+      terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
+      privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
+    }} /></p>}
   </>
-  const legalLine = () => legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
-    terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
-    privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
-  }} /></p>
   // The China edition signs in with a phone number: no Google, no email, no server of one's own.
   const phoneCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
@@ -236,7 +235,6 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       <p>{t('auth.phone.subtitle')}</p>
     </header>
     <PhoneLogin expired={showPhoneLoginExpiry(mobile, authStatus, false) ? t('auth.sessionExpired') : ''} />
-    {legalLine()}
   </div>
   const loginCard = () => CN_BUILD ? phoneCard() : <div className="gugu-auth-login">
     <header className="gugu-auth-heading">

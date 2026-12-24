@@ -562,6 +562,7 @@ export default {
       "subtitle": "用手机号登录，没注册过的会自动注册",
       "label": "手机号",
       "placeholder": "请输入手机号",
+      "agreeFirst": "请先勾选同意协议",
       "sendCode": "获取验证码",
       "sentTo": "验证码已发送至 +86 {{phone}}",
       "change": "换个手机号",

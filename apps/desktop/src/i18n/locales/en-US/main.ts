@@ -579,6 +579,7 @@ export default {
       "subtitle": "Sign in with your phone number. A new number gets an account.",
       "label": "Phone number",
       "placeholder": "Phone number",
+      "agreeFirst": "Tick the box to agree first",
       "sendCode": "Send code",
       "sentTo": "Code sent to +86 {{phone}}",
       "change": "Change number",

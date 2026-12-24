@@ -3,7 +3,9 @@ import { flushSync } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { CnAgreeCheck } from '@/components/CnAgreeCheck'
 import { HelpImproveCheck } from '@/components/HelpImprove'
+import { cnConsentChecked, useCnConsentChecked } from '@/lib/account/cnConsent'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { isMainlandMobile, phoneDigits, spacedPhone } from '../../lib/phoneNumber'
@@ -28,6 +30,9 @@ export function PhoneLogin({ expired }: { expired?: string }) {
   const askingPhone = step === 'phone'
   const sending = sms.phase === 'sending'
   useEffect(() => { if (step === 'otp') otp.current?.focus() }, [step])
+  // Ticking the box answers the message that asked for it.
+  const agreed = useCnConsentChecked()
+  useEffect(() => { if (agreed) setError('') }, [agreed])
 
   const send = () => sms.send(phone).then(settled => { if (settled?.phase === 'sent') setStep('otp') })
   const submit = async (event: React.FormEvent) => {
@@ -35,6 +40,7 @@ export function PhoneLogin({ expired }: { expired?: string }) {
     if (askingPhone) {
       if (sending) return
       if (!isMainlandMobile(phone)) { setError(t('auth.phone.invalid')); return }
+      if (!cnConsentChecked()) { setError(t('auth.phone.agreeFirst')); return }
       setError('')
       void send()
       return
@@ -93,6 +99,9 @@ export function PhoneLogin({ expired }: { expired?: string }) {
         </div>}
       </motion.form>
     </AnimatePresence>
-    {askingPhone && <HelpImproveCheck />}
+    {askingPhone && <>
+      <CnAgreeCheck disabled={sending} />
+      <HelpImproveCheck />
+    </>}
   </>
 }
