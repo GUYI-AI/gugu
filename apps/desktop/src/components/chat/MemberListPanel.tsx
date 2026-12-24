@@ -63,6 +63,8 @@ import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { agentOwnerDisplayName, toAgentProfile } from '../memberProfileModels'
+import { shownAs } from '../../lib/contactDisplayName'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import type { UnifiedMember } from './groupMemberModels'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { useListenModeEditControls } from './useListenModeEditControls'
@@ -186,7 +188,8 @@ function MemberRow({
   // 名册里有这个 id、身份却没跟上来 —— 这是数据层该出而没出的值,照 GroupMemberAvatarRow 的做法喊出来,
   // ❌ 不静默补一个「未知用户」。
   const diagnostic = identity ? null : resolveOrLoud(undefined, `member list identity ${memberId}`)
-  const shownName = useShownAgentName({ name: identity?.display_name ?? diagnostic ?? '', createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
+  const aliases = useContactAliases()
+  const shownName = shownAs(useShownAgentName({ name: identity?.display_name ?? diagnostic ?? '', createdAt: isAgent ? identity?.created_at ?? undefined : undefined }), aliases[memberId])
   const { t } = useTranslation('messaging')
   const mobileRoleBelow = useMobileShell() && !isAgent && Boolean(roleLabel)
   const role = roleLabel ? <span data-member-role={memberId} style={MEMBER_ROW_ROLE_STYLE}>{roleLabel}</span> : null
@@ -328,8 +331,9 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
       : role === 'admin' ? tContacts('profile.roles.admin') : null
   ), [tContacts])
 
+  const aliases = useContactAliases()
   const { needle, shownPeople, shownAgents, nothingMatches, myAgents, otherAgents } = visibleMemberRoster(people, agentMembers, {
-    query, identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels,
+    query, aliases, identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels,
   })
   const myAgentsOpen = myAgentsExpanded || Boolean(needle)
   const toggleMyAgents = () => setView({ myAgentsExpanded: !myAgentsExpanded })
@@ -389,16 +393,17 @@ type MemberRowControls = Pick<ReturnType<typeof useGroupMemberPanelControls>, 'p
 function visibleMemberRoster(
   people: UnifiedMember[],
   agentMembers: UnifiedMember[],
-  { query, identities, currentUserId, engineLabel, deviceLabel, agentModels }: MemberRowLabels & { query: string },
+  { query, aliases, identities, currentUserId, engineLabel, deviceLabel, agentModels }: MemberRowLabels & { query: string; aliases: Readonly<Record<string, string | null>> },
 ) {
   const needle = query.trim()
-  const shownPeople = rankPickMatches(people, needle, member => [identities[member.id]?.display_name])
+  const shownPeople = rankPickMatches(people, needle, member => [aliases[member.id], identities[member.id]?.display_name])
   const shownAgents = rankPickMatches(agentMembers, needle, member => {
     const agent = member.raw as GroupAgentItem
     const identity = identities[agent.id]
     return [
       identity?.display_name,
       identity ? agentOwnerDisplayName(identity, identities) : null,
+      aliases[identity?.owner_user_id ?? ''],
       engineLabel(agent),
       agentModels[agent.id],
       deviceLabel(agent.id),

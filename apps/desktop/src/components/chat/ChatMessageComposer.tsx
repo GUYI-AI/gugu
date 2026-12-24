@@ -1,4 +1,6 @@
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
+import { shownAs } from '../../lib/contactDisplayName'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
@@ -63,9 +65,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     toUserIds: whisperTo ? [whisperTo] : [],
     whisper: whisperTo ? true : quoteContent && publicQuote === quoteContent ? false : undefined })
   const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
-  const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : quoteContent?.senderName ?? privatePeer) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, quoteContent?.senderName])
+  const aliases = useContactAliases()
+  const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
+    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : quoteContent?.senderName ?? privatePeer), aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, props.whisperTarget, quoteContent?.senderName, aliases])
   const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')

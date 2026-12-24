@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +18,8 @@ import { Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { menuTableIcon, menuTableLabel } from '../menuTablePresentation'
 import { showModal } from '@renderer/lib/modal/modal-provider'
 import { isOwnedAgentPeer } from '../../lib/agents/ownedAgentConversation'
+import { useContact } from '../../hooks/useContact'
+import { AliasSheet } from '../contacts/AliasSheet'
 
 const log = rendererLogger('chat/row-menu')
 
@@ -43,7 +46,7 @@ type ChatRowContextMenuProps = {
 export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, onSelect, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById, profilesById } = useChatStore('chats', 'identitiesById', 'profilesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
-  const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
+  const { removeOwnedAgent, updateAgentProfile, updateContactAlias } = useContactsStore()
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const markRead = useMarkChatsRead()
@@ -55,6 +58,13 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   const ownedProfile = ownedAgent && profilesById[ownedAgent.id]
   const canArchive = !!ownedProfile && !ownedProfile.session_archived_at
   const name = chatDisplayName(chat, peer?.display_name)
+  // A person who is my friend (a non-friend has no alias to set); offered once my name for them is read, ❌ an empty box
+  // over a name not read yet.
+  const friend = useContact(chat.kind === 'dm' && peer?.type === 'human' ? peer.id : null)
+  const [aliasOpen, setAliasOpen] = useState(false)
+  // Choosing a row also asks the menu to close, which unmounts this component: 「设置备注」 swallows that one request and
+  // the sheet's own close ends it.
+  const aliasOpening = useRef(false)
   const scope = chatsInReadScope(chats, chat.id)
   const onAction = (action: PersonalConversationAction) => {
     if (action === 'mark-read') markRead(chat.id)
@@ -66,6 +76,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
     else if (action === 'hide-chat') onHide()
     else if (action === 'select') onSelect!()
+    else if (action === 'set-alias') { aliasOpening.current = true; setAliasOpen(true) }
     else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
       sessionId: '',
       currentTitle: ownedAgent.display_name,
@@ -90,6 +101,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     notificationsMuted: chat.notification_level === 'none', canRenameAgent: ownedAgent !== undefined, canArchive,
     hasUnread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0,
     inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined, canSelect: onSelect !== undefined,
+    canSetAlias: friend !== undefined && friend.alias !== undefined,
   }
   const items = personalConversationMenu(state)
   const row = (item: typeof items[number]) => {
@@ -97,9 +109,11 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     return <MenuItem key={item.id} icon={mobile && item.id === 'hide-chat' ? <EyeOffPhone size={20} /> : <Icon size={15} />} danger={item.danger} disabled={item.disabled}
       className={mobile ? 'gg-phone-chat-row-menu-item' : undefined}
       data-testid={`conversation-row-${item.id}`}
-      onClick={() => { menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
+      onClick={() => { if (item.id !== 'set-alias') menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }
-  return <Menu {...menu}>
+  if (aliasOpen && friend) return <AliasSheet name={friend.display_name} alias={friend.alias} avatarUrl={friend.avatar} seed={friend.id}
+    onSave={(alias) => updateContactAlias(friend.id, alias)} onClose={menu.onClose} />
+  return <Menu {...menu} onClose={() => { if (!aliasOpening.current) menu.onClose() }}>
     {items.filter(item => !item.fold && !item.danger).map(row)}
     {items.some(item => item.fold) ? <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="conversation-row-more">{items.filter(item => item.fold).map(row)}</MenuFold> : null}
     {items.some(item => item.danger) && <MenuSeparator />}

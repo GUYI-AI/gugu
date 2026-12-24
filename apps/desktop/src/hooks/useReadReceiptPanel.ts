@@ -3,6 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
+import { memberShownName } from '@/components/memberProfileModels'
 import type { ReadReceiptMember } from '@/components/ReadReceiptPopover'
 import { Popover } from '@/components/ui/Popover'
 import { useGroupBotMap } from '@/components/chat/useGroupBots'
@@ -36,7 +37,7 @@ export function useReadReceiptPanel({ chatId, messages, memberReadSeqs, memberPr
     const undelivered = new Set(deliveryWaits.get(message.id)?.undeliveredTo.filter((id) => !botIds.has(id)))
     const toMember = (id: string): ReadReceiptMember => {
       const profile = memberProfiles[id]
-      return { id, displayName: profile?.displayName ?? id, avatar: profile?.avatar ?? null, isAgent: profile?.type === 'agent', agentStatus: profile?.agentStatus, undelivered: undelivered.has(id) }
+      return { id, displayName: profile ? memberShownName(profile) : id, avatar: profile?.avatar ?? null, isAgent: profile?.type === 'agent', agentStatus: profile?.agentStatus, undelivered: undelivered.has(id) }
     }
     const readers = new Set(receipt.readerIds)
     return {

@@ -12,6 +12,7 @@ import './messageBubbleChrome.css'
 import { useMessageSenderTarget } from './MessageSenderContext'
 import { openMessageSender } from '../../lib/openMessageSender'
 import { shownMemberName } from '../../lib/memberFallbackName'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { WebhookSenderName } from './WebhookSenderCard'
 import { useGroupBot } from './useGroupBots'
@@ -51,7 +52,7 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
   const { user } = useAuth()
   const target = useMessageSenderTarget()
   const rowRef = useRef<HTMLDivElement>(null)
-  const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
+  const name = shownMemberName(shownAs(displayName ?? member?.displayName ?? '', member?.alias), member?.removedAt)
   const hue = webhook ? WEBHOOK_NAME_HUE : phoneChat && member?.type === 'agent' && !member.removedAt ? PHONE_CHAT_AGENT_NAME_HUE : memberNameHue(senderId)
   // A group bot (gugu-dev#2745) carries 「机器人」 where an agent carries its owner.
   const bot = useGroupBot(webhook ? null : chatId, senderId)

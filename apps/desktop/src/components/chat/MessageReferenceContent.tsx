@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { shownAs } from '../../lib/contactDisplayName'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { useTranslation } from 'react-i18next'
 import { messageReferenceBlocks, type MessageReferenceBlock } from '@gugu/session-shared/markdown/dialect'
 import { followLink } from '../../lib/guguLinks'
@@ -39,7 +41,8 @@ function ReferenceCard({ block, chatId, slotMessageId }: { block: MessageReferen
   const { identitiesById, chats } = useChatStore('identitiesById', 'chats')
   const readable = read && !(read instanceof Error) && read.status === 'readable' ? read : null
   const identity = readable?.message.sender_user_id ? identitiesById[readable.message.sender_user_id] : undefined
-  const name = useShownAgentName({ name: identity?.display_name ?? '', createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined })
+  const aliases = useContactAliases()
+  const name = shownAs(useShownAgentName({ name: identity?.display_name ?? '', createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined }), aliases[identity?.id ?? ''])
   const frame = 'w-[340px] max-w-full min-w-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3'
   if (read instanceof Error) return <div className={frame} role="alert">{messageForUser(read)}</div>
   if (!read) return <div className={frame} aria-busy="true"><AwaitingNetwork>{t('message.reference.loading')}</AwaitingNetwork></div>

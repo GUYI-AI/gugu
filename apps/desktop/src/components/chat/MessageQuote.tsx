@@ -10,12 +10,13 @@ import { OneLineQuote } from './OneLineQuote'
 import { ComposerCardMark } from './ComposerCardView'
 import { quoteLineText } from './quoteLineText'
 import { shownMemberName } from '../../lib/memberFallbackName'
+import { shownAs } from '../../lib/contactDisplayName'
 
 /** 被引那条是谁说的;说话的身份已移除时照样写名字,带「（已移除）」(#4028)。 */
 function quotedSenderName(msg: MessageItem, memberProfiles: Record<string, MemberProfileCardModel> | undefined): string | null {
   if (!msg.reply_to_sender_user_id) return null
   const sender = memberProfiles?.[msg.reply_to_sender_user_id]
-  return shownMemberName(resolveOrLoud(sender?.displayName, `reply sender ${msg.reply_to_message_id ?? msg.id}`), sender?.removedAt)
+  return shownMemberName(shownAs(resolveOrLoud(sender?.displayName, `reply sender ${msg.reply_to_message_id ?? msg.id}`), sender?.alias), sender?.removedAt)
 }
 
 /**

@@ -5,6 +5,7 @@ import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { readableTopic } from '../../lib/readableTopic'
 import { messageById } from '../../lib/messageById'
 import { useChatStore } from '../../store/chatContext'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
@@ -87,6 +88,7 @@ function MessagePrefixPill({ href, onClick: _unresolved, children, rest, account
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const identities: Partial<typeof identitiesById> = identitiesById
+  const aliases = useContactAliases()
   const reading = useReplica(linkedMessagePrefix, [chatId, prefix])
   const found = reading.state === 'value' ? reading.value : null
   if (found?.length === 1) {
@@ -97,7 +99,7 @@ function MessagePrefixPill({ href, onClick: _unresolved, children, rest, account
   if (!found) return <>{children}</>
   return <SeveralPill href={href} icon={MESSAGE_MARK} title={t('linkPill.severalMessages', { count: found.length, prefix: `msg:${prefix}` })}
     label={t('linkPill.messages', { count: found.length })}
-    choices={found.map((row) => ({ key: row.id, label: linkPillMessageName(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
+    choices={found.map((row) => ({ key: row.id, label: linkPillMessageName(row, t, aliases[row.sender_user_id ?? ''] || identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
 }
 
 /** Several a short id names: the same pill as one, saying how many; it opens the candidates (owner 2026-11-16: one look). */
@@ -129,6 +131,7 @@ function openMessage(row: MessageItem): void {
 function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProps & { accountId: string; chatId: string; messageId?: string }) {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const aliases = useContactAliases()
   const joined = chats.find(row => row.id === chatId)
   const topic = useReplica(readableTopic, messageId || joined ? null : [chatId])
   const reading = useReplica(messageById, messageId ? [messageId] : null)
@@ -139,7 +142,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
     const unavailable = refreshFailure(reading) !== null || (reading.state === 'value' && !row)
     // A failed refresh keeps a previously read message's name, greyed.
     const label = row
-      ? linkPillMessageName(row, t, linkPillMessageSender(identitiesById[row.sender_user_id ?? '']))
+      ? linkPillMessageName(row, t, linkPillMessageSender(identitiesById[row.sender_user_id ?? ''], aliases[row.sender_user_id ?? '']))
       : unavailable ? t('linkPill.messageUnavailable') : children
     const open: DrawProps['onClick'] = row?.file_item_id ? (event) => { event.preventDefault(); openMessage(row) } : onClick
     return { label, icon: unavailable ? null : MESSAGE_MARK, unavailable, open }

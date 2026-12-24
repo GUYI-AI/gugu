@@ -117,10 +117,11 @@ function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOp
   sourceContent: string | null | undefined
   disambiguate: boolean
   onOpen: (topicChatId: string) => void
-  memberProfiles?: Record<string, { displayName?: string | null }>
+  memberProfiles?: Record<string, { displayName?: string | null; alias?: string | null }>
 }) {
   const { t } = useTranslation('messaging')
-  const openedBy = (topic.creator_user_id ? memberProfiles?.[topic.creator_user_id]?.displayName : null) ?? null
+  const creator = topic.creator_user_id ? memberProfiles?.[topic.creator_user_id] : undefined
+  const openedBy = (creator?.alias || creator?.displayName) ?? null
   const activeAt = topic.last_message_at ? formatCalendarDay(topic.last_message_at, { withTime: true }) : null
   const line = topicAnchorLine(topic, {
     sourceContent,
