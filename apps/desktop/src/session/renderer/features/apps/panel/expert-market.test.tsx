@@ -25,7 +25,7 @@ const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], 
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 const mine = vi.hoisted(() => ({
   agents: [{ id: 'agent-notes', display_name: '发版助手', avatar: null }, { id: 'agent-away', display_name: '周报', avatar: null }],
-  skills: [{ id: 's1', name: 'release-notes', description: 'Writes notes', enabled: true, source: { kind: 'folder', path: '/s1' } }, { id: 's2', name: 'switched-off', description: '', enabled: false, source: { kind: 'folder', path: '/s2' } }],
+  skills: [{ id: 's1', name: 'release-notes', description: 'Writes notes', enabled: true, dir: '/skills/release-notes', source: { kind: 'market', id: 'acme/kit/release-notes', repo: 'acme/kit', commit: 'c1' } }, { id: 's2', name: 'switched-off', description: '', enabled: false, dir: '/skills/off', source: { kind: 'folder', path: '/skills/off' } }],
 }));
 vi.mock('@/lib/ownedAgents', async () => {
   const { replica } = await import('@/lib/replica');
@@ -229,14 +229,16 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
 参考这些专家：
 - 代码审查专家（expert_id: reviewer）
 
-带上这些技能：
-- release-notes
+把这些技能的 SKILL.md 全文一起存进专家（从文件夹读，这台电脑上没有就从链接取）：
+- release-notes（/skills/release-notes, https://skills.sh/acme/kit/release-notes）
 
 先给这些智能体发消息，问它们：这类活你怎么做，我纠正过你什么，各举一个例子。
 - 发版助手（aid:agent-notes）
 
+给它画一张头像：扁平插画，人物半身，纯色背景。
+
 只留用得上的做法。说法有冲突的，列出来问我。
-写好先给我看，我同意了再用 expert_save 保存。`);
+写好连头像一起给我看，我同意了再用 expert_save 保存。`);
   await click(copy);
   expect(clipboard.write).toHaveBeenCalledWith(prompt());
   expect(copy.textContent).toBe(t('forge.copied'));

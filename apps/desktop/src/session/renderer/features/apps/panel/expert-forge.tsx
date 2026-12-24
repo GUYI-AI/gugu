@@ -20,7 +20,7 @@ import { skillFace } from '@renderer/features/apps/skill-market/skill-market';
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { forgePrompt } from './expert-forge-prompt';
+import { forgePrompt, type ForgeSkill } from './expert-forge-prompt';
 import './expert-forge.css';
 import { GlassBeads, MAX_BEADS, type Bead } from './glass-beads';
 import { useFitInScroller } from './use-fit-in-scroller';
@@ -33,7 +33,7 @@ export const newForging = (start?: Expert): Forging => ({ shelf: 'agents', picke
 /** Something an expert can be made from: `icon` in the list, `face` inside its bead, `colors` the bead's shaded and lit side. */
 type Material = {
   key: string; name: string; detail: string; off?: boolean; icon: ReactNode; face: ReactNode; colors: readonly [string, string];
-} & ({ expert: Expert } | { skill: string } | { agent: string });
+} & ({ expert: Expert } | { skill: ForgeSkill } | { agent: string });
 
 const paletteOf = (id: string): [string, string] => {
   const { light } = AVATAR_PALETTE[avatarColorIndex(id)]!;
@@ -93,7 +93,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
     {
       shelf: 'skills', title: translate('forge.skills'),
       materials: (skills ?? []).filter((skill) => skill.enabled).map((skill) => ({
-        key: `skill:${skill.id}`, skill: skill.name, name: skill.name, detail: skill.description, colors: paletteOf(skill.name),
+        key: `skill:${skill.id}`, skill: { name: skill.name, at: skill.source.kind === 'market' ? `${skill.dir}, https://skills.sh/${skill.source.id}` : skill.dir }, name: skill.name, detail: skill.description, colors: paletteOf(skill.name),
         // One from the market keeps the face it has there.
         icon: skill.source.kind === 'market' ? <SkillFace skill={{ name: skill.name, source: skill.source.repo }} />
           : <span className="mk-forge-skill" style={{ background: paletteOf(skill.name)[0] }}><BookOpen className="size-4" aria-hidden /></span>,
@@ -193,6 +193,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
             {done && <Check aria-hidden />}{translate(done ? 'forge.copied' : 'forge.copy')}
           </Button>
         </form>
+        <p className="mk-forge-next">{translate('forge.next')}</p>
       </aside>
     </div>
   );
