@@ -141,7 +141,7 @@ function CommitItem({
 
   return (
     <div className="flex items-stretch">
-      <div className="relative w-3.5 shrink-0">
+      <div className="relative ml-3 w-4 shrink-0">
         <div
           className={cn(
             'absolute left-1/2 top-0 h-[19px] w-px -translate-x-1/2 bg-border',
@@ -156,10 +156,10 @@ function CommitItem({
           )}
         />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 pr-1">
         <button
           className={cn(
-            'group flex w-full rounded-md px-1.5 py-1 text-left hover:bg-row-hover active:bg-row-press',
+            'group flex w-full rounded-md px-2 py-1 text-left hover:bg-row-hover active:bg-row-press',
             isExpanded && `bg-background-1 hover:bg-background-1 active:bg-background-1 ${STATE_LAYERS}`
           )}
           onClick={onToggleExpanded}
@@ -260,9 +260,9 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
   };
 
   return (
-    <div className="pr-1 pb-1 pl-5">
+    <div className="pb-1">
       <ReadingSlot reading={files} placeholder="h-7 w-full" className="py-1" failed={() => translate('pr.filesFailed')}>
-        {(changes) => changes.length === 0 ? <div className="px-1 py-1 text-xs text-foreground-passive">{translate('pr.noFileChanges')}</div> : (
+        {(changes) => changes.length === 0 ? <div className="px-2 py-1 text-xs text-foreground-passive">{translate('pr.noFileChanges')}</div> : (
           <div className="flex flex-col gap-0.5">
             {changes.map((change) => (
               <ChangesListItem

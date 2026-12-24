@@ -171,7 +171,7 @@ function FileRow({
       style={{ ...style, paddingLeft }}
       className={cn(
         'group/item flex h-7 w-full select-none items-center gap-2 rounded-md pr-2 hover:bg-row-hover active:bg-row-press',
-        isActive && `bg-background-2 hover:bg-background-2 active:bg-background-2 ${STATE_LAYERS}`
+        isActive && `bg-row-selected hover:bg-row-selected active:bg-row-selected ${STATE_LAYERS}`
       )}
     >
       <span className="inline-block w-3.5 shrink-0" />

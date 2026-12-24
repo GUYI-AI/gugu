@@ -178,12 +178,12 @@ export const PullRequestsSection = observer(function PullRequestsSection({
         {currentPr ? (
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
         ) : branchHead?.state === 'unknown' ? (
-          <div className="border-t border-border px-3 py-2">
+          <div className="border-t border-border px-4 py-2">
             <Unknown className="h-[39px] w-full" />
           </div>
         ) : branchHead?.state === 'error' ? (
           <ReadFailedLine
-            className="border-t border-border px-3 py-2"
+            className="border-t border-border px-4 py-2"
             message={translate('pr.commitsFailed')}
             onRetry={retryOf(branchHead)}
           />
@@ -209,7 +209,7 @@ function BranchCommitsEntry({ range }: { range: CommitRange }) {
   const { translate } = useSessionMessages();
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-      <div className="min-h-0 flex-1 px-2.5">
+      <div className="min-h-0 flex-1 px-1">
         <CommitRangeCommitsList range={range} emptyState={{ label: translate('pr.noCommits'), description: translate('pr.noBranchCommits') }} />
       </div>
     </div>
