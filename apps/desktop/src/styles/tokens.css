@@ -2076,6 +2076,10 @@ body.barcode-scanner-active #root {
    would be drawn over that conversation. */
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+/* The bar's veil over the rows (phone-look.css) is in neither capsule: unnamed, the page group covered it, and the rows
+   showed at both ends of the bar until the transition ended. It is painted before the capsules, so it stays under them. */
+:root[data-mobile-arrived] [data-phone-tabbar]:not([inert])::before { view-transition-name: phone-tabbar-veil; }
+::view-transition-group(phone-tabbar-veil), ::view-transition-new(phone-tabbar-veil) { animation: none; }
 ::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
   animation: none;
   border-radius: 999px;
