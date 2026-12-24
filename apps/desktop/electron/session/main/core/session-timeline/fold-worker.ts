@@ -241,15 +241,18 @@ function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
   live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
     ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}) };
-  if (first) setImmediate(() => {
-    const next = live.queued!;
-    live.queued = null;
-    for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
-  });
+  if (first) setImmediate(() => flush(live));
   live.timer ??= setTimeout(() => {
     live.timer = null;
     void live.opened.write().catch((error: unknown) => send({ warning: `checkpoint not written: ${String(error)}` }));
   }, CHECKPOINT_DELAY_MS);
+}
+
+function flush(live: Live): void {
+  const next = live.queued;
+  if (!next) return;
+  live.queued = null;
+  for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
 }
 
 function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): FeedPush {
@@ -336,7 +339,12 @@ async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
     else if ('recordedPicture' in asked) {
       const { toolCallId, index } = asked.recordedPicture;
       result = await fold.readRecordedPicture({ kind: 'execute-tool-call', id: '', seq: 0, toolCallId } as unknown as TranscriptItem, index);
-    } else { await fold.catchUp(); result = null; }
+    } else {
+      await fold.catchUp();
+      // What this read found goes first: a caller answered reads the feed as of the catch-up (`journal-fill.ts`).
+      flush(live);
+      result = null;
+    }
     send({ id, result });
   } catch (error) {
     fail(id, error);
