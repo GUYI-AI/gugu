@@ -1,4 +1,5 @@
 import type { ManagedSessions } from '@gugu/core';
+import { CN_BUILD } from '@gugu/core/shared/region';
 import type {
   ListLocalSessionsParams,
   ListLocalSessionsResult,
@@ -39,4 +40,9 @@ export function getLocalSessionSource(): LocalSessionSource {
 
 export function hasLocalSessionSource(): boolean {
   return source !== null;
+}
+
+/** Whether this computer's sessions from other apps are offered for import; the China edition offers none. */
+export function offersLocalSessions(): boolean {
+  return !CN_BUILD && hasLocalSessionSource();
 }

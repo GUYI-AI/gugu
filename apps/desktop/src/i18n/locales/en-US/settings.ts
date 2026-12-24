@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -14,6 +15,7 @@ export default {
     "cancelling": "Cancelling…",
     "continueLocalCleanup": "Continue local cleanup",
     "code": "Email verification code",
+    "smsCode": "SMS code",
     "resend": "Resend code",
     "cancel": "Cancel",
     "deleting": "Closing account…",
@@ -109,6 +111,7 @@ export default {
     "unlinked": "Not linked",
     "linkGoogle": "Link Google",
     "unlinkGoogle": "Unlink Google",
+    "phone": "Phone number",
     "sameEmailNote": "Your sign-in email matches Google. Change your email before unlinking Google.",
     "working": "Working…",
     "retry": "Retry",
@@ -1064,9 +1067,10 @@ export default {
     "addScreenshot": "Add screenshot",
     "attachments": {
       "title": "Sent with your report (uploaded only when you submit)",
+      "contents": "The report may include what was on your screen and in your conversations.",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
-      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "logs": "Local logs (from 10 minutes before, common secret formats removed)",
       "environment": "Version {{version}}",
       "device": "Device and window info, recent errors",
       "notSent": "Not sent",
@@ -1131,7 +1135,7 @@ export default {
     "invalidTier": "Could not read membership information. Update the app and try again."
   },
   "model": {
-    "membersOnly": "Available with a membership",
+    "membersOnly": CN_BUILD ? 'Not available to this account' : "Available with a membership",
     "noMatch": "No matching models",
     "providerName": "Gugu",
     "providedDescription": "Included with your Gugu account",

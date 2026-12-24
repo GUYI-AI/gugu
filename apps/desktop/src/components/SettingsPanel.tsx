@@ -32,6 +32,7 @@ import {
   type ActiveSection,
 } from '@gugu/core/shared/enums/settingsSectionModels'
 import { useTranslation } from 'react-i18next'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { PullToRefresh } from '@/mobile/PullToRefresh'
 
 /**
@@ -50,7 +51,9 @@ const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filt
     case 'apps': return mobile && platform.capabilities.mobileApps
     case 'phone': return platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost
     case 'connectors': return false
-    default: return section !== 'data-import' && !SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)
+    // China build: nothing is imported from other apps, so the page is not there.
+    case 'data-import': return !CN_BUILD && !mobile && platform.capabilities.sessionHost
+    default: return !SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)
   }
 })
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)

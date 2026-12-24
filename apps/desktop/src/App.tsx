@@ -1,5 +1,6 @@
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
@@ -65,7 +66,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
   useAndroidNotificationReminder(effectsActive)
   const onShellCommitted = useCallback(() => setEffectsActive(true), [])
   useEffect(() => {
-    if (!effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
+    if (CN_BUILD || !effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
     const lifespan = new AbortController()
     void import('./components/settings/data-import/import-sync').then(({ startImportSync }) => startImportSync(user.id, lifespan.signal))
     return () => lifespan.abort()

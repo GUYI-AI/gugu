@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatListPanel } from '@/components/ChatListPanel'
+import { toggleSidebarFilter } from '@/lib/sidebarChatsBridge'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { chat, displayIdentity, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import '@renderer/index.css'
@@ -37,7 +38,7 @@ async function render(locale: 'en-US' | 'zh-CN', width: number, working: boolean
   presence.working = working
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
-  const agent = chat({ id: 'dm', kind: 'dm', peer_user_id: 'w', last_message_at: '2026-06-05T00:00:00Z' })
+  const agent = chat({ id: 'dm', kind: 'dm', peer_user_id: 'w', last_message_at: '2026-06-05T00:00:00Z', marked_unread: true })
   await renderWithAppProviders(harness, <LocalizationProvider><ChatListPanel mobile onOpenSessionCreate={() => {}} /></LocalizationProvider>,
     { chat: { chats: [agent], identitiesById: { w: displayIdentity('w', { type: 'agent', display_name: 'Worker' }) } } })
   await vi.waitFor(() => expect(harness.container.querySelector('[data-chat-row="dm"]')).not.toBeNull())
@@ -65,4 +66,23 @@ it.each([['en-US', 348], ['zh-CN', 348], ['en-US', 320], ['zh-CN', 320]] as cons
   for (const [x, at] of [[trigger.right + 1.5, y], [trigger.right + 43.5, y], [pill.left + 1, pill.top - 10], [pill.left + 1, button.bottom - 43.5]]) expect(toggle.contains(document.elementFromPoint(x, at))).toBe(true)
   expect(document.elementFromPoint(trigger.right - 1.5, y)?.closest('[data-phone-filter-trigger]')).not.toBeNull()
   expect(document.elementFromPoint(pill.left + pill.width / 2, list.top + 0.5)?.closest('[data-chat-row="dm"]')).not.toBeNull()
+})
+
+/** The painted pill of a row control: its box minus the insets of the `::before` that draws it. */
+function faceOf(control: HTMLElement) {
+  const box = control.getBoundingClientRect(), face = getComputedStyle(control, '::before')
+  return { top: box.top + parseFloat(face.top), bottom: box.bottom - parseFloat(face.bottom) }
+}
+
+it.each([['zh-CN', 405], ['en-US', 348], ['zh-CN', 320]] as const)('%s at %i: an active filter chip is painted level with the filter trigger and keeps the row', async (locale, width) => {
+  const bare = await render(locale, width, true)
+  await act(async () => harness.cleanup())
+  await act(async () => toggleSidebarFilter('unread'))
+  try {
+    const { row, list } = await render(locale, width, true)
+    const chip = harness.container.querySelector<HTMLElement>('[data-filter="unread"]')!
+    const trigger = harness.container.querySelector<HTMLElement>('[data-phone-filter-trigger]')!
+    expect(faceOf(chip)).toEqual(faceOf(trigger))
+    expect([row.height, list.top]).toEqual([bare.row.height, bare.list.top])
+  } finally { await act(async () => toggleSidebarFilter('unread')) }
 })

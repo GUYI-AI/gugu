@@ -1,4 +1,5 @@
 import type { User, UserIdentity } from '@supabase/supabase-js'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 
 const ACCOUNT_REVERIFICATION_MS = 10 * 60_000
 export type LoginMethodChange = 'google-linked' | 'google-unlinked'
@@ -15,7 +16,7 @@ export function loginMethods(user: User): { email: string; emailIdentity: UserId
   const identities = user.identities?.filter(identity => identity.provider === 'google') ?? []
   if (identities.length > 1) throw new AccountLinkingError('unsupportedIdentities')
   const google = identities[0] ?? null
-  return { email: user.email ?? '', emailIdentity: user.identities?.find(identity => identity.provider === 'email') ?? null,
+  return { email: accountEmail(user.email), emailIdentity: user.identities?.find(identity => identity.provider === 'email') ?? null,
     google, googleEmail: typeof google?.identity_data?.email === 'string' ? google.identity_data.email : '' }
 }
 

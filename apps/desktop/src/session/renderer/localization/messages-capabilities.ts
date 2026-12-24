@@ -3,6 +3,8 @@
 // 名称、命令、环境变量 key、配置值、prompt 内容、路径、cron 原值、服务返回内容与未知错误详情不进本表。
 // plural key 同时提供无后缀 base，因为 locale-store 的 missing-key guard 先用不带 count 的 exists() 探测。
 
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export const enUSCapabilityMessages = {
   'agentsPage.oldVersions': 'Old versions',
   'agentsPage.oldVersionsInUse': '{version}: in use, removed at next launch',
@@ -22,7 +24,7 @@ export const enUSCapabilityMessages = {
   'sessionDefaults.titleModelDescription':
     'When a new agent starts, this model reads the first message and gives the agent a short name. Billed in credits; without credits the first message stays as the name.',
   'sessionDefaults.titleModelOff': 'Do not name',
-  'sessionDefaults.titleModelMembership': 'Membership',
+  'sessionDefaults.titleModelMembership': CN_BUILD ? 'Unavailable' : 'Membership',
   'sessionDefaults.titleModelsLoadFailed': 'Could not read the model list.',
   'sessionDefaults.titleInstructions': 'Naming preferences',
   'sessionDefaults.titleInstructionsDescription':
@@ -939,12 +941,12 @@ export const enUSCapabilityMessages = {
   'guguCatalog.reason.conversion-listen-timeout': 'The local protocol converter did not start listening in time. Retry the task.',
   'guguCatalog.reason.conversion-start-failed': 'The local model protocol converter could not start. Retry or use a protocol your provider supports directly.',
   'guguCatalog.reason.unreachable': 'Could not reach the Gugu model service; check the network',
-  'guguCatalog.reason.membership-required': 'This Gugu model requires a membership. Switch models or get a membership, then resend.',
+  'guguCatalog.reason.membership-required': CN_BUILD ? 'This Gugu model is not available. Switch models, then resend.' : 'This Gugu model requires a membership. Switch models or get a membership, then resend.',
   'guguCatalog.reason.membership-required-readonly': 'This Gugu model is unavailable to the current account. Choose another available model.',
   'guguCatalog.reason.model-unavailable': 'This Gugu model is unavailable now. Switch to another model, then resend.',
   'guguCatalog.reason.unknown': 'The Gugu service returned an error.',
   'guguCatalog.reason.key-rejected': 'This key was refused.',
-  'guguCatalog.namedReason.membership-required': '{model} requires a membership. Switch models or get a membership, then resend.',
+  'guguCatalog.namedReason.membership-required': CN_BUILD ? '{model} is not available. Switch models, then resend.' : '{model} requires a membership. Switch models or get a membership, then resend.',
   'guguCatalog.namedReason.membership-required-readonly': '{model} is unavailable to the current account. Choose another available model.',
   'guguCatalog.namedReason.model-unavailable': '{model} is unavailable now. Switch to another model, then resend.',
   // 未登录但**咕咕的模型可用**时那一句。措辞刻意不催人去登录:不登录一样能干活,
@@ -980,7 +982,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'sessionDefaults.titleModelDescription':
     '新智能体开始后，此模型读取第一条消息并生成简短名称，按积分计费；没有积分时以第一条消息作为名称。',
   'sessionDefaults.titleModelOff': '不命名',
-  'sessionDefaults.titleModelMembership': '会员',
+  'sessionDefaults.titleModelMembership': CN_BUILD ? '不可用' : '会员',
   'sessionDefaults.titleModelsLoadFailed': '无法读取模型列表。',
   'sessionDefaults.titleInstructions': '命名要求',
   'sessionDefaults.titleInstructionsDescription': '命名时附加给模型的要求，仅影响风格，例如使用的语言或前缀。',
@@ -1846,12 +1848,12 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'guguCatalog.reason.conversion-listen-timeout': '本机协议转换器未能及时开始监听。请重试。',
   'guguCatalog.reason.conversion-start-failed': '本机的模型协议转换器启动失败。请重试，或改用模型服务原生支持的协议。',
   'guguCatalog.reason.unreachable': '无法连接咕咕模型服务，请检查网络',
-  'guguCatalog.reason.membership-required': '此咕咕模型需要会员。请切换模型，或开通会员后重新发送。',
+  'guguCatalog.reason.membership-required': CN_BUILD ? '此咕咕模型当前不可用。请切换模型后重新发送。' : '此咕咕模型需要会员。请切换模型，或开通会员后重新发送。',
   'guguCatalog.reason.membership-required-readonly': '当前账号无法使用此咕咕模型，请选择其他可用模型。',
   'guguCatalog.reason.model-unavailable': '此咕咕模型当前不可用。请切换到其他模型后重新发送。',
   'guguCatalog.reason.unknown': '咕咕服务出错。',
   'guguCatalog.reason.key-rejected': '这把 Key 被拒绝了。',
-  'guguCatalog.namedReason.membership-required': '{model} 需要会员。请切换模型，或开通会员后重新发送。',
+  'guguCatalog.namedReason.membership-required': CN_BUILD ? '{model} 当前不可用。请切换模型后重新发送。' : '{model} 需要会员。请切换模型，或开通会员后重新发送。',
   'guguCatalog.namedReason.membership-required-readonly': '当前账号无法使用 {model}，请选择其他可用模型。',
   'guguCatalog.namedReason.model-unavailable': '{model} 当前不可用。请切换到其他模型后重新发送。',
   'harnessCatalog.ownModelsGroup': '你的 {name} 模型',

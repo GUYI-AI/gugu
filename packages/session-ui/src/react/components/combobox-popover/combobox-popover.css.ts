@@ -17,10 +17,11 @@ export const trigger = style({
   fontSize: tokenVars.textSm,
   color: vars.foreground,
   outline: 'none',
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&:hover:where(:not([data-popup-open]))': { backgroundColor: vars.surfaceHover } } } },
   selectors: {
     // @@@state-ladder-mix 悬浮走 hover 档、开着走 selected 档。两者以前同取 surfaceBaseSelected,
     // 于是悬浮过深、且开没开分不出来(同一排里的 `+` 用的是 surfaceHover,深浅对不上)。
-    '&:hover': { backgroundColor: vars.surfaceHover },
     '&[data-popup-open]': { backgroundColor: vars.surfaceSelected },
     '&:active:not(:disabled)': {
       backgroundColor: `var(--em-surface-press, ${vars.surfaceSelected})`,
