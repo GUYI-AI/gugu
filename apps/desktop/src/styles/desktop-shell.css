@@ -154,6 +154,14 @@
 [data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-header > :is(.gg-pane-title, .gg-pane-heading) {
   margin-top: calc((var(--control-h-lg) - var(--lh-heading)) / 2);
 }
+/* What the title counts goes on after it, on its line: every page's header is one height. A long title is what gives way. */
+[data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-heading-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+}
+[data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-heading .gg-pane-heading-title { flex: 0 1 auto; min-width: 0; }
+[data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-heading-subtitle { flex: none; }
 [data-contacts-modal] .gg-pane[data-role='detail'] .gg-pane-header > .gg-pane-actions {
   min-height: var(--control-h-lg);
 }
@@ -189,6 +197,10 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
+/* 「设备」 stands on the line of the title and the row icons. */
+[data-contacts-modal] .gg-pane[data-role='nav'] .gg-section-label {
+  padding-inline-start: calc(var(--spacing-2xl) - var(--spacing-sm));
+}
 [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row .gg-list-row-leading svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
@@ -210,7 +222,12 @@
 [data-contacts-modal] [data-contacts-content] {
   max-width: var(--settings-col-w);
   margin-inline: auto;
-  padding: var(--spacing-xs) var(--spacing-lg);
+  padding-block: var(--spacing-xs);
+}
+/* One left line: avatars and section names stand under the page's title; a row's own inset, where its hover and
+   selected fill shows, hangs outside that line. An error line has no such inset. */
+[data-contacts-modal] [data-contacts-content] > :not([role='alert']) {
+  margin-inline: calc(-1 * var(--row-pad));
 }
 /* 行字照设置导航:未选中 --muted-fg 常规字重,选中 --fg 中等字重,悬停转 --fg(settings.css .gg-settings-nav-item)。 */
 [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row .gg-list-row-title {

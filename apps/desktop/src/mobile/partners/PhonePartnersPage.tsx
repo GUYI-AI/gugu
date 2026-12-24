@@ -5,12 +5,11 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
-import { ContactDetail } from '@/components/contacts/ContactDetail'
+import { ContactDetail, PaneBackButton } from '@/components/contacts/ContactDetail'
 import { ContactsGroupSectionState, ContactsSectionState } from '@/components/contacts/ContactsSectionState'
 import { AgentFamilies } from '@/components/contacts/AgentFamilies'
 import { buildAgentForest, useAgentParents } from '@/components/contacts/contactsAgentTree'
 import { ContactsSectionRow } from '@/components/contacts/ContactsDeviceSections'
-import { ModalBack } from '@/components/ui/ModalClose'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useReadContacts } from '@/hooks/useReadContacts'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
@@ -202,7 +201,7 @@ export function PhonePartnersPage({
         const section = devices.find((item) => item.key === top.key)
         return (
           <Pane paneRole="nav" mobile className="gg-partners" data-testid="phone-partners-device-page">
-            <PaneHeader mobile titleLevel="page" title={section?.title ?? ''} leading={<ModalBack onBack={pop} label={ct('common.back')} />} />
+            <PaneHeader mobile data-phone-header-row="" title={section?.title ?? ''} leading={<PaneBackButton onBack={pop} label={ct('common.back')} phonePage />} />
             <div className="gg-partners-scroll" data-phone-nav-clearance="">
               {section ? (
                 <div className="gg-partners-list">

@@ -35,7 +35,7 @@ function StateWrap({ align, children, row }: { align: 'start' | 'center'; childr
         alignItems: row && !centered ? 'baseline' : (centered ? 'center' : 'flex-start'),
         justifyContent: row && !centered ? 'flex-start' : 'center',
         gap: row && !centered ? 10 : 8,
-        padding: centered ? '32px 16px' : '6px 8px 10px',
+        padding: centered ? '32px 16px' : '6px var(--contacts-note-inset, 8px) 10px',
         textAlign: centered ? 'center' : 'left',
       }}
     >
@@ -117,10 +117,12 @@ export function ContactsSectionState({
 
 // 预接线:个人分区加载真值(从 store 读 contactsStatus + 重试),ContactsPanel 只传 isEmpty/onAddContact,
 // 不再 prop-drill 状态(冻结 god 文件不可增行)。onAddContact 缺省(标签过滤视图)→ 回退纯文案「暂无联系人」。
-export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'start' }: {
+export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'start', page = false }: {
   isEmpty: boolean
   onAddContact?: () => void
   align?: 'start' | 'center'
+  /** The page itself is empty (as ContactsAgentSectionState). */
+  page?: boolean
 }) {
   const { t } = useTranslation('contacts')
   const { contactsStatus, refreshContacts } = useContactsStore()
@@ -131,7 +133,8 @@ export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'sta
       onRetry={() => { void refreshContacts() }}
       align={align}
       emptyLabel={t('panel.noContacts')}
-      cta={onAddContact ? { caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction } : null}
+      cta={onAddContact ? { caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction,
+        ...(page ? { art: <Illustration name="add-contact" />, hint: t('panel.noContactsPageHint') } : {}) } : null}
     />
   )
 }
@@ -162,10 +165,11 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
 }
 
 // 预接线:群组分区加载真值(群来自会话投影:从 store 读 groupChatsStatus,重试 = 重读投影)。
-export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'start' }: {
+export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'start', page = false }: {
   isEmpty: boolean
   onCreateGroup?: () => void
   align?: 'start' | 'center'
+  page?: boolean
 }) {
   const { t } = useTranslation('contacts')
   const { groupChatsStatus } = useContactsStore()
@@ -177,7 +181,8 @@ export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'sta
       onRetry={() => { void refreshChats() }}
       align={align}
       emptyLabel={t('panel.noGroups')}
-      cta={onCreateGroup ? { caption: t('panel.noGroupsYet'), actionLabel: t('panel.createGroup'), onAction: onCreateGroup, testId: AUTOMATION_TEST_IDS.contactsGroupEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsGroupEmptyAction } : null}
+      cta={onCreateGroup ? { caption: t('panel.noGroupsYet'), actionLabel: t('panel.createGroup'), onAction: onCreateGroup, testId: AUTOMATION_TEST_IDS.contactsGroupEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsGroupEmptyAction,
+        ...(page ? { art: <Illustration name="join-group" />, hint: t('panel.noGroupsPageHint') } : {}) } : null}
     />
   )
 }

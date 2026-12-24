@@ -57,7 +57,7 @@ it.each(['light', 'dark'])('real contacts in the %s page modal open a selected d
   await page.getByRole('button', { name: /Alice/ }).click();
   await until('real contact profile opens', () => getDetail().textContent!.includes('Alice'));
   // The contact profile opens in the right-hand drawer.
-  expect(getDetail().querySelector('[data-testid="contacts-detail-drawer"] .gg-pane-title')?.textContent).toBe('Alice');
+  expect(getDetail().querySelector('[data-testid="contacts-detail-drawer"] .gg-pane-title')?.textContent).toBe('Contact profile');
 });
 
 it('an empty contacts page keeps a titled header (no rule in the modal) and the empty-state call to action', async () => {

@@ -138,11 +138,11 @@ function MemberList({ label, total, members }: { label: string; total: number; m
   )
 }
 
-/** 我自己的 Agent:在哪台机器 · 此刻的状态(与通讯录 Agent 行同一句)。 */
+/** 我自己的 Agent:在哪台机器，此刻的状态(与通讯录 Agent 行同一句)。 */
 function OwnAgentWhere({ agentId, deviceId }: { agentId: string; deviceId: string | null | undefined }) {
   const { t } = useTranslation('messaging')
   const { devices } = useDevicesStore()
   const { status, presence } = useAgentDisplayStatus(agentId)
   const { label } = useShownAgentContactStatus(agentId, status, presence.presentation)
-  return <>{[agentLocationText(resolveAgentLocation(deviceId, devices), t), label].filter(Boolean).join(' · ')}</>
+  return <>{[agentLocationText(resolveAgentLocation(deviceId, devices), t), label].filter(Boolean).join(ct('common.listSeparator'))}</>
 }

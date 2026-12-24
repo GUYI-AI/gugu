@@ -104,7 +104,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
   return { field, pane: <ContactsPageFrame testId="contacts-search-results" title={t('searchPane.title', { query: needle })} subtitle={t('searchPane.count', { count: rows.length })}>
     {bySection.map(({ section, hits, forest }) => (
       <section key={section.key}>
-        <SectionLabel className="!mt-4">{section.title} · {hits.length}</SectionLabel>
+        <SectionLabel className="!mt-4">{t('sectionPane.counted', { label: section.title, count: hits.length })}</SectionLabel>
         {forest.length > 0 ? (
           <SearchMap forest={forest} hits={hits} current={rows[current]} pick={pick} onOpen={open} onOpenContact={(c) => { onQuery(''); onOpenContact(c, section.key) }} />
         ) : null}

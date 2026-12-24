@@ -51,6 +51,9 @@
 }
 .gg-partners .gg-partners-navrow-icon,
 .gg-partners .gg-partners-navrow-chevron { display: flex; flex: none; color: var(--muted-fg); }
+/* Icons take an avatar's cell, so every name on the page starts on one line. */
+.gg-partners .gg-partners-navrow-icon { justify-content: center; width: 32px; }
+.gg-partners [data-section-key] .gg-list-row-leading svg { width: 20px; height: 20px; }
 .gg-partners .gg-partners-list .gg-section-label {
   padding: 12px 0 4px;
   min-height: 0;
@@ -77,7 +80,6 @@
   transform: scaleY(.5);
   pointer-events: none;
 }
-.gg-partners .gg-partners-navrow:not(:last-child)::after { left: 32px; }
 
 [data-phone-shell] .gg-partner-page {
   display: flex;
@@ -91,7 +93,7 @@
 [data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] {
   min-height: var(--phone-header-height);
   height: auto;
-  padding: var(--phone-header-inset) 8px;
+  padding: var(--phone-header-inset) 12px;
   gap: 12px;
 }
 [data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] .gg-pane-title {
@@ -170,60 +172,66 @@
   color: var(--muted-fg);
 }
 
-[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-identity {
-  align-items: center;
-  min-height: 56px;
-  margin-bottom: 4px;
-}
-[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-identity h2 {
-  font-size: var(--phone-name);
-  line-height: var(--phone-name-line);
-}
+/* A contact's profile is laid out as a group's page is (chat/phone-details.css): the face and name in the middle, then
+   rows of 48, a 15 px name and a 12 px value at the end. */
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-actions { margin-block-start: 0 !important; }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-actions > button {
   width: 100%;
   min-height: 44px;
-  justify-content: flex-start;
   border-radius: 100px;
-  padding-inline: 20px;
 }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell] {
   min-height: 48px;
+  padding-block: 8px;
   border-bottom: 0;
 }
-[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell]:nth-child(odd) {
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > :nth-child(odd of [data-field-cell]),
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias label {
   color: var(--fg);
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
   font-weight: 500;
 }
-[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell]:nth-child(even) {
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > :nth-child(even of [data-field-cell]) {
   justify-content: flex-end;
   color: var(--muted-fg);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
   text-align: end;
 }
+/* The alias is a row like the others: its value at the end, then the pencil. */
 [data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias {
-  width: 100%;
   justify-content: space-between;
-}
-[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > div { flex: 0 1 60%; }
-[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias input {
-  min-height: 44px;
-  border-radius: 100px;
-  background: var(--muted);
-}
-[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { opacity: 1; }
-
-[data-phone-shell] [data-phone-directory-profile] .gg-pane-header[data-inline] {
-  padding: var(--phone-header-inset) 20px var(--phone-header-inset) 12px;
-  min-height: var(--phone-header-height);
-  height: auto;
   gap: 12px;
+  min-height: 48px;
+  margin: 0;
 }
-[data-phone-shell] [data-phone-directory-profile] .gg-common-groups-label { letter-spacing: -0.025em; }
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > div { flex: 1; margin: 0; }
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias input {
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  padding-inline: 8px 24px;
+  color: var(--muted-fg);
+  font-size: var(--phone-label);
+  text-align: end;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { inset-inline: auto 0; margin: 0; opacity: 1; }
+
+[data-phone-shell] [data-phone-directory-profile] .gg-common-groups-label {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 600;
+}
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {
   min-height: 56px;
   padding-inline: 0;
+  gap: 12px;
   border-radius: 0;
-  border-bottom: 1px solid var(--border);
+  padding-inline-end: 24px;
 }
+/* › in the middle of the row, its stroke on the line where the values end. */
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row .gg-list-row-trailing { position: absolute; inset-block: 0; inset-inline-end: -5px; }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row .gg-list-row-title {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
@@ -253,6 +261,8 @@
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
+/* A line of words in the partners list starts where its section names do. */
+.gg-partners-list { --contacts-note-inset: 0px; }
 [data-phone-shell] .gg-phone-add-contact-account {
   display: grid;
   margin-top: 32px;
@@ -265,13 +275,14 @@
   line-height: var(--phone-name-line);
   font-weight: 500;
   color: var(--fg);
-  padding-inline: 4px;
-  gap: 16px;
+  padding-inline: 5px 0;
+  gap: 18px;
 }
+[data-phone-shell] .gg-phone-add-contact-account > .gg-phone-add-contact-account-action > svg { width: 20px; height: 20px; }
 [data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id {
   position: relative;
   justify-content: space-between;
-  padding-inline: 36px 4px;
+  padding-inline: 44px 0;
 }
 [data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id > span:nth-child(2) {
   color: var(--muted-fg);
@@ -281,14 +292,19 @@
 }
 [data-phone-shell] .gg-phone-add-contact-id button {
   position: absolute;
-  inset-inline-start: 0;
+  inset-inline-start: 5px;
   border: 0 !important;
   background: transparent !important;
 }
+[data-phone-shell] .gg-phone-add-contact-id button svg { width: 20px; height: 20px; }
+/* Rows under the search box start where it does, a row's own inset outside it. */
+[data-phone-shell] .gg-phone-add-contact-rows { margin-inline: calc(-1 * var(--row-pad)); }
+[data-phone-shell] .gg-phone-add-contact-rows .gg-list-row { gap: 12px; }
 
-/* F12/F13 use the shared U6 back control; the page title keeps the signed 68px inset. */
+/* F12/F13 use the shared U6 back control, where every partner page has it; the page title keeps the signed 68px inset. */
 [data-phone-shell] :is([data-partner-page='requests'], [data-partner-page='add']) [data-phone-header-row] {
-  gap: 16px;
+  padding-inline: 12px;
+  gap: 12px;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   letter-spacing: -0.025em;

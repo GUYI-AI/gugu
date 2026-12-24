@@ -19,7 +19,7 @@ import { edition } from '@gugu/edition/renderer'
 // 人和群一行一格。点一行,详情在 ContactsPageFrame 右边那一列抽屉里打开,总览不换页。
 
 const addClass =
-  'inline-grid h-[var(--control-h-sm)] w-[var(--control-h-sm)] cursor-pointer place-items-center rounded-[var(--radius-control)] border-0 bg-transparent text-[var(--muted-fg)] hover:bg-[var(--hover)] hover:text-[var(--fg)]'
+  'inline-grid h-[var(--control-h-lg)] w-[var(--control-h-lg)] cursor-pointer place-items-center rounded-[var(--radius-control)] border-0 bg-transparent text-[var(--muted-fg)] hover:bg-[var(--hover)] hover:text-[var(--fg)]'
 export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCreateAgent, onCreateGroup, onAddContact }: {
   section: ContactsSection
   rows: ContactsRowHandlers
@@ -42,7 +42,6 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
     <ContactsPageFrame
       testId="contacts-section-pane"
       title={section.title}
-      subtitle={section.count === undefined ? undefined : t('sectionPane.count', { count: section.count })}
       actions={section.primary ? <ContactsCreateAgentButton className={addClass} onCreate={onCreateAgent} /> : undefined}
       drawer={detail}
       onCloseDrawer={onCloseDetail}
@@ -53,29 +52,29 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
           <>
             {/* 标题连同 agent 区是一块「回到顶层」的落点;经过节点的拖放归节点(agentNodeDrag),❌ 冒到这里。 */}
             <div data-agent-families-drop {...agentFamiliesUnnest}>
-              {section.agents.length > 0 ? <SectionLabel className="!mt-4">{t('sectionPane.agents')} · {section.agents.length}</SectionLabel> : null}
+              {section.agents.length > 0 ? <SectionLabel className="!mt-4">{t('sectionPane.counted', { label: t('sectionPane.agents'), count: section.agents.length })}</SectionLabel> : null}
               <AgentFamilies forest={forest} selectedId={rows.selectedContactId} onSelect={onSelectAgent} menuFor={agentMenu}
                 pick={rows.selectionMode ? { ids: rows.selectedContactIds, can: (c) => c.owner_user_id === rows.currentUserId } : undefined} />
               {/* 落点高亮那一层另画一份:会话页那份(workspace)在这一页时藏着(content-visibility hidden),画了也看不见。
                   它是会话页的组件,穿会话页的皮(同 SessionModalHost):拒收的红色来自会话页的 token,皮外不生效。 */}
               <div className={sessionSkinClassName(theme)}><DropHighlightLayer /></div>
             </div>
-            {section.groups.length > 0 ? <SectionLabel className="!mt-6">{t('sectionPane.groups')} · {section.groups.length}</SectionLabel> : null}
+            {section.groups.length > 0 ? <SectionLabel className="!mt-6">{t('sectionPane.counted', { label: t('sectionPane.groups'), count: section.groups.length })}</SectionLabel> : null}
             {section.groups.length > 0 ? <ContactsGrid>{section.groups.map(render.renderGroup)}</ContactsGrid> : null}
             {section.primary ? <ContactsAgentSectionState isEmpty={empty} onCreateAgent={onCreateAgent} page /> : null}
           </>
         ) : section.kind === 'organization' ? (
           <MemberGrid people={section.people} renderMember={render.renderMember} />
         ) : section.kind === 'people' ? (
-          <ContactsGrid className="!mt-4">
-            {section.people.map(render.renderPerson)}
-            <ContactsPersonSectionState isEmpty={empty} onAddContact={onAddContact} />
-          </ContactsGrid>
+          <>
+            <ContactsGrid className="!mt-4">{section.people.map(render.renderPerson)}</ContactsGrid>
+            <ContactsPersonSectionState isEmpty={empty} onAddContact={onAddContact} page />
+          </>
         ) : (
-          <ContactsGrid className="!mt-4">
-            {section.groups.map(render.renderGroup)}
-            <ContactsGroupSectionState isEmpty={empty} onCreateGroup={onCreateGroup} />
-          </ContactsGrid>
+          <>
+            <ContactsGrid className="!mt-4">{section.groups.map(render.renderGroup)}</ContactsGrid>
+            <ContactsGroupSectionState isEmpty={empty} onCreateGroup={onCreateGroup} page />
+          </>
         )}
       </div>
     </ContactsPageFrame>
