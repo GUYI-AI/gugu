@@ -1,0 +1,231 @@
+/*
+ * The one container for every card that waits for a person's answer, shared by the React and Solid renderers.
+ *
+ * Head (icon tile, one line saying what will be done, a small slot on the right), at most a sentence or two, one kind
+ * of content, and the last row: words on the left, 「no」 and one filled 「yes」 on the right. Answered, it is the same
+ * card: only the last row changes to the outcome. Sizes are multiples of 4; frame, padding and last row never move.
+ */
+.gg-ask {
+  --gg-ask-fill: color-mix(in oklab, var(--fg) 4%, transparent);
+  --gg-ask-fill-strong: color-mix(in oklab, var(--fg) 8%, transparent);
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: calc(14px * var(--text-scale, 1));
+  line-height: calc(20px * var(--text-scale, 1));
+  text-align: start;
+  outline: none;
+}
+
+.gg-ask * { box-sizing: border-box; }
+.gg-ask:focus-visible:not([data-pointer-focus]) { border-color: color-mix(in oklab, var(--fg) 24%, transparent); }
+
+.gg-ask-head { display: flex; align-items: flex-start; gap: 12px; min-height: 28px; }
+
+.gg-ask-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--gg-ask-fill);
+  color: var(--muted-fg);
+}
+
+.gg-ask-tile svg { width: 16px; height: 16px; }
+
+.gg-ask-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 0;
+  font-size: calc(16px * var(--text-scale, 1));
+  line-height: calc(24px * var(--text-scale, 1));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.gg-ask-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  color: var(--muted-fg);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+/* Stops the turn: the composer's solid square, last in the head, its edge in line with the last row's. */
+.gg-ask-stop {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-fg);
+  cursor: pointer;
+}
+
+.gg-ask-stop::before { content: ''; width: 12px; height: 12px; border-radius: 1px; background: currentColor; }
+
+.gg-ask-say { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+
+/* A command: whole lines wide, three of them at most until asked for. */
+.gg-ask-code { display: flex; flex-direction: column; gap: 4px; }
+
+.gg-ask-code code {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: calc(20px * var(--text-scale, 1));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gg-ask-code code > span { display: inline-block; max-width: 100%; vertical-align: top; overflow-wrap: anywhere; }
+.gg-ask-code[data-open] code { display: block; max-height: 220px; overflow: auto; }
+
+/* A file's change, closed until asked for. */
+.gg-ask-fold summary { display: flex; align-items: flex-start; gap: 16px; list-style: none; color: var(--muted-fg); cursor: pointer; }
+.gg-ask-fold summary::-webkit-details-marker { display: none; }
+.gg-ask-fold summary code { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: calc(12px * var(--text-scale, 1)); white-space: nowrap; text-overflow: ellipsis; }
+.gg-ask-fold[open] summary code { white-space: normal; overflow-wrap: anywhere; }
+.gg-ask-fold summary span { display: flex; flex: none; align-items: center; gap: 2px; }
+.gg-ask-fold summary svg { width: 12px; height: 12px; transition: transform .12s; }
+.gg-ask-fold[open] summary svg { transform: rotate(90deg); }
+
+.gg-ask-fold pre {
+  max-height: 220px;
+  margin: 8px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--gg-ask-fill);
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: calc(18px * var(--text-scale, 1));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gg-ask-fold [data-change='del'] { color: var(--muted-fg); text-decoration: line-through; }
+.gg-ask-fold [data-change='add'] { font-weight: 600; }
+
+.gg-ask-more {
+  position: relative;
+  display: inline-flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gg-ask-more[hidden] { display: none; }
+.gg-ask-more svg { width: 12px; height: 12px; transition: transform .12s; }
+.gg-ask-more[aria-expanded='true'] svg { transform: rotate(90deg); }
+
+/* The last row. */
+.gg-ask-foot { display: flex; align-items: flex-end; gap: 4px; min-height: 32px; }
+
+.gg-ask-word {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  max-height: 72px;
+  margin: 0;
+  margin-inline-end: 4px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--gg-ask-fill);
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+.gg-ask-word::placeholder { color: var(--muted-fg); white-space: nowrap; }
+
+.gg-ask-state {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+  padding: 6px 0;
+  color: var(--muted-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gg-ask-state[data-bad] { color: var(--danger-fg); }
+
+.gg-ask-answers { display: flex; flex: none; align-items: center; gap: 4px; margin-inline-start: auto; }
+
+.gg-ask-btn {
+  position: relative;
+  flex: none;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.gg-ask-pill {
+  flex: none;
+  display: flex;
+  height: 32px;
+  border-radius: 16px;
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 500;
+}
+
+.gg-ask-pill > .gg-ask-btn { padding: 0 16px; }
+.gg-ask-pill[data-split] > .gg-ask-btn:first-child { padding-inline-end: 8px; }
+.gg-ask-pill > .gg-ask-caret { display: grid; place-items: center; width: 32px; padding: 0 4px 0 0; border-start-start-radius: 0; border-end-start-radius: 0; }
+.gg-ask-caret::before { content: ''; position: absolute; inset-inline-start: 0; top: 8px; bottom: 8px; width: 1px; background: currentColor; opacity: .25; }
+.gg-ask-caret svg { width: 12px; height: 12px; }
+.gg-ask-pill:has(.gg-ask-btn:first-child:disabled) { opacity: .35; }
+.gg-ask-btn:disabled { cursor: default; }
+.gg-ask-btn:focus-visible:not([data-pointer-focus]), .gg-ask-more:focus-visible:not([data-pointer-focus]), .gg-ask-stop:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--muted-fg); outline-offset: 2px; }
+
+@media (hover: hover) {
+  .gg-ask-answers > .gg-ask-btn:not(:disabled):hover { background: var(--gg-ask-fill); }
+  .gg-ask-stop:hover { background: var(--gg-ask-fill); color: var(--fg); }
+  .gg-ask-pill:has(.gg-ask-btn:not(:disabled):hover) { opacity: .88; }
+}
+
+/* Phone: the same card; only what can be pressed reaches 44. */
+.gg-ask[data-phone] :is(.gg-ask-btn, .gg-ask-more)::after { content: ''; position: absolute; inset: -6px 0; }
+.gg-ask[data-phone] .gg-ask-stop::after { content: ''; position: absolute; inset: -12px -8px -4px; }

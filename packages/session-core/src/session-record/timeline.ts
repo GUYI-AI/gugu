@@ -1364,6 +1364,9 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(request.detail !== undefined ? { detail: request.detail } : {}),
     ...(request.tool !== undefined ? { tool: request.tool } : {}),
+    ...(request.about ? { about: request.about } : {}),
+    ...(request.purpose ? { purpose: request.purpose } : {}),
+    ...(request.files ? { files: request.files } : {}),
     ...(request.options.length > 0 ? { options: request.options } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
     ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'

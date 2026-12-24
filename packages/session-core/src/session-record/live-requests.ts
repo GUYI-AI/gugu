@@ -2,7 +2,8 @@ import { changedFilePaths } from '../acp/models/file-patch';
 import { projectToolContent } from '../acp/models/tool-payload';
 import { permissionTitle, permissionDescription, type AcpPermissionRequest } from '../acp/models/permissions';
 import { toolCallName, type ToolCallItem } from '../acp/models/turns/tool-calls';
-import type { PendingRequest, SettlementOption } from './contract';
+import type { ApprovalFacts, PendingRequest, SettlementOption } from './contract';
+import type { PermissionSubject } from '../acp/models/permissions';
 
 /**
  * ACP 的一条 `session/request_permission` → 时间线认得的一条待结算。
@@ -52,6 +53,37 @@ export function describeToolCall(toolCall: ToolCallItem): string | undefined {
   }
 }
 
+/** A string field of a call's input, which the record keeps as JSON text. */
+function inputText(rawInput: string | undefined, field: string): string | undefined {
+  try {
+    const value = (JSON.parse(rawInput ?? 'null') as Record<string, unknown> | null)?.[field];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Titles harnesses give a command they have no sentence for. */
+const UNSAID_COMMAND_TITLES = new Set(['Command', 'Command execution']);
+
+/**
+ * What an approval is about, for its card: a command or a file change, the agent's own sentence for a command, and the
+ * files changed. The sentence is the call's `description` (Claude), else a title that is not just the command (Codex
+ * titles a request with its reason).
+ */
+export function approvalFacts(title: string, toolCall: ToolCallItem | undefined, subject?: PermissionSubject | null): ApprovalFacts {
+  if (toolCall?.kind === 'patch-tool-call') {
+    const files = changedFilePaths(projectToolContent(toolCall.contentBlocks ?? []).diffs);
+    return { about: 'edit', ...(files.length ? { files } : {}) };
+  }
+  const call = toolCall?.kind === 'execute-tool-call' ? toolCall : undefined;
+  if (!call && subject?.type !== 'command') return {};
+  const command = call?.command ?? (subject?.type === 'command' && typeof subject.command === 'string' ? subject.command : undefined);
+  const named = !!command && !!title && !title.includes(command) && !UNSAID_COMMAND_TITLES.has(title) && title !== call?.toolName;
+  const purpose = inputText(toolCall?.rawInput, 'description') ?? (named ? title : undefined);
+  return { about: 'command', ...(purpose ? { purpose } : {}) };
+}
+
 export function permissionToPendingRequest(request: AcpPermissionRequest): PendingRequest {
   const options: SettlementOption[] = request.options.map((option) => ({
     optionId: option.optionId,
@@ -70,6 +102,7 @@ export function permissionToPendingRequest(request: AcpPermissionRequest): Pendi
     ...(request.toolCall ? { tool: toolCallName(request.toolCall) } : {}),
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(detail && detail !== title ? { detail: clip(detail) } : {}),
+    ...approvalFacts(title, request.toolCall ?? undefined, request.subject),
     options
   };
 }
