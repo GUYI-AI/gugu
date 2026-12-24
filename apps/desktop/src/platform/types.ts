@@ -196,8 +196,11 @@ export interface AppPlatform {
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
+  /** iPhone only: how a notification shows while the phone is in use; 'none' = no banner. */
+  readBannerStyle?: () => Promise<'banner' | 'alert' | 'none'>
   androidNotificationSettings?: {
-    read(silent: boolean): Promise<{ enabled: boolean; importance?: number }>
+    /** `vibrates` / `sounds`: what the channel a chat message goes to does now; absent where it cannot be read. */
+    read(silent: boolean): Promise<{ enabled: boolean; importance?: number; vibrates?: boolean; sounds?: boolean }>
     open(silent: boolean, appWide: boolean): Promise<void>
     /** Names the app's notification categories in its current language and removes the ones nothing posts to. */
     tidy(): Promise<void>

@@ -22,6 +22,7 @@ const push = registerPlugin<{
 }>('GuguPushNotifications')
 import { phonePageSignInPlatform } from './mobileRuntimeRegistry'
 
+const notificationStyle = registerPlugin<{ read(): Promise<{ style: 'banner' | 'alert' | 'none' }> }>('GuguNotificationStyle')
 const base = createUnsupportedPlatform('capacitor', 'iOS')
 const lifecycleError = (error: unknown) => rendererLogger('ios/lifecycle').error({ error }, 'Cannot observe application lifecycle')
 
@@ -49,6 +50,7 @@ export const iosPlatform: AppPlatform = {
     window.dispatchEvent(new Event('gugu:ios-push-permission'))
     return result.visibleAlertsAllowed ? 'granted' : 'blocked'
   },
+  readBannerStyle: async () => (await notificationStyle.read()).style,
   async openSystemPermissionSettings(permission) {
     if (permission !== 'notifications' && permission !== 'microphone') return false
     return (await NativeSettings.openIOS({ option: IOSSettings.App })).status

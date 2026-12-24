@@ -1,0 +1,79 @@
+/* Notifications, the first page of "Set up this phone": the picture and the words change, their places and the button do not. */
+.gg-phone-notify { position: relative; }
+.gg-phone-notify > .gg-phone-notify-later[data-slot='button'] { position: absolute; z-index: 1; top: 16px; right: 8px; min-height: 44px; padding-inline: 12px; color: var(--muted-fg); font-size: var(--font-prose-phone); font-weight: 400; }
+.gg-phone-notify > div.gg-phone-setup-body { align-items: center; gap: 40px; padding-top: max(76px, 14vh); }
+.gg-phone-notify .gg-phone-setup-navigation > [data-slot='button'][data-variant='secondary'] { background: var(--muted); }
+.gg-phone-notify-words { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 330px; text-align: center; }
+.gg-phone-notify-words > h2.gg-phone-setup-heading { font-size: calc(var(--font-size-xl) * min(var(--text-scale, 1), 1.3)); line-height: 1.35; }
+.gg-phone-notify-words > p { margin: 12px 0 0; color: var(--muted-fg); font-size: var(--font-prose); line-height: var(--lh-prose); text-wrap: balance; white-space: pre-line; }
+.gg-phone-notify-words > [data-slot='button'] { min-height: 44px; margin-top: 8px; padding-inline: 16px; font-size: var(--font-prose-phone); font-weight: var(--font-weight-medium); }
+
+.gg-notify-phone { position: relative; flex: none; width: 288px; height: 236px; padding: 0 12px; border: 6px solid var(--fg); border-bottom: 0; border-radius: 44px 44px 0 0; background: var(--phone-surface); color: var(--fg); overflow: hidden; -webkit-mask: linear-gradient(#000 76%, transparent); mask: linear-gradient(#000 76%, transparent); }
+[data-theme='dark'] .gg-notify-phone { border-color: #3c4045; }
+[data-theme='dark'] .gg-notify-phone :is(.gg-notify-banner, [data-look]) { background: color-mix(in oklab, var(--fg) 13%, var(--bg)); }
+[data-theme='dark'] .gg-notify-phone img { box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 22%, transparent); }
+.gg-notify-status { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.gg-notify-status b { font-weight: 600; }
+.gg-notify-status i { width: 20px; height: 10px; border-radius: 3px; background: currentColor; opacity: .8; }
+.gg-notify-banner { position: absolute; top: 40px; right: 10px; left: 10px; display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 14px 0 12px; border-radius: 20px; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / .14), 0 0 0 1px var(--border); animation: gg-notify-drop .62s cubic-bezier(.2, .9, .25, 1.06) .5s both; }
+.gg-notify-banner img, .gg-notify-app img { flex: none; width: 36px; height: 36px; border-radius: 9px; }
+.gg-notify-banner span { display: flex; flex: 1; flex-direction: column; min-width: 0; text-align: start; }
+.gg-notify-banner :is(b, small) { overflow: hidden; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.gg-notify-banner b, .gg-notify-app b { font-weight: 600; }
+.gg-notify-banner small { color: var(--muted-fg); font-size: var(--font-caption); line-height: 18px; }
+.gg-notify-banner time { align-self: flex-start; margin-top: 13px; color: var(--muted-fg); font-size: var(--font-caption); line-height: 18px; }
+/* Only where to look: the strip at the very top breathes twice, then stays. */
+.gg-notify-place { position: absolute; top: 40px; right: 10px; left: 10px; height: 64px; border: 1.5px dashed color-mix(in oklab, var(--fg) 34%, transparent); border-radius: 20px; animation: gg-notify-place .7s ease-in-out 2 alternate; }
+@keyframes gg-notify-place { from { opacity: .25; } }
+@keyframes gg-notify-drop { from { transform: translateY(-120px); } }
+.gg-notify-lines { display: grid; gap: 14px; padding: 90px 14px 0; }
+.gg-notify-lines i { height: 10px; border-radius: 5px; background: color-mix(in oklab, var(--fg) 9%, transparent); }
+.gg-notify-lines i:nth-child(2) { width: 82%; }
+.gg-notify-lines i:nth-child(3) { width: 56%; }
+
+.gg-notify-settings { display: flex; flex-direction: column; gap: 8px; }
+.gg-notify-app { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px; font-size: var(--font-body); }
+.gg-notify-app img { width: 28px; height: 28px; border-radius: 7px; }
+.gg-notify-row { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 14px; border-radius: 14px; font-size: 14px; }
+.gg-notify-row[data-look], .gg-notify-styles span[data-look] { background: var(--bg); box-shadow: 0 6px 20px rgb(0 0 0 / .1), 0 0 0 1px var(--border); }
+.gg-notify-row:not([data-look]) { opacity: .45; }
+.gg-notify-row em { position: relative; width: 38px; height: 22px; border-radius: 11px; background: var(--live-fg, #16a34a); }
+.gg-notify-row em::after { content: ''; position: absolute; top: 2px; left: 18px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+.gg-notify-row[data-look] em { animation: gg-notify-on .3s ease 1s both; }
+.gg-notify-row[data-look] em::after { animation: gg-notify-knob .3s ease 1s both; }
+.gg-notify-phone[data-step='blocked'] .gg-notify-row:not([data-look]) em { background: color-mix(in oklab, var(--fg) 20%, transparent); }
+@keyframes gg-notify-on { from { background: color-mix(in oklab, var(--fg) 22%, transparent); } }
+@keyframes gg-notify-knob { from { left: 2px; } }
+.gg-notify-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.gg-notify-styles span { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-radius: 16px; font-size: 12px; line-height: 16px; }
+.gg-notify-styles span:not([data-look]) { opacity: .45; }
+.gg-notify-styles i { position: relative; width: 30px; height: 46px; border: 2px solid currentColor; border-radius: 7px; }
+.gg-notify-styles u { position: absolute; right: 3px; left: 3px; height: 7px; border-radius: 2px; background: currentColor; }
+.gg-notify-styles i[data-place='lock'] u { bottom: 5px; }
+.gg-notify-styles i[data-place='center'] u { top: 17px; }
+.gg-notify-styles i[data-place='banners'] u { top: 4px; }
+.gg-notify-styles em { display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; background: #0a7cff; color: #fff; }
+.gg-notify-styles span[data-look] em { animation: gg-notify-tick .3s ease 1s both; }
+@keyframes gg-notify-tick { from { opacity: 0; transform: scale(.4); } }
+@media (prefers-reduced-motion: reduce) { .gg-notify-phone * { animation: none !important; } }
+/* A maker's battery page: the row to tap, then what to choose on the page behind it. */
+.gg-notify-row[data-open] > svg { opacity: .6; }
+.gg-notify-row[data-open]:not([data-look]) { opacity: .7; }
+.gg-notify-row[data-kind='choice'] em { box-sizing: border-box; width: 20px; height: 20px; border: 6px solid var(--live-fg, #16a34a); border-radius: 50%; background: #fff; animation: gg-notify-pick .3s ease 1s both; }
+.gg-notify-row[data-kind='choice'] em::after { display: none; }
+@keyframes gg-notify-pick { from { border: 1.5px solid color-mix(in oklab, var(--fg) 45%, transparent); background: transparent; } }
+.gg-notify-row[data-kind='off'] em { background: color-mix(in oklab, var(--fg) 22%, transparent); animation-name: gg-notify-off; }
+.gg-notify-row[data-kind='off'] em::after { left: 2px; animation-name: gg-notify-knob-off; }
+@keyframes gg-notify-off { from { background: var(--live-fg, #16a34a); } }
+@keyframes gg-notify-knob-off { from { left: 18px; } }
+/* Short phones and large text: the picture gives way before the words do. */
+@media (max-height: 700px) { .gg-notify-phone { height: calc(184px - (min(var(--text-scale, 1), 1.6) - 1) * 70px); } .gg-phone-notify > div.gg-phone-setup-body { gap: 24px; padding-top: 72px; } .gg-notify-row:not([data-look]):not([data-open]) { display: none; } .gg-notify-app:has(+ [data-open]) { display: none; } }
+/* The main button takes the place of the one just tapped; a finger leaves no hover behind. */
+@media (hover: none) { .gg-phone-notify .gg-phone-setup-navigation > [data-slot='button'][data-variant='primary']:hover { opacity: 1; } }
+
+/* The rows of the phone's Notifications page: what is missing stands out, what is on stays quiet. */
+[data-settings-section='notifications'] .gg-settings-detail[data-mobile] div.gg-phone-notify-row { min-height: 48px; }
+[data-settings-section='notifications'] .gg-settings-detail[data-mobile] div.gg-phone-notify-row:has(> .gg-settings-row-body > .gg-settings-row-description) { min-height: 60px; }
+.gg-settings-detail[data-mobile] .gg-phone-notify-row:is([data-value='off'], [data-value='look']) .gg-settings-row-value { color: var(--fg); font-weight: var(--font-weight-medium); }
+/* A finger leaves no hover behind on the button it tapped. */
+@media (hover: none) { .gg-phone-notify [data-slot='button'][data-variant='ghost']:hover { background: transparent; } }

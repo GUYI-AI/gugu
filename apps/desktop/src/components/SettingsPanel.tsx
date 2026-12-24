@@ -9,7 +9,8 @@ import { AccountSection } from './settings/AccountSection'
 import { Button } from './ui/Button'
 import { DevicesSection } from './settings/DevicesSection'
 import { FileStorageSection } from './settings/FileStorageSection'
-import { GeneralSection } from './settings/GeneralSection'
+import { GeneralSection, NotificationsSection } from './settings/GeneralSection'
+import { systemPermissionRows } from '@/lib/devices/systemPermissions'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
 import { edition } from '@gugu/edition/renderer'
@@ -46,7 +47,9 @@ import { PullToRefresh } from '@/mobile/PullToRefresh'
 const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filter(section => {
   switch (section) {
     case 'passwords': return platform.kind === 'electron' && !mobile
-    case 'permissions': return platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings
+    // 手机上通知相关的几项在「通知」页,「本机控制」只在还有别的可管时出现。
+    case 'permissions': return platform.kind === 'electron' || platform.capabilities.calendarSettings || systemPermissionRows().length > 0
+    case 'notifications': return mobile && platform.kind === 'capacitor' && platform.capabilities.notifications
     case 'apps': return mobile && platform.capabilities.mobileApps
     case 'phone': return platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost
     case 'connectors': return false
@@ -55,7 +58,7 @@ const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filt
 })
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
-const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'help', 'subscriptions']
+const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'help', 'subscriptions', 'notifications']
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */
 const DataImportSection = lazy(() => import('./settings/data-import/DesktopDataImportSection').then((module) => ({ default: module.DesktopDataImportSection })))
 const PhoneMarketplace = lazy(() => import('../mobile/market/PhoneMarketplace').then((module) => ({ default: module.PhoneMarketplace })))
@@ -129,6 +132,7 @@ export function SettingsPanel({
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
       case 'organization': return mobile ? <edition.settings.OrganizationPage /> : null
       case 'general':  return <GeneralSection />
+      case 'notifications': return <NotificationsSection />
       case 'data-import': return <Suspense fallback={null}><DataImportSection /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />
       // This is a primary page now; keep its content while opting out of nested-page navigation.

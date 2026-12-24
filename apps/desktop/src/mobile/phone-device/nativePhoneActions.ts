@@ -35,7 +35,7 @@ export interface PhoneSpecialStatus {
   foreground: boolean
 }
 
-export type PhoneSettingsTarget = 'app' | 'notification_listener' | 'dnd' | 'location' | 'health'
+export type PhoneSettingsTarget = 'app' | 'settings' | 'notification_listener' | 'dnd' | 'location' | 'health'
 
 /** 健康:咕咕读 Health Connect 的哪几类(与原生 HealthTypes.PERMISSIONS 同名同序)。 */
 export const HEALTH_TYPES = [

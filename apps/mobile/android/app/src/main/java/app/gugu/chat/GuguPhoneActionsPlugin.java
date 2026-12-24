@@ -243,6 +243,10 @@ public class GuguPhoneActionsPlugin extends Plugin {
                     intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()));
                 }
                 break;
+            case "settings":
+                // The settings' first page: for a maker's page that no app may open.
+                intent = new Intent(Settings.ACTION_SETTINGS);
+                break;
             case "app":
             default:
                 intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()));
