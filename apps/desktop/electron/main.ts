@@ -13,6 +13,7 @@ import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } fro
 import { createClosureAuthChange } from './account-closure/auth-change'
 import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
+import './offshore-services'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
 import './server/usage-sync' // load order only: used by ./server/desktop-server-boot

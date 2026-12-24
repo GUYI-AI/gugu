@@ -202,6 +202,16 @@ final class GuguIOSHostAdapter {
         }
     }
 
+    /// The sign-in has left this phone: drop whatever was configured for it without asking the backend to stop it, which
+    /// takes that sign-in. The caller stops the backend locally.
+    func sealForLocalExit() {
+        queue.sync {
+            generationLock.lock(); generation += 1; generationLock.unlock()
+            configurationSequence += 1
+            configured = nil; configuringBinding = nil; retiringBinding = nil; store = nil
+        }
+    }
+
     /// Native sealed-retirement barrier. It invalidates only the original
     /// adapter binding; remote cleanup and local execution stop are separate.
     /// In-flight closures retain their old store so known receipts are not lost.

@@ -1,16 +1,26 @@
 // @@@own-server - the phone's half of connecting to a typed server: it is saved in this WebView's storage, where
 // `ownServer()` reads it, and handed to native code that calls the backend. Changing the server reloads the page.
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
-import { probeServer, type OwnServerHost, type OwnServerProbe } from '../../../shared/own-server'
+import { probeServer, type OwnServerFault, type OwnServerHost, type OwnServerProbe } from '../../../shared/own-server'
 
-const native = registerPlugin<{ set(server: OwnServer): Promise<void>; clear(): Promise<void> }>('GuguOwnServer')
+const native = registerPlugin<{
+  set(server: OwnServer): Promise<void>
+  clear(): Promise<void>
+  certificateFault(options: { url: string }): Promise<{ fault: Extract<OwnServerFault, 'cert' | 'cert-expired'> | '' }>
+}>('GuguOwnServer')
 
 async function probe(url: string): Promise<OwnServerProbe> {
   // Phones connect over HTTPS only: the app's own page is a secure origin and native code refuses plain HTTP.
   if (!url.startsWith('https:')) return { ok: false, fault: 'no-https' }
   if (!navigator.onLine) return { ok: false, fault: 'offline' }
-  return probeServer(url, (input, init) => fetch(input, init))
+  const answer = await probeServer(url, (input, init) => fetch(input, init))
+  if (answer.ok || answer.fault !== 'silent') return answer
+  // The WebView's fetch says only that it failed. A native handshake, under the same system trust, says when the
+  // certificate was why.
+  const { fault } = await native.certificateFault({ url }).catch(() => ({ fault: '' as const }))
+  return fault ? { ok: false, fault } : answer
 }
 
 export const phoneOwnServerHost: OwnServerHost = {
@@ -31,6 +41,6 @@ export const phoneOwnServerHost: OwnServerHost = {
   },
 }
 
-if (Capacitor.isNativePlatform()) {
+if (Capacitor.isNativePlatform() && !CN_BUILD) {
   Object.assign(globalThis, { guguOwnServerHost: phoneOwnServerHost })
 }

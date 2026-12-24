@@ -264,7 +264,8 @@ if (process.env.GUGU_SERVER_SKIP_NODE_DOWNLOAD === '1') {
 }
 
 mkdirSync(join(stage, 'bin'), { recursive: true })
-const launcher = windows ? windowsLauncher(version, serverIdentity.channel) : serverLauncher(version, serverIdentity.channel)
+const region = process.env.GUGU_REGION ?? ''
+const launcher = (windows ? windowsLauncher : serverLauncher)(version, serverIdentity.channel, region)
 writeFileSync(join(stage, 'bin', launcherFile), launcher)
 if (windows) {
   cpSync(join(root, 'scripts', 'gugu-server', 'windows-task.ps1'), join(stage, 'bin', 'windows-task.ps1'))

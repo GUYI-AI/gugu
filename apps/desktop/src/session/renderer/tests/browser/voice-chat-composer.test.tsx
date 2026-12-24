@@ -12,6 +12,7 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { VoiceAccessError } from '@/lib/voice/voice-access'
 import { i18n } from '@/i18n'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
 import type { SegmentTranscriber } from '@/lib/voice/segment-transcription'
@@ -72,7 +73,7 @@ it('voice Send waits for the tail and uses the host callback from the finalized 
   mountDraftHost(socket, dispose, sent)
   await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
   host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
-  await until('capturing', () => !!capture.audio)
+  await until('recording', () => !!capture.audio && !!host!.querySelector('[data-slot="composer-voice-row"]'))
   capture.audio!(speech(), .5)
   host!.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!.click()
   await until('final voice message sent', () => sent.mock.calls.length === 1)
@@ -100,6 +101,34 @@ it('stops at 30 minutes and leaves the words editable without sending', async ()
   const draft = () => host!.querySelector<HTMLElement>('[contenteditable]')
   await until('editable transcript', () => !!draft()?.isContentEditable && draft()?.textContent === '保留')
   expect(sent).not.toHaveBeenCalled()
+})
+
+it('opens the microphone in the tap itself and sends what it heard before the service was connected', async () => {
+  const socket = new FakeSocket()
+  mountDraftHost(socket, vi.fn(), vi.fn())
+  await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
+  host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  expect(capture.audio).not.toBeNull()
+  capture.audio!(speech(), .5)
+  expect(socket.sent).toEqual([])
+  await until('the early words sent', () => socket.sent.includes('input_audio_buffer.append'))
+})
+it.each([
+  { keyboardVisible: false, keepsFocus: false },
+  { keyboardVisible: true, keepsFocus: true },
+])('the microphone leaves a put-away keyboard down (keyboard visible: $keyboardVisible)', async ({ keyboardVisible, keepsFocus }) => {
+  host = document.body.appendChild(document.createElement('div')); host.style.width = '390px'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider>
+    <PhoneViewportContext.Provider value={{ viewportHeight: 844, viewportOffsetTop: 0, inputFocused: true, keyboardVisible }}>
+      <VoiceChatComposer createVoiceAccess={() => ({ connect: async () => ({ socket: new FakeSocket(), model: 'gpt-live-transcribe', release: vi.fn() }), dispose: vi.fn() })} onSubmit={vi.fn()} />
+    </PhoneViewportContext.Provider></SessionLocalizationProvider>)
+  await until('editor', () => !!host!.querySelector('[data-voice-microphone]') && !!host!.querySelector('[contenteditable="true"]'))
+  const box = host.querySelector<HTMLElement>('[contenteditable="true"]')!
+  box.focus()
+  expect(document.activeElement).toBe(box)
+  host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  expect(document.activeElement === box).toBe(keepsFocus)
 })
 
 async function sendInterruptedRecording() {
@@ -269,7 +298,7 @@ it('a recording with no speech in it sends nothing and gives the composer back',
   mountDraftHost(socket, dispose, sent)
   await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
   host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
-  await until('capturing', () => !!capture.audio)
+  await until('recording', () => !!capture.audio && !!host!.querySelector('[data-slot="composer-voice-row"]'))
   capture.audio!(new Uint8Array(14400), .5)
   host!.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!.click()
   await until('the recording ended', () => dispose.mock.calls.length === 1)
@@ -288,13 +317,13 @@ it('ignores cancelled microphone frames and failures after a new recording start
   const row = () => host!.querySelector('[data-slot="composer-voice-row"]')
   await until('first microphone control', () => !!start())
   start()!.click()
-  await until('first capture', () => !!capture.failed)
+  await until('first capture', () => !!capture.failed && !!row())
   const failed = capture.failed!
   const audio = capture.audio!
   row()!.querySelector<HTMLButtonElement>('button')!.click()
   await until('cancel restored the composer', () => !!start() && !start()!.disabled)
   start()!.click()
-  await until('new microphone capture', () => !!capture.failed && capture.failed !== failed)
+  await until('new microphone capture', () => !!capture.failed && capture.failed !== failed && !!row())
   audio(speech(), .9)
   failed()
   await new Promise(requestAnimationFrame)

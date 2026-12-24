@@ -8,11 +8,16 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "GuguNotificationChannels")
 public class GuguNotificationChannelsPlugin extends Plugin {
@@ -48,6 +53,45 @@ public class GuguNotificationChannelsPlugin extends Plugin {
         channel.setSound(null, null);
         channel.enableVibration(true);
         return channel;
+    }
+
+    @PluginMethod
+    public void tidy(PluginCall call) {
+        JSArray channels = call.getArray("channels");
+        JSArray retired = call.getArray("retired");
+        if (channels == null || retired == null) {
+            call.reject("Notification categories are required");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager manager = getContext().getSystemService(NotificationManager.class);
+            if (manager == null) {
+                call.unavailable();
+                return;
+            }
+            try {
+                tidy(manager, channels, retired);
+            } catch (JSONException exception) {
+                call.reject("Notification categories are invalid", exception);
+                return;
+            }
+        }
+        call.resolve();
+    }
+
+    /** Creating an existing ID again changes its name and description only; the person's own choices stay. */
+    static void tidy(NotificationManager manager, JSONArray channels, JSONArray retired) throws JSONException {
+        for (int index = 0; index < channels.length(); index++) {
+            JSONObject wanted = channels.getJSONObject(index);
+            NotificationChannel channel = manager.getNotificationChannel(wanted.getString("id"));
+            if (channel == null) continue;
+            channel.setName(wanted.getString("name"));
+            if (wanted.has("description")) channel.setDescription(wanted.getString("description"));
+            manager.createNotificationChannel(channel);
+        }
+        for (int index = 0; index < retired.length(); index++) {
+            manager.deleteNotificationChannel(retired.getString(index));
+        }
     }
 
     @PluginMethod

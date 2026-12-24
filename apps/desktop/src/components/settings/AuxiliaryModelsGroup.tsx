@@ -8,6 +8,7 @@ import { errorText } from '@renderer/features/settings/subscriptions/subscriptio
 import { useReplica, type Reading } from '@/lib/replica';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { Unknown } from '@/components/ui/Unknown';
+import { REGION_MODELS } from '@gugu/core/shared/regionModels';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { autoReviewModelOptions, platformAutoReviewModelOptions, type AutoReviewModel } from '@gugu/session-core/models/auto-review-model';
@@ -127,9 +128,9 @@ function AvailableAuxiliaryModelsGroup() {
   // A stored pick no longer listed (a removed connection, a model the catalog dropped) stays visible, named as such.
   const stale = preference && options && !selected;
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
-    title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
+    title={translate('customModels.auxiliaryTitle')} note={REGION_MODELS.autoReview ? translate('customModels.auxiliaryDescription') : undefined}>
     <SessionTitleModelRow auxiliary />
-    <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
+    {REGION_MODELS.autoReview && <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
       control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {
         if (options === null) return <Unknown className="h-8 w-[200px]" />;
@@ -155,11 +156,11 @@ function AvailableAuxiliaryModelsGroup() {
           </SelectContent>
         </Select>;
       }}
-    </SettingValue>} />
+    </SettingValue>} />}
     <VoiceInputModelRow />
     {failure && <SettingsNote tone="danger" role="alert">{failure}</SettingsNote>}
     {models.state !== 'unknown' && <RefreshFailed reading={models} />}
     {catalog.state !== 'unknown' && <RefreshFailed reading={catalog} />}
-    {stale && <SettingsNote>{translate('customModels.reviewerUnavailable')}</SettingsNote>}
+    {stale && REGION_MODELS.autoReview && <SettingsNote>{translate('customModels.reviewerUnavailable')}</SettingsNote>}
   </SettingsGroup>;
 }

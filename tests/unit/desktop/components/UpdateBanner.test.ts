@@ -124,6 +124,26 @@ describe('#7496 left rail update entry', () => {
     expect(installUpdate).not.toHaveBeenCalled()
   })
 })
+describe('a closed phone update card', () => {
+  const offer = (version: string) => fire(UI_EVENTS.updateStatus, { status: 'available', updateInfo: { version } })
+  const close = () => act(async () => { (banner()!.querySelector('[data-notice-close]') as HTMLButtonElement).click() })
+
+  it('stays closed for that release and does not keep the next one away, after the app was opened again', async () => {
+    await harness.render(floating())
+    await offer('1.2.0')
+    await close()
+    expect(banner()).toBeNull()
+    for (const [version, shown] of [['1.2.0', false], ['1.3.0', true]] as const) {
+      harness.cleanup()
+      harness = createReactHarness()
+      hostRevision = 0
+      await harness.render(floating())
+      await offer(version)
+      expect(banner() !== null).toBe(shown)
+    }
+  })
+})
+
 describe('#1342 replacement download and installation state', () => {
   const button = () => harness.container.querySelector<HTMLButtonElement>('button.gg-update-rail')
 

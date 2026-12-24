@@ -103,15 +103,15 @@ it('shows an expired personal login at the F69 viewport', async () => {
   }
   expect(form.getBoundingClientRect().left).toBe(24)
   expect(form.getBoundingClientRect().top).toBe(32)
-  expect(typography(title)).toEqual(['15px', '20px'])
-  expect(getComputedStyle(title).letterSpacing).toBe('-0.375px')
-  expect(typography(subtitle)).toEqual(['12px', '16px'])
+  expect(typography(title)).toEqual(['24px', '32px'])
+  expect(typography(subtitle)).toEqual(['14px', '20px'])
   expect(typography(label)).toEqual(['15px', '20px'])
   expect(getComputedStyle(label).fontWeight).toBe('500')
   expect(getComputedStyle(form.querySelector('input[type="email"]')!).fontSize).toBe('16px')
-  expect(getComputedStyle(submit).opacity).toBe('0.42')
+  expect(getComputedStyle(submit).opacity).toBe('0.58')
+  expect(getComputedStyle(submit).justifyContent).toBe('center')
   expect(getComputedStyle(form.querySelector('.gugu-auth-legal')!).lineHeight).toBe('16px')
-  expect(typography(submit)).toEqual(['12px', '16px'])
+  expect(typography(submit)).toEqual(['16px', '24px'])
   const ink = getComputedStyle(title).color
   for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
     const { color, fontWeight, textDecorationLine } = getComputedStyle(link)

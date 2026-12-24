@@ -51,6 +51,10 @@ interface PlatformCapabilities {
   calendarSettings?: boolean
 }
 
+export type SaveResult = { saved: boolean; announced?: boolean }
+/** A file to save that is read as it is written: `stream` yields its bytes in order, frames of at most FILE_CHUNK_BYTES. */
+export interface SaveStream { size: number; contentType: string; stream(): AsyncIterable<Uint8Array> }
+
 /** 交给系统分享面板的一份内容。附件只给地址,由宿主自己取字节,交出去的是文件本身。 */
 export interface ShareToAppsPayload {
   text?: string
@@ -184,8 +188,11 @@ export interface AppPlatform {
    * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
    * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    * announced:系统已经自己告诉过人存好了,界面别再报一遍。
+   * `signal` 在字节交给系统之前能取消;交出去的那一刻调 `handedOver`(只有手机壳调),之后取消不了了。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean; announced?: boolean }>
+  saveFile: (blob: Blob, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
+  /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
+  saveStream?: (source: SaveStream, filename: string, signal?: AbortSignal, handedOver?: () => void) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
@@ -199,6 +206,8 @@ export interface AppPlatform {
   androidNotificationSettings?: {
     read(silent: boolean): Promise<{ enabled: boolean; importance?: number }>
     open(silent: boolean, appWide: boolean): Promise<void>
+    /** Names the app's notification categories in its current language and removes the ones nothing posts to. */
+    tidy(): Promise<void>
   }
   /**
    * 手机「权限」页的三个动作(product spec),由 systemPermissions 能力位把门;

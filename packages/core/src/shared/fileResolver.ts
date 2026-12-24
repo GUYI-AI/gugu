@@ -1,5 +1,5 @@
 import { anySignal } from './anySignal'
-import { copyVerifiedFile, type FileSink } from './fileDigest'
+import { copyVerifiedFile, fileSha256, type FileSink } from './fileDigest'
 import { DEVICE_STORE, FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision, type FileBytes, type FilePreview, type FileRevision } from './fileRevision'
 export { DEVICE_STORE, FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision }
 export type { FileBytes, FilePreview, FileRevision }
@@ -471,18 +471,23 @@ export async function snapshotBlob(file: FileBytes, contentType: string): Promis
   } }, contentType)
 }
 
-type FileStageSource = { revision: Pick<FileRevision, 'size_bytes' | 'sha256' | 'content_type'>; stream(): AsyncIterable<Uint8Array>; dispose(): Promise<void> }
-export type FileStageCommand = { op: 'begin'; name: string; revision: FileStageSource['revision'] } | { op: 'chunk'; id: string; bytes: Uint8Array } | { op: 'commit' | 'abort'; id: string }
-/** Native caches receive a file's or a generated Blob's bounded frames, then verify and atomically publish a private file token. */
+type FileStageSource = { revision: { size_bytes: number; sha256?: string; content_type: string }; stream(): AsyncIterable<Uint8Array>; dispose(): Promise<void> }
+export type FileStageCommand = { op: 'begin'; name: string; revision: FileStageSource['revision'] } | { op: 'chunk'; id: string; bytes: Uint8Array } | { op: 'commit'; id: string; sha256?: string } | { op: 'abort'; id: string }
+/**
+ * Native caches receive a file's or a generated Blob's bounded frames, then verify and atomically publish a private file token.
+ * A source that knows no digest before it is read (a file arriving from another computer, a generated Blob) is hashed as its
+ * frames go, and the commit carries that digest: nothing has to hold the whole file to name it first.
+ */
 export async function stageFileSource(file: FileStageSource, name: string, send: (command: FileStageCommand) => Promise<unknown>): Promise<string> {
   let id: string | undefined, written = 0
+  const hash = file.revision.sha256 === undefined ? fileSha256.create() : null
   try {
     const { id: stageId } = (await send({ op: 'begin', name, revision: file.revision }) as { id?: unknown } | null) ?? {}
     if (typeof stageId !== 'string' || !stageId) throw new Error('Invalid native file stage')
     id = stageId
-    for await (const bytes of file.stream()) { requireFileRange(file.revision.size_bytes, written, bytes.length); await send({ op: 'chunk', id, bytes }); written += bytes.length }
+    for await (const bytes of file.stream()) { requireFileRange(file.revision.size_bytes, written, bytes.length); hash?.update(bytes); await send({ op: 'chunk', id, bytes }); written += bytes.length }
     if (written !== file.revision.size_bytes) throw new Error('Incomplete native file stage')
-    await send({ op: 'commit', id }); return id
+    await send({ op: 'commit', id, ...(hash ? { sha256: Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('') } : {}) }); return id
   } catch (error) { if (id) await send({ op: 'abort', id }); throw error }
-  finally { await file.dispose() }
+  finally { hash?.destroy(); await file.dispose() }
 }

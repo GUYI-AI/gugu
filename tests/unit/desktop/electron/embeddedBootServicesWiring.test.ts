@@ -47,6 +47,7 @@ function setup(browserFeatures: boolean) {
     agentHookService: { initialize: wait('agent-hooks') },
     initializeAcpRuntimeProcess: wait('acp-worker'),
     initializeAgentConfigRuntimeProcess: wait('agent-config-worker'),
+    readCurrentCodexUsage: action('codex-usage'),
     acpAgentStatusBridge: { initialize: action('acp-status') },
     installPlatformCheckpointFeed: action('platform-checkpoint'),
     installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
@@ -96,7 +97,7 @@ describe('embedded startup services', () => {
       'project-settings', 'pr-sync', 'activity', 'automations', 'app-service', 'app-settings', 'terminal-settings',
       'sidebar-pins', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
       'status-writer', 'sessions-gone-feed', 'status-listener', 'agent-hooks', 'acp-worker', 'agent-config-worker',
-      'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
+      'codex-usage', 'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
       'connection-config', 'session-wake', 'session-cancel', 'mcp-tools', 'retired-secret',
     ])
     expect(f.globals.stopActivityCollector).toBe(f.stopActivity)

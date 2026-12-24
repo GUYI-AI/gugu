@@ -1,6 +1,6 @@
 import { i18n } from '@/i18n'
 import { onStorageUnreachable } from './indexedDbHandle'
-import { notify } from './notices'
+import { dismissNotice, notify } from './notices'
 
 export const STORAGE_UNREACHABLE_NOTICE = 'storage-unreachable'
 
@@ -9,6 +9,8 @@ export const STORAGE_UNREACHABLE_NOTICE = 'storage-unreachable'
  * they have not sent: the page never reloads under them.
  */
 export function installStorageUnreachableNotice(reload: () => void = () => window.location.reload()): () => void {
+  // A page that just loaded has its databases: a card closed before the reload was about an earlier matter.
+  dismissNotice(STORAGE_UNREACHABLE_NOTICE)
   return onStorageUnreachable(() => notify({
     key: STORAGE_UNREACHABLE_NOTICE,
     tier: 'error',

@@ -6,11 +6,12 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
 import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
 import { SkillMarket } from '@renderer/features/apps/skill-market/SkillMarket';
-import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
+import { hasMarket, installedShown, closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
+import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
 import { expertChoices } from '@renderer/features/sessions/expert-choice';
 import { UI_EVENTS } from '@/lib/uiEvents';
@@ -154,12 +155,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const tab = location.tab;
   const installedPlace = installedPlaceOf(location);
   const [expertKind, setExpertKind] = useState<Expert['kind']>('expert');
+  // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
+  const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
     moveAppsLocation((place) => {
       // The Installed place the tabs share.
-      const carried = installedPlaceOf(place);
+      const carried = hasMarket(place.tab) ? installedPlaceOf(place) : undefined;
       return {
         ...place, tab: next, detail: undefined, scroll: undefined,
         installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
@@ -883,7 +886,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = searchPlaceholderOf(tab, translate, expertKind);
+  const searchPlaceholder = forging && tab === 'experts' ? translate('forge.search') : searchPlaceholderOf(tab, translate, expertKind);
   const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
@@ -984,9 +987,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // Market and Installed are the rail's first rows.
   const scope = (
     <MarketRailList label={translate('apps.tabMarket')}>
-      <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
+      {hasMarket(tab) && <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
-      </MarketRailRow>
+      </MarketRailRow>}
       <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
         {translate('apps.tabInstalled')}
       </MarketRailRow>
@@ -1154,7 +1157,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     );
   }
 
-  const listing = tab !== 'experts' && !!location.installed;
+  const listing = tab !== 'experts' && !!installedShown(location);
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
@@ -1172,7 +1175,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
 
           {shownTab === 'experts' && (
-            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert}
+              forging={forging} onForge={(next) => { if (!next !== !forging) setQuery(''); setForging(next); }} />
           )}
 
           {shownTab === 'agents' && onOpenAgentDetail && (

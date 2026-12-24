@@ -98,7 +98,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className="flex w-[400px] min-w-0 max-w-[min(400px,calc(100vw-2rem))] flex-col !p-0"
         style={{ maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
-        {teams ? (
+        {teams && counts.team ? (
           <div className="flex gap-1 px-2 pt-2" role="tablist">
             {(['expert', 'team'] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={kind === value}

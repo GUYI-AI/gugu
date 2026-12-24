@@ -52,7 +52,7 @@ round with fresh nonces. Each attempt then matches with probability 10⁻⁶ and
 `password_vault_shares` · `password_vault_items` (id, version, epoch, wrapped key, ciphertext, tombstone, revision) ·
 `password_vault_log` (signed membership entries, numbered without gaps; each lands in the same transaction as its change).
 Tables are closed to API roles; owner-checked `SECURITY DEFINER` RPCs only. Saves carry `expected_version`; a mismatch
-is refused (`40001`) and the client pulls before the person retries. Every write (each joining step included) bumps the
+is refused (`PT409`) and the client pulls before the person retries. Every write (each joining step included) bumps the
 head revision; clients poll it every 5 s (3 s while a code is on screen) and fetch what changed since their revision.
 
 ## Local

@@ -411,7 +411,7 @@ function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
         title={why}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-left text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--muted-fg)] underline decoration-dotted underline-offset-2 [&:hover:not([data-disabled])]:bg-transparent"
+        className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-left text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--muted-fg)] underline decoration-dotted underline-offset-2 hover:not-data-disabled:bg-transparent"
         data-testid="settings-device-replaced-hint"
       >
         {t('devices.replaced.hint', { name: by.label })}

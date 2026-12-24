@@ -6,8 +6,11 @@ import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 import { OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
 import { faultOfNetworkError, typedAddress } from '../../../apps/desktop/shared/own-server'
 import { probeOwnServer } from '../../../apps/desktop/electron/own-server-host'
+import { phoneOwnServerHost } from '../../../apps/desktop/src/mobile/own-server/installPhoneOwnServer'
 
 vi.mock('electron', () => ({ app: {}, ipcMain: {}, net: {} }))
+const phoneNative = vi.hoisted(() => ({ certificateFault: vi.fn(), set: vi.fn(), clear: vi.fn() }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => phoneNative }))
 
 const fresh = { scheme: 'https://' as const, own: false }
 
@@ -80,5 +83,30 @@ describe('asking a server for its key', () => {
 
   it('says offline rather than blaming the server', async () => {
     await expect(probeOwnServer('https://own.example', async () => { throw new Error('egress connect: own.example', { cause: new Error('net::ERR_INTERNET_DISCONNECTED') }) })).resolves.toEqual({ ok: false, fault: 'offline' })
+  })
+})
+
+describe('asking from a phone, whose WebView only says that a request failed', () => {
+  afterEach(() => { vi.unstubAllGlobals(); phoneNative.certificateFault.mockReset() })
+  const failing = () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+  }
+
+  it('names the certificate when the native handshake says that was why', async () => {
+    failing()
+    for (const fault of ['cert', 'cert-expired'] as const) {
+      phoneNative.certificateFault.mockResolvedValueOnce({ fault })
+      expect(await phoneOwnServerHost.probe('https://a.example')).toEqual({ ok: false, fault })
+    }
+    expect(phoneNative.certificateFault).toHaveBeenCalledWith({ url: 'https://a.example' })
+  })
+
+  it('keeps saying the server does not answer when the certificate was not why', async () => {
+    failing()
+    phoneNative.certificateFault.mockResolvedValueOnce({ fault: '' })
+    expect(await phoneOwnServerHost.probe('https://a.example')).toEqual({ ok: false, fault: 'silent' })
+    phoneNative.certificateFault.mockRejectedValueOnce(new Error('not implemented'))
+    expect(await phoneOwnServerHost.probe('https://a.example')).toEqual({ ok: false, fault: 'silent' })
   })
 })

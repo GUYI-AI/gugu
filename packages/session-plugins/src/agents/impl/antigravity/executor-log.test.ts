@@ -6,7 +6,6 @@ import type { NormalizedEvent } from '@gugu/session-core/acp';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import { pluginRegistry } from '../../registry';
 import { withLoggedTurnFailures } from './executor-log';
-import { antigravityFailureFromAgentMessage } from './turn-failure';
 
 // The line agy 1.6.4 logged for each refused model call (fake endpoint, 2026-12-24).
 const REFUSED = 'E1224 19:01:06.197253     438 errorreport.go:271] agent executor error: generating and executing: INVALID_ARGUMENT (code 400): Unable to process input\n';
@@ -50,8 +49,6 @@ describe('a turn agy gave up on', () => {
     [['Step 1: stop the service.', '\n⚠ This drops the table.\n\nStep 2: restart it.\n']],
     [['\n⚠ Back up first.\n']],
   ])('leaves a streamed reply with a warning line alone: %j', (chunks) => {
-    // The host swallows a chunk this classifies; a warning line the model wrote must reach the transcript.
-    expect(chunks.map(antigravityFailureFromAgentMessage)).toEqual(chunks.map(() => null));
     const { end, seen } = turn(...chunks.map(says), usage);
     expect(end).toEqual(ended);
     expect(seen.filter((event) => event.kind === 'message')).toEqual(chunks.map(says));

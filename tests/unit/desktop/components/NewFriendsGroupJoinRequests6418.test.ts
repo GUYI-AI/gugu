@@ -98,6 +98,16 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
     for (const id of ['join-2', 'join-3']) expect(byId(id).querySelector('button')).toBeNull()
   })
 
+  it('我给申请人设过备注:这一行和点开的详情都用备注名', async () => {
+    await renderPanel({ groupJoinRequests: [joinRequest()], contacts: [{ id: 'applicant-1', display_name: '申请人甲', avatar: null, alias: '老同事' }] })
+    expect(joinRow()?.textContent).toContain('老同事')
+    expect(joinRow()?.textContent).not.toContain('申请人甲')
+    await clickElement(joinRow()!.querySelector('[role="button"]') as HTMLElement)
+    const detail = document.querySelector('[data-testid="request-detail"]')
+    expect(detail?.textContent).toContain('老同事')
+    expect(detail?.textContent).not.toContain('申请人甲')
+  })
+
   it('替别人拉 Agent 的申请:说明行写的是谁要把 Agent 拉进哪个群', async () => {
     await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: phone }), {
       chat: { identitiesById: {

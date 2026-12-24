@@ -6,6 +6,7 @@ export { serverHome } from './server-home';
  * under account/{data,home}. The preload migrates historical directories before
  * application code loads; retired accounts retain their history outside runtime.
  */
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { execFile } from '@gugu/core/local/childProcess'
 import { installationServerNames } from './server-installation'
 import fs from 'node:fs'
@@ -133,7 +134,8 @@ export function emailFromAccessToken(accessToken: string): string | null {
     const payload = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
       email?: unknown
     }
-    return typeof payload.email === 'string' && payload.email ? payload.email : null
+    // A phone account's machine alias is not an address anyone owns: such an account has no email to show.
+    return typeof payload.email === 'string' ? accountEmail(payload.email) || null : null
   } catch {
     return null
   }

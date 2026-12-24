@@ -59,7 +59,7 @@ When the backend address changes, run setup again, copy the new file to every co
 
 ### Connect without building a client
 
-A client that already points somewhere else can connect to your backend from its sign-in screen: choose **Connect to your own Gugu** and enter the address. The backend needs the `server-info` function, which setup deploys. Phones connect over HTTPS only; the desktop app also accepts `http://`.
+A client that already points somewhere else can connect to your backend from its sign-in screen: choose **Connect to your own Gugu** and enter the address. The backend needs the `server-info` function, which setup deploys. Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority: with a self-signed certificate or a private (internal) authority it will most likely fail to connect, and the app only says “This server does not answer. Check that it is running”.
 
 ## Headless servers
 

@@ -4,6 +4,7 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
@@ -389,7 +390,8 @@ export default {
       "editedNotOpened": "智能体已修改此文件，请在电脑上打开。",
       "fileMissing": "该文件已不在该设备上。",
       "fileChanged": "读取期间文件已被修改，请重试。",
-      "tooLarge": "文件过大，手机端最多可查看 {{limit}}。",
+      "tooLarge": "文件超过 {{limit}}，手机上不能直接预览。下载后可以用手机上的应用打开。",
+      "computerOutdated": "那台电脑上的咕咕版本较旧，更新后才能下载大文件。",
       "readFailed": "无法从该设备读取此文件，请重试。",
       "modePreview": "预览",
       "modeBrowser": "浏览器",
@@ -557,6 +559,22 @@ export default {
       "consentRequired": "请升级到新版咕咕后再注册。",
       "notRegistered": "此邮箱尚未注册。请点击「换邮箱」返回，再点击「新用户注册」。"
     },
+    "phone": {
+      "subtitle": "用手机号登录，没注册过的会自动注册",
+      "label": "手机号",
+      "placeholder": "请输入手机号",
+      "agreeFirst": "请先勾选同意协议",
+      "sendCode": "获取验证码",
+      "sentTo": "验证码已发送至 +86 {{phone}}",
+      "change": "换个手机号",
+      "invalid": "请输入 11 位中国大陆手机号",
+      "codeRejected": "验证码不对或已过期",
+      "tooSoon": "发送太频繁，{{seconds}} 秒后再试",
+      "limitMinutes": "发送次数太多，请 {{minutes}} 分钟后再试",
+      "limitHours": "发送次数太多，请 {{hours}} 小时后再试",
+      "smsUnavailable": "短信暂时发不出，请稍后再试",
+      "banned": "这个账号已被封禁，无法登录"
+    },
     "otpLabel": "验证码",
     "or": "或",
     "invalidEmail": "邮箱地址格式不正确",
@@ -564,6 +582,7 @@ export default {
     "emailNotAuthorized": "这台服务器还不能给这个邮箱发信，请让管理员配置发信服务（SMTP）。",
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
@@ -577,7 +596,7 @@ export default {
     "otpNotSent": "验证码发送失败（{{email}}）",
     "sendTimeout": "发送验证码超时，请重试",
     "sendServerFailed": "验证码服务暂时不可用，请稍后重试",
-    "otpSent": "验证码已发送至 {{email}}，请查收邮件",
+    "otpSent": "验证码已发送至 {{email}}",
     "rateLimited": "操作过于频繁，请稍后再试",
     "resend": "重新发送",
     "resendCountdown": "重新发送 ({{seconds}}s)",

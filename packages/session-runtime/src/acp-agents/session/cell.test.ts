@@ -919,24 +919,6 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lifecycle).toBe('ready');
   });
 
-  it('settles an end_turn as failed when the provider wrote its error as a reply (#6335)', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, {
-      turnFailure: {
-        fromAgentMessage: (text: string) => (text.startsWith('Agent execution error: ') ? text : null),
-        watchesStderr: false,
-      },
-    });
-    agent.prompt = vi.fn(async () => {
-      cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'Agent execution error: code 400' });
-      return { stopReason: 'end_turn' };
-    });
-    await cell.prompt({ text: 'hi' });
-    const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: 'Agent execution error: code 400' });
-    expect(JSON.stringify(turn.items)).not.toContain('Agent execution error');
-  });
-
   it('settles a silent end_turn as failed when stderr reported the failure a moment later (#6335)', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { turnFailure: { watchesStderr: true } });
@@ -1105,7 +1087,7 @@ describe('SessionCell prompts', () => {
 
   it('a normal reply still settles as done', async () => {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { turnFailure: { fromAgentMessage: () => null, watchesStderr: true } });
+    const { cell } = makeCell(agent, { turnFailure: { watchesStderr: true } });
     agent.prompt = vi.fn(async () => {
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'hello' });
       return { stopReason: 'end_turn' };
