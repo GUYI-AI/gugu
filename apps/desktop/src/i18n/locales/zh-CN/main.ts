@@ -578,7 +578,7 @@ export default {
     "otpNotSent": "验证码发送失败（{{email}}）",
     "sendTimeout": "发送验证码超时，请重试",
     "sendServerFailed": "验证码服务暂时不可用，请稍后重试",
-    "otpSent": "验证码已发送至 {{email}}，请查收邮件",
+    "otpSent": "验证码已发送至 {{email}}",
     "rateLimited": "操作过于频繁，请稍后再试",
     "resend": "重新发送",
     "resendCountdown": "重新发送 ({{seconds}}s)",

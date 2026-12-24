@@ -1,8 +1,6 @@
 /* @@@own-server - the address box on the sign-in screen and the mark that stays afterwards. */
 /* ── 收放 ── */
 .gg-own-fold-body { min-width: 0; display: flex; flex-direction: column; }
-/* 登录框从头到尾顶边不动:只有该动的在动 */
-.gugu-auth-page:not([data-mobile]) .gugu-auth-login:has(.gg-own-fold) { min-height: 540px; }
 /* ── 标题下面那行 ── */
 .gugu-auth-heading p.gg-own-line { display: grid; }
 .gg-own-line > span { grid-area: 1 / 1; justify-self: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -95,7 +93,7 @@
 .gugu-auth-page[data-mobile] .gg-own-field .gg-edge-trace rect { rx: calc(var(--radius-xl) - .75px); }
 .gugu-auth-page[data-mobile] .gg-own-field[data-linked] { border-color: var(--border-strong); background: var(--card); --lamp-bed: var(--card); font-size: var(--font-body); }
 .gugu-auth-page[data-mobile] .gg-own-field > .gg-own-lamp { margin-inline-end: 12px; }
-.gugu-auth-page[data-mobile] .gg-own-why { line-height: calc(16px * var(--text-scale, 1)); }
+.gugu-auth-page[data-mobile] .gg-own-why { font-size: var(--font-body); line-height: var(--lh-body); }
 .gugu-auth-page[data-mobile] .gg-own-entry { justify-content: flex-start; margin-top: 0; }
 .gugu-auth-page[data-mobile] .gg-own-entry > button { padding-inline: 0; border-inline-width: 0; font-size: var(--font-caption); }
 /* A tap leaves :hover on whatever now sits under the finger; without side padding that wash hugs the words. */
