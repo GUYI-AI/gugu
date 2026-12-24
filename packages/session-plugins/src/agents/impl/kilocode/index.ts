@@ -16,6 +16,7 @@ import {
 } from '../../helpers/opencode-family-model-config';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { kilocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { openCodeFamilyTextOnly } from '../../helpers/opencode-family-permission-config';
 import { kilocodeAuthStatus, kilocodeModelCredential, kilocodeVendorKeyAccount } from './auth';
 import { icon } from './icon';
 import { kilocodeMcpAdapter } from './mcp';
@@ -177,6 +178,7 @@ export const provider = registerPluginBehavior(plugin, {
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: kilocodeCatalogProbeOverlay,
+    textOnly: openCodeFamilyTextOnly('KILO_CONFIG_CONTENT'),
   },
   prompt: {
     buildCommand: (ctx) =>

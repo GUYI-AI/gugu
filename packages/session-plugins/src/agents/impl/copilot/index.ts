@@ -208,6 +208,7 @@ export const provider = registerPluginBehavior(plugin, {
     // Measured on 1.0.124 over ACP: after any of these the agent runs shell commands without one permission request.
     // `/yolo` is an alias of `/allow-all` that the agent does not list.
     withheldCommands: ['allow-all', 'yolo', 'permissions', 'autopilot'],
+    textOnly: { modeId: COPILOT_PERMISSION_MODES['read-only'].id },
   },
   prompt: {
     buildCommand: (ctx) =>

@@ -21,6 +21,7 @@ import { mimocodeAuthStatus, mimocodeModelCredential, mimocodeVendorKeyAccount }
 import { MIMOCODE_EFFORT_OPTIONS } from './efforts';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { mimocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { openCodeFamilyTextOnly } from '../../helpers/opencode-family-permission-config';
 import { icon } from './icon';
 import { mimocodeSubscription } from './subscription';
 import { MIMOCODE_PLUGIN_CONTENT } from './plugin-file';
@@ -243,6 +244,7 @@ export const provider = registerPluginBehavior(plugin, {
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: mimocodeCatalogProbeOverlay,
+    textOnly: openCodeFamilyTextOnly('MIMOCODE_CONFIG_CONTENT'),
     turnFailure: { fromStderrLine: mimocodeFailureFromStderrLine },
   },
   prompt: {

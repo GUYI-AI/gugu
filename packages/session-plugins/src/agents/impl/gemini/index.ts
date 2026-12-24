@@ -161,9 +161,12 @@ export const provider = registerPluginBehavior(plugin, {
    * 作用域就是咕咕这次 spawn 的工作目录；❌ 不写用户的 ~/.gemini/trustedFolders.json
    * （那会替他往全局信任库里积累一次性工作区条目）。
    */
-  acp: createNativeAcpBehavior(() => ({
-    args: ['--acp', '--skip-trust'],
-  })),
+  acp: {
+    ...createNativeAcpBehavior(() => ({
+      args: ['--acp', '--skip-trust'],
+    })),
+    textOnly: { modeId: GEMINI_PERMISSION_MODES['read-only'].id },
+  },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {

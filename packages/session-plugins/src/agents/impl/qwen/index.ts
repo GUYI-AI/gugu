@@ -185,6 +185,7 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['--acp', '--experimental-skills'],
     })),
     revert: qwenRevert,
+    textOnly: { modeId: QWEN_PERMISSION_MODES['read-only'].id },
   },
   prompt: {
     buildCommand: (ctx) =>

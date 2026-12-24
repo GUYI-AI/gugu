@@ -35,6 +35,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { openCodeFamilyTextOnly } from '../../helpers/opencode-family-permission-config';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
 import { icon } from './icon';
 import { opencodeSubscription } from './subscription';
@@ -247,6 +248,7 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: opencodeCatalogProbeOverlay,
+    textOnly: openCodeFamilyTextOnly('OPENCODE_CONFIG_CONTENT'),
     permissionReloadTarget: opencodePermissionReloadTarget,
     // OpenCode 1.x refuses a session database that OpenCode 2.x created (2.x on a 1.x database upgrades it in place
     // and 1.x still opens it). Gugu installs 2.x, so this is a person running their own 1.x afterwards. Measured:

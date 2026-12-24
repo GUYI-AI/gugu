@@ -263,9 +263,12 @@ export const provider = registerPluginBehavior(plugin, {
   auth: { checkStatus: kimiAuthStatus },
   sessionBundle: { materialize: materializeKimiSessionBundle, platformModel },
   mcp: kimiMcpAdapter(),
-  acp: createNativeAcpBehavior(() => ({
-    args: ['acp'],
-  })),
+  acp: {
+    ...createNativeAcpBehavior(() => ({
+      args: ['acp'],
+    })),
+    textOnly: { modeId: KIMI_PERMISSION_MODES['read-only'].id },
+  },
   prompt: {
     buildCommand: buildKimiCommand,
   },

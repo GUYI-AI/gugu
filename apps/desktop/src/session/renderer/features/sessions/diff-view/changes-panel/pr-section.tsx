@@ -6,13 +6,11 @@ import { observer } from 'mobx-react-lite';
 import { getPrSyncStore } from '@renderer/features/projects/stores/project-selectors';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
-import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
 import { EmptyState } from '@renderer/lib/ui/empty-state';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { Unknown } from '@/components/ui/Unknown';
 import { retryOf } from '@/lib/replica';
-import { SplitButton, type SplitButtonAction } from '@renderer/lib/ui/split-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import {
   useSessionViewContext,
@@ -22,11 +20,13 @@ import {
 } from '../../session-view-context';
 import { ChangesViewModeToggle } from './components/changes-view-mode-toggle';
 import { CommitRangeCommitsList } from './components/pr-entry/commits-list';
+import { PrComposer } from './components/pr-entry/pr-composer';
 import { PullRequestEntry } from './components/pr-entry/pr-entry';
 import { type CommitRange, useCommits } from './components/pr-entry/use-commits';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { cn } from '@renderer/utils/utils';
 
 export const PullRequestsSection = observer(function PullRequestsSection({
   collapsed,
@@ -36,7 +36,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   onToggleCollapsed: () => void;
 }) {
   const { translate } = useSessionMessages();
-  const { projectId, sessionId } = useSessionViewContext();
+  const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const workspace = useWorkspace();
   const sessionView = useWorkspaceSurface();
@@ -57,7 +57,8 @@ export const PullRequestsSection = observer(function PullRequestsSection({
       : undefined;
   const branchCommits = useCommits(projectId, workspaceId, branchCommitRange);
   const branchHead = branchCommitRange ? branchCommits.first : undefined;
-  const showCreatePrModal = useShowModal('createPrModal');
+  const changesView = sessionView.diffView?.changesView;
+  const composer = changesView?.prComposer;
   const { toast } = useToast();
   const prSyncStore = getPrSyncStore(projectId);
 
@@ -69,38 +70,10 @@ export const PullRequestsSection = observer(function PullRequestsSection({
     : syncState.accountRemoved ? translate('pr.accountRemoved')
     : (syncState.error ?? translate('pr.syncFailed'));
 
-  const onCreatePr =
-    sessionBranch && repositoryUrl
-      ? () =>
-          showCreatePrModal({
-            projectId,
-            sessionId,
-            repositoryUrl,
-            branchName: sessionBranch,
-            draft: false,
-            workspaceId,
-            onSuccess: () => {},
-          })
-      : undefined;
-
-  const onCreateDraftPr =
-    sessionBranch && repositoryUrl
-      ? () =>
-          showCreatePrModal({
-            projectId,
-            sessionId,
-            repositoryUrl,
-            branchName: sessionBranch,
-            draft: true,
-            workspaceId,
-            onSuccess: () => {},
-          })
-      : undefined;
-
-  const prActions: SplitButtonAction[] = [
-    { value: 'create-pr', label: translate('pr.create'), action: () => onCreatePr?.() },
-    { value: 'create-draft-pr', label: translate('pr.createDraft'), action: () => onCreateDraftPr?.() },
-  ];
+  const openComposer = () => {
+    composer?.openComposer(sessionBranch ?? '');
+    changesView?.showPrComposer();
+  };
 
   const handleRefresh = async () => {
     try {
@@ -129,6 +102,11 @@ export const PullRequestsSection = observer(function PullRequestsSection({
     ? null
     : translate(showBranchCommits || branchHead?.state === 'error' ? 'changes.branchCommits' : 'changes.pullRequests');
   const sectionCount = branchUnread ? null : showBranchCommits ? branchCommitCount : pullRequests.length;
+  const canCompose = Boolean(composer && sessionBranch && repositoryUrl);
+  // Shown by itself once the branch has commits of its own and no pull request; the header button opens it otherwise.
+  const composing = composer && sessionBranch && repositoryUrl && !hasOpenPr
+    && ((composer.branch === sessionBranch && (composer.open || composer.created)) || showBranchCommits)
+    && (!currentPr || (composer.open && composer.branch === sessionBranch));
   const createPrTooltip = !repositoryUrl
     ? translate('pr.unavailable')
     : translate(hasOpenPr ? 'pr.alreadyOpen' : 'pr.createHint');
@@ -150,14 +128,16 @@ export const PullRequestsSection = observer(function PullRequestsSection({
               />
             )}
             <Tooltip>
-              <TooltipTrigger>
-                <SplitButton
+              <TooltipTrigger render={<span className="inline-flex" />}>
+                <Button
                   variant="outline"
-                  size="xs"
-                  actions={prActions}
-                  disabled={hasOpenPr || !onCreatePr || !onCreateDraftPr}
-                  icon={<Plus className="size-3" />}
-                />
+                  size="icon-xs"
+                  aria-label={translate('pr.create')}
+                  onClick={openComposer}
+                  disabled={hasOpenPr || !canCompose}
+                >
+                  <Plus className="size-3" />
+                </Button>
               </TooltipTrigger>
               <TooltipContent>{createPrTooltip}</TooltipContent>
             </Tooltip>
@@ -177,8 +157,17 @@ export const PullRequestsSection = observer(function PullRequestsSection({
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {currentPr ? (
+      <div className={cn('flex min-h-0 flex-1 flex-col', composing ? 'overflow-y-auto' : 'overflow-hidden')}>
+        {composing ? (
+          <>
+            <PrComposer composer={composer} repositoryUrl={repositoryUrl} branchName={sessionBranch} />
+            {showBranchCommits && branchCommitRange && (
+              <div className="flex min-h-40 flex-1 flex-col">
+                <BranchCommitsEntry range={branchCommitRange} />
+              </div>
+            )}
+          </>
+        ) : currentPr ? (
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
         ) : branchHead?.state === 'unknown' ? (
           <div className="border-t border-border px-4 py-2">

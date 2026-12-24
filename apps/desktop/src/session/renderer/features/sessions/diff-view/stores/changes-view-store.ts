@@ -1,6 +1,7 @@
 import { computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { type PullRequestSource } from '@renderer/features/sessions/stores/pr-store';
 import { type GitWorktreeStore } from '../../stores/git-worktree-store';
+import { PrComposerStore } from './pr-composer-store';
 
 export type SelectionState = 'all' | 'none' | 'partial';
 
@@ -14,6 +15,8 @@ export class ChangesViewStore {
   unstagedSelection = observable.set<string>();
   stagedSelection = observable.set<string>();
   expandedSections: ExpandedSections = { unstaged: true, staged: true, pullRequests: true };
+
+  readonly prComposer = new PrComposerStore();
 
   private _disposeReactions: Array<() => void> = [];
   private initialized = false;
@@ -207,6 +210,17 @@ export class ChangesViewStore {
   setExpanded(next: ExpandedSections | ((prev: ExpandedSections) => ExpandedSections)): void {
     runInAction(() => {
       this.expandedSections = typeof next === 'function' ? next(this.expandedSections) : next;
+    });
+  }
+
+  /** Gives the composer the room: the pull request section opens, and a section with nothing in it folds. */
+  showPrComposer(): void {
+    runInAction(() => {
+      this.expandedSections = {
+        unstaged: this.expandedSections.unstaged && this.gitWorktree.unstagedFileChanges.length > 0,
+        staged: this.expandedSections.staged && this.gitWorktree.stagedFileChanges.length > 0,
+        pullRequests: true,
+      };
     });
   }
 

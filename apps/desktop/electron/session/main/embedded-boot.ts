@@ -231,6 +231,7 @@ export {
   type PlatformModelCatalogResolver,
   type PlatformModelCatalogSnapshot,
 } from '@main/core/agents/platform-model-catalog-hook'
+export { setPlatformDraftResolver } from '@main/core/pull-requests/draft/platform-draft-hook'
 // @@@sessionpage TASKPAGE-FUSION — re-export the MCP-injector setter on the module boundary so the gugu
 // host can give session-page codex sessions the gugu MCP send tool + gugu identity at session start.
 export { sessionLife }

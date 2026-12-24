@@ -106,9 +106,12 @@ const plugin = definePlugin(
 
 export const provider = registerPluginBehavior(plugin, {
   sessionBundle: cursorSessionBundleBehavior,
-  acp: createNativeAcpBehavior(() => ({
-    args: ['acp'],
-  })),
+  acp: {
+    ...createNativeAcpBehavior(() => ({
+      args: ['acp'],
+    })),
+    textOnly: { modeId: CURSOR_PERMISSION_MODES['read-only'].id },
+  },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {

@@ -262,7 +262,7 @@ function appWrite(message) {
  *   'skills/list': [{cwds: string[]}, {data?: {skills?: NativeSkill[]}[]}],
  *   'skills/extraRoots/set': [{extraRoots: readonly string[]}, unknown],
  *   'thread/list': [NativePage, NativeCursor & {data?: NativeThreadRow[]}],
- *   'thread/start': [ThreadOptions & {historyMode?: 'paginated', approvalPolicy?: string, sandbox?: string, approvalsReviewer?: string}, ThreadOpened],
+ *   'thread/start': [ThreadOptions & {historyMode?: 'paginated', ephemeral?: boolean, approvalPolicy?: string, sandbox?: string, approvalsReviewer?: string}, ThreadOpened],
  *   'thread/resume': [ThreadResume, ThreadOpened],
  *   'thread/fork': [ThreadResume & {ephemeral: boolean}, ThreadOpened],
  *   'thread/read': [NativeThreadKey & {includeTurns?: boolean}, ThreadOpened],
@@ -2583,6 +2583,16 @@ async function forkAcpSession(id, params) {
   return replyOpenedSession(id, forked, params, requestedPermission)
 }
 
+/**
+ * A thread for one text answer (`IAcpBehavior.textOnly`): not kept in Codex's history, and without the tools that act.
+ * @param {ReturnType<typeof nativeThreadStartOptions>} base
+ */
+function startTextOnlyThread(base) {
+  return appRequest('thread/start', { ...base, ephemeral: true, config: { ...base.config,
+    'features.shell_tool': false, 'features.unified_exec': false, 'features.apps': false,
+    'features.multi_agent': false, web_search: 'disabled' } })
+}
+
 /** @param {OpenAcpSession} params @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission */
 function nativeThreadStartOptions(params, requestedPermission) {
   return {
@@ -2687,12 +2697,14 @@ function closeAcpSession(id, params) {
   respond(id, {})
 }
 
-/** @param {RpcId} id @param {OpenAcpSession} params */
+/** @param {RpcId} id @param {OpenAcpSession & {_meta?: {gugu?: {textOnly?: boolean}}}} params */
 async function newAcpSession(id, params) {
   await startApp(params.mcpServers)
   await requireCodexAccount()
   const requestedPermission = codexThreadPermissionFrom(params)
-  const started = await startThread(nativeThreadStartOptions(params, requestedPermission))
+  const started = params?._meta?.gugu?.textOnly === true
+    ? await startTextOnlyThread(nativeThreadStartOptions(params, requestedPermission))
+    : await startThread(nativeThreadStartOptions(params, requestedPermission))
   recordOpenedSession(started, 'start')
   return replyOpenedSession(id, started, params, requestedPermission, true)
 }

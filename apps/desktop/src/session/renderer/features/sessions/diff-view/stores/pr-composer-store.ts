@@ -1,0 +1,154 @@
+import type { GitBranchRef } from '@gugu/session-core/git';
+import { makeAutoObservable, observable, runInAction } from 'mobx';
+import { rpc } from '@renderer/lib/ipc';
+import type { PullRequestDraft, PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
+
+type DraftTarget = { projectId: string; workspaceId: string; sessionId: string; base: GitBranchRef };
+
+/**
+ * What the pull request composer holds. It outlives the composer: a folded section or another tab keeps the typed
+ * text, and a draft that is still being written lands here.
+ */
+export class PrComposerStore {
+  /** The branch the fields are for; another branch starts over. */
+  branch: string | null = null;
+  /** Opened from the section header or a commit, where the branch alone would not show it. */
+  open = false;
+  /** null = nothing typed or drafted: the field shows the branch name read as words. */
+  title: string | null = null;
+  body = '';
+  /** The person typed in a field. */
+  edited = false;
+  baseOverride: GitBranchRef | null = null;
+  targetRemoteName: string | null = null;
+  asDraft = false;
+  /** The draft being written. */
+  requestId: string | null = null;
+  drafted: Pick<PullRequestDraft, 'drafter' | 'cut'> | null = null;
+  draftError: PullRequestDraftError | null = null;
+  /** The person stopped a draft: "Create" no longer drafts by itself. */
+  draftStopped = false;
+  /** Asked from outside the composer (commit and create PR): it drafts as soon as it can. */
+  draftRequested = false;
+  creating = false;
+  createError: string | null = null;
+  /** The pull request just created, until the synced one takes the composer's place. */
+  created: { url: string; number: number } | null = null;
+
+  constructor() {
+    makeAutoObservable(this, { baseOverride: observable.ref });
+  }
+
+  follow(branch: string): void {
+    if (this.branch === branch) return;
+    this.reset();
+    this.branch = branch;
+  }
+
+  reset(): void {
+    this.requestId = null;
+    this.open = false;
+    this.title = null;
+    this.body = '';
+    this.edited = false;
+    this.baseOverride = null;
+    this.targetRemoteName = null;
+    this.asDraft = false;
+    this.drafted = null;
+    this.draftError = null;
+    this.draftStopped = false;
+    this.draftRequested = false;
+    this.createError = null;
+    this.created = null;
+  }
+
+  openComposer(branch: string): void {
+    this.follow(branch);
+    this.open = true;
+    this.created = null;
+  }
+
+  requestDraft(branch: string): void {
+    this.openComposer(branch);
+    this.draftRequested = !this.edited;
+  }
+
+  setTitle(title: string): void {
+    this.title = title;
+    this.edited = true;
+  }
+
+  setBody(body: string): void {
+    this.body = body;
+    this.edited = true;
+  }
+
+  setBase(branch: GitBranchRef): void {
+    this.baseOverride = branch;
+  }
+
+  setTargetRemote(name: string): void {
+    this.targetRemoteName = name;
+    this.baseOverride = null;
+  }
+
+  setAsDraft(asDraft: boolean): void {
+    this.asDraft = asDraft;
+  }
+
+  startCreating(): void {
+    this.creating = true;
+    this.createError = null;
+  }
+
+  finishCreating(outcome: { error: string } | { created: { url: string; number: number } } | null): void {
+    this.creating = false;
+    if (!outcome) return;
+    if ('error' in outcome) this.createError = outcome.error;
+    else {
+      this.reset();
+      this.created = outcome.created;
+    }
+  }
+
+  /** The written draft, or why there is none; null when it was stopped or the branch changed meanwhile. */
+  async draft({ projectId, workspaceId, sessionId, base }: DraftTarget): Promise<PullRequestDraft | PullRequestDraftError | null> {
+    const requestId = crypto.randomUUID();
+    this.requestId = requestId;
+    this.draftRequested = false;
+    this.draftError = null;
+    this.drafted = null;
+    let answer: PullRequestDraft | PullRequestDraftError;
+    try {
+      const result = await rpc.pullRequests.draftPullRequest(projectId, workspaceId, {
+        sessionId,
+        base: { kind: 'branch', branch: base },
+        requestId,
+      });
+      answer = result.success ? result.data : result.error;
+    } catch (error) {
+      answer = { type: 'harness_failed', message: error instanceof Error ? error.message : String(error) };
+    }
+    if (this.requestId !== requestId) return null;
+    runInAction(() => {
+      this.requestId = null;
+      if ('title' in answer) {
+        this.title = answer.title;
+        this.body = answer.body;
+        this.edited = false;
+        this.drafted = { drafter: answer.drafter, cut: answer.cut };
+      } else if (answer.type !== 'cancelled') {
+        this.draftError = answer;
+      }
+    });
+    return answer;
+  }
+
+  stopDraft(projectId: string): void {
+    const requestId = this.requestId;
+    if (!requestId) return;
+    this.requestId = null;
+    this.draftStopped = true;
+    void rpc.pullRequests.cancelPullRequestDraft(projectId, requestId);
+  }
+}

@@ -1,0 +1,86 @@
+import { anySignal } from '@gugu/core/shared/anySignal';
+import { gitErrorMessage, type GitBranchChanges } from '@gugu/session-core/git';
+import { runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { err, ok, type Result } from '@gugu/session-shared';
+import { worktreeOf } from '@main/core/git/worktree/mutations';
+import { getSessions } from '@main/core/sessions/getSessions';
+import { sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
+import { log } from '@main/lib/logger';
+import type {
+  DraftPullRequestParams,
+  PullRequestDraft,
+  PullRequestDraftError,
+} from '@shared/core/pull-requests/pull-request-draft';
+import { buildDraftPrompt, parseDraftAnswer } from './draft-prompt';
+import { draftWithHarness } from './harness-draft';
+import { getPlatformDraftResolver } from './platform-draft-hook';
+
+/** A harness may have to start a CLI and think; past this it is given up and its process stopped. */
+const DRAFT_TIMEOUT_MS = 150_000;
+
+const running = new Map<string, AbortController>();
+
+export function cancelDraft(requestId: string): void {
+  running.get(requestId)?.abort(new Error('cancelled'));
+}
+
+export async function draftPullRequest(
+  projectId: string,
+  workspaceId: string,
+  { sessionId, base, requestId }: DraftPullRequestParams,
+): Promise<Result<PullRequestDraft, PullRequestDraftError>> {
+  const cancel = new AbortController();
+  const timeout = AbortSignal.timeout(DRAFT_TIMEOUT_MS);
+  const signal = anySignal([cancel.signal, timeout]);
+  running.set(requestId, cancel);
+  const startedAt = Date.now();
+  try {
+    let changes: GitBranchChanges;
+    try {
+      const worktree = await worktreeOf(projectId, workspaceId);
+      if (!worktree) return err({ type: 'git' });
+      changes = await worktree.getBranchChanges(base);
+    } catch (error) {
+      log.warn('pr draft: reading the branch changes failed', { projectId, workspaceId, error });
+      return err({ type: 'git', message: gitErrorMessage(error) });
+    }
+    if (!changes.commits.trim()) return err({ type: 'no_changes' });
+    signal.throwIfAborted();
+
+    const session = (await getSessions({ includeArchived: true })).find((row) => row.id === sessionId);
+    if (!session) throw new Error(`pr draft: no session ${sessionId}`);
+    const prompt = buildDraftPrompt(changes);
+    const platform = await sessionPlatformModel(sessionId);
+    let answer: { text: string; drafter: PullRequestDraft['drafter'] };
+    if (platform) {
+      const resolver = getPlatformDraftResolver();
+      if (!resolver) return err({ type: 'platform_failed' });
+      const result = await resolver({ sessionId, modelId: platform.modelId, prompt, signal });
+      signal.throwIfAborted();
+      if (!result.ok) return err(result.error);
+      answer = { text: result.text, drafter: { providerId: null, model: result.model } };
+    } else {
+      const result = await draftWithHarness({
+        providerId: session.providerId,
+        sessionId,
+        model: runtimeModelId(session.model) ?? undefined,
+        prompt,
+        signal,
+      });
+      if (!result.ok) return err(result.error);
+      answer = { text: result.text, drafter: { providerId: session.providerId, model: result.model } };
+    }
+
+    const parsed = parseDraftAnswer(answer.text);
+    if (!parsed) return err({ type: 'unusable' });
+    log.info('pr draft: written', { sessionId, ...answer.drafter, elapsedMs: Date.now() - startedAt, cut: changes.cut });
+    return ok({ ...parsed, drafter: answer.drafter, cut: changes.cut });
+  } catch (error) {
+    if (cancel.signal.aborted) return err({ type: 'cancelled' });
+    if (timeout.aborted) return err({ type: 'timeout' });
+    log.error('pr draft failed', { projectId, sessionId, error });
+    return err({ type: 'harness_failed', message: error instanceof Error ? error.message : String(error) });
+  } finally {
+    running.delete(requestId);
+  }
+}

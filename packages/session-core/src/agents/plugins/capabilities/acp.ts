@@ -206,6 +206,16 @@ export type AcpBridgeSource =
   | { kind: 'package'; alias: string; entry: string; pairWith?: 'claude' }
   | { kind: 'app-runtime'; file: string };
 
+/** See `IAcpBehavior.textOnly`. */
+export type AcpTextOnlyRun = {
+  /** The session mode in which this harness asks before it writes or runs anything; set before the prompt. */
+  modeId?: string;
+  /** `_meta` of `session/new`: switches the tools off, or keeps the run out of the harness's own history. */
+  sessionMeta?: Record<string, unknown>;
+  /** Environment the process starts with, for a harness that takes its restriction from there. */
+  env?: Readonly<Record<string, string>>;
+};
+
 export type AcpSpawnResult = {
   command: string;
   args: string[];
@@ -474,6 +484,14 @@ export interface IAcpBehavior {
    * requirement), for flags that only some versions have.
    */
   catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
+
+  /**
+   * @@@text-only-run - How this harness answers one prompt as text, for a job that is not a session (drafting a pull
+   * request's title and description). Declared = it can be started so that it does not act on the machine; absent =
+   * it is not used for such a job. The runner (`runAcpTextPrompt`) also gives no MCP server, refuses every permission
+   * request and ends the run at the first tool call, whatever a harness declares here.
+   */
+  textOnly?: AcpTextOnlyRun;
 
   /**
    * This harness answers `session/new` without a model option and publishes it right after in a

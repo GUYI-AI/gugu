@@ -172,6 +172,7 @@ export const provider = registerPluginBehavior(plugin, {
     revert: codebuddyRevert,
     // It answers a turn it gave up on (an empty model stream) with `cancelled` (2.187.0, measured 2026-11-30).
     turnFailure: { cancelledWithoutCancel: true },
+    textOnly: { modeId: CODEBUDDY_PERMISSION_MODES['read-only'].id },
   },
   prompt: {
     buildCommand: (ctx) =>

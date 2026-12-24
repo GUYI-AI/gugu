@@ -155,3 +155,12 @@ export function openCodeFamilyModePermissionConfig(
     },
   };
 }
+
+/**
+ * The family's `textOnly` run: every tool denied for every agent, and none offered to the model. It is the process's
+ * own config document, so nothing of the user's is changed.
+ */
+export function openCodeFamilyTextOnly(configEnvKey: string) {
+  const denied = { permission: { '*': 'deny' }, tools: { '*': false } };
+  return { env: { [configEnvKey]: JSON.stringify({ ...denied, default_agent: 'build', agent: { build: denied } }) } };
+}
