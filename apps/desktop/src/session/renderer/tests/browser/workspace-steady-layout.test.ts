@@ -44,7 +44,6 @@ beforeAll(async () => {
 afterAll(() => { style.remove(); });
 
 const row = (id: string) => document.querySelector<HTMLElement>(`li.file[data-id="${id}"]`)!;
-const place = (id: string) => { const box = row(id).getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)]; };
 
 it('picking the first file leaves the list where it was', async () => {
   await page.elementLocator(document.getElementById('select-files')!).click();
