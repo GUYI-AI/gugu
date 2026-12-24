@@ -38,7 +38,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   const [isMarkingReady, setIsMarkingReady] = useState(false);
   const [bypassRequirements, setBypassRequirements] = useState(false);
   const refreshPr = useCallback((url: string) => prStore.refresh(url), [prStore]);
-  useKeepPullRequestFresh(refreshPr, pr.url, pr.status === 'open');
+  const freshWhileShown = useKeepPullRequestFresh(refreshPr, pr.url, pr.status === 'open');
   if (!diffView) return null;
   const tab = diffView.effectivePrTab;
   const isOpen = pr.status === 'open';
@@ -84,7 +84,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   );
 
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
+    <div ref={freshWhileShown} className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
       <div className="flex w-full flex-col gap-2 px-4 py-3">
         <div className="group/header relative flex items-center">
           <button
