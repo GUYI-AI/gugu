@@ -90,10 +90,10 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
           >
             <StatusIcon pr={pr} />
             <span className="min-w-0 flex-1 truncate text-left text-sm font-normal">{pr.title}</span>
-            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0 group-has-[[data-pr-copy]>:focus-visible]/header:opacity-0">
+            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0 group-has-[[data-pr-copy]>:focus-visible:not([data-pointer-focus])]/header:opacity-0">
               <PrNumberBadge number={getPrNumber(pr) ?? 0} />
             </div>
-            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100 group-has-[[data-pr-copy]>:focus-visible]/header:opacity-100">
+            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100 group-has-[[data-pr-copy]>:focus-visible:not([data-pointer-focus])]/header:opacity-100">
               <ExternalLink className="size-3.5 text-foreground-muted" />
             </span>
           </button>
