@@ -19,7 +19,9 @@ envelope projection, durable per-recipient admission, then an original-source
 read ACK. The six named communication tools are installed in Pi; a plain final
 answer uses the same stable-ID outbox to reply to the original chat. A known
 explicit reply suppresses a duplicate final answer; an uncertain send blocks
-automatic replacement or replay.
+automatic replacement or replay. A failed chat turn that said nothing there posts
+the shared failure notice (`disclosureRow`, projected in JSC) under a stable
+per-turn id, as Android and desktop do; never for a whisper.
 
 Readiness requires the packaged communication tools, private subscription,
 heartbeat, successful inbox reconciliation and a healthy scheduler/command
