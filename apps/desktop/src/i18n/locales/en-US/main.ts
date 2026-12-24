@@ -4,7 +4,6 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
-    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
