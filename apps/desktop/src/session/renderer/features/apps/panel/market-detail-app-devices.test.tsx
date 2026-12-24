@@ -142,7 +142,7 @@ describe('actions for other devices in Marketplace details', () => {
     await click(row('studio')!.querySelector<HTMLElement>('[role="checkbox"]')!);
     await click(row('backup')!.querySelector<HTMLElement>('[role="checkbox"]')!);
     const start = document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')!;
-    expect(start.textContent).toBe(translateSessionMessage('apps.installAction'));
+    expect(start.textContent).toBe(translateSessionMessage('marketDetail.installOnDevices', { count: 2 }));
     await click(start);
     expect(mocks.api.installFromMarket).toHaveBeenCalledTimes(1);
     expect(mocks.backupApi.installFromMarket).toHaveBeenCalledTimes(1);
@@ -169,8 +169,8 @@ describe('actions for other devices in Marketplace details', () => {
     expect(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')?.disabled).toBe(true);
     expect(row('studio')?.textContent).not.toContain(title);
     expect(row('studio')?.dataset.state).toBe('available');
-    const checkbox = row('studio')!.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
-    expect(checkbox.disabled).toBe(false);
+    const checkbox = row('studio')!.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox.hasAttribute('data-disabled')).toBe(false);
     await click(checkbox);
     expect(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')?.disabled).toBe(false);
   });
