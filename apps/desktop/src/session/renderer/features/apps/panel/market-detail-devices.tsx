@@ -207,7 +207,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
               <CheckMenuRow name={row.name} disabled={row.state !== 'available'}
                 checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
                 onCheckedChange={(checked) => toggle(row.id, checked)}
-                trailing={row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail && <span title={row.hint}>{row.detail}</span>} />
+                status={row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail && <span title={row.hint ?? row.detail}>{row.detail}</span>} />
             </li>
           ))}</ul>}
           {rows.length === 0 && <p className="px-3 py-2 text-[var(--menu-icon)]">{translate('marketDetail.noOtherDevices')}</p>}

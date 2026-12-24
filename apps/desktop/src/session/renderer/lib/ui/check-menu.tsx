@@ -10,14 +10,14 @@ import { cn } from '@renderer/utils/utils';
 
 const caption = 'text-[length:var(--font-caption)] text-[var(--menu-icon)]';
 
-export function CheckMenuRow({ name, label = name, note, trailing, checked, indeterminate, disabled, onCheckedChange, testId }: {
-  /** What the box is called: the row's words, without what stands behind them. */
+export function CheckMenuRow({ name, label = name, note, status, checked, indeterminate, disabled, onCheckedChange, testId }: {
+  /** What the box is called: the row's words, without the state after them. */
   name: string;
   label?: ReactNode;
   /** A second line under the label. */
   note?: ReactNode;
-  /** What stands behind the label, in a word. */
-  trailing?: ReactNode;
+  /** The row's state in a word, right after the label. ❌ At the row's far edge: it reads as nobody's. */
+  status?: ReactNode;
   checked: boolean;
   indeterminate?: boolean;
   disabled?: boolean;
@@ -33,10 +33,13 @@ export function CheckMenuRow({ name, label = name, note, trailing, checked, inde
           data-testid={testId} onCheckedChange={onCheckedChange} />
       </span>
       <span className={menuRowLabelClassName}>
-        <span className="block truncate" title={name}>{label}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 truncate" title={name}>{label}</span>
+          {/* A long state takes about half the line at most, as a machine row's does: ❌ squeezing the name out. */}
+          {status && <span className={`max-w-[55%] shrink-0 truncate ${caption}`}>{status}</span>}
+        </span>
         {note && <span className={`block truncate ${caption}`}>{note}</span>}
       </span>
-      {trailing && <span className={`shrink-0 ${caption}`}>{trailing}</span>}
     </label>
   );
 }
