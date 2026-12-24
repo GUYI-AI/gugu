@@ -144,7 +144,7 @@ async function personPlugins(home: ResolvedAgentHome, root: string, included: re
 /** Gugu's copy is compared as written: a record still pointing into the person's directories is not yet brought over. */
 function managedPlugins(home: ResolvedAgentHome): PluginRoot {
   return { root: home.configRoot, moves: [], link: (path) => disk.readlink(path),
-    real: async (path) => { await noLinks(home.configRoot, path); return path; } };
+    real: async (path) => { await noLinks(home.configRoot, dirname(path)); await disk.lstat(path); return path; } };
 }
 
 /** What Gugu holds of one plugin or marketplace. */
@@ -435,8 +435,11 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
     && !files.some(({ path, spec }) => matchesPath(itemPath(id), path) && itemId(itemPath(id), spec) === id));
   if (!stale.length) return false;
   const root = await realSource(home.userConfigRoot);
-  // Plugin registries Gugu still holds as they were recorded: nothing in them is a change made in Gugu.
-  const untouched = new Set<string>();
+  const terminal = await readPlugins(await personPlugins(home, root, declarations.map(({ path }) => path)), declarations.filter(isPlugin));
+  // While a terminal registry cannot be read, what it fed cannot be told apart: the record waits, and nothing changes.
+  if (terminal.failures.some(({ registry }) => registry)) return false;
+  // Plugin registries the earlier import recorded, and those Gugu still holds as they were: nothing in these is a change made in Gugu.
+  const recorded = new Set<string>(), untouched = new Set<string>();
   let plugins = false;
   for (const id of stale) {
     const path = itemPath(id), now = files.filter((entry) => entry.path === path);
@@ -445,12 +448,13 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
     const fed = [...now, ...declarations.filter((entry) => isPlugin(entry)
       && (matchesPath(path, entry.path) || matchesPath(entry.path, path)))];
     let kept: Buffer | undefined;
+    for (const registry of registries) recorded.add(registry);
     if (await unlinkRegistries(home, path, registries, marker.files[id]!)) {
       for (const registry of registries) untouched.add(registry);
     } else if (now.length || registries.length) {
-      const { terminal, gugu } = await asRecorded(home, root, id, marker.files[id]!);
+      const { source, gugu } = await asRecorded(home, root, id, marker.files[id]!);
       if (gugu && registries.includes(path)) untouched.add(path);
-      kept = terminal ?? gugu;
+      kept = source ?? gugu;
     }
     for (const { group, spec } of fed) {
       if (isPlugin({ spec })) plugins = true;
@@ -459,7 +463,7 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
     }
     delete marker.files[id];
   }
-  if (plugins) await baselinePlugins(home, root, marker, untouched);
+  if (plugins) await baselinePlugins(home, marker, terminal.plugins, recorded, untouched);
   return true;
 }
 
@@ -475,9 +479,9 @@ async function asRecorded(home: ResolvedAgentHome, root: string, id: string, rec
     } catch { return undefined; }
   };
   return {
-    terminal: await matching(async () => {
+    source: await matching(async () => {
       const at = await followAgentHomeImportPath(home, resolve(root, path), root);
-      return at === null ? null : snapshot(dirname(at), at);
+      return snapshot(dirname(at), at);
     }),
     gugu: await matching(() => snapshot(home.configRoot, resolve(home.configRoot, path))),
   };
@@ -510,20 +514,34 @@ async function unlinkRegistries(home: ResolvedAgentHome, path: string, registrie
 /**
  * @@@records-baseline - an earlier import brought a plugin's records and no files: the files beside them in Gugu are
  * copies its own harness made. So one whose records are as imported has those alone as its baseline, and the terminal's
- * follows, files and all. A record changed in Gugu that the terminal does not hold as well leaves it without one.
+ * follows, files and all. A record was changed in Gugu when it is in a file changed there, does not name the terminal's
+ * directories as the import left it, and is not what the terminal records either: that plugin has no baseline, and is
+ * asked. So is one Gugu does not hold although every file that import recorded it in has changed: it may have been
+ * removed there.
  */
 const recordsBaseline = (parts: readonly PluginPart[]) => `records:${pluginHash(parts.filter((part) => part.kind === 'record'))}`;
-async function baselinePlugins(home: ResolvedAgentHome, root: string, marker: AgentHomeMarker, untouched: ReadonlySet<string>) {
+/** A baseline neither side can equal: the files a harness leaves behind a removed plugin must not stand for it. */
+const REMOVED_IN_GUGU = 'removed-in-gugu';
+async function baselinePlugins(
+  home: ResolvedAgentHome, marker: AgentHomeMarker, terminal: ReadonlyMap<string, PluginPart[]>,
+  recorded: ReadonlySet<string>, untouched: ReadonlySet<string>,
+) {
   const records = pluginDeclarations(home).filter(({ spec }) => spec.entries !== undefined);
   const gugu = await readPlugins(managedPlugins(home), records);
-  // Repointed as a copy of the terminal's would be, to tell whether a record Gugu holds is also the terminal's.
+  // Repointed as a copy of the terminal's would be.
   const copied = await readPlugins({ ...managedPlugins(home), moves: await pluginMoves(home) }, records);
-  const terminal = await readPlugins(await personPlugins(home, root, []), records);
   for (const [name, held] of gugu.plugins) {
-    const theirs = terminal.plugins.get(name) ?? [];
-    const changed = copied.plugins.get(name)!.some((part) =>
-      part.kind === 'record' && !untouched.has(part.path) && !pluginContains(theirs, [part]));
+    const theirs = terminal.get(name) ?? [];
+    // Repointing changes nothing in a record that does not name the terminal's directories.
+    const changed = copied.plugins.get(name)!.some((part) => part.kind === 'record' && !untouched.has(part.path)
+      && pluginContains(held, [part]) && !pluginContains(theirs, [part]));
     if (!changed) marker.files[pluginItemId(name)] ??= recordsBaseline(held);
+  }
+  for (const [name, theirs] of terminal) {
+    const imported = theirs.filter((part) => part.kind === 'record' && recorded.has(part.path));
+    if (!gugu.plugins.has(name) && imported.length && imported.every((part) => part.kind === 'record' && !untouched.has(part.path))) {
+      marker.files[pluginItemId(name)] ??= REMOVED_IN_GUGU;
+    }
   }
 }
 

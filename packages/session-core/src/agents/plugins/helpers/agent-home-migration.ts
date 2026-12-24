@@ -135,15 +135,16 @@ export async function resolveAgentHomeImportLink(home: ResolvedAgentHome, source
 
 /**
  * Where a declared path really is. Links along it (a dotfiles repository, a plugins directory kept elsewhere) are
- * followed, never into a credential store. Null when one leads nowhere.
+ * followed, never into a credential store. One that leads nowhere for now (a disk not mounted, a checkout moved aside)
+ * is a source that cannot be read, not a file that is not there.
  */
-export async function followAgentHomeImportPath(home: ResolvedAgentHome, path: string, sourceRoot: string): Promise<string | null> {
+export async function followAgentHomeImportPath(home: ResolvedAgentHome, path: string, sourceRoot: string): Promise<string> {
   let current = sourceRoot
-  for (const part of relative(sourceRoot, path).split(sep)) {
-    current = join(current, part)
+  for (const part of ['', ...relative(sourceRoot, path).split(sep).filter(Boolean)]) {
+    if (part) current = join(current, part)
     if (!(await disk.lstat(current)).isSymbolicLink()) continue
     const { resolved } = await resolveAgentHomeImportLink(home, current, sourceRoot)
-    if (resolved === null) return null
+    if (resolved === null) throw Object.assign(new Error('Linked source is not there'), { code: 'ESTALE' })
     current = resolved
   }
   return current

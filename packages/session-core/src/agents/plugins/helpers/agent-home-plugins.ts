@@ -30,8 +30,11 @@ export type PluginPart = Record_ | Files;
 /** One configuration root being read: the person's, or Gugu's. */
 export type PluginRoot = {
   root: string;
-  /** Where a declared path under this root is read from; null when nothing is there. */
-  real: (path: string) => Promise<string | null>;
+  /**
+   * Where a declared path under this root is read from; throws ENOENT when nothing is there, and in the person's root
+   * when a link leads nowhere.
+   */
+  real: (path: string) => Promise<string>;
   /** What a link found under it is to point to in the copy. */
   link: (path: string) => Promise<string>;
   /** Directories the import brings, as `[in the person's root, in Gugu's]`: a record pointing into one is repointed. */
@@ -96,6 +99,11 @@ async function readTree(
   return entries;
 }
 
+async function present(source: PluginRoot, path: string): Promise<boolean> {
+  try { await source.real(path); return true; }
+  catch (error) { if (missing(error)) return false; throw error; }
+}
+
 export type PluginReading = {
   plugins: Map<string, PluginPart[]>;
   /** A registry that could not be read (`registry`), or one plugin's files (its name). */
@@ -108,7 +116,7 @@ async function readRecords(
 ): Promise<[string, Record_][]> {
   const { path, spec } = declaration;
   const at = await source.real(resolve(source.root, path));
-  const bytes = at && await snapshot(dirname(at), at, undefined, options.signal);
+  const bytes = await snapshot(dirname(at), at, undefined, options.signal);
   if (!bytes) return [];
   const document = parseDocument(bytes, path), map = spec.entries ? document[spec.entries] : document;
   if (!object(map)) return [];
@@ -139,8 +147,7 @@ export async function readPlugins(
       if (!rules || !parts) continue;
       const directory = join(source.root, declaration.path, ...parts);
       try {
-        if (!await statOrNull(directory)) continue;
-        await source.real(dirname(directory));
+        if (!await present(source, directory)) continue;
         add(name, { kind: 'files', key: partKey(declaration), root: directory, entries: await readTree(source, directory, rules, options.signal) });
       } catch (error) {
         options.signal?.throwIfAborted();

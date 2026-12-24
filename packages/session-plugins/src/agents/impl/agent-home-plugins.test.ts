@@ -302,4 +302,80 @@ describe('plugins are one import item each', () => {
 
     expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': false });
   });
+
+  it.each([
+    ['claude', 'plugins'], ['claude', 'plugins/installed_plugins.json'], ['claude', 'plugins/cache'], ['claude', 'settings.json'],
+    ['claude', '.'], ['codex', 'plugins'], ['codex', 'config.toml'],
+  ] as const)('changes nothing while the %s link at %s leads nowhere', async (providerId, path) => {
+    const home = await agentHome(providerId), user = home.userConfigRoot;
+    if (providerId === 'claude') await claudePlugins(user, { 'tool@market': '1.0.0' });
+    else {
+      await put(user, 'config.toml', '[plugins."tool@market"]\nenabled = true\n');
+      await put(user, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md', 'x');
+    }
+    const at = path === '.' ? user : join(user, path), kept = join(home.osHomeDir, 'kept');
+    await rename(at, kept);
+    await symlink(kept, at);
+    await importAgentHome(home, everything);
+    const files = providerId === 'claude' ? ['settings.json', 'plugins/installed_plugins.json'] : ['config.toml'];
+    const gugu = async () => Promise.all([...files, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md'].map((file) => text(home.configRoot, file)));
+    const before = await gugu();
+
+    await rename(kept, `${kept}.away`);
+    expect(Object.values(await pluginStates(home)).filter((state) => state !== 'unchanged')).toEqual([]);
+    await follow(home);
+    expect(await gugu()).toEqual(before);
+
+    await rename(`${kept}.away`, kept);
+    expect(await pluginStates(home)).toEqual({ 'tool@market': 'unchanged' });
+  });
+
+  it('leaves an earlier import as it is until the linked plugins directory is back', async () => {
+    const home = await agentHome('claude'), user = home.userConfigRoot, elsewhere = join(dirname(user), 'kept-plugins');
+    await earlierImport(home, true);
+    await claudePlugins(user, { 'tool@market': '2.0.0' });
+    const { files } = await json(home.shadowHome, '.gugu-agent-home.json');
+    await rename(elsewhere, `${elsewhere}.away`);
+
+    await follow(home);
+
+    expect((await json(home.shadowHome, '.gugu-agent-home.json')).files).toEqual(files);
+    expect((await lstat(join(home.configRoot, 'plugins'))).isSymbolicLink()).toBe(true);
+    await rename(`${elsewhere}.away`, elsewhere);
+    await follow(home);
+    await broughtOver(home, '2.0.0');
+  });
+
+  it.each([['1.0.0', true], ['1.0.0', false], ['2.0.0', true]] as const)(
+    'asks before installing again a plugin removed inside Gugu (terminal now %s, files left: %s)', async (version, filesLeft) => {
+    const home = await agentHome('claude');
+    await earlierImport(home);
+    // What `claude plugin uninstall` leaves: no enablement and no record, and perhaps the files it had copied.
+    await put(home.configRoot, 'settings.json', { theme: 'dark', enabledPlugins: {} });
+    await put(home.configRoot, 'plugins/installed_plugins.json', { version: 2, plugins: {} });
+    if (filesLeft) await put(home.configRoot, 'plugins/cache/market/tool/1.0.0/skills/use/SKILL.md', 'tool@market 1.0.0');
+    await claudePlugins(home.userConfigRoot, { 'tool@market': version });
+
+    expect((await pluginStates(home))['tool@market']).toBe('bothChanged');
+    await follow(home);
+
+    expect((await json(home.configRoot, 'plugins/installed_plugins.json')).plugins).toEqual({});
+  });
+
+  it('follows the terminal upgrade beside a plugin installed inside Gugu after an earlier import', async () => {
+    const home = await agentHome('claude');
+    await earlierImport(home);
+    const { plugins } = await json(home.configRoot, 'plugins/installed_plugins.json');
+    const own = [{ scope: 'user', installPath: join(home.configRoot, 'plugins/cache/gugu/own/1.0.0'), version: '1.0.0' }];
+    await put(home.configRoot, 'plugins/installed_plugins.json', { version: 2, plugins: { ...plugins, 'own@gugu': own } });
+    await put(home.configRoot, 'settings.json', { theme: 'dark', enabledPlugins: { 'tool@market': true, 'own@gugu': true } });
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '2.0.0' });
+
+    await follow(home);
+
+    const installed = (await json(home.configRoot, 'plugins/installed_plugins.json')).plugins;
+    expect(installed['own@gugu']).toEqual(own);
+    expect(installed['tool@market'][0].installPath).toBe(join(home.configRoot, 'plugins/cache/market/tool/2.0.0'));
+    expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': true, 'own@gugu': true });
+  });
 });
