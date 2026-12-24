@@ -42,6 +42,19 @@
   top: calc(var(--phone-nav-viewport-height, 100lvh) - var(--phone-nav-height) - 8px - env(safe-area-inset-bottom));
   height: var(--phone-nav-height);
 }
+/* The page goes out under the bar: rows no longer stick out at its two ends or read through its glass. It starts where
+   --phone-nav-clearance leaves the last row, so nothing that has scrolled clear of the bar is veiled. */
+[data-phone-shell] [data-phone-tabbar]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block: -12px calc(-8px - env(safe-area-inset-bottom));
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background: linear-gradient(to bottom, transparent, var(--bg) 36px);
+  pointer-events: none;
+}
 /* Every list that scrolls under the tab bar ends with this clearance, so its last row can scroll clear of the bar. */
 [data-phone-shell] [data-phone-nav-clearance] { padding-bottom: var(--phone-nav-clearance); }
 [data-phone-shell] :is(.gg-phone-nav-destinations, .gg-phone-nav-search) {
@@ -103,8 +116,9 @@
 [data-phone-shell] .gg-phone-nav-search > svg { width: 22px; height: 22px; }
 [data-phone-shell] .gg-phone-nav-badge {
   position: absolute;
-  inset-block-start: 2px;
-  inset-inline-start: calc(50% + 4px);
+  /* Beside the icon, not over it: the second person of 伙伴 stays whole. */
+  inset-block-start: 0;
+  inset-inline-start: calc(50% + 10px);
   display: grid;
   place-items: center;
   min-width: 16px;

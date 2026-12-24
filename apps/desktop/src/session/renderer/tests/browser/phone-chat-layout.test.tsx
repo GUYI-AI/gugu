@@ -379,8 +379,9 @@ it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visibl
   const header = host.querySelector('[data-chat-area-header]')!
   expect(header.querySelectorAll('span.border-s')).toHaveLength(kind === 'dm' ? 1 : 2)
   await page.getByTestId(ids.chatHeaderMoreButton).click()
-  const find = page.getByTestId(ids.chatHeaderSearchButton).element()
-  expect(find.querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
+  const find = page.getByTestId(ids.chatHeaderSearchButton)
+  await expect.element(find).toBeVisible()
+  expect(find.element().querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
 })
 
 const laneBViewport = { width: 348, height: 694 }
@@ -625,7 +626,10 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')
   const addRect = add.element().getBoundingClientRect()
-  expect([addRect.x, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([259.3125, 28, 28, 16])
+  // The + stands 12 before the count (its own 8 and the row's 4); where that is depends on how wide this machine draws the digit.
+  const count = document.createRange()
+  count.selectNodeContents(row.querySelector('.gg-room-row-end')!.lastChild!)
+  expect([count.getBoundingClientRect().x - addRect.right, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([12, 28, 28, 16])
   const pin = page.getByTestId(ids.chatDrawerPinSwitch)
   const trackElement = pin.element().querySelector('[data-slot=switch-track]')!
   const track = trackElement.getBoundingClientRect()
