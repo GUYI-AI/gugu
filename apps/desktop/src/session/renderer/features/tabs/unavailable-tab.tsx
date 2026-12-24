@@ -94,6 +94,7 @@ export function UnavailableTabPlaceholder({
   const listUnknown = !!parsed && installed.state !== 'value';
   const manifest = parsed && installed.state === 'value' ? installed.value.manifestFor(parsed.extensionId) : undefined;
   const notEnabled = manifest !== undefined && installed.state === 'value' && !installed.value.isEnabled(manifest.id);
+  const withheld = manifest && installed.state === 'value' ? installed.value.withheld[manifest.id] : undefined;
   /** 会话类的标签页(会话页聊天 / 终端)——它们不是扩展，落到这一屏时文案要另说一句。 */
   const isSessionKind = kind === 'session' || kind === 'acp-chat' || kind === 'side-chat';
 
@@ -139,7 +140,7 @@ export function UnavailableTabPlaceholder({
         </p>
         <p className="text-xs text-foreground-passive">
           {listUnknown ? <Unknown className="w-56" /> : notEnabled
-            ? translate('tabs.notEnabledDescription')
+            ? withheld?.message ?? translate('tabs.notEnabledDescription')
             : isSessionKind
               ? /* 会话标签页落到这一屏说的是「它的提供方还没注册」（快照恢复期、provider 注销），
                    ❌ 不是「某个扩展不可用」—— 扩展语境那句话对着一条会话是错的文案
@@ -148,7 +149,7 @@ export function UnavailableTabPlaceholder({
               : translate('tabs.unavailableDescription', { kind })}
         </p>
         <div className="flex items-center gap-2">
-          {notEnabled && (
+          {notEnabled && !withheld && (
             <Button size="sm" disabled={enabling} onClick={() => void enable()}>
               {enabling && <LoadingIndicator size="inline" className="size-3" />}
               {translate(enabling ? 'tabs.enabling' : 'tabs.enableApp')}

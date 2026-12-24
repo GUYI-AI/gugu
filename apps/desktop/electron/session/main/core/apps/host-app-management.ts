@@ -120,6 +120,7 @@ export function emdashAppAgentContributions(): {
         ...(manifest.contributes.instructions ? { instructions: manifest.contributes.instructions } : {}),
         manifest,
         enabled: service.isEnabled(manifest.id),
+        withheld: service.withheld(manifest.id)?.message,
         rootDir,
         dataDir: appDataRoot(manifest.id),
         digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),

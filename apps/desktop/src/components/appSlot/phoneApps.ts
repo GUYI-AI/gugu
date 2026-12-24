@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { edition } from '@gugu/edition/renderer'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
@@ -165,6 +166,11 @@ async function readShipped(): Promise<ExtensionManifest[]> {
 let shipped: ExtensionManifest[] = []
 let shippedIcons: Record<string, string> = {}
 let shippedAppIcons: Record<string, string> = {}
+
+/** Why the account may not use this App here, or null: one gugu ships is never withheld (as on the desktop). */
+function withheldHere(id: string): { label: string; message: string } | null {
+  return shipped.some((manifest) => manifest.id === id) ? null : edition.apps.withheld(id)
+}
 let index: Index = { version: 1, installed: {}, serve: {} }
 
 /** 「始终用它」 on the phone: kept in this page (the desktop keeps it in main). */
@@ -200,6 +206,10 @@ function listed(): InstalledAppsList {
     dock: [],
     hiddenTabs: {},
     disabled: index.disabled ?? [],
+    withheld: Object.fromEntries(installed.flatMap((record) => {
+      const withheld = withheldHere(record.manifest.id)
+      return withheld ? [[record.manifest.id, withheld]] : []
+    })),
     autoUpdateOff: index.autoUpdateOff ?? [],
     // Quit from the rail (#7050): the phone has no rail, and no background to stop.
     quit: [],
@@ -235,6 +245,8 @@ function ready(): Promise<void> {
   })
   return loading
 }
+
+edition.apps.subscribe(() => { void loading?.then(tell) })
 
 /**
  * Why the index could not be read this page load (null: it was). Then nothing is written over it and no App's files go:
@@ -757,7 +769,7 @@ function notOverGugusCopy(id: string, over: { manifestDigest: string } | undefin
   if (!over) return 'it is not put in again without asking'
   const record = index.installed[id]
   if (record?.origin !== 'market') return 'it is not the market\'s copy'
-  if ((index.disabled ?? []).includes(id)) return 'it is switched off'
+  if ((index.disabled ?? []).includes(id) || withheldHere(id)) return 'it is switched off'
   if (record.manifestDigest !== over.manifestDigest) return 'it changed since it was looked at'
   return null
 }
@@ -789,6 +801,8 @@ async function store(
   files: ReadonlyMap<string, Uint8Array>,
   meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market'; marketSource?: MarketCodeSource },
 ): Promise<void> {
+  const withheld = withheldHere(manifest.id)
+  if (withheld) throw new Error(withheld.message)
   let committed = false
   const stage = `stage-${hex(crypto.getRandomValues(new Uint8Array(8)).buffer)}`
   const pages: string[] = []
@@ -861,7 +875,7 @@ async function autoUpdateOnce(): Promise<AppsAutoUpdated> {
   const off = new Set(index.autoUpdateOff ?? [])
   const disabled = new Set(index.disabled ?? [])
   const eligible = Object.values(index.installed)
-    .filter((record) => record.origin === 'market' && !disabled.has(record.manifest.id) && !off.has(record.manifest.id))
+    .filter((record) => record.origin === 'market' && !disabled.has(record.manifest.id) && !off.has(record.manifest.id) && !withheldHere(record.manifest.id))
     .map((record) => ({ id: record.manifest.id, version: record.manifest.version }))
   if (eligible.length === 0) return pass
   const offers = await market.entries()
@@ -1119,7 +1133,7 @@ export const phoneApps = {
     const record = index.installed[id]
     return record ? {
       origin: record.origin ?? 'attachment', marketSource: record.marketSource ?? null, manifestDigest: record.manifestDigest,
-      version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id),
+      version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id) && !withheldHere(id),
     } : null
   },
   /** Where an App installed here came from: from the market, or from a chat (null: not installed here). */
@@ -1129,6 +1143,7 @@ export const phoneApps = {
   },
   uninstall,
   setEnabled,
+  withheld: withheldHere,
   setAutoUpdate,
   onAutoUpdated,
   setOpenWithDefault,

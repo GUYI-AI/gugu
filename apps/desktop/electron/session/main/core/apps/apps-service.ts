@@ -25,6 +25,7 @@ import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type C
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type AppVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
+import type { AppPolicy, AppWithheld } from '@gugu/edition-api/contract/shared';
 
 /**
  * Inventory of installed task extensions. The extensions root holds one
@@ -272,7 +273,7 @@ export class AppsService {
   private readonly bindingAuthorityListeners = new Set<(appId: string) => void>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
 
-  constructor(private readonly rootDir: string) {
+  constructor(private readonly rootDir: string, private readonly policy: AppPolicy['withheld'] = () => null) {
     this.unreadBindingsFile = jsonFile(rootDir, '.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
     this.bindingAuthorsFile = jsonFile(rootDir, BINDING_AUTHORS_FILENAME, '{}', mapOf<BindingAuthor>(BINDING_AUTHORS_FILENAME, 'binding authors',
       (value) => value === 'person' || (!!value && typeof value === 'object' && Object.keys(value).length === 1
@@ -515,6 +516,8 @@ export class AppsService {
     const variants = this.variantsFile.read();
     const variantState = variants[manifest.id];
     this.requireInstallVariant(manifest.id, origin, origins, variantState, variant);
+    const withheld = origin === 'preinstalled' ? null : this.policy(manifest.id);
+    if (withheld) throw new Error(withheld.message);
     assertConsentedInstall(manifestDigest, consentedDigest);
 
     fs.mkdirSync(this.rootDir, { recursive: true });
@@ -883,8 +886,25 @@ export class AppsService {
     return this.disabledFile.read();
   }
 
+  /** Whether this App is used here: the person's switch is on, and the account may use it. */
   isEnabled(appId: string): boolean {
-    return !this.disabledFile.read().includes(appId);
+    return !this.disabledFile.read().includes(appId) && !this.withheld(appId);
+  }
+
+  /** Why the account may not use this App, whatever the person's switch says; never for one gugu ships. */
+  withheld(appId: string): AppWithheld | null {
+    return this.origins()[appId] === 'preinstalled' ? null : this.policy(appId);
+  }
+
+  /** The sentence for whoever tried to use an App that is off here. */
+  offReason(appId: string): string {
+    return this.withheld(appId)?.message ?? `Extension ${appId} is turned off`;
+  }
+
+  /** The account's answer about this App changed: what stood on it being usable is taken again. */
+  policyChanged(appId: string): void {
+    this.forgetAuthorities(appId);
+    this.bindingAuthorityChanged(appId);
   }
 
   /**

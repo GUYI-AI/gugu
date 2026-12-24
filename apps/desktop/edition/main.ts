@@ -10,6 +10,7 @@ function personOnly(accessToken: string): void {
 export const edition: MainEdition = {
   id: 'personal',
   tools: { offeredTo: () => false, owns: () => false, list: async () => [] },
+  apps: { withheld: () => null, subscribe: () => () => {} },
   funding: {
     stored: () => undefined,
     claim: async ({ auth }) => { personOnly(auth.accessToken); return null },

@@ -20,3 +20,19 @@ export interface SharedEdition {
  * gate reads a data client's schema through a wrapper only when it can follow the call to the function's source.
  */
 export type WrapDataClient = <T extends DataClient>(client: T, accessToken: () => Promise<string | null>, fetcher: typeof fetch) => T
+
+/**
+ * Apps an account may not use, besides the person's own switches. Asked only about Apps gugu does not ship, wherever one
+ * is about to be used or put in.
+ */
+export interface AppPolicy {
+  /** Why the signed-in account may not use this App: a short label for a list, a sentence for whoever tried; null when it may. */
+  withheld(appId: string): AppWithheld | null
+  /** `listener` runs when an answer changed; returns the stop. */
+  subscribe(listener: () => void): () => void
+}
+
+export interface AppWithheld {
+  label: string
+  message: string
+}

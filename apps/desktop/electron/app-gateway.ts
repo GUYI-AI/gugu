@@ -97,6 +97,8 @@ export const SWITCHED_OFF = (name: string) =>
 interface CatalogInstalledApp {
   manifest: ExtensionManifest
   enabled: boolean
+  /** Why the account may not use it, when that is why it is off. */
+  withheld?: string
   /** It brings agents tools or a skill: only then can it be refused to them. */
   givesAgents: boolean
 }
@@ -265,7 +267,7 @@ export function createAppCatalog(deps: {
       const installed = deps.apps()
       const stateOf = async (app: CatalogInstalledApp): Promise<Pick<AppSearchHit, 'state' | 'next' | 'tabs'>> => {
         const id = app.manifest.id
-        if (!app.enabled) return { state: 'off', next: SWITCHED_OFF(app.manifest.name) }
+        if (!app.enabled) return { state: 'off', next: app.withheld ?? SWITCHED_OFF(app.manifest.name) }
         if (!app.givesAgents) return onApp(app)
         const access = await appAccess(programs, session, id, true)
         if (!access.ok) return { state: access.state === 'refused' ? 'unavailable' : 'not_given', next: access.next }

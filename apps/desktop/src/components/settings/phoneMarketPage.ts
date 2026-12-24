@@ -46,7 +46,8 @@ export function phoneMarketRows(entries: Awaited<ReturnType<typeof phoneApps.mar
 }
 
 function marketItem({ manifest, ...cloud }: CloudMarketEntry): MarketListItem {
-  return { manifest, cloud, ref: { extensionId: manifest.id, version: cloud.version } }
+  const withheld = phoneApps.withheld(manifest.id)
+  return { manifest, cloud: withheld ? { ...cloud, withheld } : cloud, ref: { extensionId: manifest.id, version: cloud.version } }
 }
 
 export const phoneProductApi: ProductPageApi = {

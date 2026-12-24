@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { PageSpace } from '../../shared/account-process-mode'
+import type { AppPolicy } from './shared'
 import type { AuthUser } from '@/store/auth'
 
 /** What my menu shows for a managed account, above its own rows. */
@@ -39,6 +40,8 @@ export interface DirectoryMembers {
 export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
+  /** For a device that runs Apps in the page itself (the phone); a desktop's Apps are answered by its host. */
+  apps: AppPolicy
   shell: {
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
     start: () => () => void

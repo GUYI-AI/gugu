@@ -801,8 +801,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         }),
     };
   };
+  // No switch for one gugu ships, or one the account may not use: its row says so instead.
   const toggleOf = (manifest: ExtensionManifest) =>
-    apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
+    apps!.isPreinstalled(manifest.id) || apps!.withheld[manifest.id] ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
 
   const marketStatus = (item: MarketListItem) => {
     const { id } = item.manifest;
@@ -911,7 +912,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         open: onOpenInstalledApp ? () => onOpenInstalledApp(manifest.id) : undefined,
         busy: !!operation(manifest.id)?.phase || !!switching[manifest.id],
         enabled: apps!.isEnabled(manifest.id),
-        setEnabled: apps!.isPreinstalled(manifest.id) ? undefined : (next) => switchApp(manifest, next),
+        setEnabled: apps!.isPreinstalled(manifest.id) || apps!.withheld[manifest.id] ? undefined : (next) => switchApp(manifest, next),
+        offNote: apps!.withheld[manifest.id],
         update: state?.kind === 'update' ? async () => {
           await installFromShelf({ extensionId: manifest.id, version: state.version }, manifest.id, { singleMachine: true });
           return peekInstalledApps(host.key)?.manifests.find((entry) => entry.id === manifest.id)?.version === state.version;
@@ -1097,6 +1099,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           manifest={managed}
           iconDataUrl={apps.appIcons[managed.id]}
           enabled={enabled}
+          withheld={apps.withheld[managed.id]}
           switching={switching[managed.id] === true}
           lifecycle={lifecycle}
           updateError={updateError}

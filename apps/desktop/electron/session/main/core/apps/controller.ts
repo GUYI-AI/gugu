@@ -108,6 +108,12 @@ function disclosureOf(manifests: readonly ExtensionManifest[]) {
 /** marketRead 一次最多读这么多(精选截图几百 KB)。 */
 const MARKET_READ_MAX_BYTES = 2 * 1024 * 1024;
 
+/** A market entry as the page draws it, saying so when the account may not use the App. */
+function marketItem({ manifest, ...cloud }: CloudMarketEntry): MarketListItem {
+  const withheld = appsService().withheld(manifest.id);
+  return { manifest, ref: { extensionId: manifest.id, version: cloud.version }, cloud: withheld ? { ...cloud, withheld } : cloud };
+}
+
 export const appsController = createRPCController({
   ...liveWindowController,
   variants: async (id: string) => {
@@ -174,6 +180,11 @@ export const appsController = createRPCController({
           appIcons,
           ...(Object.keys(variants).length ? { variants } : {}),
           disabled: appsService().disabledIds(),
+          // Off because the account may not use them, whatever their switch says: the row says which in the account's words.
+          withheld: Object.fromEntries(apps.flatMap(({ manifest }) => {
+            const withheld = appsService().withheld(manifest.id);
+            return withheld ? [[manifest.id, withheld]] : [];
+          })),
           // The market Apps not updated by themselves (owner 10-19): their 「自动更新」 is off.
           autoUpdateOff: appsService().autoUpdateOffIds(),
           // 「退出了、还没再打开」的(#7050):启用着,后台却没在跑。
@@ -224,7 +235,7 @@ export const appsController = createRPCController({
       // Off is enforced here, not only by the renderer not offering the tab: a
       // tab that was open when the switch flipped must not come back to life.
       if (!appsService().isEnabled(installed.manifest.id)) {
-        throw new Error(`Extension is switched off: ${installed.manifest.id}`);
+        throw new Error(appsService().withheld(installed.manifest.id)?.message ?? `Extension is switched off: ${installed.manifest.id}`);
       }
       // Configure the real partition first. Only a successful open ends a previous Quit.
       await onAppWindow({ kind: 'activate', appId: installed.manifest.id });
@@ -578,12 +589,7 @@ export const appsController = createRPCController({
     const query = (args.query ?? '').trim();
     try {
       const listing = await cloudAppMarket().list({ page, search: query });
-      const asItem = ({ manifest, ...cloud }: CloudMarketEntry): MarketListItem => ({
-        manifest,
-        ref: { extensionId: manifest.id, version: cloud.version },
-        cloud,
-      });
-      const apps = listing.extensions.map(asItem);
+      const apps = listing.extensions.map(marketItem);
       return {
         success: true,
         data: {
@@ -634,14 +640,7 @@ export const appsController = createRPCController({
   marketEntry: async (args: { extensionId: string }) => {
     try {
       const entry = await cloudAppMarket().entry(args.extensionId);
-      const item: MarketListItem | null = entry
-        ? (({ manifest, ...cloud }) => ({
-            manifest,
-            ref: { extensionId: manifest.id, version: cloud.version },
-            cloud,
-          }))(entry)
-        : null;
-      return { success: true, data: item };
+      return { success: true, data: entry ? marketItem(entry) : null };
     } catch (error) {
       log.warn(`Extension market entry lookup skipped: ${error instanceof Error ? error.message : String(error)}`);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -1071,7 +1070,7 @@ export const appsController = createRPCController({
     try {
       const service = appsService();
       const installed = service.get(args.extensionId);
-      if (!service.isEnabled(args.extensionId)) throw new Error(`Extension is switched off: ${args.extensionId}`);
+      if (!service.isEnabled(args.extensionId)) throw new Error(service.withheld(args.extensionId)?.message ?? `Extension is switched off: ${args.extensionId}`);
       if (!installed.manifest.contributes.tabs.some((tab) => tab.hostPage === 'settings')) throw new Error('This App has no host settings page');
       if (appOpened(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       return { success: true as const, data: service.settings(args.extensionId) };

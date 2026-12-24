@@ -98,6 +98,8 @@ export class InstalledApps {
   readonly hiddenTabs: Record<string, string[]>;
   /** Ids the user has switched off — installed, listed, but not offered (#5265). */
   readonly disabled: string[];
+  /** Installed Apps the account may not use, by id, in its words; off whatever the person's switch says. */
+  readonly withheld: NonNullable<InstalledAppsList['withheld']>;
   /** Market Apps not updated by themselves (owner 10-19): switched off, or an older version picked. Main's, mirrored. */
   readonly autoUpdateOff: string[];
   /** Ids quit from the rail and not opened since (#7050): on, but their background is not running. Main's, mirrored. */
@@ -125,6 +127,7 @@ export class InstalledApps {
     this.dock = list.dock ?? [];
     this.hiddenTabs = list.hiddenTabs ?? {};
     this.disabled = list.disabled ?? [];
+    this.withheld = list.withheld ?? {};
     this.autoUpdateOff = list.autoUpdateOff ?? [];
     this.quit = list.quit ?? [];
     this.origins = (list.origins ?? {}) as Record<string, AppOrigin>;
@@ -154,7 +157,7 @@ export class InstalledApps {
   }
 
   isEnabled(appId: string): boolean {
-    return !this.disabled.includes(appId);
+    return !this.disabled.includes(appId) && !this.withheld[appId];
   }
 
   /** Only a market App has the switch (null for the rest). */

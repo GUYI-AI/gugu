@@ -93,6 +93,6 @@ function admitAppCall(caller: RemoteAppCaller, action: AppCallAction, service: R
   const capability = callRefusal(action.method, action.args, { kind: 'program', has: (word) => service.hasCapability(caller.extensionId, word) });
   if (capability) throw Object.assign(new Error(capability.message), { code: capability.code });
   const refusal = action.method === 'callProgram' ? programs.agentToolsRefusal(caller.extensionId)
-    : service.isEnabled(caller.extensionId) ? null : `Extension ${caller.extensionId} is turned off`;
+    : service.isEnabled(caller.extensionId) ? null : service.offReason(caller.extensionId);
   if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
 }

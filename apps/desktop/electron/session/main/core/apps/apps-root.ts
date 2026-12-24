@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { app } from 'electron';
 import { resetWindowApps } from './app-window-state';
 import { AppsService } from './apps-service';
+import { appWithheld } from './app-policy-source';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { appDataDir } from './app-data';
@@ -59,6 +60,6 @@ export function appDataRoot(appId: string): string {
 }
 
 export function appsService(): AppsService {
-  service ??= new AppsService(appsRoot());
+  service ??= new AppsService(appsRoot(), appWithheld);
   return service;
 }

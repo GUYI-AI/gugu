@@ -186,8 +186,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       sessionContext: appCallerSessionContext,
       // A broken skill was reported when the session opened (extensionAgentPrograms below); the catalog only leaves it out.
       skills: () => appAgentPrograms(emdash.emdashAppAgentContributions(), { ...programHost, onProblem: () => {} }).skills,
-      apps: () => emdash.emdashAppAgentContributions().map(({ manifest, enabled }) => ({
-        manifest, enabled, givesAgents: givesAgentTools(manifest),
+      apps: () => emdash.emdashAppAgentContributions().map(({ manifest, enabled, withheld }) => ({
+        manifest, enabled, withheld, givesAgents: givesAgentTools(manifest),
       })),
       market: () => cloudAppMarket().entries(),
     })

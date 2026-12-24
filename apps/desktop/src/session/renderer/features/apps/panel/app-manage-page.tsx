@@ -48,6 +48,8 @@ interface AppManagePageProps {
   manifest: ExtensionManifest;
   iconDataUrl?: string | null;
   enabled: boolean;
+  /** Why the account may not use this App: said where its switch would be. */
+  withheld?: { label: string; message: string };
   switching?: boolean;
   completedUpdate?: { version: string };
   upToDate?: boolean;
@@ -113,7 +115,7 @@ type ManageSection = { id: string; label: string; note?: string; body: ReactNode
  */
 export function AppManagePage(props: AppManagePageProps) {
   const {
-    manifest, locale, translate, prompts, enabled, hostKey, api, machine,
+    manifest, locale, translate, prompts, enabled, withheld, hostKey, api, machine,
     switching = false, readOnly = false, revoked = [], pendingPermissions = [], docked = false, hiddenTabs = [],
     autoUpdate, variants, onSwitchVariant, resource, onViewInMarket, onInstallVersion, pending, notice, onOpenExternal,
     settingsApi, onOpenTab, onSetTabHidden, agentStatus, given, disclosure, onDisclosureChange,
@@ -128,9 +130,11 @@ export function AppManagePage(props: AppManagePageProps) {
 
   function generalSection(): ManageSection | null {
     const toggleEnabled = enabled && onToggleEnabled;
-    if (!toggleEnabled && !onToggleDock) return null;
+    if (!toggleEnabled && !onToggleDock && !withheld) return null;
     return { id: 'general', label: translate('apps.manageGeneral'), body: <>
-      {toggleEnabled ? (
+      {withheld ? (
+        <Row title={translate('apps.manageEnabled')} note={withheld.message} testId="app-manage-withheld"><span>{withheld.label}</span></Row>
+      ) : toggleEnabled ? (
         <Row title={translate('apps.manageEnabled')} testId="app-manage-enabled">
           <Switch size="sm" checked={enabled} disabled={readOnly || switching} aria-label={translate('apps.switchLabel', { name })} onCheckedChange={toggleEnabled} data-testid="app-manage-switch" />
         </Row>
