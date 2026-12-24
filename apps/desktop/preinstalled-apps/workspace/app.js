@@ -145,6 +145,8 @@ const STRINGS = {
     openingLong: '正在打开 {name}（{size}）…',
     openingProgress: '正在打开 {name}：{done} / {total}',
     retry: '重试',
+    // The editor's own words (its find box), by the English it asks for.
+    codePhrases: { Find: '查找', Replace: '替换为', next: '下一处', previous: '上一处', all: '全部选中', 'match case': '区分大小写', regexp: '正则', 'by word': '整词', replace: '替换', 'replace all': '全部替换', close: '关闭', 'Go to line': '跳到行', go: '跳转' },
     overHardMax: '这个文件有 {size}，超过了这里能打开的上限（100 MB），可以下载或用别的程序打开。',
     edit: '编辑',
     split: '对照',
@@ -416,6 +418,8 @@ const STRINGS = {
     openingLong: 'Opening {name} ({size})…',
     openingProgress: 'Opening {name}: {done} of {total}',
     retry: 'Retry',
+    // The editor's own words (its find box), by the English it asks for.
+    codePhrases: { Find: 'Find', Replace: 'Replace with', next: 'Next', previous: 'Previous', all: 'Select all', 'match case': 'Match case', regexp: 'Regex', 'by word': 'Word', replace: 'Replace', 'replace all': 'Replace all', close: 'Close', 'Go to line': 'Go to line', go: 'Go' },
     overHardMax: 'This file is {size}, over the 100 MB that can be opened here. Download it, or open it in another program.',
     edit: 'Edit',
     split: 'Side by side',
@@ -3510,7 +3514,7 @@ async function showWhole(current) {
         lineNumberSelection(cm),
         cm.commands.history(),
         cm.keymap.of(cm.commands.historyKeymap),
-        cm.code.editing({ language, dark: state.ctx.themeMode === 'dark', editable: !file.readOnly }),
+        cm.code.editing({ language, dark: state.ctx.themeMode === 'dark', editable: !file.readOnly, phrases: state.t.codePhrases }),
         selectionWatch(cm),
       ],
     })
