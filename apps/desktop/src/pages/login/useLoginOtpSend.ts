@@ -3,7 +3,7 @@ import { authService } from '../../lib/auth'
 import { userVisibleAuthError } from '../../lib/authErrors'
 import { loginOtpRequestKey, type LoginOtpIntent } from '../../lib/loginOtpTransport'
 
-type SendingState = { phase: 'idle' | 'sending' | 'sent' | 'failed'; email: string; error?: string; retryAt: number; refused?: boolean }
+type SendingState = { phase: 'idle' | 'sending' | 'sent' | 'failed'; email: string; error?: string; retryAt: number; refused?: boolean; limited?: boolean }
 const idle: SendingState = { phase: 'idle', email: '', retryAt: 0 }
 
 type SendResult = { success: boolean; error?: string; retryAfterSeconds?: number; reason?: string }
@@ -52,7 +52,8 @@ export function useLoginOtpSend(request: (address: string, intent?: LoginOtpInte
       const next = result.success ? finished + 60_000
         : Math.max(cooldowns.current.get(requestKey)?.retryAt ?? 0, finished + (result.retryAfterSeconds ?? 0) * 1000)
       const refused = result.reason === 'signup_refused'
-      const settled: SendingState = { phase: result.success ? 'sent' : 'failed', email, error: result.error, retryAt: next, refused }
+      const limited = !result.success && !!result.retryAfterSeconds
+      const settled: SendingState = { phase: result.success ? 'sent' : 'failed', email, error: result.error, retryAt: next, refused, limited }
       cooldowns.current.set(requestKey, settled)
       if (id !== attempt.current) return
       setNow(finished)

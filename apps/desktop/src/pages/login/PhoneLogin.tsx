@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { flushSync } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
@@ -8,12 +9,25 @@ import { HelpImproveCheck } from '@/components/HelpImprove'
 import { cnConsentChecked, useCnConsentChecked } from '@/lib/account/cnConsent'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
-import { isMainlandMobile, phoneDigits, spacedPhone } from '../../lib/phoneNumber'
+import { caretAfter, isMainlandMobile, phoneDigits, spacedPhone } from '../../lib/phoneNumber'
 import { requestPhoneOtp, verifyPhoneOtp } from '../../lib/phoneAuth'
 import { completeCodeSignIn } from './completeCodeSignIn'
 import { LoginError } from './LoginError'
 import { stepMotion } from './stepMotion'
 import { useLoginOtpSend } from './useLoginOtpSend'
+
+const waiting = (t: TFunction<'main'>, seconds: number) => seconds > 0 ? t('auth.phone.tooSoon', { seconds }) : ''
+
+function CodeActions({ busy, sending, countdown, onChange, onResend }: { busy: boolean; sending: boolean; countdown: number; onChange(): void; onResend(): void }) {
+  const { t } = useTranslation('main')
+  // A long refusal is told in the message above; the button only counts down the minute between two sends.
+  return <div className="gugu-auth-actions">
+    <Button type="button" variant="ghost" size="md" disabled={busy} onClick={onChange}>{t('auth.phone.change')}</Button>
+    <Button type="button" variant="ghost" size="md" disabled={busy || sending || countdown > 0} onClick={onResend}>
+      {countdown > 0 && countdown <= 60 ? t('auth.resendCountdown', { seconds: countdown }) : t('auth.resend')}
+    </Button>
+  </div>
+}
 
 /** The China edition's sign-in: a mainland mobile number, then the code sent to it. `expired`: why the person is here. */
 export function PhoneLogin({ expired }: { expired?: string }) {
@@ -63,11 +77,20 @@ export function PhoneLogin({ expired }: { expired?: string }) {
     document.getElementById('gugu-auth-phone')?.focus()
   }
   const resend = () => { setError(''); void sms.send(phone) }
-  const shownError = error || sms.error || (askingPhone ? expired : '')
+  // Spacing rewrites the value, which would throw the caret to the end while a digit in the middle is corrected.
+  const editPhone = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.target
+    const before = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length
+    const digits = phoneDigits(input.value)
+    flushSync(() => { setPhone(digits); setError(''); sms.reset() })
+    const caret = caretAfter(spacedPhone(digits), before)
+    input.setSelectionRange(caret, caret)
+  }
+  // A wait of under a minute counts down as it is read, and its message leaves when the wait is over.
+  const smsError = sms.limited && sms.countdown <= 60 ? waiting(t, sms.countdown) : sms.error
+  const shownError = error || smsError || (askingPhone ? expired : '')
   const primary = askingPhone ? t('auth.phone.sendCode') : t('auth.login')
   const busy = askingPhone ? sending : loading
-  // A long refusal is told in the message above; the button only counts down the minute between two sends.
-  const resendLabel = sms.countdown > 0 && sms.countdown <= 60 ? t('auth.resendCountdown', { seconds: sms.countdown }) : t('auth.resend')
 
   return <>
     <AnimatePresence initial={false}>
@@ -79,7 +102,7 @@ export function PhoneLogin({ expired }: { expired?: string }) {
             <span aria-hidden="true">+86</span>
             <input id="gugu-auth-phone" className="gugu-auth-input" type="tel" inputMode="numeric" autoComplete="tel-national"
               value={spacedPhone(phone)} placeholder={t('auth.phone.placeholder')}
-              onChange={event => { setPhone(phoneDigits(event.target.value)); setError(''); sms.reset() }} />
+              onChange={editPhone} />
           </div>
         </> : <>
           <p role="status" className="gugu-auth-instructions">{t('auth.phone.sentTo', { phone: spacedPhone(phone) })}</p>
@@ -93,10 +116,7 @@ export function PhoneLogin({ expired }: { expired?: string }) {
           disabled={busy || (askingPhone ? phone.length !== 11 : code.length !== 6)}>
           {busy ? <LoadingIndicator size="inline" ariaLabel={primary} /> : primary}
         </Button>
-        {!askingPhone && <div className="gugu-auth-actions">
-          <Button type="button" variant="ghost" size="md" disabled={loading} onClick={changePhone}>{t('auth.phone.change')}</Button>
-          <Button type="button" variant="ghost" size="md" disabled={loading || sending || sms.countdown > 0} onClick={resend}>{resendLabel}</Button>
-        </div>}
+        {!askingPhone && <CodeActions busy={loading} sending={sending} countdown={sms.countdown} onChange={changePhone} onResend={resend} />}
       </motion.form>
     </AnimatePresence>
     {askingPhone && <>

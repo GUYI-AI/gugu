@@ -14,6 +14,7 @@ export default {
     "cancelling": "Cancelling…",
     "continueLocalCleanup": "Continue local cleanup",
     "code": "Email verification code",
+    "smsCode": "SMS code",
     "resend": "Resend code",
     "cancel": "Cancel",
     "deleting": "Closing account…",

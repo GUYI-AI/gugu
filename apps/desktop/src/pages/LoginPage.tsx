@@ -236,7 +236,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     </header>
     <PhoneLogin expired={showPhoneLoginExpiry(mobile, authStatus, false) ? t('auth.sessionExpired') : ''} />
   </div>
-  const loginCard = () => CN_BUILD ? phoneCard() : <div className="gugu-auth-login">
+  const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
       <LoginBrandMark mobile={mobile} label={t('brand.name')} />
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
@@ -255,7 +255,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard())}</div>
+        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : CN_BUILD ? phoneCard() : loginCard())}</div>
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>

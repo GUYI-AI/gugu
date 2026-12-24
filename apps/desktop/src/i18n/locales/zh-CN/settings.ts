@@ -14,6 +14,7 @@ export default {
     "cancelling": "正在取消…",
     "continueLocalCleanup": "继续清理本机",
     "code": "邮箱验证码",
+    "smsCode": "短信验证码",
     "resend": "重新发送",
     "cancel": "取消",
     "deleting": "正在注销账号…",

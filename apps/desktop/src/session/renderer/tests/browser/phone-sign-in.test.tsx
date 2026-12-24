@@ -26,6 +26,7 @@ const { AccountLoginMethods } = await import('@/components/settings/AccountLogin
 const { followRendererSession } = await import('@/lib/replica')
 await import('@/i18n/registerSettingsCatalog')
 const { setCnConsentChecked } = await import('@/lib/account/cnConsent')
+const { PersonalAccountDeletion } = await import('@/components/settings/accountDeletion/PersonalAccountDeletion')
 
 let root: Root, host: HTMLDivElement
 const main = (key: string, values?: object) => i18n.t(key, { ns: 'main', ...values }) as string
@@ -160,4 +161,31 @@ for (const mobile of [false, true]) it(`shows a phone account its number on the 
   expect(host.textContent).toContain(mobile ? '+86 138 **** 8000' : '+86 138 0013 8000')
   expect(host.querySelectorAll('button')).toHaveLength(0)
   await shot(`account-${mobile ? 'phone' : 'desktop'}`)
+})
+
+it('keeps the caret where a digit in the middle is corrected', async () => {
+  await open()
+  await userEvent.fill(input(), '13800138000')
+  input().focus()
+  input().setSelectionRange(5, 5)
+  await userEvent.keyboard('{Backspace}5')
+  expect(input().value).toBe('138 5013 8000')
+  expect(input().selectionStart).toBe(5)
+})
+
+it('counts a short wait down and drops the message when it is over', async () => {
+  sms.signInWithOtp.mockResolvedValue({ error: { status: 429, message: 'sms_rate_limited:2' } })
+  await open()
+  await askFor('13800138000')
+  await until('the wait is told', () => alert().includes(main('auth.phone.tooSoon', { seconds: 2 })))
+  await until('the message leaves with the wait', () => alert() === '')
+})
+
+it('asks for an SMS code, not an email one, to delete the account', async () => {
+  const view = { phase: 'ready' as const, remainingCredits: null, waived: false, code: '', codeSent: false, error: '',
+    onWaive: () => {}, onCode: () => {}, onResend: () => {}, onDelete: () => {}, onCheckResult: () => {}, onRetryLocal: () => {} }
+  root.render(<PersonalAccountDeletion view={view} onCancel={() => {}} />)
+  await until('the dialog is there', () => !!document.querySelector('input[autocomplete="one-time-code"]'))
+  expect(document.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.placeholder).toBe('短信验证码')
+  await shot('deletion')
 })

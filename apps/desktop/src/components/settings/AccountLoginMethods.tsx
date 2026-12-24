@@ -13,6 +13,7 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 import { displayPhone } from '@/lib/phoneNumber'
+import { CN_BUILD } from '@gugu/core/shared/region'
 
 type Action = 'email' | 'link' | 'unlink'
 
@@ -179,6 +180,12 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
 
   if (methods?.phone) return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
     footer={reading.state === 'value' && <RefreshFailed reading={reading} />}>{phoneMethod(methods.phone)}</SettingsGroup>
+
+  // The China edition signs in by phone, so the email and Google rows are not held open while it is read.
+  if (!methods && CN_BUILD) return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}>
+    <SettingsRow title={t('loginMethods.phone')} description={reading.state === 'error' ? undefined : <Unknown className="w-40" />}
+      control={reading.state === 'error' && <ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />
+  </SettingsGroup>
 
   return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
     footer={<>
