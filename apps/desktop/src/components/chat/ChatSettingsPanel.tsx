@@ -21,6 +21,7 @@ import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions
 import { SettingsPageHead } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
+import { useFocusedFieldAboveKeyboard } from './useFocusedFieldAboveKeyboard'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { AgentDmWebhookPages } from './AgentDmWebhookPages'
 import { DmWebhookEntry } from './DmWebhookEntry'
@@ -81,7 +82,8 @@ export function ChatSettingsPanel({ mobile = false, visible = true, peerControls
 }
 
 function SettingsPanelFrame({ children }: { children: ReactNode }) {
-  return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
+  const frame = useFocusedFieldAboveKeyboard<HTMLDivElement>()
+  return <div ref={frame} data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
 }
 
 function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenUserChat }: Pick<ChatRightPanelBodyProps, 'onWhisper' | 'onOpenUserChat'> & { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean }) {
