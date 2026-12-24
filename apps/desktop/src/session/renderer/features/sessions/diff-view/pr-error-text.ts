@@ -3,7 +3,7 @@ import { type PullRequestError, pullRequestErrorMessage } from '@shared/core/pul
 
 /** A pull request failure as the person reads it. */
 export function prErrorText(error: PullRequestError): string {
-  return error.type === 'github_token_missing'
-    ? translateSessionMessage('pr.signInExpired', { login: error.login })
-    : pullRequestErrorMessage(error);
+  if (error.type === 'github_token_missing') return translateSessionMessage('pr.signInExpired', { login: error.login });
+  if (error.type === 'github_account_not_found') return translateSessionMessage('pr.accountRemoved');
+  return pullRequestErrorMessage(error);
 }

@@ -109,6 +109,8 @@ export type PrSyncProgress = {
   error?: string;
   /** The account whose saved sign-in is gone, when that is why it failed. */
   signedOutLogin?: string;
+  /** It failed because the account chosen earlier is no longer connected. */
+  accountRemoved?: boolean;
 };
 
 type RemoteNotReadyPullRequestError = { type: 'remote_not_ready'; status: string };

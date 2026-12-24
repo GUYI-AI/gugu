@@ -66,6 +66,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const syncState = repositoryUrl ? prSyncStore?.getState(repositoryUrl) : undefined;
   const syncError = syncState?.status !== 'error' ? null
     : syncState.signedOutLogin ? translate('pr.signInExpired', { login: syncState.signedOutLogin })
+    : syncState.accountRemoved ? translate('pr.accountRemoved')
     : (syncState.error ?? translate('pr.syncFailed'));
 
   const onCreatePr =

@@ -51,7 +51,7 @@ export function PrUrlCopyButton({ url }: PrUrlCopyButtonProps) {
             aria-label={translate(copied ? 'externalLink.linkCopied' : 'pr.copyLink')}
             variant="ghost"
             size="icon-xs"
-            className={cn('cursor-pointer bg-background opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100', copied && 'opacity-100')}
+            className={cn('cursor-pointer bg-background opacity-0 group-hover/header:opacity-100 group-header-kbd-focus:opacity-100 focus-visible:opacity-100', copied && 'opacity-100')}
             onClick={handleCopy}
           >
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

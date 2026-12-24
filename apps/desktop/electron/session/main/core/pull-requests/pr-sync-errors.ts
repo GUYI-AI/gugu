@@ -57,12 +57,13 @@ export function prSyncEngineErrorMessage(error: PrSyncEngineError): string {
     .exhaustive();
 }
 
-/** What a failed sync reports. An expired sign-in names its account, so the window can say it in the reader's language. */
+/** What a failed sync reports. The two account failures are marked, so the window can say them in the reader's language. */
 export function prSyncErrorFields(
   error: PrSyncEngineError
-): Pick<PrSyncProgress, 'error' | 'signedOutLogin'> {
+): Pick<PrSyncProgress, 'error' | 'signedOutLogin' | 'accountRemoved'> {
   return {
     error: prSyncEngineErrorMessage(error),
     ...(error.type === 'token_missing' && { signedOutLogin: error.login }),
+    ...(error.type === 'account_not_found' && { accountRemoved: true }),
   };
 }

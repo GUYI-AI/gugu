@@ -90,15 +90,15 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
           >
             <StatusIcon pr={pr} />
             <span className="min-w-0 flex-1 truncate text-left text-sm font-normal">{pr.title}</span>
-            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0 group-has-[[data-pr-copy]>:focus-visible:not([data-pointer-focus])]/header:opacity-0">
+            <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-0 group-header-kbd-focus:opacity-0">
               <PrNumberBadge number={getPrNumber(pr) ?? 0} />
             </div>
-            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100 group-has-[[data-pr-copy]>:focus-visible:not([data-pointer-focus])]/header:opacity-100">
+            <span className="absolute right-0 flex items-center bg-linear-to-r from-transparent via-background via-25% to-background pl-20 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/header:opacity-100 group-header-kbd-focus:opacity-100">
               <ExternalLink className="size-3.5 text-foreground-muted" />
             </span>
           </button>
           {/* Left of the open mark, over the title's end: the number keeps the page's right edge, and still opens the PR. */}
-          <span data-pr-copy className="absolute right-8 flex">
+          <span className="absolute right-8 flex">
             <PrUrlCopyButton url={pr.url} />
           </span>
         </div>
