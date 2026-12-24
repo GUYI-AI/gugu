@@ -1,9 +1,13 @@
 import { observer } from 'mobx-react-lite';
-import { useRef, useState } from 'react';
-import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { AppWindow, Bell, Bot, Clock, Ellipsis, FileText, Folder, GitFork, LayoutGrid, Search, Share2 } from '@/lib/icons';
+import { mountAgentDetails, type PauseAction } from '@/lib/agentDetailsSlots';
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
+import type { AgentSettingsTab } from '@/components/agentsettings/types';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
-import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
+import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
 import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
@@ -40,13 +44,8 @@ export const TabContent = observer(function SessionDetailsTabContent({ host }: T
   return sessionId ? <SessionDetails key={sessionId} sessionId={sessionId} /> : null;
 });
 
-/**
- * 我的 agent 这条会话的「详情」(第 16 版设计稿,私聊详情那一页):头像 + 名字(点了直接改)+ 在哪台机器;
- * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗(在单独的窗里没有这一格,读 ScreenBlockContext.windowId;回主窗 = 关窗);置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
- * 会话那一组;最后是红色的归档。每一行的动作都是页签右键那张动作表里的同一个(session-menu.ts,经
- * useSessionTabCommands)—— 表里有的这里一个不少(#42),❌ 另抄一份。
- */
 const SessionDetails = observer(function SessionDetails({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation('agents');
   const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
   const view = useWorkspaceViewModel();
@@ -66,6 +65,16 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const folderChat = useAgentFolderChat(sessionId);
   const privateChat = useSessionConversation(sessionId);
   const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name });
+  const owned = agentId && isOwnedAgentPeer(agentId);
+  const header = useRef<HTMLDivElement>(null);
+  const [pause, setPause] = useState<PauseAction | null>(null);
+  const visible = !!store && !pages.over;
+  useEffect(() => {
+    if (visible && owned && agentId && header.current) {
+      return mountAgentDetails({ agentId, header: header.current, setPause });
+    }
+  }, [agentId, owned, visible]);
+  const open = (tab: AgentSettingsTab) => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: agentId, tab } }));
   if (!store) return null;
   if (pages.over) return pages.over;
   const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}`);
@@ -82,20 +91,38 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   };
   const local = !machineRegistry.machineOf(projectId);
   const chat = agentId ? agentChatOf(agentId) : null;
-  const row = (id: string, icon: React.ReactNode, extra?: Partial<React.ComponentProps<typeof DetailsRow>>) => {
+  const action = (id: string) => {
     const found = command(id);
-    return found ? <DetailsRow key={id} icon={icon} label={found.label} testId={`session-details-session:${id}`}
-      disabled={found.isEnabled ? !found.isEnabled() : false} onClick={() => void found.run()} {...extra} /> : null;
+    return found ? <MenuItem data-testid={`session-details-session:${id}`} danger={id === 'archive'}
+      disabled={found.isEnabled ? !found.isEnabled() : false} onClick={() => void found.run()}>{found.label}</MenuItem> : null;
   };
+  const avatar = <Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />;
+  const tool = 'absolute top-1 rounded-lg p-2 text-[var(--muted-fg)] hover:bg-row-hover';
   return (
     <DetailsPage testId="session-details">
+      <div className="relative">
+        {owned && <button className={`${tool} left-0`} aria-label={t('settings.nav.share')} title={t('settings.nav.share')} onClick={() => open('share-act')}><Share2 size={18} /></button>}
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger className={`${tool} right-0`} aria-label={translate('common.more')} data-testid="session-details-more"><Ellipsis size={20} /></DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end">
+            {command('pin') && <MenuItem onClick={() => pin.setPinned(!pin.pinned)}>{command('pin')?.label}</MenuItem>}
+            {sidebarPin && command('sidebar-pin') && <MenuItem onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')}>{command('sidebar-pin')?.label}</MenuItem>}
+            {owned && pause && pause.agentId === agentId && <MenuItem disabled={pause.busy} onClick={pause.change} title={pause.paused ? undefined : t('settings.profile.pauseHint')}>
+              {t(pause.paused ? 'settings.profile.resume' : 'settings.profile.pause')}
+            </MenuItem>}
+            {action('reload')}{action('fork')}
+            {owned && agentId && <MenuItem onClick={() => void copyTextWithFeedback(agentId)}>{translate('details.copyAgentId')}</MenuItem>}
+            {action('copy-id')}{action('archive')}
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
       <DetailsHero
-        avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />}
+        avatar={owned ? <button aria-label={t('settings.nav.profile')} title={t('settings.nav.profile')} onClick={() => open('profile')}>{avatar}</button> : avatar}
         name={editing
           ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" className="w-full text-center leading-[22px]" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
-        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--ok)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
+        sub={owned ? <div ref={header} /> : local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--ok)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
       />
+      </div>
       <LiveWindowDetailsCard projectId={projectId} sessionId={sessionId} />
       <DetailsTiles>
         <DetailsTile icon={<Search />} label={translate('details.search')} testId="session-details-search"
@@ -107,17 +134,14 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
         </Popover.Root>
         {windowId ? null : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
       </DetailsTiles>
+      <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
       <DetailsList>
+        {owned && <>
+          <DetailsRow testId="session-details-model" icon={<Bot />} label={t('settings.nav.aiModel')} end={store.data.model} chevron onClick={() => open('aimodel')} />
+          <DetailsRow testId="session-details-instructions" icon={<FileText />} label={t('settings.nav.instructions')} chevron onClick={() => open('instructions')} />
+          <DetailsRow testId="session-details-tasks" icon={<Clock />} label={t('settings.nav.tasks')} chevron onClick={() => open('tasks')} />
+        </>}
         {pages.rows}
-        {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"
-          end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
-            .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
-            options={(['all', 'important', 'none'] as const).map((level) => ({ value: level, label: translate(`details.notify.${level}`) }))} />} /> : null}
-        {command('pin') ? <DetailsRow icon={<Pin />} label={translate('details.pin')} testId="session-details-pin"
-          end={<DetailsSwitch on={pin.pinned} onChange={(on) => pin.setPinned(on)} label={translate('details.pin')} />} onClick={() => pin.setPinned(!pin.pinned)} /> : null}
-        {sidebarPin && command('sidebar-pin') ? <DetailsRow icon={<PanelLeft />} label={translate('details.pinToSidebar')} testId="session-details-sidebar-pin"
-          end={<DetailsSwitch on={sidebarPin === 'unpin'} onChange={(on) => setPinnedToSidebar(projectId, sessionId, on)} label={translate('details.pinToSidebar')} />}
-          onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')} /> : null}
         {children.length > 0 ? <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger nativeButton={false} render={<div />}>
             <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
@@ -126,17 +150,11 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
             <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
           </DropdownMenu.Content>
         </DropdownMenu.Root> : null}
+        {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"
+          end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
+            .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
+            options={(['all', 'important', 'none'] as const).map((level) => ({ value: level, label: translate(`details.notify.${level}`) }))} />} /> : null}
       </DetailsList>
-      <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
-      <DetailsList>
-        {/* 智能体设置:联系人页「设置」那一个弹窗,同一条「我的 agent」规则(isOwnedAgent,经壳的 owns);弹窗要通讯录,由壳打开。 */}
-        {isOwnedAgentPeer(agentId) ? <DetailsRow icon={<Settings />} label={translate('details.agentSettings')} testId="session-details-agent-settings" chevron
-          onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: agentId } }))} /> : null}
-        {row('reload', <RotateCcw />, { chevron: true })}
-        {row('fork', <GitFork />)}
-        {row('copy-id', <Copy />)}
-      </DetailsList>
-      {row('archive', <Archive />, { danger: true })}
     </DetailsPage>
   );
 });

@@ -64,24 +64,23 @@ async function mount(agentUserId: string) {
   await expect.element(page.getByTestId('session-details-search')).toBeVisible();
 }
 
-it('shows 智能体设置 for my agent and asks the shell to open its settings', async () => {
+it('opens individual management panes for my agent without a settings index', async () => {
   await mount('mine');
-  const row = page.getByTestId('session-details-agent-settings');
-  await expect.element(row).toHaveTextContent('智能体设置');
+  expect(page.getByTestId('session-details-agent-settings').query()).toBeNull();
   const asked: unknown[] = [];
   const listen = (event: Event) => asked.push((event as CustomEvent).detail);
   window.addEventListener(UI_EVENTS.openAgentSettings, listen);
-  await row.click();
+  for (const id of ['model', 'instructions', 'tasks']) await page.getByTestId(`session-details-${id}`).click();
   window.removeEventListener(UI_EVENTS.openAgentSettings, listen);
-  expect(asked).toEqual([{ agentUserId: 'mine' }]);
+  expect(asked).toEqual(['aimodel', 'instructions', 'tasks'].map(tab => ({ agentUserId: 'mine', tab })));
 });
 
 it("has no 智能体设置 for someone else's agent", async () => {
   await mount('theirs');
-  expect(page.getByTestId('session-details-agent-settings').query()).toBeNull();
+  for (const id of ['model', 'instructions', 'tasks']) expect(page.getByTestId(`session-details-${id}`).query()).toBeNull();
 });
 
 it('has no 智能体设置 for the retired personal assistant', async () => {
   await mount('assistant');
-  expect(page.getByTestId('session-details-agent-settings').query()).toBeNull();
+  expect(page.getByTestId('session-details-instructions').query()).toBeNull();
 });

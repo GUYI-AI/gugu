@@ -190,6 +190,8 @@ export default {
     },
     "profile": {
       "pause": "暂停智能体",
+      "resume": "恢复智能体",
+      "paused": "已暂停",
       "pauseHint": "暂停后仅回复你与它的私聊。",
       "pauseFailed": "无法更改暂停状态，请重试。",
       "failureAutoReply": "无法回复时自动回复",

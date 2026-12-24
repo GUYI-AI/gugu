@@ -190,6 +190,8 @@ export default {
     },
     "profile": {
       "pause": "Pause Agent",
+      "resume": "Resume Agent",
+      "paused": "Paused",
       "pauseHint": "When paused, only responds to your direct messages.",
       "pauseFailed": "Could not change this Agent's paused state. Try again.",
       "failureAutoReply": "Auto-reply when it cannot reply",

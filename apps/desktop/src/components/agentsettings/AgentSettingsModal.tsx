@@ -38,10 +38,11 @@ interface AgentSettingsModalProps {
   onClose?: () => void
   /** 打开时停在哪一页。 */
   initialTab?: AgentSettingsTab
+  focused?: boolean
   zIndex?: number | string
 }
 
-export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = 'profile', zIndex }: AgentSettingsModalProps) {
+export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = 'profile', zIndex, focused }: AgentSettingsModalProps) {
   const { t } = useTranslation('agents')
   const { t: messaging } = useTranslation('messaging')
   const { t: common } = useTranslation('common')
@@ -96,7 +97,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       zIndex={zIndex}
       fullScreenMobile
       focusFrame={mobileShell}
-      desktopWidth="880px"
+      desktopWidth={focused ? '680px' : '880px'}
       desktopMaxHeight="580px" desktopHeight="580px"
       onClose={requestClose}
       // 返回键 / Esc 与左上箭头同一件事:详情层先回 nav 层,❌ 整个设置一起关掉。
@@ -117,7 +118,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         {/* main */}
         <div className={asClass.main}>
           {/* rail — mobile: 全宽单栏列表(nav 层),选中即进详情。 */}
-          {renderSettingsNavigation()}
+          {!focused && renderSettingsNavigation()}
 
           {/* body — render active pane; mobile: 详情层全宽 */}
           {renderSettingsPanes()}
@@ -127,8 +128,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   )
 
   function renderSettingsHeader() {
-    if (mobileShell) {
-      const detailTitle = {
+    const detailTitle = {
         profile: t('settings.nav.profile'),
         instructions: instructionsHeading ?? t('settings.nav.instructions'),
         'share-act': t('settings.nav.share'),
@@ -136,6 +136,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         aimodel: t('settings.nav.aiModel'),
         webhooks: messaging('group.webhooks.title'),
       }[activeTab]
+    if (mobileShell) {
       return (
         <div className="flex shrink-0 flex-col gap-[26px] px-3 pt-[10px]">
           <div className="flex items-center gap-3">
@@ -178,7 +179,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
           />
         </div>
         <div className={asClass.titleBlock}>
-          <span className={asClass.name}>{agent.display_name}</span>
+          <span className={asClass.name}>{focused ? `${agent.display_name} · ${detailTitle}` : agent.display_name}</span>
           {/* 与聊天标题栏同一句「状态 · 在哪台机器 · 引擎」(❌ 写死的「外部 · 本机」「在线 · Local ACP」)。 */}
           <span
             className={asClass.status}

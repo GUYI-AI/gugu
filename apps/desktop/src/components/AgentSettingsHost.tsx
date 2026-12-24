@@ -5,22 +5,56 @@ import { useAuth } from '../store/auth'
 import { useChatStoreSelect } from '../store/chatContext'
 import { contactOf } from '../store/sharedGroupAgents'
 import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
+import { createPortal } from 'react-dom'
+import { hasProfile } from '@gugu/core/shared/types/contacts'
+import { useAgentDetailsSlots } from '../lib/agentDetailsSlots'
+import { useAgentHeaderStatus } from '../hooks/useAgentHeaderStatusText'
+import { useAgentPause } from './agentsettings/AgentPauseRow'
+import { useTranslation } from 'react-i18next'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
+import type { AgentSettingsTab } from './agentsettings/types'
 
-/**
- * 会话「详情」里「智能体设置」那一行打开的设置弹窗:与联系人页「设置」同一个 AgentSettingsModal,停在第一个标签页。
- * 会话页那棵树没有通讯录,只转达 agentUserId;这里按 id 取出那个 agent。有身份就打开,资料还没读到由弹窗自己画占位。
- */
 export function AgentSettingsHost() {
-  const [agentUserId, setAgentUserId] = useState<string | null>(null)
+  const slots = useAgentDetailsSlots()
+  const [request, setRequest] = useState<{ agentUserId: string; tab?: AgentSettingsTab } | null>(null)
   useEffect(() => {
-    const open = (event: Event) => setAgentUserId((event as CustomEvent<{ agentUserId?: string }>).detail?.agentUserId ?? null)
+    const open = (event: Event) => setRequest((event as CustomEvent<typeof request>).detail)
     window.addEventListener(UI_EVENTS.openAgentSettings, open)
     return () => window.removeEventListener(UI_EVENTS.openAgentSettings, open)
   }, [])
-  useMyAgent(agentUserId) // read by its id when a part of it is not held
+  const agent = useOwnedContact(request?.agentUserId ?? null)
+  return <>
+    {slots.map((slot, index) => <AgentDetailsFields key={`${slot.agentId}:${index}`} {...slot} />)}
+    {agent && request && <AgentSettingsModal key={`${agent.id}:${request.tab}`} agent={agent} initialTab={request.tab} focused={!!request.tab} onClose={() => setRequest(null)} />}
+  </>
+}
+
+function AgentDetailsFields({ agentId, header, setPause }: ReturnType<typeof useAgentDetailsSlots>[number]) {
+  const agent = useOwnedContact(agentId)
+  if (!agent || !hasProfile(agent)) return null
+  return createPortal(<AgentDetailsHeader agent={agent} setPause={setPause} />, header)
+}
+
+function AgentDetailsHeader({ agent, setPause }: { agent: ContactWithProfile; setPause: ReturnType<typeof useAgentDetailsSlots>[number]['setPause'] }) {
+  const { t } = useTranslation('agents')
+  const status = useAgentHeaderStatus(agent.id)
+  const { paused, busy, failed, change } = useAgentPause(agent)
+  useEffect(() => {
+    setPause({ agentId: agent.id, paused, busy, change })
+    return () => setPause(null)
+  }, [agent.id, paused, busy, change, setPause])
+  return <div className="text-center text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+      {paused ? t('settings.profile.paused') : status.text}
+      {failed && <div role="alert">{t('settings.profile.pauseFailed')}</div>}
+      {agent.bio && <div className="line-clamp-2 break-words" title={agent.bio}>{agent.bio}</div>}
+    </div>
+}
+
+function useOwnedContact(agentUserId: string | null) {
+  useMyAgent(agentUserId)
   const owner = useAuth().user?.id ?? null
   const identity = useChatStoreSelect((store) => (agentUserId ? store.identitiesById[agentUserId] : undefined))
   const profile = useChatStoreSelect((store) => (agentUserId ? store.profilesById[agentUserId] : undefined))
   const agent = useMemo(() => (isMyAgentInUse(identity, profile, owner) ? contactOf(identity!, profile, undefined, owner) : undefined), [identity, profile, owner])
-  return agent ? <AgentSettingsModal agent={agent} onClose={() => setAgentUserId(null)} /> : null
+  return agent
 }
