@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
@@ -56,10 +56,13 @@ vi.mock('../../../apps/desktop/src/components/RemoteFolderPicker', async () => {
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
-vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async () => {
+// A stand-in list with one pick; `modelList.real` draws the product's own.
+const modelList = vi.hoisted(() => ({ real: false }))
+vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async (original) => {
   const { createElement } = await import('react')
-  return { ModelChoices: ({ onPick }: { onPick: (model: string | null) => void }) => createElement('button', {
-    'data-testid': 'pick-own-default', onClick: () => onPick(null),
+  const actual = await original<typeof import('../../../apps/desktop/src/components/session-watch/ModelChoices')>()
+  return { ModelChoices: (props: Parameters<typeof actual.ModelChoices>[0]) => modelList.real ? createElement(actual.ModelChoices, props) : createElement('button', {
+    'data-testid': 'pick-own-default', onClick: () => props.onPick(null),
   }, 'Own default') }
 })
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
@@ -332,6 +335,33 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(false)
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ model: 'platform:available-model' }))
+  })
+
+  // The model's words open the sheet while the default is still read, so the engine can be switched; no model can be
+  // picked then, so none can be overwritten by the default arriving.
+  it('offers no model to pick while the default is still being read, and the engine picked then stays', async () => {
+    prepareCodex()
+    modelList.real = true
+    onTestFinished(() => { modelList.real = false })
+    const reading = deferred<SessionpageSessionCreateModels>()
+    rpc.models.mockReturnValue(reading.promise)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    const words = () => form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')
+    await until('the model words', () => !!words()?.querySelector('[data-unknown]'))
+    expect(words()!.disabled).toBe(false)
+    await act(async () => { words()!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!.click() })
+    expect(document.querySelector('[data-testid="agent-watch-create-models-note"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-testid="agent-watch-create-choice"]')).toHaveLength(0)
+    // The words open the sheet on its first page again: the engine is switched there.
+    await pickCodex()
+    await act(async () => {
+      reading.resolve({ harness: 'codex', transport: 'acp', selected: null, selectedEffort: null, harnessState: 'auth-required', harnessReason: null, guguReason: null, models: [{ id: 'platform:available-model', source: 'gugu', name: 'Available model' }], efforts: [] })
+      await reading.promise
+    })
+    await write('Start the one I picked')
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }))
   })
 
   it('sends the shared available default after switching to an unsigned-in Codex', async () => {

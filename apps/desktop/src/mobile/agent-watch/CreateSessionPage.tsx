@@ -646,6 +646,8 @@ function CreateOnMachine({
           slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
           be read, has no read under way: no words and no slot. */}
       {deviceId && online && !(optionsError && !options) && <ButtonPrimitive className={`${agentPlaceTriggerClassName} gg-phone-target-model`} data-testid="phone-task-target-model"
+        // Tappable while the default is still read, as the only way to another engine; the sheet lists no model until then,
+        // so none picked here is overwritten by the default.
         aria-haspopup="dialog" disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
         <PhoneAgentsGlyph />
         {readingModelDefault ? <Unknown className="w-16" />
