@@ -563,10 +563,10 @@ body[data-mode='edit'] .editor .cm-content { padding-top: 16px; }
   .doc-actions .doc-info, .doc-actions .peers { display: none; }
 }
 
-/* The source of a file that has no preview: the host's code colours (lib/codemirror/theme.ts), on this page's palette. */
-.editor .code-view {
+/* The host's code colours and find box (lib/codemirror/theme.ts), on this page's palette. */
+.editor .cm-editor {
   --foreground: var(--em-foreground); --foreground-muted: var(--em-foreground-muted); --border: var(--em-border);
-  --background-2: var(--em-hover); --shadow-popover: var(--em-shadow-lift);
+  --shadow-popover: var(--em-shadow-lift); --warn: var(--em-warn);
   --code-bg: var(--em-background); --code-fg: var(--em-foreground); --code-gutter: var(--em-background);
   --code-line-number: var(--em-foreground-passive); --code-selection-bg: var(--em-selected); --code-line-highlight: var(--em-hover);
 }

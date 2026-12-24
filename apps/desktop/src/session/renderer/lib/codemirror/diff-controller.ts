@@ -30,6 +30,7 @@ export function createDiffController({ parent, original, modified, style, langua
       { key: 'Alt-F5', run: goToNextChunk }, { key: 'Alt-Shift-F5', run: goToPreviousChunk },
     ]),
     lineNumbers(), overview ? diffOverview : [],
+    EditorView.editorAttributes.of(() => ({ class: original.doc.length > 0 && modified.doc.length > 0 ? '' : 'cm-one-sided' })),
     codeEditorExtensions({ model, language, theme: theme.of(codeTheme(dark)), editable, phrases }),
   ];
   const config = (model: TextModel, editable: boolean, overview: boolean) => ({

@@ -92,7 +92,7 @@ const gugu = {
   onLink: vi.fn(() => () => {}),
   dispatch: vi.fn(async (_text: string, _options: unknown) => ({ to: { chat: 'chat-1' } })),
   clipboard: { writeText: vi.fn(async (_text: string) => {}) },
-  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, markdown, markdownLanguage, view: cmView, state: cmState, language, autocomplete, lezerHighlight })),
+  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, markdown, markdownLanguage, view: cmView, state: cmState, language, autocomplete, lezerHighlight, code: { findBox: [] } })),
   markdown: vi.fn(async () => md),
   bind: {
     codemirror: vi.fn((view: EditorView, f: typeof file) => {

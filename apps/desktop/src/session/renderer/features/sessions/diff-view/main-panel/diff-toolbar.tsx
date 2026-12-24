@@ -5,6 +5,7 @@ import type { DiffTabResource } from '@renderer/features/sessions/diff-view/stor
 import { useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { panelHeaderBarClass } from '@renderer/lib/ui/panel-header-bar';
 import { cn } from '@renderer/utils/utils';
@@ -12,6 +13,9 @@ import { cn } from '@renderer/utils/utils';
 interface DiffToolbarProps {
   tab: DiffTabResource;
 }
+
+// The shared toggle's pressed fill is the page's own colour in the light theme: here it is the selected one.
+const itemClass = 'data-pressed:bg-row-selected';
 
 export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarProps) {
   const { translate } = useSessionMessages();
@@ -30,7 +34,7 @@ export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarPro
   if (!diffView || !diffStyle) return null;
 
   return (
-    <div className={cn(panelHeaderBarClass, 'justify-between gap-2')}>
+    <div className={cn(panelHeaderBarClass, 'justify-between gap-2 pl-4')}>
       <div className="flex items-center gap-3">
         {diffSourceLabel && <MicroLabel>{diffSourceLabel}</MicroLabel>}
       </div>
@@ -44,16 +48,16 @@ export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarPro
               if (value === 'diff' || value === 'preview') tab.setViewMode(value);
             }}
           >
-            <ToggleGroupItem value="diff" className="text-xs">
+            <ToggleGroupItem value="diff" className={cn(itemClass, 'text-xs')}>
               {translate('diff.diff')}
             </ToggleGroupItem>
-            <ToggleGroupItem value="preview" className="text-xs">
+            <ToggleGroupItem value="preview" className={cn(itemClass, 'text-xs')}>
               {translate('diff.preview')}
             </ToggleGroupItem>
           </ToggleGroup>
         )}
-        {tab.viewMode === 'diff' && (
-          <ToggleGroup
+        {tab.viewMode === 'diff' && tab.renderer.kind === 'text' && (
+          <TooltipProvider><ToggleGroup
             size="sm"
             multiple={false}
             value={[diffStyle]}
@@ -63,13 +67,15 @@ export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarPro
               }
             }}
           >
-            <ToggleGroupItem value="unified">
-              <AlignJustify className="h-3.5 w-3.5" />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="split">
-              <Columns2 className="h-3.5 w-3.5" />
-            </ToggleGroupItem>
-          </ToggleGroup>
+            {([['unified', translate('diff.unified'), AlignJustify], ['split', translate('diff.split'), Columns2]] as const).map(([value, label, Icon]) => (
+              <Tooltip key={value}>
+                <TooltipTrigger render={<ToggleGroupItem value={value} aria-label={label} className={itemClass} />}>
+                  <Icon className="h-3.5 w-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>{label}</TooltipContent>
+              </Tooltip>
+            ))}
+          </ToggleGroup></TooltipProvider>
         )}
       </div>
     </div>
