@@ -626,9 +626,9 @@ jobs:
         with:
           repository: ${{ env.BACKEND_REPOSITORY }}
           ref: ${{ env.BACKEND_REF }}
-          path: .gugu-supabase
+          path: .gugu-backend
           persist-credentials: false
-      - run: pnpm --dir .gugu-supabase install --frozen-lockfile
+      - run: pnpm --dir .gugu-backend install --frozen-lockfile
       - name: Pull Docker Hub images through mirror.gcr.io
         run: |
           config=/etc/docker/daemon.json
@@ -636,11 +636,11 @@ jobs:
           echo "$current" | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee "$config"
           sudo systemctl restart docker
           docker info --format '{{.RegistryConfig.Mirrors}}'
-      - run: pnpm --dir .gugu-supabase test:db:start
-      - run: pnpm --dir .gugu-supabase test:installation
+      - run: pnpm --dir .gugu-backend test:db:start
+      - run: pnpm --dir .gugu-backend test:installation
       - run: pnpm exec vitest run --project supabase-contract
       - if: ${{ always() }}
-        run: pnpm --dir .gugu-supabase test:db:stop
+        run: pnpm --dir .gugu-backend test:db:stop
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}

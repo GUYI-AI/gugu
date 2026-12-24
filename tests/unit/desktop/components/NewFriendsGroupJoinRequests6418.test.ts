@@ -4,7 +4,7 @@
 //   ① 申请出现在列表里,说明行写清「申请加入哪个群」,附言跟在后面;
 //   ② 同意/拒绝真的调到 decide_group_join,处理完重读申请与群列表;
 //   ③ 库里按当下事实拒绝(如人数已满)时,产品文案原样显示在这条申请下 —— ❌ 静默;
-//   ④ 打开「新的请求」什么都不读:库里每变一次就给群主、管理员和发起人发 friend_requests_changed(gugu-supabase
+//   ④ 打开「新的请求」什么都不读:库里每变一次就给群主、管理员和发起人发 friend_requests_changed(gugu-backend
 //     迁移 20261002091500),入群申请随那个事件读。
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

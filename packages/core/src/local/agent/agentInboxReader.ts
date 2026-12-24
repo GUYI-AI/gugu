@@ -348,7 +348,7 @@ function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: str
 /**
  * Who a failed batch answers: each person who addressed the agent — the other side of a direct chat, or in a group or
  * topic whoever @-ed it (or everyone) or replied to it. Agents are left out: failure rows are never shown to an agent nor
- * wake one (gugu-supabase agent_failure_visibility), so naming one would reach no one.
+ * wake one (gugu-backend agent_failure_visibility), so naming one would reach no one.
  */
 function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRow[]): AddressedSender[] {
   const bySender = new Map<string, string[]>()

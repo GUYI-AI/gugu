@@ -8,7 +8,7 @@ import { turnAnnotationSchema } from '../shared/turnAnnotations'
 // @@@message-edit edited_at：「已编辑」指示(列已在 base 表 + messages_view)。
 // @@@whisper (#820) is_whisper：定向私密消息（仅 sender + to_user_ids 可见，列在 base 表 + messages_view + RLS）。
 // @@@threads (#1196 Q2) is_thread_root：该主线消息是否话题根（开 thread 即标，让 root 立刻显 tanchor，不等首条回复）。
-// #6835 via_app：App 以人的名义发的那一行是哪个 App（gugu-supabase messages_view 末列）。
+// #6835 via_app：App 以人的名义发的那一行是哪个 App（gugu-backend messages_view 末列）。
 // #7290 file_item_id：附件消息指向群文件夹的哪个条目（gugu-supabase #123;字节经 attachments/urls 现签）;
 //       file_blob_id：悄悄话的附件不进文件夹,消息直接指字节（能读这条消息的人才签得到）。
 // #2581 send_group_id / send_group_size：一次发出的几个文件各占一行,同一个组号 + 这次一共几个(gugu-supabase 20261112170000)。

@@ -1650,7 +1650,7 @@
    "provider": "gugu-server",
    "raw": "dm_friendship_required",
    "evidence": "source",
-   "source": "gugu-supabase supabase/migrations/20261119174000_human_dm_friendship_required.sql:26-27,57-58 (RAISE … ERRCODE 42501, HINT dm_friendship_required)",
+   "source": "gugu-backend supabase/migrations/20261119174000_human_dm_friendship_required.sql:26-27,57-58 (RAISE … ERRCODE 42501, HINT dm_friendship_required)",
    "note": "A send in a DM between two people no longer friends: Gugu's own denial, named by its code, so it is said in Gugu's words, not as the code.",
    "denial": {
     "code": "42501",

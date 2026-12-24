@@ -443,7 +443,7 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
-  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-supabase
+  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-backend
   // 20261220120000): the database's own words say what to pass, so they go to the agent as they are, the one place that
   // sentence is written.
   const namesNoOne = namesNoOneRefusal(error)
@@ -3079,7 +3079,7 @@ async function commitWithReplay(commit) {
 async function handleOwnerFile(args, deps) {
   const friendUserId = friendUserIdArg(args.friend_user_id)
   const request_id = randomUUID()
-  // 库里那一半照 send_friend_message_as_owner 的规矩(gugu-supabase send_friend_file_as_owner):发送者是主人,记下是这个 agent 代发。
+  // 库里那一半照 send_friend_message_as_owner 的规矩(gugu-backend send_friend_file_as_owner):发送者是主人,记下是这个 agent 代发。
   const result = await uploadForSend(args, deps, request_id, ({ endpoint, fileName, contentType, stagingKey }) => commitWithReplay(() => sendFileAsOwner(endpoint, {
     staging_key: stagingKey, friend_user_id: friendUserId, agent_user_id: deps.context.agentId, request_id, file_name: fileName, content_type: contentType, ...(args.caption ? { caption: args.caption } : {}),
   })))
