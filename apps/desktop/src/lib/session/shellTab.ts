@@ -26,8 +26,9 @@ type ShellTabStore = {
   under(): SidebarTab
   chatShown(): boolean
   set(tab: SidebarTab): void
-  /** A link opens a settings detail without selecting a new root or losing the current conversation trail. */
-  linkSettings(): void
+  /** A link opens a settings detail without selecting a new root or losing the current conversation trail. `onReturn` runs
+   *  when the person backs out of that detail; choosing another tab instead drops it. */
+  linkSettings(onReturn?: () => void): void
   leaveSettingsLink(): void
   /** Push the phone chat page from root tab `from`, or close it (null). Either starts its trail empty. */
   setChatFrom(from: SidebarTab | null): void
@@ -52,6 +53,7 @@ export type ShellChatList = {
 export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatList): ShellTabStore {
   let tab = initial
   let settingsLink = false
+  let settingsReturn: (() => void) | undefined
   let root: SidebarTab = MOBILE_TABS.includes(initial) ? initial : 'chats'
   let chatFrom: SidebarTab | null = null
   let trail: ChatUnder[] = []
@@ -63,15 +65,19 @@ export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatLis
   chatList?.subscribe(() => { trail = trail.filter((entry) => !('chatId' in entry) || chatList.listed(entry.chatId)) })
   return {
     get: () => settingsLink ? 'settings' : tab === root && chatShown() ? 'chats' : tab,
-    linkSettings() {
+    linkSettings(onReturn) {
+      if (onReturn) settingsReturn = onReturn
       if (settingsLink) return
       settingsLink = true
       notify()
     },
     leaveSettingsLink() {
       if (!settingsLink) return
+      const returned = settingsReturn
+      settingsReturn = undefined
       settingsLink = false
       notify()
+      returned?.()
     },
     root: () => root,
     under: () => tab,
@@ -79,6 +85,7 @@ export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatLis
     set(next) {
       if (next === tab && !settingsLink) return
       settingsLink = false
+      settingsReturn = undefined
       tab = next
       if (MOBILE_TABS.includes(next)) {
         // Another root tab is another place: the chat page pushed over the old one is not kept for later.

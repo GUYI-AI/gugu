@@ -3,15 +3,15 @@ import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { ChevronLeft, ChevronRight } from '@/lib/icons'
-import { openPhonePermissions } from '../phone-device/phonePermissionsNavigation'
 import { PhoneAgentHostControl } from './PhoneAgentHostControl'
 import '../phone-device/phone-device.css'
 
 /** Installation offers hosting; every data and Android permission is managed in My → Permissions. */
-export function PhoneAgentSetup({ ownerId, onFinish, onLater, saveError }: {
+export function PhoneAgentSetup({ ownerId, onFinish, onLater, onOpenPermissions, saveError }: {
   ownerId: string
   onFinish: () => void
   onLater: () => void
+  onOpenPermissions: () => void
   saveError: string | null
 }) {
   const { t } = useTranslation('settings')
@@ -20,7 +20,7 @@ export function PhoneAgentSetup({ ownerId, onFinish, onLater, saveError }: {
       <header className="gg-phone-setup-header"><h2 id="phone-agent-setup-heading" className="gg-phone-setup-heading">{t('devices.phoneActions.setupTitle')}</h2></header>
       <div className="gg-phone-setup-body">
         <PhoneAgentHostControl ownerId={ownerId} setup />
-        <SettingsGroup presentation="navigation"><SettingsRow title={t('settings.nav.permissions', { ns: 'main' })} data-testid="phone-setup-open-permissions" control={<ChevronRight className="size-4" aria-hidden="true" />} onClick={() => { onLater(); openPhonePermissions() }} /></SettingsGroup>
+        <SettingsGroup presentation="navigation"><SettingsRow title={t('settings.nav.permissions', { ns: 'main' })} data-testid="phone-setup-open-permissions" control={<ChevronRight className="size-4" aria-hidden="true" />} onClick={onOpenPermissions} /></SettingsGroup>
       </div>
       <div className="gg-phone-setup-footer">
         {saveError && <SettingsNote role="alert" tone="danger">{saveError}</SettingsNote>}
