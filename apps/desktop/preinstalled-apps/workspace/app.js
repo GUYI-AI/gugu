@@ -198,8 +198,8 @@ const STRINGS = {
     forward: '转发',
     forwardReading: '正在读取 {name}，{done}/{total}，{speed}/s',
     forwardFailed: '{name} 没转发出去：{e}',
-    createdBy: '{who} 于 {time} 创建',
-    editedBy: '{who} 于 {time} 编辑',
+    createdBy: '{who} {time}创建',
+    editedBy: '{who} {time}编辑',
     editedAt: '编辑于 {time}',
     agent: '智能体',
     system: '系统',
@@ -1435,9 +1435,10 @@ function sectionToggle(section, count, closed, flips = state.closedSections) {
   button.setAttribute('aria-expanded', String(!closed))
   const chevron = document.createElement('gugu-icon')
   chevron.setAttribute('name', closed ? 'chevron-right' : 'chevron-down')
-  button.append(chevron,
+  button.append(
     Object.assign(document.createElement('span'), { textContent: sectionName(section) }),
-    Object.assign(document.createElement('span'), { className: 'section-count', textContent: count === null ? '' : String(count) }))
+    Object.assign(document.createElement('span'), { className: 'section-count', textContent: count === null ? '' : String(count) }),
+    chevron)
   button.onclick = () => {
     if (flips.has(section.key)) flips.delete(section.key)
     else flips.add(section.key)
@@ -2863,7 +2864,9 @@ function startRename(li, entry) {
   input.className = 'rename-input'
   input.setAttribute('aria-label', state.t.rename)
   input.value = entry.name
-  li.replaceChildren(input)
+  // The row keeps its mark: what is being named stays recognisable.
+  const mark = heading ? null : li.querySelector('.file-mark')
+  li.replaceChildren(...(mark ? [mark, input] : [input]))
   input.focus()
   input.select()
   let done = false
@@ -2940,13 +2943,13 @@ async function createFolder() {
 // A row at the top with a field; Enter makes it, Esc leaves nothing. A name refused stays in the field to be changed.
 function startCreate(kind) {
   hideBanner()
-  const li = Object.assign(document.createElement('li'), { className: 'file' })
+  const li = Object.assign(document.createElement('li'), { className: 'file is-new' })
   const input = Object.assign(document.createElement('input'), { className: 'rename-input' })
   const doc = kind === 'document'
   const place = { ...rootPlace(), ...(state.folder ? { folder: state.folder } : {}) }
   input.setAttribute('aria-label', doc ? state.t.newDoc : kind === 'folder' ? state.t.newFolder : state.t.newFile)
   if (doc) input.placeholder = state.t.newName
-  li.append(input)
+  li.append(...(kind === 'folder' ? [folderMark()] : []), input)
   $('files-empty').hidden = true
   $('file-list').prepend(li)
   input.focus()
@@ -4368,7 +4371,7 @@ function tickTask(event) {
 function editorTheme(cm, prose = true) {
   const look = cm.EditorView.theme({
     '&': { height: '100%', color: 'var(--em-foreground)', backgroundColor: 'transparent' },
-    '.cm-scroller': prose ? { fontFamily: 'var(--em-font-sans)', fontSize: '15px', lineHeight: '1.7' } : { fontFamily: 'var(--em-font-mono)', lineHeight: '1.6' },
+    '.cm-scroller': prose ? { fontFamily: 'var(--em-font-sans)', fontSize: '15px', lineHeight: '1.7' } : { fontFamily: 'var(--em-font-mono)', fontSize: '13px', lineHeight: '20px' },
     '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--em-foreground-passive)', border: 'none' },
     '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'transparent' },
     '.cm-activeLineGutter': { color: 'var(--em-foreground-muted)' },
@@ -4637,7 +4640,7 @@ function renderPhoneTextActions() {
   const meta = $('phone-text-meta')
   const extension = entry && /\.([A-Za-z0-9]{1,8})$/.exec(entry.name)?.[1]?.toUpperCase()
   document.body.classList.toggle('phone-chat-plain-text', extension === 'TXT')
-  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(' · ') : ''
+  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(state.t.metadataSeparator) : ''
   meta.hidden = !meta.textContent
   for (const [id, label, visible] of [
     ['phone-text-share', state.t.forward, !!entry && canForward()],
