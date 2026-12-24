@@ -13,6 +13,8 @@ import { SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { Trans, useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { rendererLogger } from '../../lib/log'
+import { brandLogo } from '@/lib/brand'
+import { useBrand } from '@/lib/brand-react'
 import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 
 const APP_ICON_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
@@ -62,6 +64,7 @@ window.addEventListener(UI_EVENTS.updateStatus, (event) => applyStatus((event as
 
 export function AboutSection() {
   const { t } = useTranslation('settings')
+  const own = useBrand()
   const showUpdates = platform.capabilities.appUpdates
   const reading = useReplica(appUpdateState, showUpdates ? [] : null)
   const updateStatus = reading.state === 'value' ? reading.value : null
@@ -94,7 +97,7 @@ export function AboutSection() {
     <SettingsPage>
       <div className="gg-about">
         {/* @@@1323-m6 图标 76/20 是品牌资产的固定几何(#2964 e2e 钉死 76×76),不进入通用头像/圆角梯。 */}
-        <img src={APP_ICON_URL} alt={t('about.iconAlt')} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
+        <img src={brandLogo(own) ?? APP_ICON_URL} alt={t('about.iconAlt')} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
         <div className="gg-about-brand">{t('about.brand')}</div>
         <div className="gg-about-text">{t('about.tagline')}</div>
         <div className="gg-about-version">
@@ -124,10 +127,10 @@ export function AboutSection() {
               {pending === true ? t('about.checking') : t('about.checkUpdates')}
             </Button>
           ))}
-          <Button variant="secondary" size="sm" data-testid="about-github-star" onClick={() => openExternalLinkInBrowser(GUGU_REPO_URL)}>
+          {!own && <Button variant="secondary" size="sm" data-testid="about-github-star" onClick={() => openExternalLinkInBrowser(GUGU_REPO_URL)}>
             <Star size={16} aria-hidden="true" />
             {t('about.githubStar')}
-          </Button>
+          </Button>}
         </div>
         {updateMessage && <SettingsNote className="gg-about-status">{updateMessage}</SettingsNote>}
         {queryFailed && updateStatus?.status !== 'error' && <SettingsNote className="gg-about-status">{t('shell.update.errorFallback', { ns: 'main' })}</SettingsNote>}

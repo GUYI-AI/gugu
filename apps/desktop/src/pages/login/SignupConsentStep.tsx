@@ -1,3 +1,4 @@
+import { brandLogo } from '@/lib/brand'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
@@ -54,7 +55,7 @@ export function SignupConsentStep({ language, adapter, onAccepted, onBack }: {
 
   return <section className="gugu-signup-consent" data-signup-consent="" lang={language} aria-labelledby="gugu-signup-consent-title">
     <header className="gugu-signup-consent-header">
-      <img src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt={t('brand.name')} />
+      <img src={brandLogo() ?? publicAssetPath('/assets/app/gugu-icon-512.png')} alt={t('brand.name')} />
       <Button variant="ghost" size="sm" onClick={leave}>{t('auth.signup.back')}</Button>
     </header>
     <div className="gugu-signup-consent-reading" tabIndex={0}>

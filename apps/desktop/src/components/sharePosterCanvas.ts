@@ -4,6 +4,7 @@
 import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { i18n } from '../i18n'
+import { brand } from '../lib/brand'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
 
 /**
@@ -60,6 +61,8 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   const QR_SIZE = isContact ? 144 : 140
   const PADDING = isContact ? 24 : 28
 
+  // An organization's poster wears its name, mark and colour; the poster is always dark.
+  const own = brand(), accent = own?.accent?.dark.fill ?? ACCENT, mark = images.get('brand')
   const canvas = document.createElement('canvas')
   // Render at 2× for retina sharpness
   canvas.width = W * 2
@@ -76,7 +79,7 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
 
   // Top gradient strip (brand accent → dark)
   const grad = ctx.createLinearGradient(0, 0, W, 0)
-  grad.addColorStop(0, 'rgba(255,96,64,0.18)')
+  grad.addColorStop(0, own?.accent ? `${accent}2e` : 'rgba(255,96,64,0.18)')
   grad.addColorStop(1, 'rgba(17,17,20,0)')
   ctx.fillStyle = grad
   if (!isContact) ctx.fillRect(0, 0, W, 120)
@@ -85,13 +88,14 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   ctx.font = `600 22px ${POSTER_FONT_STACK}`
   ctx.fillStyle = TEXT_PRIMARY
   ctx.textBaseline = 'top'
-  ctx.fillText('咕咕', PADDING, PADDING)
+  if (mark) ctx.drawImage(mark, PADDING, PADDING - 3, 28, 28)
+  ctx.fillText(own?.name || '咕咕', PADDING + (mark ? 36 : 0), PADDING)
 
   // Accent dot after brand name
   ctx.beginPath()
   ctx.arc(PADDING + 44 + 5, PADDING + 10, 3, 0, Math.PI * 2)
-  ctx.fillStyle = ACCENT
-  if (!isContact) ctx.fill()
+  ctx.fillStyle = accent
+  if (!isContact && !own?.name) ctx.fill()
 
   // ── Title ───────────────────────────────────────────────────────────────────
   ctx.font = `600 18px ${POSTER_FONT_STACK}`
@@ -220,7 +224,7 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   }
 
   // Accent corner bar
-  ctx.fillStyle = ACCENT
+  ctx.fillStyle = accent
   if (!isContact) ctx.fillRect(0, 0, 3, H)
 
   // Reset
@@ -241,6 +245,8 @@ export async function createSharePosterCanvas(opts: PosterOptions): Promise<HTML
   const loaded = await Promise.all(urls.map((u) => preloadImage(u)))
   const images = new Map<string, HTMLImageElement>()
   urls.forEach((u, i) => images.set(u, loaded[i]))
+  const logo = brand()?.logoDark ?? brand()?.logo
+  if (logo) images.set('brand', await preloadImage(logo))
   return drawSharePoster({ ...opts, memberAvatarUrls }, images)
 }
 

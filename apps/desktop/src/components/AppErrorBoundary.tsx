@@ -1,6 +1,7 @@
 import React from 'react'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { i18n } from '../i18n/runtime'
+import { brandLogo } from '../lib/brand'
 
 // @@@packaged-file-assets - Packaged Electron loads dist/index.html via file://, so public assets must not start at filesystem root.
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-small.png')
@@ -101,7 +102,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
             {/* 装饰图：紧邻文本已给出品牌名，alt 留空避免读屏重复 */}
             <img
-              src={APP_LOGO_URL}
+              src={brandLogo() ?? APP_LOGO_URL}
               alt=""
               draggable={false}
               style={{ width: 28, height: 28, objectFit: 'contain', display: 'block' }}

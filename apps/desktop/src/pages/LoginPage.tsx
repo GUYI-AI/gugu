@@ -23,6 +23,8 @@ import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
 import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
+import { brandLogo } from '@/lib/brand'
+import { brandViews, useBrand } from '@/lib/brand-react'
 import { Fold, OwnServerEntry, OwnServerField, OwnServerLine } from './login/OwnServer'
 import { useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
@@ -37,10 +39,22 @@ const legal = legalTerms && legalPrivacy ? { terms: legalTerms, privacy: legalPr
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
+  const logo = brandLogo(useBrand())
+  if (logo) return <img className={mobile ? 'gugu-auth-phone-logo' : 'gugu-auth-logo'} data-brand src={logo} alt={label} draggable={false} />
   if (mobile) return <img src={loginIllustration} alt="" className="gugu-auth-phone-illustration" draggable={false} />
   return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
 }
 
+/** The app's own animation and lines, unless an organization set its look on this device. */
+function LoginSide() {
+  const { t } = useTranslation('main')
+  const own = useBrand(), { LoginSide: Side } = brandViews()
+  const copy = <div className="gugu-auth-brand-copy">
+    <p className="gugu-auth-brand-line">{own?.slogan || <Trans i18nKey="auth.headline" ns="main" components={{ break: <br /> }} />}</p>
+    {!own?.slogan && <p className="gugu-auth-brand-sub">{t('auth.brandSubtitle')}</p>}
+  </div>
+  return own && Side ? <Side copy={copy} /> : <><AuthBrandMotion />{copy}</>
+}
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
   return { initial: reduceMotion ? false as const : { opacity: 0, x: enterFrom }, animate: { opacity: 1, x: 0 },
     transition: reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' as const } }
@@ -261,13 +275,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
-      <aside className="gugu-auth-brand" aria-label={t('brand.name')}>
-        <AuthBrandMotion />
-        <div className="gugu-auth-brand-copy">
-          <p className="gugu-auth-brand-line"><Trans i18nKey="auth.headline" ns="main" components={{ break: <br /> }} /></p>
-          <p className="gugu-auth-brand-sub">{t('auth.brandSubtitle')}</p>
-        </div>
-      </aside>
+      <aside className="gugu-auth-brand" aria-label={t('brand.name')}><LoginSide /></aside>
       {loginPane()}
     </section>
     <div className="gugu-auth-window-drag" aria-hidden="true" />
