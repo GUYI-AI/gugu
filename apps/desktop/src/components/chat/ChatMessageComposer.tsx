@@ -39,6 +39,7 @@ import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import type { ChatMessageComposerProps } from './chatComposerModels'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
 import { DraftNotification } from './DraftNotification'
@@ -61,20 +62,25 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const replySource = quoteContent?.source
   const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
   const whisperTo = props.whisperTarget?.userId ?? (chatId ? draftWhispers[chatId] : undefined)
+  const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
+    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId),
     toUserIds: whisperTo ? [whisperTo] : [],
     whisper: whisperTo ? true : quoteContent && publicQuote === quoteContent ? false : undefined })
   const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : quoteContent?.senderName ?? privatePeer), aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, quoteContent?.senderName, aliases])
+    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : identitiesById[privatePeer]?.display_name
+      // The quoted author's name stands in only for the author: the peer may be the other end.
+      ?? (replySource?.sender_user_id === privatePeer ? quoteContent?.senderName : undefined) ?? privatePeer), aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, props.whisperTarget, identitiesById, replySource, quoteContent?.senderName, aliases])
   const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
   const disabled = props.disabled || replyUnavailable
-  const disabledReason = replyUnavailable ? t('composer.replyUnavailable') : props.disabledReason
+  // No delivery: a whisper this person has nobody to answer in. The message is there, so it is not called unavailable.
+  const disabledReason = !replyUnavailable ? props.disabledReason : t(delivery ? 'composer.replyUnavailable' : 'composer.replyWhisperOnly')
   const { resolvedLocale } = useLocale()
   const { theme } = useTheme()
   const mobile = useMobileShell()
@@ -94,7 +100,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
   const takenOver = useComposerVerbTakeover(chatId)
-  const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId, isGroupChat: !!isGroupChat, groupMembers, currentUserId: currentUserId ?? null,
     agentStatuses, messages, replyToMessageId: quoteContent?.messageId, enabled: !whisperTarget })
   const activeIds = useSyncExternalStore(draft.live.subscribe, () => JSON.stringify(

@@ -13,6 +13,8 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useToast } from '../toastContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
+import { useChatStoreReader } from '@/store/chatContext'
 import { annotateCaption, type AnnotateDocument } from './annotateModel'
 import { annotationItem, hasAnnotationSource } from './annotateSource'
 
@@ -20,6 +22,7 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
   const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
   const { toast } = useToast()
   const mobile = useMobileShell()
+  const readChat = useChatStoreReader()
   const { copied, confirm } = useCopyConfirmation(doc)
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const running = useRef(false)
@@ -44,7 +47,8 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
     if (!session) throw new Error(t('notSignedIn'))
     // Not a quote, but the original's audience: a whisper's annotation goes back to the same pair.
     const original = source.messageId ? await chatService.getMessageById(source.messageId, session.user.id) : undefined
-    const delivery = original?.chat_id === source.chatId ? resolveReplyDelivery({ senderUserId: session.user.id, source: original }) : null
+    const delivery = original?.chat_id === source.chatId ? resolveReplyDelivery({ senderUserId: session.user.id, source: original,
+      ownsAgent: (id) => isOwnedAgent(readChat().identitiesById[id], session.user.id) }) : null
     if (source.messageId && !delivery) throw new Error(t('originalUnavailable'))
     const blob = await output()
     const detail = await composeInChat({ account: async () => ({ token: session.access_token, userId: session.user.id }) }, {

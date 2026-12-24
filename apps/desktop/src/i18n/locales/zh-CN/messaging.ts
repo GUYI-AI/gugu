@@ -422,6 +422,7 @@ export default {
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
+    "replyWhisperOnly": "只有悄悄话的收发双方和其中智能体的主人能回复，取消回复后可发送新消息。",
     "file": "文件",
     "photos": "相册",
     "recentPhotos": "最近照片",
