@@ -26,8 +26,8 @@ export async function passwordRunRefusal(sessionId: string): Promise<string | nu
   if (!isAutoApproveIntent(tier)) {
     return `password_run is only for sessions in Full access, and this one is in ${resolveSessionPermissionMode(tier)}.`
   }
-  if (!SANDBOX_KNOWN.has(row.provider)) {
-    return `password_run is not available in ${row.provider} sessions: Gugu cannot tell whether its sandbox is on, and the command would run outside it.`
+  if (!row.provider || !SANDBOX_KNOWN.has(row.provider)) {
+    return `password_run is not available in ${row.provider ?? 'this'} sessions: Gugu cannot tell whether its sandbox is on, and the command would run outside it.`
   }
   if (row.provider === 'claude') {
     const cwd = row.workspaceId ? persistedWorkspacePath(row.workspaceId) : null
