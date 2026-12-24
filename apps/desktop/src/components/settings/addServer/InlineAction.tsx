@@ -10,7 +10,7 @@ export function InlineAction({ onClick, testId, children }: { onClick: () => voi
       className={cn(
         'inline h-auto min-h-0 whitespace-normal max-[719px]:min-h-0 border-0 p-0 align-baseline',
         'text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--primary)]',
-        'hover:underline [&:hover:not([data-disabled])]:bg-transparent',
+        'hover:underline hover:not-data-disabled:bg-transparent',
       )}
       onClick={onClick}
       data-testid={testId}

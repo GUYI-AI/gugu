@@ -202,8 +202,9 @@ export const userMessageActionButton = style({
   background: 'transparent',
   color: vars.fgMuted,
   cursor: 'pointer',
+  // 只给能悬停的指针:手指点过之后 :hover 会一直留着。
+  '@media': { '(hover: hover)': { selectors: { '&:hover': { color: vars.fg, background: vars.bgHover } } } },
   selectors: {
-    '&:hover': { color: vars.fg, background: vars.bgHover },
     '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.fgMuted}`, outlineOffset: '1px' },
   },
 });
