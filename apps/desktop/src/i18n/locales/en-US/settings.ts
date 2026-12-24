@@ -1066,9 +1066,10 @@ export default {
     "addScreenshot": "Add screenshot",
     "attachments": {
       "title": "Sent with your report (uploaded only when you submit)",
+      "contents": "The report may include what was on your screen and in your conversations.",
       "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
-      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "logs": "Local logs (from 10 minutes before, common secret formats removed)",
       "environment": "Version {{version}}",
       "device": "Device and window info, recent errors",
       "notSent": "Not sent",

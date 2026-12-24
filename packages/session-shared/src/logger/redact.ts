@@ -12,18 +12,45 @@ type RedactionReplacement = string | ((substring: string, ...args: string[]) => 
 const SECRET_KEY_NAMES =
   'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|(?:set-)?cookie';
 
+/** A longer name that ends in a secret word: `DB_PASSWORD`, `github_token`, `openai_api_key`. */
+const PREFIXED_SECRET_NAMES =
+  '(?:[a-z0-9]+[_-])+(?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|token|password|passphrase|secret)';
+
+/** `_KEY` alone marks a secret only in an environment variable: `primary_key` and `cache_key` are not. */
+const ENV_KEY_NAMES = '(?:[A-Z0-9]+_)+KEY';
+
+/**
+ * What may stand before a name. `\b` is not enough: inside a JSON line the text of a file arrives with
+ * its line breaks written as `\n`, and there is no word boundary between that `n` and the name.
+ */
+const NAME_START = '(^|\\\\[nrt]|[^A-Za-z0-9_])';
+
+function assignmentPatterns(names: string, flags: string): Array<[RegExp, RedactionReplacement]> {
+  return [
+    // JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\"
+    [
+      new RegExp(`(\\\\?")(${names})(\\\\?")(\\s*:\\s*)\\\\?"[^"\\\\]*\\\\?"`, flags),
+      (_match, openQuote: string, keyName: string, closeQuote: string, separator: string) =>
+        `${openQuote}${keyName}${closeQuote}${separator}${openQuote}[REDACTED]${openQuote}`,
+    ],
+    // Quoted value, as .env and TOML files write it: key = "value"
+    [
+      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(\\\\*["'])[^\\r\\n]*?\\4`, flags),
+      '$1$2$3$4[REDACTED]$4',
+    ],
+    // Unquoted: key=value or key: bearer value
+    [
+      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, flags),
+      '$1$2$3[REDACTED]',
+    ],
+  ];
+}
+
 const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
-  // JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\"
-  [
-    new RegExp(`(\\\\?")(${SECRET_KEY_NAMES})(\\\\?")(\\s*:\\s*)\\\\?"[^"\\\\]*\\\\?"`, 'gi'),
-    (_match, openQuote: string, keyName: string, closeQuote: string, separator: string) =>
-      `${openQuote}${keyName}${closeQuote}${separator}${openQuote}[REDACTED]${openQuote}`,
-  ],
-  // Unquoted: key=value or key: bearer value
-  [
-    new RegExp(`\\b(${SECRET_KEY_NAMES})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, 'gi'),
-    '$1$2[REDACTED]',
-  ],
+  ...assignmentPatterns(`${SECRET_KEY_NAMES}|${PREFIXED_SECRET_NAMES}`, 'gi'),
+  ...assignmentPatterns(ENV_KEY_NAMES, 'g'),
+  // A query parameter named just `key` carries a credential.
+  [/([?&]key=)[^&#\s"'\\]+/gi, '$1[REDACTED]'],
   // A cookie header carries several `name=value;` pairs: the whole rest of the line.
   [/\b((?:set-)?cookie)(\s*:\s*)[^\r\n"\\]+/gi, '$1$2[REDACTED]'],
   // PEM blocks (private keys)

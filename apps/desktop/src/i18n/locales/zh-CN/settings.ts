@@ -1066,9 +1066,10 @@ export default {
     "addScreenshot": "添加截图",
     "attachments": {
       "title": "会一起发送（只在点「提交」时上传）",
+      "contents": "报告里可能含你屏幕和对话的内容。",
       "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
       "record": "智能体自己的记录（同一时间段）",
-      "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
+      "logs": "本机日志（出事前 10 分钟起，已隐去常见格式的密钥）",
       "environment": "版本 {{version}}",
       "device": "设备与窗口信息、最近的报错",
       "notSent": "不发送",
