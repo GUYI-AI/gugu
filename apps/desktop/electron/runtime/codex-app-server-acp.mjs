@@ -1022,7 +1022,7 @@ async function startAppAttempt(servers) {
       executable: codexBin, nativeVersion: codexVersionFromUserAgent(initialized?.userAgent),
       appVersion: process.env.GUGU_APP_VERSION, mode: 'acp-stdio', phase: 'initialized', versionSource: 'initialize',
     })) + '\n')
-    autoReviewSupported = supportsCodexAutoReview(initialized?.userAgent)
+    autoReviewSupported = process.env.GUGU_CODEX_AUTO_REVIEW !== '0' && supportsCodexAutoReview(initialized?.userAgent)
   } catch (error) {
     if (app && (app.exitCode !== null || app.signalCode !== null) && !(app.stdout.readableEnded && app.stderr.readableEnded)) await new Promise(resolve => app.once('close', resolve))
     error.stderrTail = startupStderr()
