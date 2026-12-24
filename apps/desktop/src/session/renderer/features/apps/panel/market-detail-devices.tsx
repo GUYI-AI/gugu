@@ -36,6 +36,9 @@ type PickerRow = {
 
 type Target = { device: RemoteHostDevice; host: LibraryHost };
 
+/** The footer and about three rows: with less than this under the trigger the menu has no usable list there. */
+const ROOM_BELOW = 170;
+
 /** What the picker does to the chosen devices, as its button says it. */
 const SUBMIT = {
   install: 'apps.installAction',
@@ -173,6 +176,8 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
     for (const row of selectedRows) row.start?.();
   };
   const installing = rows.some((row) => row.state === 'working');
+  const dialog = trigger?.closest('[role="dialog"]') ?? undefined;
+  const cramped = !!trigger && !!dialog && dialog.getBoundingClientRect().bottom - trigger.getBoundingClientRect().bottom < ROOM_BELOW;
 
   return (
     <Popover open={open} onOpenChange={(next, event) => {
@@ -186,9 +191,10 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
         {translate('marketDetail.otherDevices')}
         <ChevronDown className={open ? 'rotate-180' : undefined} aria-hidden />
       </PopoverTrigger>
-      {/* Inside the dialog it was opened from: where there is no room below, it moves up over its trigger. */}
-      <PopoverContent align="start" menu collisionBoundary={trigger?.closest('[role="dialog"]') ?? undefined}
-        collisionAvoidance={{ side: 'shift', align: 'shift', fallbackAxisSide: 'none' }}
+      {/* Under its trigger and inside the dialog it was opened from: where the room is short, the list scrolls. Only where
+          not even a few rows fit below does it open above; it never covers the trigger. */}
+      <PopoverContent align="start" menu collisionBoundary={dialog}
+        collisionAvoidance={{ side: cramped ? 'flip' : 'none', align: 'shift', fallbackAxisSide: 'none' }}
         className={cn(searchableMenuClassName, 'w-[280px] max-w-[calc(100vw-2rem)] overflow-clip')} data-testid="market-detail-device-picker">
         <PopoverTitle className="sr-only">{translate('marketDetail.otherDevices')}</PopoverTitle>
         {searchable && (
