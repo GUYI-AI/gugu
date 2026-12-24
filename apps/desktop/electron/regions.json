@@ -3,11 +3,13 @@
     "productName": "",
     "appId": "",
     "macAppId": "",
+    "androidAppId": "",
     "artifactPrefix": "",
     "dbHost": "",
     "siteOrigin": "",
     "feeds": {
       "stable": "",
+      "android": "",
       "market": "",
       "serverDownload": ""
     }
