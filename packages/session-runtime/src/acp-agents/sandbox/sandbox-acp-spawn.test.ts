@@ -74,7 +74,10 @@ describe('sandboxAcpSpawn', () => {
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
     expect(lists.allowedDomains).toEqual(['api.anthropic.com', '127.0.0.1:34201']);
-    const custom = srt.wrapWithSandboxArgv.mock.calls[0]![2];
+    const custom = (srt.wrapWithSandboxArgv.mock.calls[0] as unknown[])[2] as {
+      filesystem: { allowWrite: string[] };
+      credentials: { envVars: unknown[] };
+    };
     expect(custom.filesystem.allowWrite).toEqual(expect.arrayContaining(['/home/u/project', '/home/u/.gugu/agent-homes/claude']));
     expect(custom.credentials.envVars).toEqual([{ name: 'ANTHROPIC_AUTH_TOKEN', mode: 'mask', injectHosts: ['api.anthropic.com'] }]);
 
