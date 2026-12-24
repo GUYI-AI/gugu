@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, ChevronRight } from '@/lib/icons'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import type { NotificationStep, PhoneMaker } from './notificationStep'
+import './notification-picture.css'
 
 const icon = publicAssetPath('/assets/app/gugu-icon-512.png')
 
