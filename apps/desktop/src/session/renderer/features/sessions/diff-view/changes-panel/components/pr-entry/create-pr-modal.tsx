@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
+import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { Field, FieldGroup, FieldLabel } from '@renderer/lib/ui/field';
 import { Input } from '@renderer/lib/ui/input';
 import { Select, SelectTrigger } from '@renderer/lib/ui/select';
@@ -39,6 +40,8 @@ type CreatePrModalArgs = {
   repositoryUrl: string;
   branchName: string;
   draft: boolean;
+  /** The last commit says more about the change than the branch name. */
+  suggestedTitle?: string;
   workspaceId: string;
 };
 
@@ -49,12 +52,14 @@ export const CreatePrModal = observer(function CreatePrModal({
   sessionId: _sessionId,
   repositoryUrl,
   branchName,
-  draft,
+  draft: openedAsDraft,
   workspaceId,
+  suggestedTitle,
   onSuccess,
 }: Props) {
   const { translate } = useSessionMessages();
-  const [title, setTitle] = useState(branchName);
+  const [title, setTitle] = useState(suggestedTitle || branchName);
+  const [draft, setDraft] = useState(openedAsDraft);
   const [description, setDescription] = useState('');
   const [selectedBaseOverride, setSelectedBaseOverride] = useState<GitBranchRef | undefined>();
   const [selectedTargetRemoteName, setSelectedTargetRemoteName] = useState<string | undefined>();
@@ -109,11 +114,10 @@ export const CreatePrModal = observer(function CreatePrModal({
     setIsCreating(true);
     try {
       if (push) {
-        const pushResult = await workspaceRpc(projectId).gitWorktree.push(
-          projectId,
-          workspaceId,
-          repo?.pushRemote.name ?? 'origin'
-        );
+        // A branch the remote has not seen yet is published, not pushed.
+        const pushResult = repo && !isOnRemote
+          ? await repo.publishBranch(branchName, workspaceId)
+          : await workspaceRpc(projectId).gitWorktree.push(projectId, workspaceId, repo?.pushRemote.name ?? 'origin');
         if (!pushResult.success) {
           log.error('Failed to push branch:', pushResult.error);
           setError(formatPushErrorDetail(pushResult.error, translate));
@@ -153,7 +157,7 @@ export const CreatePrModal = observer(function CreatePrModal({
   return (
     <div className="flex max-h-[70vh] flex-col overflow-hidden">
       <DialogHeader>
-        <DialogTitle>{translate(draft ? 'pr.createDraftTitle' : 'pr.createTitle')}</DialogTitle>
+        <DialogTitle>{translate('pr.createTitle')}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="space-y-4">
         {!hasGitHubRemote && (
@@ -236,6 +240,10 @@ export const CreatePrModal = observer(function CreatePrModal({
               disabled={!hasGitHubRemote}
             />
           </Field>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <Checkbox checked={draft} disabled={isCreating} onCheckedChange={(next) => setDraft(Boolean(next))} />
+            {translate('pr.asDraft')}
+          </label>
         </FieldGroup>
         {error && (
           <Alert variant="destructive">
@@ -258,12 +266,12 @@ export const CreatePrModal = observer(function CreatePrModal({
                 label: translate(draft ? 'pr.pushAndCreateDraft' : 'pr.pushAndCreate'),
                 action: () => void doCreate(true),
               },
-              {
+              ...(isOnRemote ? [{
                 value: 'create-only',
                 label: translate(draft ? 'pr.createDraftShort' : 'pr.create'),
                 description: translate('pr.createOnlyHint'),
                 action: () => void doCreate(false),
-              },
+              }] : []),
             ]}
           />
         ) : (

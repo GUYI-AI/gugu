@@ -16,6 +16,15 @@ import {
   type PushError,
 } from './errors';
 import type { GitOnError, GitRepository } from './git-repository';
+import {
+  listWorktrees,
+  readBranchState,
+  runBranchAction,
+  type BranchAction,
+  type BranchActionError,
+  type BranchActionOutcome,
+  type LocalBranchState,
+} from './local-branches';
 import type { ImageReadResult } from './models/diff';
 import { toRangeString, toRefString, type DiffTarget } from './models/diff-target';
 import type { GitHeadModel } from './models/head';
@@ -535,6 +544,22 @@ export class GitWorktree implements IGitWorktree {
     } catch (error) {
       return err(classifyPullError(error));
     }
+  }
+
+  readBranchState(base: string): Promise<LocalBranchState> {
+    return readBranchState(this.exec, base);
+  }
+
+  async listWorktreeRoots(): Promise<string[]> {
+    return (await listWorktrees(this.exec)).map((worktree) => worktree.path);
+  }
+
+  async changeBranch(
+    action: BranchAction
+  ): Promise<Result<BranchActionOutcome & { sequences: GitSequences }, BranchActionError>> {
+    const result = await runBranchAction(this.exec, action);
+    if (!result.ok) return err(result.error);
+    return ok({ ...result.value, sequences: await this.refreshAfterHistoryChange() });
   }
 
   async dispose(): Promise<void> {

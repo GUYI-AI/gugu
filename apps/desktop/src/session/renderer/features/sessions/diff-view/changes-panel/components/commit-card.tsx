@@ -44,7 +44,6 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   const git = workspace.gitWorktree;
   const diffView = sessionView.diffView;
   const changesView = diffView?.changesView ?? null;
-  const hasPRs = changesView?.expandedSections.pullRequests ?? false;
   const [commitMessage, setCommitMessage] = useState('');
   const [description, setDescription] = useState('');
   const [phase, setPhase] = useState<CommitPhase>('idle');
@@ -62,18 +61,31 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
 
   const branchName = workspace.gitWorktree.branchName;
   const hasOpenPr = sessionView.prStore?.pullRequests.some((p) => p.status === 'open') ?? false;
-  const canCreatePr = Boolean(repositoryUrl) && Boolean(branchName) && !hasOpenPr;
+  const repository = workspace.gitRepository;
+  // A machine that reports no repository pushes by its own upstream; a folder without a remote only commits.
+  const canPush = repository ? repository.remotes.length > 0 : true;
+  const onBase = repository?.defaultBranch?.branch === branchName;
+  const canCreatePr = Boolean(repositoryUrl) && Boolean(branchName) && !onBase && !hasOpenPr;
 
   const stageAllIfNeeded = async (): Promise<boolean> => {
     if (!autoStage) return true;
+    changesView.hold();
     changesView.suppressNextAutoExpand('staged');
     const result = await git.stageAllFiles();
     if (!result.success) {
       notify({ title: vcsFailureText('stage', result.error, translate, 'changes.stageFailed'), tier: 'error' });
+      changesView.release();
       setPhase('idle');
       return false;
     }
     return true;
+  };
+
+  /** Nothing was staged before: put it back, so the card and the message in it stay where they are. */
+  const undoStage = async () => {
+    if (!autoStage) return;
+    await git.unstageAllFiles();
+    changesView.release();
   };
 
   /** 提交被拒是因为那台机器上的 git 没有署名:把填署名那一格摆出来(默认填这台电脑上 git 的署名),返回 true。 */
@@ -110,15 +122,17 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!(await stageAllIfNeeded())) return;
     const result = await git.commit(fullMessage);
     if (!result.success) {
+      await undoStage();
       setPhase('idle');
       if (askIdentityIfNeeded(result.error, false)) return;
       notify({ title: vcsFailureText('commit', result.error, translate, 'changes.commitFailed'), tier: 'error' });
       return;
     }
+    changesView.release();
     setCommitMessage('');
     setDescription('');
     if (!autoStage) {
-      changesView.setExpanded({ unstaged: true, staged: false, pullRequests: hasPRs });
+      changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
     setPhase('commit-only-done');
     setTimeout(() => setPhase('idle'), 3000);
@@ -129,20 +143,25 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!(await stageAllIfNeeded())) return;
     const commitResult = await git.commit(fullMessage);
     if (!commitResult.success) {
+      await undoStage();
       setPhase('idle');
       if (askIdentityIfNeeded(commitResult.error, true)) return;
       notify({ title: vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed'), tier: 'error' });
       return;
     }
+    changesView.release();
     setCommitMessage('');
     setDescription('');
     if (!autoStage) {
-      changesView.setExpanded({ unstaged: true, staged: false, pullRequests: hasPRs });
+      changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
     setPhase('committed');
     await new Promise((r) => setTimeout(r, 1000));
     setPhase('pushing');
-    const pushResult = await git.push();
+    // A branch the remote has not seen yet is published, not pushed.
+    const pushResult = repository && branchName && !git.isBranchPublished
+      ? await repository.publishBranch(branchName, workspaceId)
+      : await git.push();
     if (!pushResult.success) {
       notify({ title: translate('changes.pushFailed', { detail: formatPushErrorDetail(pushResult.error, translate) }), tier: 'error' });
       setPhase('idle');
@@ -157,14 +176,16 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!(await stageAllIfNeeded())) return;
     const commitResult = await git.commit(fullMessage);
     if (!commitResult.success) {
+      await undoStage();
       notify({ title: vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed'), tier: 'error' });
       setPhase('idle');
       return;
     }
+    changesView.release();
     setCommitMessage('');
     setDescription('');
     if (!autoStage) {
-      changesView.setExpanded({ unstaged: true, staged: false, pullRequests: hasPRs });
+      changesView.setExpanded({ staged: false, unstaged: git.unstagedFileChanges.length > 0 });
     }
     setPhase('opening-pr');
     await new Promise((r) => setTimeout(r, 500));
@@ -176,19 +197,23 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
       branchName: branchName ?? '',
       draft: false,
       workspaceId,
+      suggestedTitle: commitMessage,
       onSuccess: () => {},
     });
   };
 
+  /** However it ends, the page goes back to showing what git says. */
+  const settled = (work: Promise<void>) => work.finally(() => changesView.release());
+
   const actions: SplitButtonAction[] = [
-    { value: 'commit', label: translate('changes.commit'), action: () => void doCommit() },
-    { value: 'commit-push', label: translate('changes.commitAndPush'), action: () => void doCommitAndPush() },
+    { value: 'commit', label: translate('changes.commit'), action: () => void settled(doCommit()) },
+    ...(canPush ? [{ value: 'commit-push', label: translate('changes.commitAndPush'), action: () => void settled(doCommitAndPush()) }] : []),
     ...(canCreatePr
       ? [
           {
             value: 'commit-pr',
             label: translate('changes.commitAndCreatePr'),
-            action: () => void doCommitAndCreatePr(),
+            action: () => void settled(doCommitAndCreatePr()),
           },
         ]
       : []),

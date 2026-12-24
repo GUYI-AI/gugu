@@ -19,6 +19,7 @@ import { ActionCard } from './components/action-card';
 import { ChangesListOrTree } from './components/changes-list-or-tree';
 import { ChangesViewModeToggle } from './components/changes-view-mode-toggle';
 import { CommitCard } from './components/commit-card';
+import { useLocalBranches } from './local-branch';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
 import { usePrefetchDiffModels } from './hooks/use-prefetch-diff-models';
@@ -34,9 +35,9 @@ export const UnstagedSection = observer(function UnstagedSection() {
   const diffView = sessionView.diffView;
   const changesView = diffView?.changesView;
 
-  const changes = git.unstagedFileChanges;
+  const changes = changesView?.held?.changes ?? git.unstagedFileChanges;
   const hasChanges = changes.length > 0;
-  const hasStagedChanges = git.stagedFileChanges.length > 0;
+  const hasStagedChanges = !changesView?.held && git.stagedFileChanges.length > 0;
 
   const _activeDiff = activeDiffResource(sessionView.activePane);
   const activePath = _activeDiff?.diffGroup === 'disk' ? _activeDiff.path : undefined;
@@ -45,6 +46,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
 
   const { mode: viewMode, setMode: setViewMode } = useChangesViewMode('unstaged');
 
+  const branches = useLocalBranches();
   const showConfirmActionModal = useShowModal('confirmActionModal');
 
   if (!diffView || !changesView) return null;
@@ -148,6 +150,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
         {!hasChanges && (
           <EmptyState
             label={translate('changes.workingTreeClean')}
+            description={branches?.lastCommit && !branches.ahead ? translate('git.lastCommit', { subject: branches.lastCommit.subject }) : undefined}
           />
         )}
         {hasChanges && (

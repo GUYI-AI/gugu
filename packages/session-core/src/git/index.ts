@@ -13,6 +13,7 @@ export type {
   PushError,
 } from './errors';
 export type { ImageBlob, ImageReadResult, ImageUnavailableReason } from './models/diff';
+export type { BranchAction, BranchActionError, BranchActionOutcome, LocalBranchState } from './local-branches';
 export type { GitHeadModel } from './models/head';
 export type { Commit, CommitFile, GitLogResult } from './models/log';
 export type { DiffMode, DiffTarget, GitObjectRef, MergeBaseRange } from './models/diff-target';

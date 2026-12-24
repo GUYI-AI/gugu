@@ -1,3 +1,4 @@
+import type { BranchAction, BranchActionError, BranchActionOutcome, LocalBranchState } from './local-branches';
 import type { Result } from '@gugu/session-shared';
 import type { IDisposable, Lease, Unsubscribe } from '@gugu/session-shared';
 import type { LiveValue } from '../lib';
@@ -195,6 +196,12 @@ export interface IGitWorktree extends IDisposable {
   commit(message: string): Promise<Result<{ hash: string; sequences: GitSequences }, CommitError>>;
   push(remote?: string): Promise<Result<{ output: string; sequences: GitSequences }, PushError>>;
   pull(): Promise<Result<{ output: string; sequences: GitSequences }, PullError>>;
+  readBranchState(base: string): Promise<LocalBranchState>;
+  /** The checkouts of this repository, this one included. */
+  listWorktreeRoots(): Promise<string[]>;
+  changeBranch(
+    action: BranchAction
+  ): Promise<Result<BranchActionOutcome & { sequences: GitSequences }, BranchActionError>>;
 }
 
 export interface IGitRuntime extends IDisposable {
