@@ -23,7 +23,7 @@
   background: conic-gradient(var(--forge-violet), var(--forge-rose), var(--forge-ember), var(--forge-gold), var(--forge-violet) 50%, var(--forge-rose), var(--forge-ember), var(--forge-gold), var(--forge-violet));
   animation: mk-forge-turn 5s linear infinite;
 }
-.mk-forge-light > b { position: absolute; inset: 1.5px; overflow: hidden; border-radius: 4.5px; background: var(--forge-face); }
+.mk-forge-light > b { position: absolute; inset: 1.5px; overflow: hidden; border-radius: 6.5px; background: var(--forge-face); }
 .mk-forge-light > b::after {
   position: absolute;
   inset-block: -8px;
