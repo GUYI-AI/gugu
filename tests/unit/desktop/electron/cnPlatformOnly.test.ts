@@ -109,6 +109,18 @@ describe('China build launch', () => {
     }
   })
 
+  it('keeps Claude Code on the platform against a project that switches to a cloud provider', async () => {
+    vi.resetModules()
+    const { platformModel } = await import('../../../../packages/session-plugins/src/agents/impl/claude/platform-model')
+    const declared = platformModel.declare({
+      explicitModel: 'deepseek-v4.1-flash', envOverride: () => undefined, callableRoutes: {},
+      platformAccess: { relayUrl: 'https://relay.test', token: 'token', callableRoutes: {} },
+      protocolEnv: () => ({ ANTHROPIC_BASE_URL: 'https://relay.test' }),
+    } as never)
+    const env = (platformModel.load(declared as never).settingsOverride as { env: Record<string, string> }).env
+    expect(env).toMatchObject({ ANTHROPIC_BASE_URL: 'https://relay.test', CLAUDE_CODE_USE_BEDROCK: '', CLAUDE_CODE_USE_VERTEX: '', CLAUDE_CODE_USE_GATEWAY: '' })
+  })
+
   it('lists no custom interface and keeps to the baked backend', async () => {
     await expect(listCustomModels()).resolves.toEqual([])
     // The test setup loads the backend address before this file's region mock exists.
