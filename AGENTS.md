@@ -3,7 +3,7 @@
 ## Source boundaries
 
 - This monorepo owns desktop/mobile clients, the headless server, common session runtime, memory and task orchestration.
-- Identity, messaging, sync, device RPC and permissions belong to the community gugu-supabase repository. Test the installed foundation rather than reading old private migration history.
+- Identity, messaging, sync, device RPC and permissions belong to the community gugu-backend repository. Test the installed foundation rather than reading old private migration history.
 - Official hosting, model gateway and payment implementations are maintained privately. Public callers and protocols remain here; community operation must not require them.
 - Internal developer plugins, official release infrastructure and private runner operations are maintained outside this repository. They are optional for contributors.
 

@@ -3,7 +3,7 @@ import { parseFileMetadata } from '../shared/fileResolver'
 import { messageItemFromRow } from './messageItem'
 
 // @@@resolve-denied - The server answers a file `denied` when it stands, in a chat the reader is in, but its message did
-// not reach the reader (gugu-supabase file_resolve_as). A row carrying that answer is a readable message whose file the
+// not reach the reader (gugu-backend file_resolve_as). A row carrying that answer is a readable message whose file the
 // reader may not read: ❌ an unreadable row, ❌ a deleted file.
 const reader = '11111111-1111-4111-8111-111111111111'
 // A whisper of a picture between two others, as messages_view hands it to a member it did not reach.

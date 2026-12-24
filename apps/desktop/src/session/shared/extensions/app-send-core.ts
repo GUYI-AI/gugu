@@ -17,7 +17,7 @@ import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, ty
  *   The database judges a whisper (gugu-supabase #84); whoever it refuses is `not-found` (F78: the App drops them), with
  *   its words. Whoever receives it sees that this App sent it for the person (#6840).
  * - Written as the person (`sender_user_id`) — or as the person's own agent that works the page (owner 10-14), with the
- *   person's token, as the database lets them write for an agent of theirs in the chat (`chat.can_act_as`, gugu-supabase
+ *   person's token, as the database lets them write for an agent of theirs in the chat (`chat.can_act_as`, gugu-backend
  *   #116) — with `via_app` = the App: which App said it is a fact of the message, not a part of its text. The server
  *   limits it to 30 a minute per sender and App (`rate-limited`).
  * - `visible` (owner 10-25「允许」): not a whisper but a message the chat sees, `@` its member — the bubble says which App

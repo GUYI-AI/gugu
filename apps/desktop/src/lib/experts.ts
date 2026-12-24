@@ -4,7 +4,7 @@ import { replica } from './replica'
 import { dataClient } from './supabase'
 
 /**
- * @@@experts — reusable system prompts an agent can carry (gugu-supabase identity.experts). The market's are the
+ * @@@experts — reusable system prompts an agent can carry (gugu-backend identity.experts). The market's are the
  * platform's (no owner, a slug the avatar is drawn from); the account's own are saved by its agents (expert_save). A team
  * is the platform's only: a lead expert plus members. The body is not read here: it reaches the agent through its session
  * context, never the page. A platform expert's texts come in each UI language it has (`localized`); `localizedCatalog` puts the

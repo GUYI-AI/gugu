@@ -41,7 +41,8 @@ resources/bin/gugu.exe
 test-results/
 playwright-report/
 
-# gugu-supabase 的检出(#6322:CI 的契约 job 与发版闸签到这里)
+# 社区后端的检出(#6322:CI 的契约 job 与发版闸签到这里)
+.gugu-backend/
 .gugu-supabase/
 
 # Audit screenshots

@@ -46,7 +46,7 @@ commitment later, or `N` to take whatever `nonce_A` the cloud shows after `nonce
 other half after seeing ours and make the codes agree on its own key. Anything else than the recorded round starts a new
 round with fresh nonces. Each attempt then matches with probability 10⁻⁶ and needs a visible request. Servers added through SSH skip the code: the desktop reads `pk` over SSH and seals directly.
 
-## Cloud (identity schema, gugu-supabase)
+## Cloud (identity schema, gugu-backend)
 
 `password_vault_heads` (epoch, revision) · `password_vault_devices` (device, pk, commit, nonces, scope, status) ·
 `password_vault_shares` · `password_vault_items` (id, version, epoch, wrapped key, ciphertext, tombstone, revision) ·

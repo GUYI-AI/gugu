@@ -133,7 +133,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     // reads each list it needs once, however many events name it, where a surface shows it. Events that carry their value
     // (an alias, a contact group) write the cell and read nothing; `agent_changed` names one agent, which is read by its id
     // with the people of the chat list (lib/sync/accountList, `names`).
-    // 入群申请也走这一条(gugu-supabase 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
+    // 入群申请也走这一条(gugu-backend 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
     type Read = 'friends' | 'requests'
     const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].flatMap((read) => read === 'friends'
       ? [refreshStrictly(friendIds), refreshStrictly(friends)]
