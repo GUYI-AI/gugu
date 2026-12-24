@@ -209,7 +209,8 @@ const GUGU_SKIN_BRIDGE_CSS = `
 .gugu-skin samp,
 .gugu-skin [class*='mono'],
 .gugu-skin .cm-editor,
-.gugu-skin .cm-editor *,
+/* 编辑器里的两处是界面文字,留给 codemirror/theme 定字体:折叠行的灰条、查找框。 */
+.gugu-skin .cm-editor *:not(:where(.cm-collapsedLines, .cm-panels, .cm-panels *)),
 .gugu-skin .xterm {
   font-family: var(--em-font-mono) !important;
 }

@@ -3730,9 +3730,11 @@ async function mountPlain(current) {
 let selectionEnd = null // () => the selection's end on screen, read again as the page scrolls
 let selectionStart = null
 let picksInPreview = false
+let picksFromSearch = false // the find box picked them: kept for a right click, no menu pops over them
 
-function showSelection(picks, end, inPreview = false, start = end) {
+function showSelection(picks, end, inPreview = false, start = end, fromSearch = false) {
   state.picks = picks
+  picksFromSearch = fromSearch
   selectionEnd = picks.length ? end : null
   selectionStart = picks.length ? start : null
   picksInPreview = inPreview && picks.length > 0
@@ -3746,7 +3748,7 @@ const FORMATS = [['bold', 'bold'], ['italic', 'italic'], ['code', 'braces'], ['l
 
 function placeSelection() {
   const at = selectionEnd?.(), from = selectionStart?.()
-  const shown = at && from && (at.top || at.bottom) ? { at, from } : null // a pane that is not shown has no place on screen
+  const shown = !picksFromSearch && at && from && (at.top || at.bottom) ? { at, from } : null // a pane that is not shown has no place on screen
   const view = state.current?.view
   const editing = !!shown && !picksInPreview && !!view && !view.state.readOnly && document.body.dataset.kind !== 'json'
     && document.body.dataset.state === 'doc'
@@ -3793,8 +3795,16 @@ function selectionWatch(cm) {
       lines: [doc.lineAt(from).number, doc.lineAt(doc.lineAt(to).from === to ? to - 1 : to).number],
     }))
     showSelection(picks, () => (view.dom.isConnected ? view.coordsAtPos(selection.main.head) : null), false,
-      () => (view.dom.isConnected ? view.coordsAtPos(selection.main.from) : null))
+      () => (view.dom.isConnected ? view.coordsAtPos(selection.main.from) : null),
+      // A replacement that moves no selection leaves it the find box's.
+      pickedBySearch(update) || (!update.selectionSet && picksFromSearch))
   })
+}
+
+// A match the find box jumped to, or the next one after a replacement. ⌘D and ⇧⌘L typed in the text are the person's own.
+function pickedBySearch(update) {
+  return update.transactions.some((tr) => tr.isUserEvent('input.replace')
+    || (tr.isUserEvent('select.search') && !(tr.isUserEvent('select.search.matches') && update.view.hasFocus)))
 }
 
 bindPreviewMathCopy($('preview-doc'))

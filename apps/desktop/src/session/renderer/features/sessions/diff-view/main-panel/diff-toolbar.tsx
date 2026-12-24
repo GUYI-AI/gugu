@@ -16,6 +16,8 @@ interface DiffToolbarProps {
 
 // The shared toggle's pressed fill is the page's own colour in the light theme: here it is the selected one.
 const itemClass = 'data-pressed:bg-row-selected';
+// Unpressed segments show the header's own colour: the group's page colour reads darker than it in the dark theme.
+const groupClass = 'bg-transparent';
 
 export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarProps) {
   const { translate } = useSessionMessages();
@@ -42,6 +44,7 @@ export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarPro
         {canPreview && (
           <ToggleGroup
             size="sm"
+            className={groupClass}
             multiple={false}
             value={[tab.viewMode]}
             onValueChange={([value]) => {
@@ -59,6 +62,7 @@ export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarPro
         {tab.viewMode === 'diff' && tab.renderer.kind === 'text' && (
           <TooltipProvider><ToggleGroup
             size="sm"
+            className={groupClass}
             multiple={false}
             value={[diffStyle]}
             onValueChange={([value]) => {

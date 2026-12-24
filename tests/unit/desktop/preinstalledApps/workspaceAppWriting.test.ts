@@ -650,6 +650,22 @@ describe('folder documents: writing', () => {
     vi.mocked(view().coordsAtPos).mockRestore()
   })
 
+  test('a match the find box jumped to has no menu over it; the same words picked by hand do', async () => {
+    $('mode-edit').click()
+    vi.spyOn(view(), 'coordsAtPos').mockReturnValue({ top: 100, bottom: 120, left: 40, right: 60 })
+    const from = line(6).from
+    const menuAfter = async (userEvent: string) => {
+      view().dispatch({ selection: EditorSelection.single(from, from + 2), userEvent })
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      return gugu.files.showSelectionBar.mock.lastCall![0]
+    }
+    expect(await menuAfter('select.pointer'), 'picked by hand').not.toBeNull()
+    for (const userEvent of ['select.search', 'input.replace']) expect(await menuAfter(userEvent), userEvent).toBeNull()
+    expect(gugu.files.showSelection).toHaveBeenLastCalledWith(null)
+    expect(await menuAfter('select'), 'picked by hand again').not.toBeNull()
+    select(from, from)
+  })
+
   test('front matter is one quiet block in the source, not a setext heading', () => {
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: '---\ntitle: x\nowner: y\n---\n\n正文' } })
     const names: string[] = []

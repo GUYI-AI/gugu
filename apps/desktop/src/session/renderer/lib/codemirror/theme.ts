@@ -21,15 +21,15 @@ const findBoxStyles = {
   '.cm-panel.cm-search': {
     position: 'absolute', top: '6px', right: '16px', maxWidth: 'calc(100% - 32px)', padding: '7px 36px 3px 7px',
     backgroundColor: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: '8px', boxShadow: 'var(--shadow-popover)',
-    fontFamily: 'inherit', fontSize: '12px',
+    fontFamily: 'var(--em-font-sans)', fontSize: '12px',
   },
   '.cm-panel.cm-search label': {
     display: 'inline-flex', alignItems: 'center', gap: '6px', height: '24px', margin: '0 8px 4px 0', verticalAlign: 'top',
     fontSize: '12px', color: 'var(--foreground-muted)', cursor: 'pointer',
   },
   '.cm-panel.cm-search input[type=checkbox]': { width: '16px', height: '16px', margin: 0 },
-  '.cm-panel.cm-search .cm-textfield': { width: '140px', height: '24px', minHeight: 0, margin: '0 4px 4px 0', padding: '0 8px', verticalAlign: 'top' },
-  '.cm-panel.cm-search .cm-button': { display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', height: '24px', minHeight: 0, lineHeight: 'normal', fontWeight: 400, margin: '0 4px 4px 0', padding: '0 8px', verticalAlign: 'top' },
+  '.cm-panel.cm-search .cm-textfield': { width: '140px', height: '24px', minHeight: 0, fontFamily: 'inherit', margin: '0 4px 4px 0', padding: '0 8px', verticalAlign: 'top' },
+  '.cm-panel.cm-search .cm-button': { display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', height: '24px', minHeight: 0, fontFamily: 'inherit', lineHeight: 'normal', fontWeight: 400, margin: '0 4px 4px 0', padding: '0 8px', verticalAlign: 'top' },
   '.cm-panel.cm-search [name=close]': {
     top: '9px', right: '7px', width: '20px', height: '20px', borderRadius: '4px', fontSize: '16px', lineHeight: '20px', color: 'var(--foreground-muted)', cursor: 'pointer',
   },
