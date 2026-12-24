@@ -378,6 +378,7 @@ const fallbackMessages = {
   'transcript.approval.runCommand': 'Run a command',
   'transcript.approval.editFile': 'Edit {file}',
   'transcript.approval.editFiles': 'Edit {count} files',
+  'transcript.approval.readFile': 'Read {file}',
   'transcript.approval.changeFiles': 'Change files',
   'transcript.approval.allowTool': 'Allow {tool}?',
   'transcript.approval.requested': 'Permission requested',

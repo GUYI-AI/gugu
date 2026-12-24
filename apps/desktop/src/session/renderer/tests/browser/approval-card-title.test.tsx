@@ -52,3 +52,39 @@ it.each([375, 560])('at %ipx a wrapped title keeps its own column beside the ico
   const allow = card()!.querySelector('[data-option-kind="allow_once"]')!.getBoundingClientRect()
   expect(Math.abs(key.right - 8 - allow.right)).toBeLessThanOrEqual(0.5)
 })
+
+// A line clamp counts a path with no space in it as one line, however far it wraps.
+it('folds a path with nowhere to break after three lines, and offers the rest', async () => {
+  await page.viewport(400, 800)
+  setLocalePreference('en-US')
+  container = document.body.appendChild(document.createElement('div'))
+  container.className = 'gugu-skin'
+  container.style.width = '375px'
+  root = createRoot(container)
+  await act(async () => root!.render(<SessionLocalizationProvider>
+    <ChatComposer agentName="Agent" mobile onSubmit={() => {}} onResolvePermission={() => {}}
+      permissionRequest={{ requestId: 'r', title: 'Read summary.csv', about: 'read', detail: `/private/${'working-copies-and-exports/'.repeat(12)}summary.csv`,
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] }} />
+  </SessionLocalizationProvider>))
+  const code = () => container!.querySelector<HTMLElement>('.gg-ask-code code')
+  const more = () => container!.querySelector<HTMLButtonElement>('.gg-ask-more')!
+  await until('the path is folded', () => !!code() && !more().hidden)
+  const line = parseFloat(getComputedStyle(code()!).lineHeight)
+  expect(code()!.clientHeight).toBeLessThanOrEqual(line * 3 + 1)
+  await act(async () => more().click())
+  expect(code()!.clientHeight).toBeGreaterThan(line * 3 + 1)
+})
+
+it('draws the generic icon for a kind a newer computer names', async () => {
+  setLocalePreference('en-US')
+  container = document.body.appendChild(document.createElement('div'))
+  container.className = 'gugu-skin'
+  root = createRoot(container)
+  await act(async () => root!.render(<SessionLocalizationProvider>
+    <ChatComposer agentName="Agent" onSubmit={() => {}} onResolvePermission={() => {}}
+      permissionRequest={{ requestId: 'r', title: 'Something new', about: 'a-newer-kind' as never,
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] }} />
+  </SessionLocalizationProvider>))
+  await until('the card is drawn', () => !!container!.querySelector('[data-slot="composer-permission-request"] .gg-ask-tile svg'))
+  expect(container.querySelector('.gg-ask-title')!.textContent).toBe('Something new')
+})

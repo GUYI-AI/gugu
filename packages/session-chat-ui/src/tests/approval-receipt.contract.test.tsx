@@ -49,4 +49,31 @@ describe('answered approval card', () => {
   it('keeps the file and the lines of a refused change, which the call itself does not hold', () => {
     expect(settledData(refusedEdit)).toMatchObject({ detail: '/work/a.py', diff: ['-print(1)', '+print(2)'] });
   });
+
+  it('keeps the reason between what was asked and what it was about', async () => {
+    const reason = 'The folder is outside the workspace';
+    const data = settledData({ ...receipt, call: { ...call, approval: { ...call.approval!, description: reason } } });
+    let said: string[] = [];
+    await renderAndMeasureUnit(approvalReceiptUnitDef, data, makeContractCtx({ width: 640 }), (host) => {
+      said = [...host.querySelector('[data-slot="approval-receipt"]')!.children].map((part) => part.textContent ?? '');
+      return {};
+    });
+    expect(said[1]).toBe(reason);
+    expect(said[2]).toContain('ls -la /work');
+    const guess = (item: ApprovalReceipt) => approvalReceiptUnitDef.estimate!(item, makeContractCtx({ width: 640 }), {});
+    expect(guess(data)).toBeGreaterThan(guess(settledData()));
+  });
+
+  it('does not repeat a reason the title already says', () => {
+    const data = settledData({ ...receipt, call: { ...call, approval: { ...call.approval!, description: 'List the files' } } });
+    expect(data.reason).toBeUndefined();
+  });
+
+  it('names the file of an answered read, whose call does not say it', () => {
+    const read: ChatApprovalReceipt = { kind: 'approval-receipt', id: 't1:tool:r:approval', call: {
+      kind: 'read-tool-call', id: 't1:tool:r', seq: 2, toolCallId: 'r', title: 'Read File', status: 'done',
+      approval: { title: 'Read /etc/hosts', about: 'read', files: ['/etc/hosts'], answer: 'allow_once' },
+    } };
+    expect(settledData(read)).toMatchObject({ title: 'Read hosts', about: 'read', detail: '/etc/hosts' });
+  });
 });

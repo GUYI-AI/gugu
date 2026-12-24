@@ -17,7 +17,7 @@
 import * as React from 'react';
 import { pathPieces } from '@gugu/session-shared/ask-card';
 import '@gugu/session-shared/ask-card.css';
-import { AppWindow, ChevronDown, ChevronRight, KeyRound, ListChecks, Monitor, Pencil, SquareTerminal } from '../../../icons';
+import { AppWindow, ChevronDown, ChevronRight, FileText, KeyRound, ListChecks, Monitor, Pencil, SquareTerminal } from '../../../icons';
 import { DropdownMenu } from '@session-ui/react/primitives/dropdown-menu';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { useMessages } from '../../localization/message-provider';
@@ -32,7 +32,7 @@ export type ComposerPermissionOption = {
 };
 
 /** What the request is about, as its icon says it. */
-export type ComposerPermissionSubject = 'command' | 'edit' | 'plan' | 'app' | 'device' | 'secret';
+export type ComposerPermissionSubject = 'command' | 'edit' | 'read' | 'plan' | 'app' | 'device' | 'secret';
 
 export type ComposerPermissionRequest = {
   requestId: string;
@@ -64,7 +64,7 @@ export interface ApprovalCardProps {
   className?: string;
 }
 
-const ICONS = { command: SquareTerminal, edit: Pencil, plan: ListChecks, app: AppWindow, device: Monitor, secret: KeyRound };
+const ICONS = { command: SquareTerminal, edit: Pencil, read: FileText, plan: ListChecks, app: AppWindow, device: Monitor, secret: KeyRound };
 
 /**
  * The one filled button, the refusal beside it, and what goes behind the arrow. A request whose options are all the
@@ -95,7 +95,8 @@ export function ApprovalCard({
   // Words go with a refusal of this one request. A password that can only be refused here takes none.
   const writable = refusal?.kind === 'reject_once' && (!!primary || request.about !== 'secret');
   const noting = writable && note.trim().length > 0;
-  const Icon = ICONS[request.about ?? 'command'];
+  // A newer computer may name a kind this client has not heard of.
+  const Icon = ICONS[request.about ?? 'command'] ?? ICONS.command;
 
   React.useEffect(() => {
     setNote('');

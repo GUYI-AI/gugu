@@ -1786,6 +1786,7 @@ describe('SessionCell permissions', () => {
     await flushDrains();
     const response = cell.requestPermission(decodePermissionRequest({
       sessionId: 'session-1',
+      description: 'Reason: The folder is outside the workspace',
       toolCall: { toolCallId: 'tool-1', title: 'cd /work && ls', kind: 'execute', rawInput: { command: 'ls', description: 'List the files' } },
       options: [
         { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
@@ -1797,7 +1798,9 @@ describe('SessionCell permissions', () => {
     await response;
     cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'cd /work && ls', toolKind: 'execute', status: 'pending', locations: [], parentToolCallId: null });
     expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
-      .toMatchObject({ approval: { title: 'cd /work && ls', about: 'command', purpose: 'List the files', ...expected } });
+      .toMatchObject({ approval: {
+        title: 'cd /work && ls', about: 'command', purpose: 'List the files', description: 'The folder is outside the workspace', ...expected,
+      } });
     cell.dispose();
   });
 
