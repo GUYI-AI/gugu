@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { platform } from '@/platform';
 import { AppIcon } from '@renderer/lib/components/app-icon';
@@ -45,6 +47,9 @@ type AddRequest = { addRequested?: boolean; onAddClose?: () => void; providedMod
 
 export function CustomModelsGroup(props: AddRequest) {
   const { translate } = useSessionMessages();
+  const { t } = useTranslation('settings');
+  // China build: models come from Gugu only, with no account sign-in and no model of the person's own.
+  if (CN_BUILD) return <SettingsGroup title={t('model.provided')}>{props.providedModels}</SettingsGroup>;
   if (!platform.capabilities.modelSettings) return <>{props.providedModels}<SettingsNote data-testid="settings-models-desktop-only">{translate('customModels.desktopOnly')}</SettingsNote></>;
   return <AvailableCustomModelsGroup {...props} />;
 }

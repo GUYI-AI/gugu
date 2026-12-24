@@ -34,5 +34,7 @@ export function installedAgentControl(agent: AgentPayload, reading: AgentInstall
     latestVersion: activeUpdate && (active?.latestVersion ?? reading.latestVersion),
     /** The version Gugu's copy in use would update to ('' when unknown); null when there is no such update. */
     managedUpdateVersion: managedInUse ? managedCopy?.latestVersion ?? '' : null,
+    /** Gugu's copy is read against a known latest release and is not behind it (false while that is not known). */
+    managedUpToDate: typeof managedCopy?.latestVersion === 'string' && !managedCopy.updateAvailable,
   }
 }

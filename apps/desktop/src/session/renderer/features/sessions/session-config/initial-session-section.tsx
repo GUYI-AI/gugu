@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { platformOptionId } from '@shared/platform-model-id';
@@ -705,7 +706,8 @@ function useInitialSessionHarnessLogin({
    */
   const signInMethod = resolveSignInMethod(agents?.find((agent) => agent.id === providerId)?.capabilities);
   const vendorLoginGate = resolveVendorLoginGate({ capabilities, catalogState: harnessCatalogState, signInMethod });
-  const needsVendorLogin = vendorLoginGate.prompt;
+  // China build: the harness runs on Gugu models; its vendor's account is never asked for.
+  const needsVendorLogin = !CN_BUILD && vendorLoginGate.prompt;
   return { harnessDefaultCredential, signInMethod, vendorLoginGate, needsVendorLogin };
 }
 
@@ -746,10 +748,10 @@ function initialSessionPlatformSelection({
    *    还会经下面 `harnessNoticeMessage` 的「选了平台模型就闭嘴」把「需要先登录」那句顶掉。
    *    强制登录走弹窗那条路,❌ 不走凭据兜底。
    */
-  const harnessDefaultUncredentialed =
+  const harnessDefaultUncredentialed = CN_BUILD || (
     !needsVendorLogin &&
     (harnessCatalogState.kind === 'auth-required' ||
-      harnessDefaultCredential === 'uncredentialed');
+      harnessDefaultCredential === 'uncredentialed'));
   // 聊天(ACP)与终端(pty)在这件事上没有分别:composer 是会话的唯一决策点,两种会话都
   // 照它跑。所以这里不看 sessionView —— 切展示既不撤走分组,也不动用户已经选好的模型。
   const platformModel = customSelection ? null : resolvePlatformModel(

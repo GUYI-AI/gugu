@@ -1,7 +1,7 @@
 import { activityPreviewLabel } from '@gugu/session-chat-ui/activity-preview'
 import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
-import { readChatSummary, resolveChatId, useChatSummaries } from '@/lib/chatSummariesBridge'
+import { readChatSummary, resolveChatId, useChatSummaries, useContactAliasMap } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
 import { refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -139,7 +139,8 @@ export function useIdentities() {
 }
 
 function resolveSearchText(text: string, chips: readonly SearchChip[],
-  summaries: ReturnType<typeof useChatSummaries>, identities: ReturnType<typeof useIdentities>) {
+  summaries: ReturnType<typeof useChatSummaries>, identities: ReturnType<typeof useIdentities>,
+  aliases: ReturnType<typeof useContactAliasMap>) {
   const scopes: SearchChip[] = [...chips]
   let unresolved: string | null = null
   const words: string[] = []
@@ -154,7 +155,7 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
       if (chat) scopes.push({ kind: 'in', chatId: chat[0] })
       else unresolved = word
     } else {
-      const person = rankPickMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
+      const person = rankPickMatches(Object.entries(identities), value, ([id, identity]) => [identity.display_name, aliases[id]]).at(0)
       if (person) scopes.push({ kind: 'from', userId: person[0], name: person[1].display_name })
       else unresolved = word
     }
@@ -197,7 +198,8 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
-  const { query, scopes, unresolved, inChat, inSession, from, kinds, runnable } = resolveSearchText(text, chips, summaries, identities)
+  const aliases = useContactAliasMap()
+  const { query, scopes, unresolved, inChat, inSession, from, kinds, runnable } = resolveSearchText(text, chips, summaries, identities, aliases)
   const messagesApply = runnable && !inSession
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat

@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -14,6 +15,7 @@ export default {
     "cancelling": "正在取消…",
     "continueLocalCleanup": "继续清理本机",
     "code": "邮箱验证码",
+    "smsCode": "短信验证码",
     "resend": "重新发送",
     "cancel": "取消",
     "deleting": "正在注销账号…",
@@ -109,6 +111,7 @@ export default {
     "unlinked": "未绑定",
     "linkGoogle": "绑定 Google",
     "unlinkGoogle": "解绑 Google",
+    "phone": "手机号",
     "sameEmailNote": "登录邮箱与 Google 地址相同，请先更换邮箱再解绑。",
     "working": "正在处理…",
     "retry": "重试",
@@ -1131,7 +1134,7 @@ export default {
     "invalidTier": "无法读取会员信息，请更新应用后重试"
   },
   "model": {
-    "membersOnly": "开通会员后可用",
+    "membersOnly": CN_BUILD ? '当前账号无法使用以下模型' : "开通会员后可用",
     "noMatch": "没有匹配的模型",
     "providerName": "咕咕",
     "providedDescription": "咕咕账号自带",

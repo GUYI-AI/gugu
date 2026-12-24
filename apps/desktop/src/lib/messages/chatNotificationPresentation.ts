@@ -4,6 +4,7 @@
 // parsing a title. Pictures arrive as drawn bitmaps (chatNotificationFaces.ts); this file only decides whose.
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { shownAs } from '../contactDisplayName'
 import { rendererLogger } from '@/lib/log'
 import type { Identity } from '../displayIdentity'
 import type { ChatNotificationPresentation } from '../../platform/types'
@@ -14,6 +15,8 @@ const log = rendererLogger('chat-notification-presentation')
 export interface PresentationSources {
   /** The directory's identity for an id; `null` when it is not known (yet), a deleted account included. */
   identity(id: string): Promise<Identity | null>
+  /** What I call them; `null` when I gave no name of my own. */
+  alias(id: string): Promise<string | null>
   /** Someone's face: their picture, else their stable-id default. `null` = cannot be drawn. */
   userFace(identity: Identity): Promise<string | null>
   /** A group's (or topic's) face: its own picture, else the default group face seeded by its id. */
@@ -64,6 +67,7 @@ export async function presentChatMessage(
 
   const author = identityOf(authorId)
   const authorFace = author.then(faceOf)
+  const authorAlias = authorId ? guarded('alias', () => sources.alias(authorId), null) : Promise.resolve(null)
   // The chat list's own rule (ChatListPanel): a room shows the room's picture, a peer chat shows the peer — the row's
   // `avatar` is empty for peers on purpose, and a topic is a room of its own.
   const conversationFace: Promise<string | null> = room
@@ -73,7 +77,8 @@ export async function presentChatMessage(
   // Each part lands in `known` as it arrives, so what was ready at the budget goes out and only the rest is refreshed.
   const known: Settled = { conversationFace: null, authorName: unknownAuthorName, authorFace: null }
   const settled = Promise.all([
-    author.then((identity) => { known.authorName = identity?.display_name || unknownAuthorName }),
+    // Only my own device shows this name, so it is the one I call them by.
+    Promise.all([author, authorAlias]).then(([identity, alias]) => { known.authorName = shownAs(identity?.display_name || unknownAuthorName, alias) }),
     authorFace.then((face) => { known.authorFace = face }),
     conversationFace.then((face) => { known.conversationFace = face }),
   ])

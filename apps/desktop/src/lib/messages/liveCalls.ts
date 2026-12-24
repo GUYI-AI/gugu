@@ -1,12 +1,14 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import type { ChannelMessage } from '../channelMessageRow'
+import type { Announced } from '../sync/listRead'
 
 /**
  * @@@live-calls — the calls that land on an open conversation's channel, for the pill that steps through them. The
  * server's calls of an opening are read when it opens (@@@opening-calls); a call arriving afterwards also shows on this
  * channel, at once. The same calls as the list's: naming me, @all or replying to me, in the main line, not mine, readable
- * by me (a whisper to me is). The files of one send are one stop (`album`).
+ * by me (a whisper to me is: its conversation's channel carries no row of it, so my own channel's first word of it is
+ * the live call). The files of one send are one stop (`album`).
  */
 export type LiveCall = { chatId: string; seq: number; album?: string }
 
@@ -27,6 +29,12 @@ export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): Li
     const album = callAlbum(message)
     return [{ chatId: chat_id, seq, ...(album && { album }) }]
   })
+}
+
+export function whisperCallsOf(messages: readonly Announced[]): LiveCall[] {
+  return messages.flatMap(({ id, message, first }) => first && message.whisper && message.call && !message.mine
+    ? [{ chatId: id, seq: message.seq, ...(message.send_group_id && { album: message.preview?.sender_user_id + ':' + message.send_group_id }) }]
+    : [])
 }
 
 const listeners = new Set<(calls: readonly LiveCall[]) => void>()
