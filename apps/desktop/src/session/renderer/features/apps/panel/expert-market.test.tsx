@@ -10,7 +10,9 @@ import { installIdentityDirectoryBridge, publishIdentityDirectory, type Identity
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
-import { ExpertMarket, type Forging } from './expert-market';
+import { currentAppsLocation } from '@renderer/features/apps/apps-location';
+import { ExpertMarket } from './expert-market';
+import type { Forging } from './expert-forge';
 import '@renderer/lib/stores/app-state';
 
 const row = (id: string, values: Record<string, unknown>) => ({
@@ -23,7 +25,7 @@ const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], 
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 const mine = vi.hoisted(() => ({
   agents: [{ id: 'agent-notes', display_name: '发版助手', avatar: null }, { id: 'agent-away', display_name: '周报', avatar: null }],
-  skills: [{ id: 's1', name: 'release-notes', description: 'Writes notes', enabled: true }, { id: 's2', name: 'switched-off', description: '', enabled: false }],
+  skills: [{ id: 's1', name: 'release-notes', description: 'Writes notes', enabled: true, source: { kind: 'folder', path: '/s1' } }, { id: 's2', name: 'switched-off', description: '', enabled: false, source: { kind: 'folder', path: '/s2' } }],
 }));
 vi.mock('@/lib/ownedAgents', async () => {
   const { replica } = await import('@/lib/replica');
@@ -195,6 +197,7 @@ it('reads a platform expert in the UI language where it has that language, and f
 
 const prompt = () => host.querySelector('[data-testid=expert-forge-prompt]')!.textContent!;
 const material = (key: string) => host.querySelector<HTMLButtonElement>(`[data-testid="expert-forge-material-${key}"]`);
+const shelf = (name: string) => host.querySelector(`[data-testid=expert-forge-shelf-${name}]`);
 const type = (input: HTMLInputElement, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -211,10 +214,13 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   expect(copy.disabled).toBe(true);
   // An agent on a computer that is off cannot be asked; a skill switched off is not offered.
   expect(material('agent:agent-away')!.disabled).toBe(true);
-  expect(material('skill:s2')).toBeNull();
-  await click(material('expert:reviewer'));
-  await click(material('skill:s1'));
   await click(material('agent:agent-notes'));
+  await click(shelf('skills'));
+  expect(material('agent:agent-notes')).toBeNull();
+  expect(material('skill:s2')).toBeNull();
+  await click(material('skill:s1'));
+  await click(shelf('experts'));
+  await click(material('expert:reviewer'));
   await type(host.querySelector('[data-testid=expert-forge-goal]')!, '写更新公告');
   expect(prompt()).toBe(`帮我做一个新专家。
 
@@ -238,6 +244,27 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   await click(host.querySelector('[data-bead="skill:s1"] button'));
   expect(prompt()).not.toContain('release-notes');
   expect(copy.textContent).toBe(t('forge.copy'));
+});
+
+it('the forge leads to the skill market, also with no skill yet, and a search looks through every shelf', async () => {
+  setLocalePreference('zh-CN');
+  const skills = mine.skills;
+  mine.skills = [];
+  try {
+    await render();
+    await until('the experts are listed', () => cards().length > 0);
+    await click(host.querySelector('[data-testid=expert-market-forge]'));
+    await click(shelf('skills'));
+    expect(host.textContent).toContain(t('forge.noSkills'));
+    await click(host.querySelector('[data-testid=expert-forge-skill-market]'));
+    expect(currentAppsLocation().tab).toBe('skills');
+  } finally { mine.skills = skills; }
+  await render({ query: 'release' });
+  expect(shelf('skills')).toBeNull();
+  expect(material('skill:s1')).not.toBeNull();
+  await render({ query: '审查' });
+  expect(material('skill:s1')).toBeNull();
+  expect(material('expert:reviewer')).not.toBeNull();
 });
 
 it('one of the account\'s own experts is updated; a market expert is a reference', async () => {

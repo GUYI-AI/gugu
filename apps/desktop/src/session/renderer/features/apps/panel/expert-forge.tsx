@@ -9,17 +9,26 @@ import { useAgentDisplayStatuses } from '@/hooks/useAgentDisplayStatus';
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
 import { expertFace } from '@/lib/expertFace';
 import type { Expert, ExpertCatalog } from '@/lib/experts';
-import { BookOpen, Check, X } from '@/lib/icons';
+import { ArrowRight, BookOpen, Check, X } from '@/lib/icons';
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { ownedAgents } from '@/lib/ownedAgents';
 import { useReplica, valueOf } from '@/lib/replica';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { useSkillLibrary } from '@renderer/features/apps/installed/use-skill-library';
+import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket';
 import { Button } from '@renderer/lib/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { forgePrompt } from './expert-forge-prompt';
 import './expert-forge.css';
 import { GlassBeads, MAX_BEADS, type Bead } from './glass-beads';
 import { useFitInScroller } from './use-fit-in-scroller';
+
+const SHELVES = ['agents', 'skills', 'experts'] as const;
+type Shelf = (typeof SHELVES)[number];
+/** What is being forged. The page above keeps it, so a trip to the skill market and back loses nothing. */
+export type Forging = { shelf: Shelf; picked: readonly string[]; goal: string };
+export const newForging = (start?: Expert): Forging => ({ shelf: 'agents', picked: start ? [`expert:${start.id}`] : [], goal: '' });
 
 /** Something an expert can be made from: `icon` in the list, `face` inside its bead, `colors` the bead's shaded and lit side. */
 type Material = {
@@ -50,27 +59,26 @@ function useMyAgents() {
 }
 
 /**
- * The forge (「锻造」): pick agents, skills and experts on the left; the right is the prompt that makes an expert of them,
- * as it will be copied. Nothing runs here: the person pastes it to whichever agent they like, and that agent asks the
- * others, writes the expert and saves it (expert_save). `start` is the expert it was opened from.
+ * The forge (「专家熔炉」): pick agents, skills and experts on the left, a tab each (a search looks through all three); the
+ * right is the prompt that makes an expert of them, as it will be copied. Nothing runs here: the person pastes it to
+ * whichever agent they like, and that agent asks the others, writes the expert and saves it (expert_save).
  */
-export function ExpertForge({ catalog, start, query, onClose }: {
+export function ExpertForge({ catalog, forging, query, onForge }: {
   catalog: ExpertCatalog;
-  start: Expert | null;
+  forging: Forging;
   query: string;
-  onClose: () => void;
+  onForge: (next: Forging | null) => void;
 }) {
+  const { shelf, picked, goal } = forging;
   const { translate } = useSessionMessages();
   const agents = useMyAgents();
   const statuses = useAgentDisplayStatuses(useMemo(() => agents.map((agent) => agent.id), [agents]));
   const skills = valueOf(useSkillLibrary().list);
-  const [picked, setPicked] = useState<readonly string[]>(start ? [`expert:${start.id}`] : []);
-  const [goal, setGoal] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
 
-  const sections = useMemo((): { title: string; materials: Material[] }[] => [
+  const sections = useMemo((): { shelf: Shelf; title: string; materials: Material[] }[] => [
     {
-      title: translate('forge.agents'),
+      shelf: 'agents', title: translate('forge.agents'),
       materials: agents.map((agent) => {
         const off = statuses[agent.id] === 'offline';
         return {
@@ -81,15 +89,17 @@ export function ExpertForge({ catalog, start, query, onClose }: {
       }),
     },
     {
-      title: translate('forge.skills'),
+      shelf: 'skills', title: translate('forge.skills'),
       materials: (skills ?? []).filter((skill) => skill.enabled).map((skill) => ({
         key: `skill:${skill.id}`, skill: skill.name, name: skill.name, detail: skill.description, colors: paletteOf(skill.name),
-        icon: <span className="mk-forge-skill" style={{ background: paletteOf(skill.name)[0] }}><BookOpen className="size-4" aria-hidden /></span>,
+        // One from the market keeps the face it has there.
+        icon: skill.source.kind === 'market' ? <SkillFace skill={{ name: skill.name, source: skill.source.repo }} />
+          : <span className="mk-forge-skill" style={{ background: paletteOf(skill.name)[0] }}><BookOpen className="size-4" aria-hidden /></span>,
         face: <BookOpen className="mk-forge-skill-mark" aria-hidden />,
       })),
     },
     {
-      title: translate('expert.tabExperts'),
+      shelf: 'experts', title: translate('expert.tabExperts'),
       materials: catalog.experts.filter((expert) => expert.kind === 'expert').sort((a, b) => Number(b.mine) - Number(a.mine)).map((expert) => {
         const market = expert.avatar ? null : expertFace(expert.slug);
         return {
@@ -113,11 +123,12 @@ export function ExpertForge({ catalog, start, query, onClose }: {
   // Until the prompt changes: what is on the clipboard is what is shown.
   const done = copied === text;
   const full = chosen.length >= MAX_BEADS;
-  const toggle = (key: string) => setPicked(picked.includes(key) ? picked.filter((other) => other !== key) : [...picked, key]);
+  const toggle = (key: string) => onForge({ ...forging, picked: picked.includes(key) ? picked.filter((other) => other !== key) : [...picked, key] });
   const words = query.trim().toLowerCase();
-  const shown = sections
+  const shown = !words ? sections.filter((section) => section.shelf === shelf) : sections
     .map((section) => ({ ...section, materials: section.materials.filter((material) => `${material.name} ${material.detail}`.toLowerCase().includes(words)) }))
     .filter((section) => section.materials.length);
+  const skillsRead = skills !== undefined;
   const beads: Bead[] = chosen.map((material) => ({ key: material.key, label: material.name, colors: material.colors, face: material.face }));
 
   const page = useRef<HTMLElement>(null);
@@ -125,9 +136,17 @@ export function ExpertForge({ catalog, start, query, onClose }: {
   return (
     <div className="mk-browse-pair pb-14" data-browsing="" data-forging="" data-testid="expert-forge">
       <div className="min-w-0">
+        {!words && (
+          <ToggleGroup className="mb-3" aria-label={translate('forge.open')} value={[shelf]}
+            onValueChange={([value]) => { const next = SHELVES.find((other) => other === value); if (next) onForge({ ...forging, shelf: next }); }}>
+            {sections.map((section) => (
+              <ToggleGroupItem key={section.shelf} value={section.shelf} className="px-3" data-testid={`expert-forge-shelf-${section.shelf}`}>{section.title}</ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
         {shown.map((section) => (
-          <section key={section.title} className="mb-3">
-            <h4 className="mk-rail-title">{section.title}</h4>
+          <section key={section.shelf} className="mb-3">
+            {words && <h4 className="mk-rail-title">{section.title}</h4>}
             <ul className="mk-market-list" aria-label={section.title}>
               {section.materials.map((material) => {
                 const on = picked.includes(material.key);
@@ -148,10 +167,18 @@ export function ExpertForge({ catalog, start, query, onClose }: {
             </ul>
           </section>
         ))}
+        {!words && shelf === 'skills' && skillsRead && (
+          <div className="mk-forge-more">
+            {!shown[0]?.materials.length && <span>{translate('forge.noSkills')}</span>}
+            <Button type="button" variant="ghost" size="sm" data-testid="expert-forge-skill-market" onClick={() => openAppsLocation({ tab: 'skills' })}>
+              {translate('forge.skillMarket')}<ArrowRight className="size-3.5" aria-hidden />
+            </Button>
+          </div>
+        )}
         {!shown.length && words && <div className="mk-empty">{translate('expert.noResults', { query: query.trim() })}</div>}
       </div>
       <aside ref={page} className="mk-forge-page" data-testid="expert-forge-page">
-        <button type="button" className="absolute right-3 top-3 z-[1] rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={onClose}>
+        <button type="button" className="absolute right-3 top-3 z-[1] rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={() => onForge(null)}>
           <X className="size-4" aria-hidden />
         </button>
         <div className="min-h-0 flex-1 overflow-auto">
@@ -159,7 +186,7 @@ export function ExpertForge({ catalog, start, query, onClose }: {
           <pre className="mk-forge-prompt" data-testid="expert-forge-prompt">{text}</pre>
         </div>
         <form className="mk-forge-compose" onSubmit={(event) => { event.preventDefault(); void copyTextWithFeedback(text).then(() => setCopied(text), () => {}); }}>
-          <input value={goal} onChange={(event) => setGoal(event.target.value)} placeholder={translate('forge.goal')} aria-label={translate('forge.goal')} data-testid="expert-forge-goal" />
+          <input value={goal} onChange={(event) => onForge({ ...forging, goal: event.target.value })} placeholder={translate('forge.goal')} aria-label={translate('forge.goal')} data-testid="expert-forge-goal" />
           <Button type="submit" className="h-9 px-4" disabled={!chosen.length && !goal.trim()} data-testid="expert-forge-copy">
             {done && <Check aria-hidden />}{translate(done ? 'forge.copied' : 'forge.copy')}
           </Button>

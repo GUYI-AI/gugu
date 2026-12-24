@@ -14,18 +14,18 @@ import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import { useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
-import { ExpertForge } from './expert-forge';
+import { ExpertForge, newForging, type Forging } from './expert-forge';
+import { ForgeButton } from './forge-button';
 import { MarketList, MarketRow } from './desktop-market-list';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
 type Kind = Expert['kind'];
-export type Forging = { start: Expert | null };
 
 /**
  * The market's 专家 tab (dev management msg:2fdb9cd1, design 「专家市场-定稿」): the rows, and the one clicked open on the
  * right with 「用这个专家 / 用这个专家团」. The rail chooses 专家 / 专家团 while the market has teams. The page's search box
  * narrows by name, profession, category, description and tags; the page's 市场 / 已安装 shows only the used and the
- * account's own. 「锻造」, on the bar and on an expert's page, opens the forge in place of the rows.
+ * account's own. 「专家熔炉」 on the bar, and 「投进熔炉」 on an expert's page, open the forge in place of the rows.
  */
 export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, forging, onForge }: {
   query: string;
@@ -35,7 +35,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, 
   onKindChange: (kind: Kind) => void;
   /** Use it for a new agent; a quick prompt clicked in its page goes into the composer too. */
   onUse: (expert: Expert, prompt?: string) => void;
-  /** The forge open, and the expert it was opened from. */
+  /** The forge open, and what is in it. */
   forging: Forging | null;
   onForge: (next: Forging | null) => void;
 }) {
@@ -62,7 +62,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, 
     ) : <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>;
   }
 
-  if (forging) return <ExpertForge catalog={catalog} start={forging.start} query={query} onClose={() => onForge(null)} />;
+  if (forging) return <ExpertForge catalog={catalog} forging={forging} query={query} onForge={onForge} />;
 
   const teams = catalog.experts.some((expert) => expert.kind === 'team');
   const cards = shown.of(kind);
@@ -95,7 +95,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, 
         </MarketShellSlot>
       )}
       <MarketShellSlot slot="tools">
-        <Button type="button" data-testid="expert-market-forge" onClick={() => onForge({ start: null })}>{translate('forge.open')}</Button>
+        <ForgeButton onClick={() => onForge(newForging())} />
       </MarketShellSlot>
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
@@ -120,7 +120,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, 
           <MarketList title={translate(kind === 'team' ? 'expert.tabTeams' : 'expert.tabExperts')} testId="expert-market-grid">{cards.map(card)}</MarketList>
         )}
       </div>
-      {open && <ExpertPage catalog={catalog} expert={open} categoryLabel={categoryLabel} onClose={() => setOpenId(null)} onUse={onUse} onForge={(start) => onForge({ start })} />}
+      {open && <ExpertPage catalog={catalog} expert={open} categoryLabel={categoryLabel} onClose={() => setOpenId(null)} onUse={onUse} onForge={(start) => onForge(newForging(start))} />}
     </div>
   );
 }

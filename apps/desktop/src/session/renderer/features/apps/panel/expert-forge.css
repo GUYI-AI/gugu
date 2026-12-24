@@ -78,3 +78,4 @@
 .mk-bead-label > button { flex: none; padding: 4px; color: var(--foreground-passive); }
 .mk-bead-label > button:hover { color: var(--foreground); }
 .mk-beads[data-melted]:not([data-flat]) .mk-bead-label { visibility: hidden; opacity: 0; }
+.mk-forge-more { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px 8px 12px; color: var(--foreground-muted); font-size: var(--font-body); }
