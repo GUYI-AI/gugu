@@ -234,7 +234,7 @@ describe('phone first-send host readiness', () => {
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
     const failed = () => form().querySelector<HTMLButtonElement>('[data-testid="place-read-failed"]')
     await until('the failure', () => !!failed())
-    expect(failed()!.textContent).toBe('无法读取此对话上次使用的文件夹，请重试。')
+    expect(failed()!.textContent).toBe('无法读取上次使用的文件夹，请重试。')
     const trigger = form().querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
     expect(trigger.textContent).toBe('选择文件夹')
     expect(rpc.options).not.toHaveBeenCalled()

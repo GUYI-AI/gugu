@@ -1546,7 +1546,7 @@ const enUSCoreMessages = {
   'sessionDispatch.agent': 'New agent',
   'sessionDispatch.cancel': 'Back to messages',
   'sessionDispatch.placeholderAgent': 'What should the new agent do?',
-  'sessionDispatch.projectMemoryFailed': 'Could not read the folder this chat used last. Try again to pick up where you left off.',
+  'sessionDispatch.projectMemoryFailed': 'Could not read the folder you used last. Try again to pick up where you left off.',
 } as const;
 
 type CoreSessionMessageKey = keyof typeof enUSCoreMessages;
@@ -2989,7 +2989,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sessionDispatch.agent': '新建智能体',
   'sessionDispatch.cancel': '返回消息',
   'sessionDispatch.placeholderAgent': '新智能体要做什么？',
-  'sessionDispatch.projectMemoryFailed': '无法读取此对话上次使用的文件夹，请重试。',
+  'sessionDispatch.projectMemoryFailed': '无法读取上次使用的文件夹，请重试。',
 };
 
 export const enUSMessages = {

@@ -91,7 +91,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
 
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setQuery(''); }}>
-      <DropdownMenu.Trigger className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
+      <DropdownMenu.Trigger className={cn(sessionComposerTrayTriggerClassName, 'max-w-[45%] shrink-0', chosen && 'text-(--em-foreground)')} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
         {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} members={1} memberSize={14} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />

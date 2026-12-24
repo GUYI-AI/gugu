@@ -50,6 +50,11 @@ export const sessionComposerEmptyHeightPx =
 export const sessionComposerTrayClassName =
   'mx-[13px] flex items-center gap-4 [--composer-band-radius:8px] rounded-t-[var(--composer-band-radius)] px-4 pt-1.5 pb-3 text-xs text-[var(--em-foreground-muted)]';
 
+/** The chips above the box of a new-agent page, where nothing is filled behind them: their icons start on the line of the
+ *  box's words (textInsetPx + its 1 px border, less the chip's own 8 px), 4 px above the box once it is lifted 10. */
+export const sessionComposerChipRowClassName =
+  'flex items-center gap-2 px-[15px] pt-[6px] pb-[14px] text-xs text-[var(--em-foreground-muted)]';
+
 /**
  * 托盘填充 —— 走 inline style,不走 Tailwind。
  *
