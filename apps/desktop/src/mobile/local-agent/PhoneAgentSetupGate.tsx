@@ -7,6 +7,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
 import { platform } from '@/platform'
 import { phoneInstallation } from '../phone-device/phoneInstallation'
+import { openPhonePermissions } from '../phone-device/phonePermissionsNavigation'
 import { useReplica } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
@@ -23,6 +24,8 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const { ios, binding, publication } = usePhoneHostIdentity(ownerId)
   const [setup, setSetup] = useState<StoredPhoneSetup | null>(null)
   const [visible, setVisible] = useState(false)
+  // The full-screen guide would cover My → Permissions: it steps aside until the person backs out of that page.
+  const [atPermissions, setAtPermissions] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const requested = useSyncExternalStore(subscribePhoneAgentSetup, () => phoneAgentSetupRequest(ownerId), () => 0)
@@ -67,6 +70,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   useEffect(() => { if (retry > 0 && readsInstallation) void phoneInstallation.refresh() }, [retry, readsInstallation])
   useEffect(() => {
     if (requested <= (handled.current.get(ownerId) ?? 0)) return
+    setAtPermissions(false)
     if (ios && !binding) { setVisible(true); return }
     setError(null)
     if (currentSetup) {
@@ -97,7 +101,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
 
   return <PhoneInstallationContext.Provider value={currentSetup ? ownerId : null}>
     {children}
-    {platform.capabilities.phoneAgentHost && visible && (
+    {platform.capabilities.phoneAgentHost && visible && !atPermissions && (
       <Sheet onClose={dismiss} ariaLabel={t('devices.phoneActions.setupTitle')} titleId="phone-agent-setup-heading" fullScreenMobile testId="phone-agent-setup">
         {currentSetup ? (
           <PhoneAgentSetup
@@ -105,6 +109,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
             ownerId={ownerId}
             onFinish={() => { if (save(currentSetup, { step: 'tools', dismissed: true, completed: true })) setVisible(false) }}
             onLater={dismiss}
+            onOpenPermissions={() => { setAtPermissions(true); openPhonePermissions(() => setAtPermissions(false)) }}
             saveError={error}
           />
         ) : renderUnavailable()}
