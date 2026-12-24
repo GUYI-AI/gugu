@@ -41,8 +41,9 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
   // rows into deleted ones, which the preview skips); the same line before and after loading depends on it.
   // The server's preview carries nothing of a quoted whisper: the loaded original says it, and one not loaded is not gone.
   const quotedSenderId = msg.reply_to_sender_user_id ?? source?.sender_user_id
-  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content || source?.content, gone: !!source?.retracted_at, unloaded: !!msg.is_whisper && !source },
-    noticeText ?? partialQuotedContent(msg)?.quoteText)
+  const blocked = msg.reply_blocked || source?.blocked
+  const { card, text } = quoteLineText(t, { id: target ?? '', content: msg.reply_to_content || source?.content, gone: !!source?.retracted_at, blocked, unloaded: !!msg.is_whisper && !source },
+    blocked ? null : noticeText ?? partialQuotedContent(msg)?.quoteText)
   const sender = card ? t(composerCardCopy[card].head) : quotedSenderName(msg, quotedSenderId, memberProfiles)
   // @@@bubble-quote-width - the line is as wide as its words, never wider than the reply under it (one-line-quote.css).
   return <div className="gg-bubble-quote">

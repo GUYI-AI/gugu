@@ -1039,6 +1039,46 @@ export default {
     "searchChats": "搜索对话",
     "title": "发送到"
   },
+  "safety": {
+    "hidden": "你拉黑了 TA，消息已隐藏",
+    "report": "举报",
+    "block": "拉黑",
+    "unblock": "取消拉黑",
+    "blockTitle": "拉黑 {{name}}？",
+    "blockDescription": "好友关系会解除，你们都不能再给对方发单聊消息。取消拉黑后要重新加好友。在群里，TA 的消息只对你隐藏。",
+    "blockFailed": "没有拉黑成功",
+    "unblockFailed": "没有取消成功",
+    "blocklist": "黑名单",
+    "youBlocked": "你已拉黑对方",
+    "ipRegion": "IP 属地",
+    "reportMessage": "举报消息",
+    "reportUser": "举报用户",
+    "reportAgent": "举报智能体",
+    "reportGroup": "举报群聊",
+    "reason": "举报原因",
+    "blocklistFailed": "黑名单没加载出来",
+    "reasonsFailed": "举报原因没加载出来，请重试",
+    "note": "补充说明",
+    "notePlaceholder": "补充说明（选填）",
+    "submit": "提交",
+    "submitted": "举报已提交",
+    "submitFailed": "举报没提交成功，请重试",
+    "rejectedLabel": "未通过审核",
+    "albumImagesRejected": "{{count}} 张未通过审核",
+    "albumFilesRejected": "{{count}} 个未通过审核",
+    "refused": {
+      "content_rejected": "内容不符合规定，这条消息没有发出。请修改后重新发送。",
+      "account_restricted": "账号已被限制，暂时不能操作。",
+      "friendship_unavailable": "无法给对方发消息。",
+      "group_unavailable": "这个群已停用。"
+    },
+    "denied": {
+      "content_rejected": "内容不符合规定，请修改后重试。",
+      "account_restricted": "账号已被限制，暂时不能操作。",
+      "friendship_unavailable": "无法添加对方。",
+      "group_unavailable": "这个群已停用。"
+    }
+  },
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",
     "gone": "原消息已不在",
