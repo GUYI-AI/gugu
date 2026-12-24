@@ -722,9 +722,10 @@ function retryOfKey(key: QueryKey): Retry {
  * A pull on a page (@@@asked-for): every reading on screen is read again. Rejects when one stays unread: its read failed,
  * or waits for a link that is down. One that had nothing to show before the pull is not counted: it says so where it
  * would be, and on a phone some never answer (a computer's own settings). Settled when none is being read any more, not by the reads' promises: a paused one
- * answers its promise at once, or never.
+ * answers its promise at once, or never. Rejects too when one is still being read after `patienceMs`: the read carries
+ * on by itself, and nothing here goes on watching it.
  */
-export async function refreshShown(): Promise<void> {
+export async function refreshShown(patienceMs: number): Promise<void> {
   const cache = queryClient.getQueryCache()
   const shown = cache.findAll({ type: 'active', predicate: (query) => definitions.has(String(query.queryKey[0])) })
   const blank = new Set(shown.filter((query) => query.state.status === 'error' && query.state.data === undefined))
@@ -732,12 +733,18 @@ export async function refreshShown(): Promise<void> {
     refreshAsked(definitions.get(String(queryKey[0]))!, { queryKey, exact: true }).catch(() => undefined) // the reading says it
   }
   let stop = () => {}
-  await new Promise<void>((resolve) => {
-    const settled = () => { if (shown.every((query) => query.state.fetchStatus !== 'fetching')) resolve() }
-    stop = cache.subscribe(settled)
-    settled()
-  })
-  stop()
+  let late: ReturnType<typeof setTimeout> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const settled = () => { if (shown.every((query) => query.state.fetchStatus !== 'fetching')) resolve() }
+      stop = cache.subscribe(settled)
+      late = setTimeout(() => reject(new Error('still reading')), patienceMs)
+      settled()
+    })
+  } finally {
+    clearTimeout(late)
+    stop()
+  }
   const unread = shown.find((query) => !blank.has(query) && (query.state.fetchStatus === 'paused' || query.state.status === 'error'))
   if (unread) throw unread.state.error ?? new Error('offline')
 }
