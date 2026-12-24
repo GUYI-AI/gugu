@@ -22,7 +22,7 @@ describe('what a run card draws', () => {
     expect(passwordRunCodesNotice([], t)).toBeNull()
     expect(passwordRunCodesNotice(['‹U+0430›'], t)).toBe('transcript.password.runEscaped {"codes":"‹U+0430›"}')
     expect(passwordRunCodesNotice(['‹U+0430›', '‹U+2800›', '‹U+05D0›', '‹U+05D1›'], t))
-      .toBe('transcript.password.runEscapedMore {"codes":"‹U+0430› ‹U+2800› ‹U+05D0›","more":1,"total":4}')
+      .toBe('transcript.password.runEscapedMore {"codes":"‹U+0430› ‹U+2800› ‹U+05D0›","more":1}')
   })
   it('points out URL hosts written with non-ASCII letters, in their ASCII form', () => {
     expect(passwordRunForeignHosts('curl -H "x" https://аpi.openai.com/v1/models')).toEqual([new URL('https://аpi.openai.com').hostname])

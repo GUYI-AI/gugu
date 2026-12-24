@@ -72,7 +72,7 @@ export const PASSWORD_RUN_CODE = /‹U\+[0-9A-F\n]+›/g
 export function passwordRunCodesNotice(codes: readonly string[], translate: (key: 'transcript.password.runEscaped' | 'transcript.password.runEscapedMore', values: Record<string, string | number>) => string): string | null {
   if (!codes.length) return null
   const first = codes.slice(0, 3).join(' ')
-  return codes.length > 3 ? translate('transcript.password.runEscapedMore', { codes: first, more: codes.length - 3, total: codes.length })
+  return codes.length > 3 ? translate('transcript.password.runEscapedMore', { codes: first, more: codes.length - 3 })
     : translate('transcript.password.runEscaped', { codes: first })
 }
 /** Hosts of the URLs in a command written with non-ASCII letters (аpi.example.com can look like api.example.com), as
