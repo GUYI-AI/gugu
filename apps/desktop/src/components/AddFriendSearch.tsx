@@ -31,7 +31,7 @@ import { Check, QrCode } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 // @@@add-friend-unify (#加人链路统一) AddFriendSearch 是「搜索用户 → 发好友申请」的唯一实现，
 // 同时被 ContactsPanel 的「添加联系人」路由（面板态，showHeader）与 ChatListPanel 的「+ 添加联系人」
@@ -378,12 +378,7 @@ export function AddFriendSearch({
     )
   } else if (failure) {
     body = (
-      <ReadFailedLine phone={(
-        <div role="alert" data-testid="friend-search-failed" className="mt-4 flex items-center gap-3 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
-          <span className="flex-1">{t('friendSearch.searchFailed', { detail: messageOf(failure) })}</span>
-          <Button variant="secondary" size="sm" onClick={retryOf(found)}>{t('common.retry')}</Button>
-        </div>
-      )} data-testid="friend-search-failed" className="mt-4" message={t('friendSearch.searchFailed', { detail: messageForUser(failure) })} onRetry={retryOf(found)} />
+      <ReadFailed kind="block" data-testid="friend-search-failed" className="mt-4" message={t('friendSearch.searchFailed', { detail: messageForUser(failure) })} onRetry={retryOf(found)} />
     )
   } else if (!answer && !previous) {
     body = slow ? <AwaitingNetwork><SkeletonRows /></AwaitingNetwork> : null

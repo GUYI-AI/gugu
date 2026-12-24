@@ -18,7 +18,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from '@/lib/icons'
 import { showModal } from '@renderer/lib/modal/modal-provider'
 import { dirty, instructionsBack, setHeading, settleFile, type Doc } from './instructionsNav'
 import './AgentInstructionsPane.css'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 /** As the agent's machine takes them (AGENT_INSTRUCTIONS_LIMIT). */
 const LIMIT = 8000
@@ -142,7 +142,7 @@ function OwnCard({ agent, mode }: { agent: AgentSettingsPaneProps['agent']; mode
   if (!agent.device_id) return <OwnNote text={t('settings.instructions.ownNoMachine')} />
   if (machine && (!machine.online || (own.state === 'error' && isUnreachable(own.error)))) return <OwnNote text={t('settings.instructions.ownOffline')} />
   if (machine && own.state === 'value') return <OwnEditor key={agent.id} machine={machine} agentId={agent.id} mode={mode} busy={busy} />
-  if (own.state === 'error') return <><div className="gg-ai-note gg-ai-pane"><ReadFailedLine phone={<><span>{t('settings.instructions.readFailed')}</span><Button variant="secondary" size="sm" onClick={retryOf(own)}>{t('settings.instructions.retry')}</Button></>} message={t('settings.instructions.readFailed')} onRetry={retryOf(own)} /></div><div className="gg-ai-foot" /></>
+  if (own.state === 'error') return <><div className="gg-ai-note gg-ai-pane"><ReadFailed kind="block" message={t('settings.instructions.readFailed')} onRetry={retryOf(own)} /></div><div className="gg-ai-foot" /></>
   return <><div className="gg-ai-wait gg-ai-pane"><Unknown className="w-1/3" /><Unknown className="w-2/3" /><Unknown className="w-1/2" /></div><div className="gg-ai-foot" /></>
 }
 
@@ -271,7 +271,7 @@ function OthersList({ expert, files, onOpen }: { expert: Reading<CarriedExpert |
   const carried = expert.state === 'value' ? expert.value : null
   return <ul className="gg-ai-list">
     {expert.state === 'unknown' ? <li><div className="gg-ai-wait"><Unknown className="w-1/3" /></div></li>
-      : expert.state === 'error' ? <li><div className="gg-ai-note"><ReadFailedLine phone={<><span>{t('settings.instructions.expertFailed')}</span><Button variant="secondary" size="sm" onClick={retryOf(expert)}>{t('settings.instructions.retry')}</Button></>} message={t('settings.instructions.expertFailed')} onRetry={retryOf(expert)} /></div></li>
+      : expert.state === 'error' ? <li><div className="gg-ai-note"><ReadFailed kind="block" message={t('settings.instructions.expertFailed')} onRetry={retryOf(expert)} /></div></li>
       : carried && <li><Row onClick={() => onOpen({ expert: carried })}><span className="gg-ai-row-text"><b>{t('settings.instructions.expertRow', { name: carried.name })}</b></span><ChevronRight size={16} aria-hidden="true" /></Row></li>}
     {files.state === 'ready' && any ? list : <li>{list}</li>}
   </ul>
@@ -284,7 +284,7 @@ function OtherFiles({ files, onOpen }: { files: InstructionFiles; onOpen: (file:
     case 'none': return <p className="gg-ai-note">{t('settings.instructions.noFolder')}</p>
     case 'offline': return <p className="gg-ai-note">{t('settings.instructions.offline')}</p>
     case 'unknown': return <p className="gg-ai-note">{t('settings.instructions.unknownEngine', { engine: files.engine })}</p>
-    case 'failed': return <div className="gg-ai-note"><ReadFailedLine phone={<><span>{t('settings.instructions.filesFailed')}</span><Button variant="secondary" size="sm" onClick={files.retry}>{t('settings.instructions.retry')}</Button></>} message={t('settings.instructions.filesFailed')} onRetry={files.retry} /></div>
+    case 'failed': return <div className="gg-ai-note"><ReadFailed kind="block" message={t('settings.instructions.filesFailed')} onRetry={files.retry} /></div>
   }
   if (!files.project.length && !files.sub.length && !files.global.length) return <p className="gg-ai-note">{t('settings.instructions.noFiles')}</p>
   return <>

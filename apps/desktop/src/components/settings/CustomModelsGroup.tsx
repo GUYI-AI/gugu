@@ -30,7 +30,7 @@ import { RowMoreMenu } from './RowMoreMenu';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const MODEL_GROUPS = [
   { id: 'coding-plan', testId: 'settings-coding-plans', addId: 'coding-plan-add', title: 'customModels.coding', add: 'customModels.signInAccount' },
@@ -157,7 +157,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       ))}
       {group === 'coding-plan' && planAgents.map(agent => <DetectedCodingPlan key={agent.id} agent={agent} machine={machine} enabled={accountsRead} />)}
       {group === 'custom' && providedModels}
-      {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={<ReadFailedLine phone={<>{errorText(reading.error)} <Button onClick={refresh}>{translate('common.retry')}</Button></>} message={errorText(reading.error)} onRetry={refresh} />} /> : null)
+      {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={<ReadFailed kind="block" message={errorText(reading.error)} onRetry={refresh} />} /> : null)
         : reading.state === 'unknown' ? <SettingsRow control={<Unknown className="w-32" />} /> : <>
           {group === 'custom' && <RefreshFailed reading={reading} />}
           {group === 'custom' && providerPresets.filter(preset => preset.group === 'coding-plan').map(preset => {

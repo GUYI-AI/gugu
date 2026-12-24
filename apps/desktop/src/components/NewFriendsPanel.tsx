@@ -20,8 +20,7 @@ import { awaitsMe, friendRequestStatusKey, newestFirst, type FriendRequestEntry 
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { Button } from './ui/Button'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
@@ -230,24 +229,18 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     ...groupInvitations.map((invitation) => ({ key: `invitation:${invitation.id}`, created_at: invitation.created_at, node: <GroupInvitationRow invitation={invitation} phone={phone} /> })),
   ].sort(newestFirst)
 
-  const failures = <>
+  const desktopFailures = <>
     {requestsStatus === 'error' ? (
-      <ReadFailedLine phone={(
-        <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-          {messageForUser(new Error(requestsError ?? ''))}
-          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
-        </div>
-      )} className="mt-4" message={messageForUser(new Error(requestsError ?? ''))} onRetry={() => void refreshRequests()} />
+      <ReadFailed kind="block" className="mt-4" message={messageForUser(new Error(requestsError ?? ''))} onRetry={() => void refreshRequests()} />
     ) : null}
     {groupJoinRequestsError ? (
-      <ReadFailedLine phone={(
-        <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-          {messageForUser(new Error(groupJoinRequestsError))}
-          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
-        </div>
-      )} className="mt-4" message={messageForUser(new Error(groupJoinRequestsError))} onRetry={() => void refreshGroupJoinRequests()} />
+      <ReadFailed kind="block" className="mt-4" message={messageForUser(new Error(groupJoinRequestsError))} onRetry={() => void refreshGroupJoinRequests()} />
     ) : null}
   </>
+  const listUnread = requestsStatus === 'error' || Boolean(groupJoinRequestsError)
+  const failures = !phone ? desktopFailures : listUnread ? (
+    <ReadFailed kind={rows.length ? 'block' : 'page'} message={t('friendRequests.unread')} onRetry={() => Promise.all([refreshRequests(), refreshGroupJoinRequests()])} />
+  ) : null
   // Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions; that
   // row's actions are in the drawer's footer too.
   const body = <>
@@ -265,7 +258,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
         ))}
       </div></AwaitingNetwork>
     ) : null}
-    {rows.length === 0 && requestsStatus === 'ready' ? (
+    {rows.length === 0 && requestsStatus === 'ready' && !(phone && listUnread) ? (
       <div className="grid min-h-[60%] place-items-center">
         <PaneEmptyState art={<Illustration name="no-requests" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
       </div>

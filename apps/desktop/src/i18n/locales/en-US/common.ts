@@ -4,7 +4,10 @@ export default {
   },
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "refreshing": "Refreshing",
+    "notLatest": "Not the latest",
+    "pullFailed": "Couldn't refresh"
   },
   "menu": {
     "search": "Search",

@@ -15,7 +15,8 @@ import { plain, stamp } from './format'
 import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
 import { ConsumptionCard, ModelAnalysisCard } from './UsageChartCards'
 import type { Loadable } from './useUsageData'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { messageForUser } from '@/lib/userFacingError'
 
 const EMPTY: CreditUsageDay[] = []
@@ -26,19 +27,28 @@ export function UsageCredits({ credits, range }: {
   range: DayRange
 }) {
   const { t } = useTranslation('settings')
+  const { failure, saidAbove } = useRecordsFailure(credits)
   const rows = credits.status === 'ready' ? credits.value : EMPTY
   const [creditValues, requestValues] = useMemo(() => [creditAmounts(rows, 'credits'), creditAmounts(rows, 'requests')] as const, [rows])
   return <section className="gg-usage-section" data-testid="usage-credits">
     {credits.status === 'loading' && <AwaitingNetwork><div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" /></AwaitingNetwork>}
-    {credits.status === 'error' && <ReadFailedLine phone={<span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>} data-testid="usage-credit-bars-error" message={t('credits.activityError', { error: credits.error })} onRetry={credits.retry} />}
+    {failure && <ReadFailed kind="block" data-testid="usage-credit-bars-error" message={t('credits.activityError', { error: failure.error })} onRetry={failure.retry} />}
     {credits.status === 'ready' && (
       <>
         <ConsumptionCard amounts={creditValues} range={range} format={formatUsageCredits} testId="usage-consumption" />
         <ModelAnalysisCard amounts={requestValues} range={range} kind="calls" format={(n: number) => plain(n)} testId="usage-model-calls" />
       </>
     )}
-    <Ledger range={range} />
+    <Ledger range={range} saidAbove={saidAbove} />
   </section>
+}
+
+/** A phone says the records could not be read once, above the list, and that one tap reads both. */
+function useRecordsFailure(credits: Loadable<CreditUsageDay[]>) {
+  const mobile = useMobileShell()
+  if (credits.status !== 'error') return { failure: null, saidAbove: false }
+  const { error, retry } = credits
+  return { failure: { error, retry: mobile ? () => Promise.all([retry?.(), ledgerPage.refresh()]) : retry }, saidAbove: mobile }
 }
 
 /** Query the usage ledger by model and page, with the exact total. */
@@ -52,7 +62,7 @@ const ledgerPage = replica({
   keep: (page, _pageSize, model) => (page === 1 && model === null ? Infinity : 5 * 60_000),
 })
 
-function Ledger({ range }: { range: DayRange }) {
+function Ledger({ range, saidAbove }: { range: DayRange; saidAbove: boolean }) {
   const { user } = useAuth()
   const { creditVersion, activityRevision } = useSpendingPower(user)
   // 新扣了一笔:当前这页就地重读,❌ 整张表退回骨架。积分单位换了:那是另一份读数。
@@ -61,7 +71,7 @@ function Ledger({ range }: { range: DayRange }) {
     if (seen.current !== null && seen.current !== activityRevision) void ledgerPage.refresh()
     seen.current = activityRevision
   }, [activityRevision])
-  return user ? <LedgerRows key={user.id} range={range} creditVersion={creditVersion} /> : null
+  return user ? <LedgerRows key={user.id} range={range} creditVersion={creditVersion} saidAbove={saidAbove} /> : null
 }
 
 type LedgerPage = Awaited<ReturnType<typeof fetchLedgerPage>>
@@ -105,7 +115,14 @@ function ledgerDataRows(rows: LedgerRow[] | null, t: TFunction<'settings'>) {
   ))
 }
 
-function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: string | null }) {
+/** The list's own failure; a phone that has said it above draws none here. */
+function LedgerFailure({ error, saidAbove, onRetry }: { error: string | null; saidAbove: boolean; onRetry?: () => Promise<void> }) {
+  const { t } = useTranslation('settings')
+  if (error === null || saidAbove) return null
+  return <ReadFailed kind="block" data-testid="usage-ledger-error" message={t('credits.activityError', { error })} onRetry={onRetry} />
+}
+
+function LedgerRows({ range, creditVersion, saidAbove }: { range: DayRange; creditVersion: string | null; saidAbove: boolean }) {
   const { t } = useTranslation('settings')
   const [draft, setDraft] = useState('')
   const [model, setModel] = useState<string | null>(null)
@@ -153,14 +170,7 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
         <Button variant="secondary" size="md" onClick={() => { setDraft(''); setModel(null); setPage(1) }} data-testid="usage-ledger-reset">{t('usage.na.reset')}</Button>
         <Button type="submit" variant="primary" size="md" data-testid="usage-ledger-search">{t('usage.na.search')}</Button>
       </form>
-      {error !== null && (
-        <ReadFailedLine phone={(
-        <span data-testid="usage-ledger-error" className="gg-usage-muted" title={error}>
-          {t('credits.activityError', { error })}{' '}
-          <Button variant="secondary" size="sm" onClick={retryOf(reading)} data-testid="usage-ledger-retry">{t('staleRead.retry', { ns: 'common' })}</Button>
-        </span>
-      )} data-testid="usage-ledger-error" message={t('credits.activityError', { error })} onRetry={retryOf(reading)} />
-      )}
+      <LedgerFailure error={error} saidAbove={saidAbove} onRetry={retryOf(reading)} />
       {showSkeleton ? <AwaitingNetwork>{table}</AwaitingNetwork> : table}
       {(rows !== null || error !== null) && total > 0 && (
         <Pagination page={page} pageSize={pageSize} total={total} onPage={setPage}

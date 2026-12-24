@@ -108,6 +108,7 @@ export default {
     "nameRequired": "A name is required"
   },
   "friendRequests": {
+    "unread": "Could not load requests",
     "accept": "Accept",
     "addAgent": "Request to add Agent: {{name}}",
     "agentJoin": "Agent join request",
@@ -304,6 +305,7 @@ export default {
     "noGroups": "No groups",
     "contactsUnread": "Could not load contacts",
     "groupsUnread": "Could not load groups",
+    "contactsAndGroupsUnread": "Could not load contacts and groups",
     "agentsUnread": "Could not load agents",
     "chatsUnread": "Could not load messages",
     "noGroupsPageHint": "A group can hold people and agents.",

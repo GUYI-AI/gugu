@@ -120,7 +120,7 @@ export const AutomationRow = observer(function AutomationRow({
 
       <div className="col-span-2 grid min-w-0 grid-cols-2 items-center gap-3 text-xs leading-5 text-foreground-muted @min-[728px]:col-span-1 @min-[728px]:col-start-2 @min-[728px]:row-start-1">
         <div className="flex min-w-0 flex-col gap-1">
-          <ReadingSlot reading={latest} placeholder="w-full max-w-36">
+          <ReadingSlot reading={latest} placeholder="w-full max-w-36" kind="item">
             {(run) => {
               if (!run) return <span className="text-foreground-passive">{translate('automations.noRuns')}</span>;
               const { Icon, textClass, spin } = RUN_STATUS_ICON[run.status];
@@ -143,7 +143,7 @@ export const AutomationRow = observer(function AutomationRow({
         </div>
         <div className="flex min-w-0 flex-col gap-1">
           {automation.enabled ? (
-            <ReadingSlot reading={next} placeholder="w-full max-w-32">
+            <ReadingSlot reading={next} placeholder="w-full max-w-32" kind="item">
               {(run) => run?.scheduledAt != null ? (
                 <div className="flex min-w-0 flex-col">
                   <span>{translate('automations.nextRunScheduled')}</span>

@@ -12,7 +12,7 @@ export function NextRunBanner({ automationId }: NextRunBannerProps) {
   const { translate } = useSessionMessages();
   const next = useScheduledAutomationRun(automationId);
   return (
-    <ReadingSlot reading={next} placeholder="h-5 w-48">
+    <ReadingSlot reading={next} placeholder="h-5 w-48" kind="item">
       {(run) => run?.scheduledAt ? (
         <div className="flex items-center gap-2 text-foreground-muted">
           {/* As wide as the agent's picture on the next line, so both lines' words start together. */}

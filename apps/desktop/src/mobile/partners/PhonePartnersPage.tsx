@@ -29,7 +29,10 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import type { AuthUser } from '@/store/auth'
 import { useContactsStore, type ContactsContextValue } from '@/store/contactsContext'
 import { usePartnerDirectory } from './usePartnerDirectory'
+import { PullToRefresh } from '../PullToRefresh'
 import './partners.css'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { useChatStore } from '@/store/chatContext'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
 type PartnersPage =
@@ -63,17 +66,33 @@ function RoomRow({ room, open }: { room: ContactGroupChat; open?: (room: Contact
   )
 }
 
-function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel }: Pick<
-  ContactsContextValue, 'contactsStatus' | 'groupChatsStatus' | 'refreshContacts'
-> & { contactsEmpty: boolean; roomsEmpty: boolean; emptyLabel: string }) {
+type NoticeProps = Pick<ContactsContextValue, 'contactsStatus' | 'groupChatsStatus'> & { contactsEmpty: boolean; roomsEmpty: boolean }
+
+/** Contacts and groups both unread is one thing said in the middle of the page, one tap reading both. */
+const unread = ({ contactsStatus, groupChatsStatus, contactsEmpty, roomsEmpty }: NoticeProps) => {
+  const contacts = contactsEmpty && contactsStatus === 'error'
+  const groups = roomsEmpty && groupChatsStatus === 'error'
+  return { both: contacts && groups, contacts: contacts && !groups, groups: groups && !contacts }
+}
+
+/** Above the lists: what stands where the contacts would be. */
+function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, refreshChats, emptyLabel, bothUnread, contactsUnread }: NoticeProps & {
+  refreshContacts: () => Promise<void>
+  refreshChats: () => Promise<void>
+  emptyLabel: string
+  bothUnread: string
+  contactsUnread: string
+}) {
+  const failed = unread({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus })
+  if (failed.both) return <ReadFailed kind="page" message={bothUnread} onRetry={() => Promise.all([refreshContacts(), refreshChats()])} />
   return (
     <>
     {contactsEmpty && contactsStatus !== 'ready' ? (
       <div className="gg-partners-status" data-testid="phone-partners-contacts-status">
-        <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="start" />
+        <ContactsSectionState status={contactsStatus} isEmpty failed={contactsUnread} onRetry={() => refreshContacts()} align="start" />
       </div>
     ) : null}
-    {roomsEmpty && groupChatsStatus !== 'ready' && (contactsStatus === 'ready' || groupChatsStatus === 'error') ? (
+    {roomsEmpty && groupChatsStatus === 'loading' && contactsStatus === 'ready' ? (
       <div className="gg-partners-status" data-testid="phone-partners-groups-status">
         <ContactsGroupSectionState isEmpty />
       </div>
@@ -142,6 +161,7 @@ export function PhonePartnersPage({
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
 
+  const { refreshChats } = useChatStore('refreshChats')
   const { friends, devices, rest } = usePartnerDirectory(active, contacts, groupChats, user.id)
   const contactsEmpty = friends.length === 0 && devices.every(({ agents }) => agents.length === 0)
   const roomsEmpty = rest.length === 0 && devices.every(({ groups }) => groups.length === 0)
@@ -225,12 +245,13 @@ export function PhonePartnersPage({
         <Pane paneRole="nav" mobile className="gg-partners" data-phone-root-list="contacts">
           <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} />
           <div className="gg-partners-scroll" data-phone-nav-clearance="">
+            <PullToRefresh />
             <div className="gg-partners-navrows">
               <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
             </div>
             <div className="gg-partners-list">
-              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
+              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, refreshChats, emptyLabel: ct('panel.noContacts'), bothUnread: ct('panel.contactsAndGroupsUnread'), contactsUnread: ct('panel.contactsUnread') })}
               {devices.length ? <SectionLabel>{ct('panel.devicesHeading')}</SectionLabel> : null}
               {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} trailing={pushMark} />)}
               {members.notice}
@@ -240,6 +261,9 @@ export function PhonePartnersPage({
               {friends.map((friend) => <PersonRow key={friend.id} person={friend} testId="phone-partners-friend" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
               {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
+              {unread({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus }).groups ? (
+                <div className="gg-partners-status" data-testid="phone-partners-groups-status"><ContactsGroupSectionState isEmpty /></div>
+              ) : null}
             </div>
           </div>
         </Pane>

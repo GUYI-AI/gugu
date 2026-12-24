@@ -10,10 +10,8 @@ import { useChatStore } from '../../store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
-/* 手机上读失败的重试钮:给一个共同的最小宽度让几个分区对齐。 */
-const ctaStyle: React.CSSProperties = { minWidth: 104 }
 /* 无框文本动作。padding 撑到 44px 命中区、再用等量负 margin 抵消占位 ——
    移动壳（<720px）要求触控目标 ≥44px，而这里视觉上必须仍是「一行字」，不能真占 44px 高。
    ❌ 别写成 padding:0：那样命中区只有文字本身那 18px，手指点不中。 */
@@ -103,10 +101,7 @@ export function ContactsSectionState({
   }
   if (status === 'error') {
     return (
-      <StateWrap align={align}><ReadFailedLine phone={<>
-        <span style={captionStyle}>{t('common.loadFailed')}</span>
-        {onRetry ? <Button variant="secondary" size="sm" onClick={onRetry} style={ctaStyle}>{t('common.retry')}</Button> : null}
-      </>} message={failed} onRetry={onRetry} /></StateWrap>
+      <StateWrap align={align}><ReadFailed kind={align === 'center' ? 'page' : 'block'} message={failed} onRetry={onRetry} /></StateWrap>
     )
   }
   // status === 'ready'(权威快照)
@@ -131,7 +126,7 @@ export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'sta
     <ContactsSectionState
       status={contactsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshContacts() }}
+      onRetry={() => refreshContacts()}
       align={align}
       emptyLabel={t('panel.noContacts')}
       failed={t('panel.contactsUnread')}
@@ -157,7 +152,7 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
     <ContactsSectionState
       status={contactsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshContacts() }}
+      onRetry={() => refreshContacts()}
       align={align}
       emptyLabel={t('panel.noAgents')}
       failed={t('panel.agentsUnread')}
@@ -181,7 +176,7 @@ export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'sta
     <ContactsSectionState
       status={groupChatsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshChats() }}
+      onRetry={() => refreshChats()}
       align={align}
       emptyLabel={t('panel.noGroups')}
       failed={t('panel.groupsUnread')}

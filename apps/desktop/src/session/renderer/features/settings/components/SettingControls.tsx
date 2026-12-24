@@ -6,8 +6,7 @@ import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AppSettingsKeyApi } from '../use-app-settings-key';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
-import { Button } from '@renderer/lib/ui/button';
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine';
+import { ReadFailed } from '@/components/ui/ReadFailed';
 
 /**
  * Where a settings value is drawn: the value once read, `<Unknown/>` (sized like the control) before that, the read
@@ -22,10 +21,8 @@ export function SettingValue<V>({ reading, placeholder, children, errorText }: {
 }) {
   const { translate } = useSessionMessages();
   const failure = (refresh: boolean) => {
-    const note = <span role="alert" title={refresh ? translate('settings.refreshFailed') : undefined} className="text-xs text-[var(--danger-fg)]">{refresh ? translate('settings.refreshFailed') : errorText || translate('settings.readFailed')}</span>;
     const retry = retryOf(reading);
-    const phone = retry ? <span className="flex flex-wrap items-center gap-2">{note}<Button size="xs" variant="ghost" onClick={retry}>{translate('settings.readAgain')}</Button></span> : note;
-    return <ReadFailedLine phone={phone} message={refresh ? translate('settings.refreshFailed') : errorText || translate('settings.readFailed')} onRetry={retry} />;
+    return <ReadFailed kind="item" message={refresh ? translate('settings.refreshFailed') : errorText || translate('settings.readFailed')} onRetry={retry} />;
   };
   // A value whose latest read failed: drawn, and said so (❌ an old value drawn as if it were current).
   if (reading.state === 'value') return reading.error

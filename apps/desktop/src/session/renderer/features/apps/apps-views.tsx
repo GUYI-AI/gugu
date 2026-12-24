@@ -28,7 +28,7 @@ import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, t
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine';
+import { ReadFailed } from '@/components/ui/ReadFailed';
 
 const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { params, setParams } = useParams('apps');
@@ -206,12 +206,7 @@ const AppMainPanel = observer(function AppMainPanel() {
         // ❌ 「已停用」 before the list says so.
         <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
       ) : installed.state === 'error' ? (
-        <ReadFailedLine phone={(
-          <div className="flex flex-col items-start gap-2 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-unreadable">
-            <p>{translate('apps.loadFailed')}</p>
-            <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
-          </div>
-        )} className="p-6" data-testid="app-page-unreadable" message={translate('apps.loadFailed')} onRetry={retryOf(installed)} />
+        <ReadFailed kind="block" className="p-6" data-testid="app-page-unreadable" message={translate('apps.loadFailed')} onRetry={retryOf(installed)} />
       ) : !main?.enabled ? (
         <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
       ) : (

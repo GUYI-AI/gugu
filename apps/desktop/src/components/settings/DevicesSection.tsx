@@ -62,7 +62,7 @@ import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
 import { InlineNameInput } from '../ui/InlineNameInput'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { OnComputer, OnPhone, ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('devices')
 
@@ -262,23 +262,8 @@ export function DevicesSection({
         />
       )}
 
-      {error && (
-        <ReadFailedLine phone={(
-          <SettingsNote tone="danger">
-            {t('devices.listFailed')}
-            <Button variant="ghost" size="sm" onClick={() => void refresh()} style={{ marginLeft: 'var(--spacing-sm)' }}>{t('devices.retry')}</Button>
-          </SettingsNote>
-        )} message={t('devices.listFailed')} onRetry={() => void refresh()} />
-      )}
-
-      {refreshFailure(sshMachines) && (
-        <ReadFailedLine phone={(
-          <SettingsNote tone="danger">
-            {t('devices.sshListFailed')}
-            <Button variant="ghost" size="sm" onClick={retryOf(sshMachines)} className="ml-2">{t('devices.retry')}</Button>
-          </SettingsNote>
-        )} message={t('devices.sshListFailed')} onRetry={retryOf(sshMachines)} />
-      )}
+      <DeviceListFailures listFailed={Boolean(error)} sshFailed={Boolean(refreshFailure(sshMachines))} listed={devices.length > 0}
+        onRetry={() => void refresh()} onRetrySsh={retryOf(sshMachines)} />
 
       {loading && devices.length === 0 && <AwaitingNetwork><SettingsNote>{t('devices.loading')}</SettingsNote></AwaitingNetwork>}
 
@@ -294,6 +279,26 @@ export function DevicesSection({
       {dialogs}
     </SettingsPage>
   )
+}
+
+/** A computer says each list that was not read; a phone says it once, one tap reading both. */
+function DeviceListFailures({ listFailed, sshFailed, listed, onRetry, onRetrySsh }: {
+  listFailed: boolean
+  sshFailed: boolean
+  listed: boolean
+  onRetry: () => void
+  onRetrySsh: (() => Promise<void>) | undefined
+}) {
+  const { t } = useTranslation('settings')
+  if (!listFailed && !sshFailed) return null
+  const message = t(listFailed ? 'devices.listFailed' : 'devices.sshListFailed')
+  return <>
+    <OnPhone><ReadFailed kind={listed ? 'block' : 'page'} message={message} onRetry={async () => { onRetry(); await onRetrySsh?.() }} /></OnPhone>
+    <OnComputer>
+      {listFailed && <ReadFailed kind="block" message={t('devices.listFailed')} onRetry={onRetry} />}
+      {sshFailed && <ReadFailed kind="block" message={t('devices.sshListFailed')} onRetry={onRetrySsh} />}
+    </OnComputer>
+  </>
 }
 
 function DeviceListMessages({ addingServer, mobile, showTools, visibleCount }: {
