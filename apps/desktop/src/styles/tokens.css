@@ -670,6 +670,13 @@
   --halo-tail: rgb(68 147 248 / .55);
   --halo-body: #6cb6ff;
   --halo-core: #d6ebff;
+  /* The forge's button (forge-button.css), the same in both themes: a dark face, molten light running round its edge. */
+  --forge-face: linear-gradient(180deg, #3a2a3d, #1a1420);
+  --forge-ink: #fff4e8;
+  --forge-gold: #ffd08a;
+  --forge-ember: #ff8a5c;
+  --forge-rose: #ff6fa8;
+  --forge-violet: #a68bff;
   --card-pop-shadow: var(--shadow-lift);
   --segment-on-shadow: none;
   --topic-mark-bg: var(--muted);
