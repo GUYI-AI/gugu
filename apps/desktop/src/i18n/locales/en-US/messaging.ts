@@ -4,10 +4,7 @@ export default {
   "save": {
     "running": "Downloading…",
     "done": "Saved",
-    "keepOpen": "keep Gugu open",
-    "files": "{{count}} files",
-    "files_one": "{{count}} file",
-    "files_other": "{{count}} files"
+    "keepOpen": "keep Gugu open"
   },
   "composerExpressions": {
     "keyboard": "Show keyboard",

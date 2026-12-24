@@ -11,8 +11,7 @@ import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } f
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
 import { rendererLogger } from '../log'
 import { withHandoverNotice } from '../handover'
-import { saveWithFeedback, type SaveTask } from './saveFeedback'
-import type { SaveResult } from '@/platform/types'
+import { saveWithFeedback } from './saveFeedback'
 import { i18n } from '@/i18n'
 import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
@@ -648,17 +647,17 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
   return true
 }
 
-/** One attachment into a save under way (`saveWithFeedback`): main does it on the desktop (`nativeDownload`), the page elsewhere. A deleted entry throws. */
-export async function saveAttachment(task: SaveTask, source: AttachmentSource, fileName: string): Promise<SaveResult> {
-  if (await savedByMain(source, fileName)) return { saved: true, announced: true }
-  const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
-  if (bytes.status !== 'ready') throw new Error(bytes.status)
-  return task.save(bytes.blob, fileName)
-}
-
-/** Save one attachment to this device, said from the tap to the end (@@@save-feedback). */
+/**
+ * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
+ * (`nativeDownload`), the page elsewhere. A deleted entry throws.
+ */
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  await saveWithFeedback(sourceKeyOf(source), fileName, task => saveAttachment(task, source, fileName))
+  await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
+    if (await savedByMain(source, fileName)) return { saved: true, announced: true }
+    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
+    if (bytes.status !== 'ready') throw new Error(bytes.status)
+    return task.save(bytes.blob, fileName)
+  })
 }
 
 /**
