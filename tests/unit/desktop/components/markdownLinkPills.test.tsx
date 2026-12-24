@@ -209,6 +209,8 @@ describe('chat link pills, drawn in place', () => {
     await settle(() => expect(container.textContent).toContain('Alice：ship it today'))
     const range = document.createRange()
     range.selectNodeContents(container)
+    // A selection has one range: whatever an earlier file left in this window would keep this one out.
+    getSelection()!.removeAllRanges()
     getSelection()!.addRange(range)
     expect(getSelection()!.toString()).toContain('ask Alice and Alice：ship it today')
     expect(getSelection()!.toString()).not.toContain('MY-PRIVATE-ALIAS')
