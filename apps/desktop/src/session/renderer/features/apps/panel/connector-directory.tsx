@@ -15,6 +15,8 @@ import { Button } from '@renderer/lib/ui/button';
 import { Input } from '@renderer/lib/ui/input';
 import { log } from '@renderer/utils/logger';
 import type { LibraryMcpFailure } from '@shared/mcp-library';
+import { ConnectorInstallNotice } from './connector-install-status';
+import { connectorInstall, forgetConnectorInstall, installState, runConnectorInstall } from './connector-installs';
 import { MarketAppIcon } from './market-app-icon';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
@@ -52,6 +54,8 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
   const connected = library.servers?.find((server) => server.name === entry.server);
   const added = !!connected;
   const expired = !!connected?.auth && connected.check?.status === 'needs-login';
+  // Added another way since (another computer's copy, pasted JSON): an old failure no longer says anything.
+  const { installing, stopped } = installState(added ? undefined : connectorInstall(host.key, entry.server));
   const fields = directoryFields(entry);
   const missing = (field: DirectoryField) => field.required && !values[field.key]?.trim();
   const complete = () => {
@@ -71,9 +75,16 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
   };
   const add = async () => {
     if (!complete()) return;
+    const server = directoryServer(entry, values);
+    // A program that runs on this computer is installed: nothing is listed until it has started once, and how it
+    // goes is said on the card, whether or not the card stays open.
+    if (server.transport === 'stdio') {
+      await runConnectorInstall(host.key, server.name, () => library.install(server), messageForUser);
+      return;
+    }
     setAdding(true);
     try {
-      await library.add([directoryServer(entry, values)]);
+      await library.add([server]);
       // Added is not yet working: a wrong key or a missing program shows here, while the person is looking.
       const check = await library.check(entry.server);
       if (check.status === 'needs-login') {
@@ -100,6 +111,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
     })) return;
     try {
       await library.remove(entry.server);
+      forgetConnectorInstall(host.key, entry.server);
     } catch (error) {
       log.error('Directory connector could not be removed:', { id: entry.id, error: String(error) });
       failed(translate('apps.directory.removeFailed', { name: entry.name }), messageForUser(error));
@@ -113,14 +125,22 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       : { state: 'available', detail: '', plan: true },
     install: async ({ host }) => {
       if (!complete()) return false;
-      await host.mcpLibrary.add([directoryServer(entry, values)]);
+      const server = directoryServer(entry, values);
+      if (server.transport !== 'stdio') {
+        await host.mcpLibrary.add([server]);
+        return true;
+      }
+      const result = await host.mcpLibrary.install(server);
+      // The picker says which computer it failed on; why goes to the log.
+      if (result.status !== 'ok') throw new Error(JSON.stringify(result));
       return true;
     },
   });
   const action = () => {
     if (expired) return translate('apps.directory.reconnect');
     if (added) return translate(entry.login ? 'integrations.deviceConnected' : 'apps.directory.added');
-    return translate(adding ? 'apps.directory.connecting' : 'integrations.connect');
+    const idle = stopped ? 'apps.directory.retry' : 'integrations.connect';
+    return translate(adding || installing ? 'apps.directory.connecting' : idle);
   };
   const facts = [
     { label: translate('apps.directory.stars'), value: new Intl.NumberFormat(locale, { notation: 'compact' }).format(entry.stars) },
@@ -137,10 +157,11 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
       icon={<DirectoryIcon entry={entry} />}
       subtitle={locale.startsWith('zh') ? entry.zh : entry.en}
       facts={facts}
-      notice={expired ? <p className="text-sm text-destructive" role="status">{translate('apps.directory.signInExpiredDetail')}</p> : undefined}
+      notice={expired ? <p className="text-sm text-destructive" role="status">{translate('apps.directory.signInExpiredDetail')}</p>
+        : <ConnectorInstallNotice hostKey={host.key} server={entry.server} installing={installing} failure={stopped} />}
       onUninstall={added ? () => void remove() : undefined}
       actions={(
-        <Button disabled={(added && !expired) || adding || !library.hasData}
+        <Button disabled={(added && !expired) || adding || installing || !library.hasData}
           onClick={() => (entry.login ? signIn() : void add())} data-testid="directory-connect">
           {action()}
         </Button>

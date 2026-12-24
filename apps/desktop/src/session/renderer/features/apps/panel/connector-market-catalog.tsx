@@ -13,6 +13,8 @@ import { useMoreOnScroll } from '../skill-market/skill-market';
 import { ShelfSkeleton } from './app-skeletons';
 import { DirectoryDetail, DirectoryIcon } from './connector-directory';
 import { MarketRow, MarketCategoryBar, MarketList } from './desktop-market-list';
+import { connectorInstall } from './connector-installs';
+import { useLibraryHost } from '@renderer/features/library/library-host';
 
 /** Directory rows drawn at a time: there are far more than a screen holds. */
 const PAGE = 48;
@@ -28,10 +30,11 @@ type ConnectorMarketProps<T extends CatalogApp> = {
 type DirectoryShelf = { entries: readonly DirectoryEntry[]; state: 'unknown' | 'value' | 'error'; added: ReadonlyMap<string, LibraryMcpServer> };
 const NO_DIRECTORY: DirectoryShelf = { entries: [], state: 'value', added: new Map() };
 
-function Catalog<T extends CatalogApp>({
+function CatalogView<T extends CatalogApp>({
   apps, query, open, icon, shelf,
 }: ConnectorMarketProps<T> & { shelf: DirectoryShelf }) {
   const { translate, locale } = useSessionMessages();
+  const host = useLibraryHost();
   const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
   const builtin = connectedAppsCatalog(apps, { tab: 'all', query, category: null }, locale);
   const [entry, setEntry] = useState<DirectoryEntry | null>(null);
@@ -65,6 +68,8 @@ function Catalog<T extends CatalogApp>({
   };
   const status = (item: DirectoryEntry) => {
     const server = shelf.added.get(item.server);
+    const install = connectorInstall(host.key, item.server);
+    if (install) return translate(install.running ? 'apps.directory.connecting' : 'apps.directory.connectFailed');
     if (!server) return needs(item);
     if (!server.auth) return translate('apps.directory.added');
     return translate(server.check?.status === 'needs-login' ? 'apps.directory.signInExpired' : 'integrations.deviceConnected');
@@ -96,6 +101,7 @@ function Catalog<T extends CatalogApp>({
               detail={categoryLabel(categoryOf(item), locale)}
               icon={<DirectoryIcon entry={item} />}
               status={status(item)}
+              statusFailed={connectorInstall(host.key, item.server)?.running === false}
               onOpen={() => setEntry(item)}
             />
           ))}
@@ -113,6 +119,9 @@ function Catalog<T extends CatalogApp>({
     </>
   );
 }
+
+// The rows read installs under way.
+const Catalog = observer(CatalogView) as typeof CatalogView;
 
 function WithDirectory<T extends CatalogApp>(props: ConnectorMarketProps<T>) {
   const directory = useReplica(connectorDirectory, []);

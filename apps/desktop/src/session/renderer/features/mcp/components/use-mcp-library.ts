@@ -46,6 +46,8 @@ export function useMcpLibrary() {
   );
   const invalidate = () => void mcpLibraryServers.refresh(host.key);
   const add = useMutation({ mutationFn: (servers: LibraryMcpServer[]) => host.mcpLibrary.add(servers), onSettled: invalidate }, queryClient);
+  // The catalog row and the dialog watch this install after the card that started it has closed.
+  const install = useMutation({ mutationFn: (server: LibraryMcpServer) => host.mcpLibrary.install(server), onSettled: invalidate }, queryClient);
   const update = useMutation({ mutationFn: (server: LibraryMcpServer) => host.mcpLibrary.update(server), onSettled: invalidate }, queryClient);
   const remove = useMutation({ mutationFn: (name: string) => host.mcpLibrary.remove(name), onSettled: invalidate }, queryClient);
   const signIn = useMutation({ mutationFn: (server: LibraryMcpServer) => host.mcpLibrary.signIn(server), onSettled: invalidate }, queryClient);
@@ -117,6 +119,8 @@ export function useMcpLibrary() {
     },
     isBusy: add.isPending || update.isPending || remove.isPending,
     add: add.mutateAsync,
+    /** Download what its command needs, start it once, then list it. */
+    install: install.mutateAsync,
     update: update.mutateAsync,
     remove: remove.mutateAsync,
     /** Opens the authorization page; call it only from something the person pressed. */

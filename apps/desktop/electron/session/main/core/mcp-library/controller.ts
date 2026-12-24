@@ -1,7 +1,7 @@
 import type { GuguToolsOff } from '@shared/gugu-tool-groups';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { applyGuguToolsOff } from './gugu-tools-off';
-import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, LibraryMcpServer, LibraryMcpSignIn } from '@shared/mcp-library';
+import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpInstall, LibraryMcpInstallProgress, LibraryMcpProvided, LibraryMcpServer, LibraryMcpSignIn } from '@shared/mcp-library';
 import { libraryMcpProvided, libraryMcpProvidedTools, type AppMcpProvided } from './provided';
 import { mcpLibraryService } from './service';
 
@@ -14,6 +14,8 @@ export const createMcpLibraryController = (apps: AppMcpProvided) => createRPCCon
   setEnabledByDefault: (name: string, enabledByDefault: boolean): Promise<void> =>
     mcpLibraryService.setEnabledByDefault(name, enabledByDefault),
   check: (name: string): Promise<LibraryMcpCheck> => mcpLibraryService.check(name),
+  install: (server: LibraryMcpServer): Promise<LibraryMcpInstall> => mcpLibraryService.install(server),
+  installProgress: async (name: string): Promise<LibraryMcpInstallProgress | null> => mcpLibraryService.installProgress(name),
   signIn: (server: LibraryMcpServer): Promise<LibraryMcpSignIn> => mcpLibraryService.signIn(server),
   cancelSignIn: async (name: string): Promise<void> => mcpLibraryService.cancelSignIn(name),
   provided: (): Promise<LibraryMcpProvided> => libraryMcpProvided(apps),
