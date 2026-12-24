@@ -13,7 +13,6 @@ import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { GoogleMark } from './login/GoogleMark'
 import { AuthDivider } from './login/AuthDivider'
 import { AuthEmailField } from './login/AuthEmailField'
-import { AuthAccountLink } from './login/AuthAccountLink'
 import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
@@ -22,9 +21,7 @@ import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
 import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
-import { TeamAuthPane } from '@/features/team/TeamAuthPane'
-import { teamInvitation } from '@/features/team/invitation'
-import { useCapabilityAnswer } from '@/lib/installationCapabilities'
+import { edition } from '@gugu/edition/renderer'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
 import { usePhoneViewport } from '@/mobile/usePhoneViewport'
@@ -66,9 +63,6 @@ export function LoginPage() {
   // The login page is outside the product's shell: it reads the keyboard itself (@@@phone-keyboard-inset).
   usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
-  const { t: tTeam } = useTranslation('team')
-  const invitation = useSyncExternalStore(teamInvitation.subscribe, teamInvitation.getSnapshot)
-  const [teamMode, setTeamMode] = useState(false)
   const [step, setStep] = useState<'email' | 'otp'>('email')
   const [email, setEmail] = useState('')
   const [otpCode, setOtpCode] = useState('')
@@ -95,10 +89,9 @@ export function LoginPage() {
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
   const otpBlocked = google.busy || loading
   const loginInProgress = otpBlocked || otpRequestPending
-  // Team sign-in exists only where the installation offers team organization; an invitation elsewhere says so.
-  const teamOffered = useCapabilityAnswer('team_org')
-  const showTeam = teamOffered === true && (teamMode || (invitation.pending && !loginInProgress))
-  const showConsent = !showTeam && needsConsent && registering && !confirmedConsent
+  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable: googleLogin.available,
+    brand: mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined })
+  const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
   const handleRequestOtp = (e: React.FormEvent<HTMLFormElement>) => {
@@ -213,18 +206,13 @@ export function LoginPage() {
       terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
       privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
     }} /></p>}
-    {invitation.invalid && <p role="alert" className="gugu-auth-error">{tTeam('invitationInvalid')}</p>}
-    {invitation.pending && teamOffered === false && <p role="alert" className="gugu-auth-error">{tTeam('teamUnavailable')}</p>}
-    {invitation.pending && teamOffered && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}
-    {teamOffered && <AuthAccountLink label={tTeam('loginEntry')} disabled={loginInProgress} onClick={() => setTeamMode(true)} />}
+    {other.footer}
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
-    return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{showTeam ? <TeamAuthPane key={invitation.version} googleEnabled={googleLogin.available}
-        phoneSignInBrand={mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined} invitationLink={teamInvitation.readLink()} onPersonal={() => { teamInvitation.clear(); setTeamMode(false) }} />
-        : showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
+    return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard()}</div>
+        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard())}</div>
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>

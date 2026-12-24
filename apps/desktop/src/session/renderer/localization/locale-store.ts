@@ -4,6 +4,7 @@ import {
   registerLocaleNamespace,
   subscribeLocale,
 } from '@/i18n/runtime';
+import { edition } from '@gugu/edition/shared';
 import { enUSMessages, type SessionMessageKey, zhCNMessages } from './messages';
 export type SessionMessageValues = Readonly<Record<string, string | number>>;
 
@@ -12,8 +13,8 @@ let registered = false;
 export function registerSessionLocaleResources(): void {
   if (registered) return;
   registerLocaleNamespace('session', {
-    'zh-CN': zhCNMessages,
-    'en-US': enUSMessages,
+    'zh-CN': { ...zhCNMessages, ...edition.sessionCopy['zh-CN'] },
+    'en-US': { ...enUSMessages, ...edition.sessionCopy['en-US'] },
   });
   registered = true;
 }

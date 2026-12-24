@@ -10,7 +10,6 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import { isAgentHostDevice } from '@gugu/core/cloud/devices'
-import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import { cloudComputerPresence, type CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
 import { normalizeDeviceFsListResult } from '@gugu/core/cloud/deviceFsProtocol'
@@ -174,9 +173,8 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
   }
   const describe = (device: Device) => `"${device.label}" (device:${device.device_id})`
   const labelOf = async (deviceId: string) => (await deps.listDevices()).find((row) => row.device_id === deviceId)?.label ?? null
-  const noTaskRuntime = (device: Device) => new CrossMachineError('device_no_task_runtime', !PHONE_AGENT_HOSTING
-    ? `${describe(device)} 是手机，手机不再运行智能体。请改用电脑或服务器。`
-    : `${describe(device)} 没有启用任务宿主。请主人在那台设备上开启任务宿主后重试；其他设备不能代调它的原生能力。`)
+  const noTaskRuntime = (device: Device) => new CrossMachineError('device_no_task_runtime',
+    `${describe(device)} 没有启用任务宿主。请主人在那台设备上开启任务宿主后重试；其他设备不能代调它的原生能力。`)
 
   /** 那台机器此刻能不能接 —— 不能就在发出去之前说清为什么。 */
   const reachable = async (deviceId: string, requireSessionRuntime = true, signal?: AbortSignal, allowWake = false, facts = reachFacts): Promise<Device> => {

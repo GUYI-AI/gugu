@@ -325,6 +325,7 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
@@ -995,6 +996,7 @@ const reportShutdownPhase = (event: ShutdownPhaseEvent): void => {
   shutdownLogger.info(event, `[shutdown] phase=${event.phase} state=${event.state} elapsedMs=${event.elapsedMs}${error}`)
 }
 
+app.on('before-quit', () => shutdownLogger.info({ from: quitCaller(new Error().stack) }, 'quit asked'))
 // 正常退出:留一句,下次开机收残据此说「重启打断了这一轮」,❌ 说成没正常退出。
 app.on('before-quit', () => noteExitReason(app.getPath('userData'), 'restart'))
 app.on('before-quit', createRuntimeBeforeQuitHandler({

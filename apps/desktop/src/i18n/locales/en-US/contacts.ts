@@ -95,7 +95,6 @@ export default {
     "title": "New group chat"
   },
   "memberPicker": {
-    "colleaguesFailed": "Couldn’t load your teammates.",
     "sources": "Member sources",
     "selectionUnavailable": "A selected member is unavailable or cannot be invited to this group.",
     "allProjects": "All",
@@ -278,7 +277,6 @@ export default {
     "contactCountSummary_one": "{{count}} contact total",
     "contactCountSummary_other": "{{count}} contacts total",
     "contactDetail": "Contact details",
-    "teamSectionTitle": "Team",
     "contactSectionTitle": "People",
     "createAgent": "Create agent",
     "createGroup": "Create group chat",

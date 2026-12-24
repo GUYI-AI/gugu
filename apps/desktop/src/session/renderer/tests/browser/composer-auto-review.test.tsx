@@ -7,7 +7,7 @@ import { withAutoReviewHint } from '@renderer/features/sessions/acp/auto-review-
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { i18n } from '@/i18n'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -52,6 +52,7 @@ it('shows names in the menu, details to its right, and a shield in selected Auto
   await until('review detail', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent?.includes('消耗咕咕积分') === true)
   const detail = document.querySelector<HTMLElement>('[data-slot="permission-mode-detail"]')!
   expect(detail.textContent).toContain('需要授权时交给 AI 审查')
+  await waitForEntranceSettled(detail.closest('[data-slot="popover-content"]') ?? detail)
   expect(detail.getBoundingClientRect().left).toBeGreaterThanOrEqual(menu.getBoundingClientRect().right)
   await page.getByRole('option', { name: '编辑', exact: true }).hover()
   await until('editing detail replaces reviewer', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent === '编辑说明')

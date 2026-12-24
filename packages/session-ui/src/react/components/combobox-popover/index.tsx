@@ -207,6 +207,7 @@ export function ComboboxPopover<T>({
           controller={hoverCard}
           side={detailSide}
           align={detailAlign}
+          sideOffset={4}
         >
           {({ activeKey }) => {
             const item = activeKey == null ? undefined : items.find((i) => itemToKey(i) === activeKey);

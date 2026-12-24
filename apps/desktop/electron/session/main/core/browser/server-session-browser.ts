@@ -480,6 +480,9 @@ export function sessionBrowserArguments(profile: string, userAgent: string, root
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, `--user-agent=${userAgent}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync',
     '--password-store=basic', '--use-mock-keychain',
+    // Task pages are windows of their own (gugu-dev#2961). On macOS headless Chrome stacks new windows over each other
+    // and hides the covered ones, which then paint no screencast frames; every task's page stays painted.
+    '--disable-backgrounding-occluded-windows',
     ...(root ? ['--no-sandbox'] : []),
     'about:blank',
   ];
@@ -579,7 +582,9 @@ export function createServerSessionBrowser(options: {
   async function open(sessionId: string, url: string | undefined, current: () => boolean): Promise<PageTarget> {
     const { connection } = await browser();
     const address = url ?? 'about:blank';
-    const { targetId } = await connection.send('Target.createTarget', { url: address }) as { targetId: string };
+    // Each task's page is the one tab of its own window (gugu-dev#2961): a tab behind another tab of its window is hidden,
+    // and Chrome's screencast sends a hidden page no frames, so every task page but the newest froze on one picture.
+    const { targetId } = await connection.send('Target.createTarget', { url: address, newWindow: true }) as { targetId: string };
     const target = new PageTarget(connection, targetId);
     target.url = address;
     target.on('screen-error', error => options.log.warn('Could not capture the task browser page', { error: String(error) }));

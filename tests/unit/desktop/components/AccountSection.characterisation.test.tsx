@@ -16,7 +16,7 @@ const fixtures = vi.hoisted(() => ({
   updateUser: vi.fn(),
 }))
 
-vi.mock('@/lib/auth', () => ({ authService: {
+vi.mock('@/lib/auth', async original => ({ ...await original<typeof import('@/lib/auth')>(), authService: {
   updateNickname: fixtures.updateNickname,
   updateBio: fixtures.updateBio,
   updateAvatar: fixtures.updateAvatar,
@@ -37,8 +37,6 @@ vi.mock('@/components/settings/AccountLoginMethods', () => ({ AccountLoginMethod
 vi.mock('@/components/password/PasswordRecovery', () => ({ PasswordRecoveryGroup: () => null }))
 vi.mock('@/components/settings/accountDeletion/AccountDeletionSettings', () => ({ AccountDeletionSettings: () => null }))
 vi.mock('@/components/referralPreview/ReferralPreview', () => ({ ReferralAccountPreview: () => null }))
-vi.mock('@/features/team/TeamAccount', () => ({ TeamAccountMembership: () => null, TeamAccountMethods: () => null }))
-vi.mock('@/features/team/AccountIdentityMigration', () => ({ AccountIdentityMigration: () => null }))
 vi.mock('@renderer/features/settings/subscriptions/GuguSubscriptionRow', () => ({ GuguSubscriptionRow: () => null }))
 
 const { AccountSection } = await import('@/components/settings/AccountSection')

@@ -118,7 +118,7 @@ export function GroupNameInlineEdit({
       {editor}
     </div>
     {canEdit && <IconButton size="lg" className="gg-phone-topic-edit-action" data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
-      onClick={startEditing} disabled={editing}><Pencil size={24} aria-hidden /></IconButton>}
+      onClick={startEditing} disabled={editing}><Pencil size={16} aria-hidden /></IconButton>}
   </div>
   const renderBody = () => {
     if (phoneTopic) return renderPhoneTopic()

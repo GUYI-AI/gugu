@@ -8,7 +8,7 @@ import { translateSessionMessage as t } from '@renderer/localization/locale-stor
 import { composerDrafts } from './composer-drafts';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerFrameLiftClassName, sessionComposerTrayClassName } from './session-composer-styles';
 
-const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
+const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'] as const;
 const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
 /** What a page draws in place of the title and the starters; 'pending': not known yet, neither is drawn. */

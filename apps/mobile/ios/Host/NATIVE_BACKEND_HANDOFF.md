@@ -23,9 +23,9 @@ automatic replacement or replay.
 
 Readiness requires the packaged communication tools, private subscription,
 heartbeat, successful inbox reconciliation and a healthy scheduler/command
-adapter. HTTP/WebSocket success alone does not advertise a runtime. Private
-attachments and App-source/session-direct delivery remain unsupported and fail
-explicitly without acknowledging the source. Real cloud/model/EventKit results
+adapter. HTTP/WebSocket success alone does not advertise a runtime. Attachments
+are delivered by name, without bytes. App-source/session-direct delivery remains
+unsupported and fails explicitly without acknowledging the source. Real cloud/model/EventKit results
 must be verified separately from deterministic App-hosted fixtures.
 
 Execution IDs use the Android `phone-inbox` namespace with recipient and source.
