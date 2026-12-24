@@ -36,6 +36,7 @@ const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ def
 const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink } from '../../lib/guguLinks'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { followMessageLink } from '../../lib/messages/followMessageLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
@@ -261,6 +262,7 @@ export const Markdown = memo(function Markdown({
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
     const link = event.metaKey || event.ctrlKey ? besideLink(href) : href
+    noteDeliveryOpened(message, href)
     return !!link && ((message ? followMessageLink(link, { message }) : followMessageLink(link)) || !!onOpenLink?.(href, event) || openWebLink(href, event))
   }
   const linkClick = (href: string) => (event: MouseEvent) => {

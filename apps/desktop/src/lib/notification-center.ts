@@ -32,6 +32,8 @@ export interface NotificationEntry {
   tone?: NotificationTone
   /** A card's or event's tier: its icon, as on the deck. */
   tier?: 'error' | 'warning' | 'success' | 'info'
+  /** A card's own web page (`Notice.link`). */
+  link?: string
   /** An agent's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
   /** Who a request of 「新的请求」 is from: its row's face. Never stored, like the rest of a request's content. */

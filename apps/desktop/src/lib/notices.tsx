@@ -44,6 +44,8 @@ interface NoticeBase {
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
   action?: { label: NoticeText; onClick: () => void }
+  /** The web page the action leads to: the card's bell row still opens it once the card is gone (after a restart). */
+  link?: string
   icon?: ReactNode
   /** 转瞬的:带一次性动作(撤销)的要留够点它的时间;不给就是档位的停留。 */
   duration?: number
@@ -232,9 +234,15 @@ function isEvent({ tier, variant }: Pick<Notice, 'tier' | 'variant'>): boolean {
 
 function logIfRead({ key, title, description, tier, variant }: Pick<Notice, 'key' | 'title' | 'description' | 'tier' | 'variant'>): void {
   if (isEvent({ tier, variant })) {
+    persistent().troubleAt = Date.now()
     const words = noticeText(description)
     noticeLog.warn({ tier: tier ?? 'error', key, title: noticeText(title), description: typeof words === 'string' ? words : undefined }, 'notice shown')
   }
+}
+
+/** When a failure or a warning was last said here, in any window of this run (0: none) — for what should not follow one. */
+export function lastTroubleNoticeAt(): number {
+  return persistent().troubleAt ?? 0
 }
 
 function dismissToast(key: string): void {
@@ -266,6 +274,7 @@ interface PersistentStore {
   offDeck: Map<string, string>
   listeners: Set<() => void>
   unwatch?: () => void
+  troubleAt?: number
 }
 const PERSISTENT = Symbol.for('gugu.notice.persistent')
 const OFF_DECK_KEY = 'gugu.notices.offDeck.v1'
@@ -328,7 +337,7 @@ function putInBell(key: string, read: boolean): void {
   const entryKey = `card:${key}@${at}.${++cardSeq}`
   const { bell } = notice
   addEntry({ key: entryKey, kind: 'card', at, read, title: bell?.name ?? noticeText(notice.title) ?? '',
-    detail: bell?.what, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
+    detail: bell?.what, link: notice.link, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
   setOffDeck(key, entryKey)
   refresh()
 }
