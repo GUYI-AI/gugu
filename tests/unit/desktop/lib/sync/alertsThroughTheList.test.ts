@@ -23,6 +23,8 @@ const { createMemoryLocalSyncDb } = await import('../../../../../apps/desktop/sr
 const { platform } = await import('../../../../../apps/desktop/src/platform')
 const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/src/lib/messageArrivals')
 const { watchLiveCalls } = await import('../../../../../apps/desktop/src/lib/messages/liveCalls')
+const { updateDeviceSessions, removeDeviceSessions } = await import('../../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')
+const { publishNativeConversationVisibility } = await import('../../../../../apps/desktop/src/lib/nativeConversationVisibility')
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let at: Account | null = null
@@ -160,5 +162,60 @@ describe('the message card taken over at the first answer', () => {
       await wait(60_000)
       expect(listed.mock.calls.at(-1)?.[1]).toEqual([expect.objectContaining({ id: 'g1', author: 'Boss' })])
     } finally { platform.listChatNotifications = before }
+  })
+})
+
+// `message_send` to me is written into the agent's session: no channel announces it, the session list counts it unread.
+describe('what my agent tells me on its own', () => {
+  const counted = async (unread: number, said = 'The build is broken') => {
+    updateDeviceSessions('mac', { cached: false, sessions: [{ conversationId: 's1', agent: { userId: 'peer-of-d1' },
+      nativeOwnerNotificationUnreadCount: unread, nativeLastMessage: { text: said, at: new Date(1_700_000_000_000 + unread).toISOString() } } as never] })
+    await wait()
+  }
+  const reads = vi.fn(async (_account: string, _chatIds: string[], _nothing: boolean) => undefined)
+  beforeEach(async () => {
+    reads.mockClear()
+    platform.readChatNotifications = reads
+    push(backend.server.add('d1', 'dm'))
+    await wait()
+  })
+  afterEach(() => { delete platform.readChatNotifications; removeDeviceSessions('mac'); publishNativeConversationVisibility('view', null) })
+
+  it('rings as a message of its conversation, unless that session is in front of me', async () => {
+    await counted(0)
+    await counted(1)
+    expect(banners.mock.calls.map(([payload]) => payload)).toEqual([expect.objectContaining({ chatId: 'd1', body: 'The build is broken', replaces: 'd1' })])
+
+    app.active = true
+    publishNativeConversationVisibility('view', { sessionId: 's1', visible: [], dmIds: new Map() })
+    await counted(2)
+    expect(banners).toHaveBeenCalledTimes(1)
+
+    publishNativeConversationVisibility('view', null)
+    await counted(3, 'Still broken')
+    expect(banners).toHaveBeenCalledTimes(2)
+  })
+
+  it('follows the message notification switch', async () => {
+    await at!.stop()
+    at = await startAccount(disk, { alerts: false })
+    await wait(1_000)
+    await counted(0)
+    await counted(1)
+    expect(banners).toHaveBeenCalledTimes(0)
+  })
+
+  it('what was unread when the app first saw the machine is not news', async () => {
+    await counted(2)
+    expect(banners).toHaveBeenCalledTimes(0)
+  })
+
+  it('stays on the message card until it is read', async () => {
+    await counted(0)
+    reads.mockClear()
+    await counted(1)
+    expect(reads.mock.calls.flatMap(([, ids]) => ids)).not.toContain('d1')
+    await counted(0)
+    expect(reads.mock.calls.flatMap(([, ids]) => ids)).toContain('d1')
   })
 })

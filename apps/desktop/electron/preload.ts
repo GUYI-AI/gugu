@@ -122,7 +122,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
   recognizeStickerText: (bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('stickers:recognize-text', bytes),
   writeClipboardImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:write-image', png),
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; replaces?: string }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
   prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
