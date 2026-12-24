@@ -19,7 +19,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import type { AcpChatStore } from './acp-chat-store';
 import { sessionMessageQuoteSource } from './session-message-quote';
 import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
-import { sessionForwardPieces } from './session-message-forward';
+import { fromAgent, sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
@@ -142,7 +142,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const selection = menu.kind === 'selection' ? menu.text : undefined, at = menu.kind === 'selection' ? menu.at : null;
       const message = target.message();
       const text = selection ?? message.text;
-      const copied = (words: string, picked?: Range | null) => aiCopyText(words, message.role === 'assistant', translateCurrent('transcript.aiNote'), picked);
+      const copied = (words: string, picked?: Range | null) => aiCopyText(words, message.role === 'assistant' || fromAgent(message.guguDelivery?.segments[0]?.facts), translateCurrent('transcript.aiNote'), picked);
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
       const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file'
         ? fileTargetRows(menu.file, message, current.sessionId, target.commands?.(), { mobile: !!acts.phone, ...latest.current.fileHandlers }) : {};
