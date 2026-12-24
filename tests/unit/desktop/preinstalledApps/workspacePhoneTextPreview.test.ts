@@ -27,7 +27,7 @@ const gugu = {
   onContextChanged: vi.fn((listener: typeof changeContext) => { changeContext = listener; return () => {} }),
   onLink: vi.fn(() => () => {}),
   navigation: { go: vi.fn(async (_delta: number) => true) },
-  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, view: cmView, state: cmState, language: cmLanguage, code: { highlighting: [] } })),
+  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, view: cmView, state: cmState, language: cmLanguage, code: { highlighting: [], findBox: [] } })),
   files: {
     viewPreferences: vi.fn(async () => ({ showAppData: false })),
     onChanged: vi.fn(() => () => {}),

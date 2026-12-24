@@ -39,6 +39,9 @@ const fallbackMessages = {
   'transcript.activityCollapse': "Hide activity: {summary}",
 
   'transcript.failed': 'Failed',
+  'transcript.diffUnchangedLines': '{count} unchanged lines',
+  'transcript.diffUnchangedLine': '1 unchanged line',
+  'transcript.diffNoNewline': 'No line break at the end of the file',
   'transcript.interrupted': 'Interrupted',
   'transcript.retryPhoneTask': 'Retry',
   'transcript.retryPhoneTaskFailed': 'Could not retry',
