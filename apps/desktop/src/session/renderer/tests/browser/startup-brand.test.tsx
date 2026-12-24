@@ -141,5 +141,6 @@ it('starts with the dot letters when the edition fails to draw its picture', asy
   await handle.frameReady
   expect(handle.frame).not.toBeNull()
   expect(boot.querySelector('video')).toBeNull()
+  expect(boot.querySelector('[data-startup-slogan]')).not.toBeNull()
 })
 

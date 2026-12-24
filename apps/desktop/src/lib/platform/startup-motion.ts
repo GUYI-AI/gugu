@@ -7,10 +7,12 @@ import { mountStartupSlogan } from './startup-slogan'
 
 // This runs while the entry module loads: a throw here would leave a blank window on every launch.
 function editionPicture(host: HTMLElement): boolean {
+  const kept = new Set(host.childNodes)
   try { return startBrandStartup(host) }
   catch (error) {
     rendererLogger('startup').warn({ error: String(error) }, 'the edition could not draw its picture')
-    host.replaceChildren()
+    // Only what the edition added goes: the slogan and the still picture were there before it.
+    for (const node of [...host.childNodes]) if (!kept.has(node)) node.remove()
     return false
   }
 }
