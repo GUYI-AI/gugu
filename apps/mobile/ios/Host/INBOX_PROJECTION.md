@@ -15,9 +15,22 @@ an incompatible row. Invalid machine IDs and a whisper with no exact recipient
 fail closed. A sender-less whisper is a server notice to this Agent and must name
 only it. An attachment is delivered as the shared reader writes it (name, type,
 caption) with a line saying this iPhone cannot open files: the native host has no
-tool that reads attachment bytes. It is never refused, because a refused row stays
-unread and the pump stops at it, so every later row of the agent's inbox waits.
-A webhook post (no sender) carries its webhook, as on other hosts.
+tool that reads attachment bytes. A webhook post (no sender) carries its webhook,
+as on other hosts.
+
+No row may hold the ones behind it. A row the projection refuses (it would be
+refused again on every pull) gets the shared `deliveryRejected` notice on its chat,
+except a whisper, and is marked read. Deliveries of one chat that are waiting when
+a turn starts become one input through `mergeDeliveryEnvelopes`, as on desktop, so
+a phone that was away does not run one turn per missed message; a whisper only
+merges with whispers of the same person. An agent whose own inbox is refused (for
+example, removed from a chat its context used) does not make the phone unready;
+a cloud or credential outage does.
+
+Device commands other than create and delivery wake are settled too: `agent.stop`
+stops the work the phone had taken on when the stop was asked, and any other type
+fails with a message saying so. A command's failure never blocks the host or the
+commands after it.
 
 Projection alone does not establish permission or durable admission and does not
 advance a read cursor. `GuguIOSInboxDelivery` checks the projection against its

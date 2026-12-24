@@ -108,6 +108,18 @@ final class GuguJavaScriptRuntime {
         }
     }
 
+    /// The shared envelope owner's merge of several deliveries into one input.
+    func mergeDeliveries(_ envelopes: [String]) throws -> String {
+        try queue.sync {
+            guard let text = context.objectForKeyedSubscript("GuguIOSRuntime")?.invokeMethod("mergeDeliveries", withArguments: [envelopes]),
+                  text.isString, let merged = text.toString(), !merged.isEmpty else {
+                scriptError = nil
+                throw GuguHostFailure(code: "runtime_not_ready", message: "Waiting deliveries could not be merged")
+            }
+            return merged
+        }
+    }
+
     func start(_ command: [String: Any]) throws {
         let json = try Self.json(command)
         queue.async { [weak self] in

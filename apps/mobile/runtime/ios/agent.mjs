@@ -10,6 +10,7 @@ import { collapseSystemMessages, getCurrentTools } from '@earendil-works/pi-ai/u
 import { getSystemMessageText } from '@earendil-works/pi-ai'
 import { readNativeTimeline } from './timeline.mjs'
 import { nativeChatDelivery } from './delivery.mjs'
+import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
 import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
 import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
@@ -198,15 +199,17 @@ globalThis.GuguIOSRuntime = Object.freeze({
   delivery(id, json) {
     void Promise.resolve().then(() => nativeChatDelivery(JSON.parse(json))).then(
       data => __guguNativeProjection(id, JSON.stringify({ ok: true, data })),
-      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'delivery_invalid', message: error.message })),
+      // A throw here is about the row and will be the same next time; Swift keeps `delivery_invalid` for its own timeout.
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'delivery_rejected', message: error.message })),
     )
   },
-  // The chat's failure notice for a failed turn, the row Android and desktop post (`deliveryDisclosureMessage`); Swift
-  // derives its stable id from the turn and posts it.
+  mergeDeliveries: envelopes => mergeDeliveryEnvelopes(envelopes),
+  // The chat's failure notice for a failed turn, the row Android and desktop post (`deliveryDisclosureMessage`), or for a
+  // message the phone could not read (`reason: deliveryRejected`); Swift derives its stable id and posts it.
   failureNotice(id, json) {
     void Promise.resolve().then(() => {
-      const { messageId, agentUserId, chatId, error } = JSON.parse(json)
-      return disclosureRow(messageId, { agentUserId, chatId, reason: agentFailureReason(error) ?? 'generic', ...(error ? { error } : {}) })
+      const { messageId, agentUserId, chatId, error, reason, addressed } = JSON.parse(json)
+      return disclosureRow(messageId, { agentUserId, chatId, reason: reason ?? agentFailureReason(error) ?? 'generic', ...(error ? { error } : {}), ...(addressed ? { addressed } : {}) })
     }).then(
       data => __guguNativeProjection(id, JSON.stringify({ ok: true, data })),
       error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: 'notice_invalid', message: error.message })),
