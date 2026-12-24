@@ -2,7 +2,7 @@ import { changedFilePaths } from '../acp/models/file-patch';
 import { diffLines, projectToolContent } from '../acp/models/tool-payload';
 import { permissionTitle, permissionDescription, type AcpPermissionRequest } from '../acp/models/permissions';
 import { toolCallName, type ToolApproval, type ToolCallItem } from '../acp/models/turns/tool-calls';
-import type { ApprovalFacts, PendingRequest, SettlementOption } from './contract';
+import type { ApprovalFacts, ApprovalWireFacts, PendingRequest, SettlementOption } from './contract';
 import type { PermissionSubject } from '../acp/models/permissions';
 
 /**
@@ -156,6 +156,11 @@ function requestWords(request: AcpPermissionRequest): { detail?: string; why?: s
   return { detail: touched, why: permissionDescription({ ...request, subject: undefined })?.trim() };
 }
 
+function onWire({ about, files, ...rest }: ApprovalFacts): ApprovalWireFacts {
+  if (about === 'read') return { ...rest, ...(files ? { readFiles: files } : {}) };
+  return { ...rest, ...(about ? { about } : {}), ...(files ? { files } : {}) };
+}
+
 export function permissionToPendingRequest(request: AcpPermissionRequest): PendingRequest {
   const options: SettlementOption[] = request.options.map((option) => ({
     optionId: option.optionId,
@@ -176,7 +181,7 @@ export function permissionToPendingRequest(request: AcpPermissionRequest): Pendi
     // A path is shown whole: cut short, it may name another file.
     ...(detail && detail !== title ? { detail: request.toolCall?.kind === 'read-tool-call' ? detail : clip(detail) } : {}),
     ...(why && why !== detail ? { description: clip(why) } : {}),
-    ...approvalFacts(title, request.toolCall ?? undefined, request.subject),
+    ...onWire(approvalFacts(title, request.toolCall ?? undefined, request.subject)),
     options
   };
 }

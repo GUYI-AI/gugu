@@ -1,6 +1,6 @@
 import type { ComposerPermissionRequest } from '@gugu/session-ui/react/components';
 import { diffLines } from '@gugu/session-core/acp/client';
-import type { ApprovalFacts } from '@gugu/session-core/session-record/contract';
+import type { ApprovalFacts, ApprovalWireFacts } from '@gugu/session-core/session-record/contract';
 import { approvalFacts, approvalHeadline, describeToolCall, namedTool } from '@gugu/session-core/session-record/live-requests';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { AcpChatStore } from './acp-chat-store';
@@ -13,7 +13,7 @@ type Translate = (key: SessionMessageLookupKey, values?: Record<string, string |
  * (`tool`, `detail` already written out, and what it is about as the host read it).
  */
 type ApprovalSource = Pick<QueueItem, 'requestId' | 'toolCallId' | 'waitKind' | 'title' | 'description' | 'options' | 'toolCall' | 'subject'>
-  & { tool?: string; detail?: string } & ApprovalFacts;
+  & { tool?: string; detail?: string } & ApprovalWireFacts;
 
 /** The button for each answer kind. A refusal is per request (the card offers no standing "always deny"). */
 const OPTION_LABEL: Partial<Record<string, SessionMessageLookupKey>> = {
@@ -48,7 +48,7 @@ export function toComposerPermission(
     return { optionId: o.optionId, name: o.name, kind: o.kind, label: key && translate(key) };
   });
   if (question) return { requestId: req.requestId, title: req.title, description: req.description, options };
-  const facts = req.toolCall ? approvalFacts(req.title, req.toolCall, req.subject) : req.about ? req : olderHostFacts(req.subject);
+  const facts = req.toolCall ? approvalFacts(req.title, req.toolCall, req.subject) : settledFacts(req);
   const title = approvalHeading(req, facts, translate);
   const detail = shownDetail(req, title);
   const diff = req.toolCall?.kind === 'patch-tool-call' ? diffLines(req.toolCall.contentBlocks ?? []) : [];
@@ -71,6 +71,12 @@ export function toComposerPermission(
 function shownDetail(req: ApprovalSource, heading: string): string | undefined {
   if (req.toolCall) return describeToolCall(req.toolCall)?.trim() || req.detail;
   return req.detail || (req.title && !heading.includes(req.title) ? req.title : undefined);
+}
+
+/** What a settlement says the request is (`ApprovalWireFacts`). */
+function settledFacts(req: ApprovalSource): ApprovalFacts {
+  if (req.readFiles) return { about: 'read', files: req.readFiles };
+  return req.about ? req : olderHostFacts(req.subject);
 }
 
 /** An older computer's settlement says nothing about what the request is; its subject still does. */

@@ -40,6 +40,17 @@ describe('what an approval would touch', () => {
     expect(shown(phone)).toEqual(expected);
   });
 
+  // A client released before reads had cards looks `about` up in a table that has no `read`.
+  it('tells an older client nothing it does not know about a read', () => {
+    const sent = permissionToPendingRequest({
+      requestId: 'q', title: 'Read /etc/hosts', options,
+      toolCall: call('read-tool-call', 'Read', { path: '/etc/hosts' }) as never,
+    });
+    expect(sent).not.toHaveProperty('about');
+    expect(sent).not.toHaveProperty('files');
+    expect(sent.readFiles).toEqual(['/etc/hosts']);
+  });
+
   it('keeps the command in view when the harness explains why it asks', () => {
     const { desktop, phone } = cards({
       requestId: 'q', title: 'rm -rf build', description: 'Reason: Command modifies files', options,

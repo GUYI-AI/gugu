@@ -95,7 +95,8 @@ export function ApprovalCard({
   // Words go with a refusal of this one request. A password that can only be refused here takes none.
   const writable = refusal?.kind === 'reject_once' && (!!primary || request.about !== 'secret');
   const noting = writable && note.trim().length > 0;
-  const Icon = ICONS[request.about ?? 'command'];
+  // A newer computer may name a kind this client has not heard of.
+  const Icon = ICONS[request.about ?? 'command'] ?? ICONS.command;
 
   React.useEffect(() => {
     setNote('');

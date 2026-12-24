@@ -321,6 +321,12 @@ export type { SettlementOption } from '../../../core/src/shared/questionAnswer.t
 /** What a permission request asks to do, where the card can say it better than a tool name. */
 export type ApprovalFacts = { about?: 'command' | 'edit' | 'read'; purpose?: string; files?: readonly string[] };
 
+/**
+ * The same facts as a host sends them. A read goes in a field of its own, never as an `about` value: a client looks
+ * `about` up among the values it knows, and one released before reads had cards must still draw its generic card.
+ */
+export type ApprovalWireFacts = { about?: 'command' | 'edit'; purpose?: string; files?: readonly string[]; readFiles?: readonly string[] };
+
 export type Settlement = {
   itemId: string;
   /** 这是审批还是提问 —— 决定卡片形态，也回填 `sessionTimeline.sessionRespond` 的 `kind`。 */
@@ -334,10 +340,11 @@ export type Settlement = {
   /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
-  /** What an approval is about (`approvalFacts`): absent on older hosts. */
-  about?: ApprovalFacts['about'];
+  /** What an approval is about (`ApprovalWireFacts`): absent on older hosts. */
+  about?: ApprovalWireFacts['about'];
   purpose?: string;
   files?: readonly string[];
+  readFiles?: readonly string[];
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
   /**
@@ -615,9 +622,10 @@ export type PendingRequest = {
   description?: string;
   tool?: string;
   subject?: PermissionSubject | null;
-  about?: ApprovalFacts['about'];
+  about?: ApprovalWireFacts['about'];
   purpose?: string;
   files?: readonly string[];
+  readFiles?: readonly string[];
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
   questions?: readonly SettlementQuestion[];

@@ -74,3 +74,17 @@ it('folds a path with nowhere to break after three lines, and offers the rest', 
   await act(async () => more().click())
   expect(code()!.clientHeight).toBeGreaterThan(line * 3 + 1)
 })
+
+it('draws the generic icon for a kind a newer computer names', async () => {
+  setLocalePreference('en-US')
+  container = document.body.appendChild(document.createElement('div'))
+  container.className = 'gugu-skin'
+  root = createRoot(container)
+  await act(async () => root!.render(<SessionLocalizationProvider>
+    <ChatComposer agentName="Agent" onSubmit={() => {}} onResolvePermission={() => {}}
+      permissionRequest={{ requestId: 'r', title: 'Something new', about: 'a-newer-kind' as never,
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] }} />
+  </SessionLocalizationProvider>))
+  await until('the card is drawn', () => !!container!.querySelector('[data-slot="composer-permission-request"] .gg-ask-tile svg'))
+  expect(container.querySelector('.gg-ask-title')!.textContent).toBe('Something new')
+})
