@@ -152,6 +152,11 @@ final class GuguJavaScriptRuntime {
         try project("delivery", input, failure: "delivery_invalid", timeout: 15, completion: completion)
     }
 
+    /// A failed turn's chat notice: the shared row (`disclosureRow`) for an id, agent, chat and the turn's error.
+    func readFailureNotice(_ input: [String: Any], completion: @escaping Reply) throws {
+        try project("failureNotice", input, failure: "notice_invalid", timeout: 15, completion: completion)
+    }
+
     func reportPresence(_ input: [String: Any], completion: @escaping Reply) throws {
         try project("presence", input, failure: "presence_failed", timeout: nil, completion: completion)
     }

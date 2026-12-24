@@ -1,0 +1,93 @@
+/* @@@conversation-multi-select: the desktop bar floats over the pane, the phone grid stands where the tab bar was. */
+.gg-batch-bar-frame {
+  position: fixed;
+  right: 0;
+  bottom: 24px;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  padding-inline: 8px;
+  pointer-events: none;
+}
+.gg-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 4px 8px 4px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xl, 12px);
+  background: var(--popover);
+  box-shadow: var(--shadow-lift);
+  color: var(--text-secondary);
+  font-size: var(--font-body);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.gg-batch-selected { padding-right: 8px; font-variant-numeric: tabular-nums; }
+.gg-batch-divider { width: 1px; height: 16px; margin-inline: 4px; background: var(--border-color); }
+.gg-batch-action { position: relative; }
+.gg-batch-count {
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 4px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-fg);
+  font-size: var(--font-caption);
+  line-height: 1;
+}
+
+.gg-batch-grid {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  row-gap: 8px;
+  padding: 12px 8px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-color);
+  background: var(--bg);
+}
+.gg-batch-grid .gg-batch-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-height: 48px;
+  color: var(--fg);
+  font-size: var(--font-caption);
+}
+.gg-batch-cell-icon { position: relative; display: grid; place-items: center; width: 24px; height: 24px; }
+.gg-batch-cell-icon .gg-batch-count { top: -8px; right: -12px; }
+
+/* On the folded sidebar a row is only as wide as its avatar: the tick sits on the avatar's corner. */
+[data-sidebar-rail] .gg-batch-row-leading { position: relative; }
+[data-sidebar-rail] .gg-batch-row-leading > :first-child { position: absolute; top: -4px; left: -4px; z-index: 1; margin: 0 !important; }
+/* Unticked over an avatar, the faint ring of the list's tick reads as a white dot. */
+[data-sidebar-rail] .gg-batch-row-leading > :first-child:not(:has(svg)) { background: var(--bg); border: 2px solid var(--muted-fg); }
+
+/* While selecting, a sideways swipe must not turn to another tab with the grid still up. */
+[data-phone-shell] [data-selecting],
+[data-phone-shell] .gg-pane-header.gg-batch-header { touch-action: pan-y; }
+
+/* The list keeps its last rows above the grid. */
+[data-selecting] { padding-bottom: calc(144px + env(safe-area-inset-bottom)) !important; }
+
+.gg-batch-row-leading { display: flex; align-items: center; gap: 8px; }
+/* The phone list gives the leading slot the avatar's width; with the tick beside it the slot takes both. */
+[data-phone-shell] [data-chat-row].gg-list-row.gg-row > .gg-list-row-leading:has(> .gg-batch-row-leading) { width: auto; }
+
+.gg-pane-header.gg-batch-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.gg-batch-header > :last-child { justify-self: end; }
+.gg-batch-header > :first-child { justify-self: start; }
+.gg-batch-header-title { font-size: var(--font-title); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }

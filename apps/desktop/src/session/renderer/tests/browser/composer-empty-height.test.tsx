@@ -4,7 +4,6 @@ import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { getLocaleSnapshot, setLocalePreference } from '@/i18n'
-import { Text } from '@gugu/session-ui/react/primitives'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { ComposerTray } from '@renderer/features/sessions/composer-tray'
 import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host'
@@ -188,11 +187,11 @@ describe('the session composer\'s box', () => {
   })
 
   it.each([
-    { width: 375, locale: 'zh-CN', agentName: undefined, placeholder: '或者告诉智能体该怎么做…', count: '1 / 2' },
-    { width: 375, locale: 'en-US', agentName: 'Claude', placeholder: 'Or tell Claude what to do instead…', count: '1 of 2' },
-    { width: 1100, locale: 'en-US', agentName: undefined, placeholder: 'Or tell the agent what to do instead…', count: '' },
-    { width: 1100, locale: 'zh-CN', agentName: 'Claude', placeholder: '或者告诉 Claude 该怎么做…', count: '' },
-  ] as const)('a pending request replaces input without answering; a note can only deny at $width, $locale', async ({ width, locale, agentName, placeholder, count }) => {
+    { width: 375, locale: 'zh-CN', agentName: undefined, placeholder: '告诉智能体怎么做…', count: '1/2' },
+    { width: 375, locale: 'en-US', agentName: 'Claude', placeholder: 'Tell Claude what to do…', count: '1/2' },
+    { width: 1100, locale: 'en-US', agentName: undefined, placeholder: 'Tell the agent what to do…', count: '' },
+    { width: 1100, locale: 'zh-CN', agentName: 'Claude', placeholder: '告诉 Claude 怎么做…', count: '' },
+  ] as const)('a pending request replaces input without answering; words go only with a refusal at $width, $locale', async ({ width, locale, agentName, placeholder, count }) => {
     const previous = getLocaleSnapshot().preference
     onTestFinished(() => { setLocalePreference(previous) })
     setLocalePreference(locale)
@@ -211,7 +210,6 @@ describe('the session composer\'s box', () => {
     }
     root!.render(
       <SessionLocalizationProvider>
-        <Text tone="default" data-testid="normal-text">README.md</Text>
         <ChatComposer
           agentName={agentName}
           mobile={width === 375}
@@ -228,16 +226,18 @@ describe('the session composer\'s box', () => {
     expect(bar()!.getBoundingClientRect().height).toBe(0)
     const note = container!.querySelector<HTMLTextAreaElement>('[data-slot="composer-permission-request"] textarea')!
     const card = container!.querySelector<HTMLElement>('[data-slot="composer-permission-request"]')!
-    const title = [...card.querySelectorAll('span')].find(item => item.innerText === request.title)!
+    const title = card.querySelector('h3')!
+    expect(title.innerText).toBe(request.title)
     expect(title.getBoundingClientRect().height).toBeGreaterThan(0)
-    expect.soft(getComputedStyle(title).color).toBe(getComputedStyle(container!.querySelector('[data-testid="normal-text"]')!).color)
     expect.soft(note.placeholder).toBe(placeholder)
     expect(title.parentElement!.textContent).toBe(request.title + count)
     await userEvent.click(note)
     await userEvent.keyboard('Not now')
-    expect(container!.querySelector('[data-option-kind^="allow"]')).toBeNull()
-    expect(answers).toEqual([])
+    // Allowing cannot carry the words, so it waits; Enter in the field never answers.
+    expect(container!.querySelector<HTMLButtonElement>('[data-option-kind^="allow"]')!.disabled).toBe(true)
     await userEvent.keyboard('{Enter}')
+    expect(answers).toEqual([])
+    await userEvent.click(container!.querySelector<HTMLButtonElement>('[data-approval="deny-and-send"]')!)
     expect(answers).toEqual(['no:Not now'])
   })
 })

@@ -80,6 +80,16 @@ describe('a v2 journal turn drawn from the transcript', () => {
   });
 });
 
+describe('the answer a person gave on an approval card', () => {
+  it('is kept by the journal and stays on the call read back from the transcript', () => {
+    const approval = { title: 'ls', about: 'command', answer: 'reject_once', note: 'wait' };
+    const call = { kind: 'execute-tool-call', id: 'rec-4:tool:c', seq: 1, toolCallId: 'c', title: 'ls', command: 'ls', status: 'error' } as TranscriptItem;
+    const drawn = { ...call, id: 'live:tool:c', approval } as TranscriptItem;
+    const journal = decodeJournalTurn(encodeJournalTurn(record([drawn]), true))!;
+    expect(resolveJournalTurn(journal, [record([call])], true, PLACE).turn.items).toEqual([expect.objectContaining({ id: 'live:tool:c', command: 'ls', approval })]);
+  });
+});
+
 describe('a turn that failed with the harness\u2019s own notice', () => {
   // As recorded when a request is refused (claude `isApiErrorMessage`): the runtime drew the notice as the agent\u2019s text and
   // journaled a reference to it; reading the record, the notice is the turn's outcome and no item holds its words.

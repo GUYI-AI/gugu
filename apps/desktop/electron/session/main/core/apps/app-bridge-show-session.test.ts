@@ -44,6 +44,9 @@ vi.mock('@main/core/apps/app-files', () => ({ resourceChatOf: async (id: string)
 const focusApp = vi.hoisted(() => vi.fn());
 vi.mock('@main/core/agent-hooks/notification', () => ({ focusAppFromNotification: focusApp }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+// A page bound to a task looks its machine up with an import() nothing awaits; its modules went on loading into the next
+// test file of the worker (which shares it, vitest.config.ts) and left that file with this one's `electron` mock.
+vi.mock('./app-programs-elsewhere', async (load) => ({ ...await load<typeof import('./app-programs-elsewhere')>(), sessionMachine: async () => null }));
 // This computer has one session its task list shows (s-here) and one archived (s-archived: sessionHere answers null for it,
 // as for none — its own test reads the database).
 vi.mock('@main/core/apps/app-show-session', async (original) => ({

@@ -72,6 +72,18 @@ private func read(_ runtime: GuguJavaScriptRuntime, _ input: [String: Any]) thro
         var missingPair = row; missingPair["to_user_ids"] = NSNull(); var pairInput = input; pairInput["row"] = missingPair
         try require(try read(runtime, pairInput)["code"] as? String == "cloud_protocol_error", "Private message without exact recipient was projected as public")
         cases.append("line_terminated_machine_fields_and_missing_whisper_pair_fail_closed")
+        // A failed chat turn's notice is the shared row (`disclosureRow`): a system row under the turn's stable id, saying the
+        // error as the provider wrote it, its marker naming the classified reason, addressed to no one.
+        let failed = UUID().uuidString.lowercased(), said = "429 Too Many Requests: rate limit exceeded"
+        let noticeId = try GuguIOSStableID.strings("turn-failure", "phone", failed)
+        let semaphore = DispatchSemaphore(value: 0); var failure: [String: Any]?
+        try runtime.readFailureNotice(["messageId": noticeId, "agentUserId": agent, "chatId": chat, "error": said]) { failure = $0; semaphore.signal() }
+        try require(semaphore.wait(timeout: .now() + 20) == .success, "Failure notice callback timed out")
+        let posted = failure?["data"] as? [String: Any] ?? [:]
+        try require(failure?["ok"] as? Bool == true && posted["id"] as? String == noticeId && posted["chat_id"] as? String == chat && posted["sender_user_id"] as? String == agent
+            && posted["content_type"] as? String == "system" && posted["content"] as? String == said && posted["client_message_id"] as? String == "turn-failure:\(noticeId):rateLimited"
+            && posted["to_user_ids"] == nil && posted["reply_to_message_id"] == nil, "A failed turn's notice is not the shared failure row: \(posted)")
+        cases.append("failed_turn_notice_is_the_shared_failure_row")
         var credential = input; credential["accessToken"] = "synthetic-forbidden"
         do { _ = try read(runtime, credential); throw GuguHostFailure(code: "delivery_test_failed", message: "Native credential entered JSC projection") }
         catch let error as GuguHostFailure { try require(error.code == "invalid_args", "Credential was not rejected before projection") }

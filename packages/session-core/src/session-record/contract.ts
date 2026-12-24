@@ -318,6 +318,9 @@ export type { SettlementOption } from '../../../core/src/shared/questionAnswer.t
  * 原契约只带结算状态、不带提问内容 ⇒ 手机拿到 pending 也只能干瞪眼）。
  * 全部可选：宿主没填时手机如实说「请在桌面端回答」，❌ 不渲染任何猜出来的按钮。
  */
+/** What a permission request asks to do, where the card can say it better than a tool name. */
+export type ApprovalFacts = { about?: 'command' | 'edit'; purpose?: string; files?: readonly string[] };
+
 export type Settlement = {
   itemId: string;
   /** 这是审批还是提问 —— 决定卡片形态，也回填 `sessionTimeline.sessionRespond` 的 `kind`。 */
@@ -329,6 +332,10 @@ export type Settlement = {
   /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
+  /** What an approval is about (`approvalFacts`): absent on older hosts. */
+  about?: ApprovalFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
   /**
@@ -605,6 +612,9 @@ export type PendingRequest = {
   detail?: string;
   tool?: string;
   subject?: PermissionSubject | null;
+  about?: ApprovalFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
   questions?: readonly SettlementQuestion[];

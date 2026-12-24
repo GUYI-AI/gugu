@@ -12,6 +12,8 @@ import { readNativeTimeline } from './timeline.mjs'
 import { nativeChatDelivery } from './delivery.mjs'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
 import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
+import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
+import { agentFailureReason } from '../../../../packages/core/src/shared/agentQuotaReason.ts'
 
 // JSC has ECMAScript primitives, but no browser/Node host API. The native boundary
 // below is deliberately narrower than fetch/filesystem and never receives a token.
@@ -197,6 +199,17 @@ globalThis.GuguIOSRuntime = Object.freeze({
     void Promise.resolve().then(() => nativeChatDelivery(JSON.parse(json))).then(
       data => __guguNativeProjection(id, JSON.stringify({ ok: true, data })),
       error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'delivery_invalid', message: error.message })),
+    )
+  },
+  // The chat's failure notice for a failed turn, the row Android and desktop post (`deliveryDisclosureMessage`); Swift
+  // derives its stable id from the turn and posts it.
+  failureNotice(id, json) {
+    void Promise.resolve().then(() => {
+      const { messageId, agentUserId, chatId, error } = JSON.parse(json)
+      return disclosureRow(messageId, { agentUserId, chatId, reason: agentFailureReason(error) ?? 'generic', ...(error ? { error } : {}) })
+    }).then(
+      data => __guguNativeProjection(id, JSON.stringify({ ok: true, data })),
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: 'notice_invalid', message: error.message })),
     )
   },
   start(json) {

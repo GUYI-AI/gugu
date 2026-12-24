@@ -1046,7 +1046,7 @@ async function respondOn(
       return { ok: true, value: { accepted: false, settlement: settled.existing } };
     }
     try {
-      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId });
+      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId, note: settled.settlement.note });
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);

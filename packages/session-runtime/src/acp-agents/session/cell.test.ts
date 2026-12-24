@@ -1514,6 +1514,23 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lastStopReason).toBe('cancelled');
   });
 
+  it.each([
+    { cancel: 'for a message', forMessage: true as const, personStop: undefined, reason: 'interrupted_for_message' },
+    { cancel: 'by the person', forMessage: undefined, personStop: true as const, reason: 'cancelled' },
+  ])('records a turn stopped $cancel as $reason, and the next one stopped as any other', async ({ forMessage, personStop, reason }) => {
+    const { cell, agent } = makeCell();
+    const resolvers: ((value: { stopReason: string }) => void)[] = [];
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    for (const [index, expected] of [reason, 'cancelled'].entries()) {
+      const sent = cell.prompt({ text: `turn ${index}` });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await (index === 0 ? cell.cancel(undefined, personStop, forMessage) : cell.cancel());
+      resolvers[index]!({ stopReason: 'cancelled' });
+      await sent;
+      expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: expected });
+    }
+  });
+
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
     const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
     agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });
@@ -1738,6 +1755,53 @@ describe('SessionCell permissions', () => {
       outcome: { outcome: 'selected', optionId: 'allow' },
     });
     expect(cell.sessionState.pendingPermissions).toHaveLength(0);
+  });
+
+  it.each([
+    { optionId: 'allow', note: undefined, expected: { answer: 'allow_once' } },
+    { optionId: 'reject', note: 'wait for me', expected: { answer: 'reject_once', note: 'wait for me' } },
+  ])('keeps the answer to an approval on its call: $optionId', async ({ optionId, note, expected }) => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'list the files' });
+    await flushDrains();
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      toolCall: { toolCallId: 'tool-1', title: 'cd /work && ls', kind: 'execute', rawInput: { command: 'ls', description: 'List the files' } },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    }));
+    // The stream names the call only after the request here (#7139): the answer waits for that line.
+    cell.resolvePermission(cell.sessionState.pendingPermissions[0].requestId, optionId, note);
+    await response;
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'cd /work && ls', toolKind: 'execute', status: 'pending', locations: [], parentToolCallId: null });
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: { title: 'cd /work && ls', about: 'command', purpose: 'List the files', ...expected } });
+    cell.dispose();
+  });
+
+  it('keeps the lines of a refused change, which no record will hold', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'change the file' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'Edit /work/a.py', toolKind: 'edit', status: 'pending', locations: [], parentToolCallId: null });
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      toolCall: { toolCallId: 'tool-1', title: 'Edit /work/a.py', kind: 'edit',
+        content: [{ type: 'diff', path: '/work/a.py', oldText: 'print(1)\n', newText: 'print(2)\n' }] },
+      options: [{ optionId: 'reject', name: 'Reject', kind: 'reject_once' }],
+    }));
+    const [pending] = cell.sessionState.pendingPermissions;
+    cell.resolvePermission(pending!.requestId, 'reject');
+    await response;
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: { about: 'edit', files: ['/work/a.py'], answer: 'reject_once', diff: ['-print(1)', '+print(2)'] } });
+    cell.dispose();
   });
 
   it.each([

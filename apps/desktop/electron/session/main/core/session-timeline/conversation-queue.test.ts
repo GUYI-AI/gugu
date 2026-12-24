@@ -182,7 +182,7 @@ it("a denial's note goes first and ends a working turn; on an idle agent nothing
   mocks.life.read.mockReturnValue({ pending: { items: [{ messageId: 'n1', state: 'queued' }] } });
   await sendNowEndingTurn('s', 'n1', originalTurn);
   expect(mocks.life.reviseQueued).not.toHaveBeenCalled();
-  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1', forMessage: true });
   vi.clearAllMocks();
   await sendNowEndingTurn('s', 'already-gone', originalTurn);
   expect(mocks.client.cancelTurn).not.toHaveBeenCalled();

@@ -274,6 +274,13 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
       pendingInput = true;
       continue;
     }
+    // An answered approval card stands on its own; the call it answered goes on in the next line of work.
+    if ('toolCallId' in item && item.approval) {
+      // The line above ends where the card was raised: it may hold thinking only, which carries no clock of its own.
+      if (segment && at !== undefined) segment.endedAt = at;
+      close(at, item.id);
+      blocks.push({ kind: 'input', item: { kind: 'approval-receipt', id: `${item.id}:approval`, call: item } });
+    }
     const question = 'toolCallId' in item && isQuestionOrPlanToolName(toolCallName(item));
     // Context and engine boundaries keep their chronological place outside process folds.
     if (question || boundaryItem || (item.kind === 'session-notice' && item.code !== 'provider-notice' && !hookSpeakerOfNotice(item))) {
