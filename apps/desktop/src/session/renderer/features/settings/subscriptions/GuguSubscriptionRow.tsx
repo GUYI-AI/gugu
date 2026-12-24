@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import './subscriptions.css';
 import { messageForUser } from '@/lib/userFacingError';
-import { OnPhone, ReadFailedLine } from '@/components/ui/ReadFailedLine';
+import { OnComputer, OnPhone, ReadFailed } from '@/components/ui/ReadFailed';
 
 const APP_ICON_URL = publicAssetPath('/assets/app/gugu-icon-small.png');
 
@@ -36,7 +36,8 @@ function subscriptionIdentity(
   return !signedIn
     ? translate('subscriptions.gugu.signIn')
     : accountError
-      ? <ReadFailedLine phone={translate('subscriptions.unavailable.error', { message: accountError })} message={accountError} onRetry={() => { void refreshSpendingPower(); }} />
+      // A phone says nothing here: the retry stands where the credits would (below).
+      ? <OnComputer><ReadFailed kind="item" message={accountError} onRetry={refreshSpendingPower} /></OnComputer>
       : unknown
         ? <Unknown className="w-32" />
         : plan
@@ -66,9 +67,8 @@ function renderSubscriptionPeriod(
 }
 
 function subscriptionFooter(
-  phoneError: string | null, deviceFull: boolean, plan: ReturnType<typeof useSpendingPower>['membership'], deviceFullMessage: () => string,
+  deviceFull: boolean, plan: ReturnType<typeof useSpendingPower>['membership'], deviceFullMessage: () => string,
 ) {
-  if (phoneError) return <OnPhone><SettingsNote tone="danger" role="status">{phoneError}</SettingsNote></OnPhone>;
   return deviceFull && plan?.tier === 'free' ? <SettingsNote>{deviceFullMessage()}</SettingsNote> : undefined;
 }
 
@@ -103,7 +103,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           stack="wrap"
           leading={<img className="subscription-gugu-icon" src={APP_ICON_URL} alt="" width={24} height={24} />}
           title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
-          description={accountError ? <>{identity}<OnPhone> · {translate('subscriptions.gugu.shared')}</OnPhone></> : <>{identity} · {translate('subscriptions.gugu.shared')}</>}
+          description={accountError ? identity : <>{identity} · {translate('subscriptions.gugu.shared')}</>}
           control={billingLinksAvailable() ? (
             <Button variant="secondary" size="sm" nativeButton={false} render={<a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openDashboard(); }} />}>
               {translate('subscriptions.gugu.manage')}<ArrowUpRight className="ml-1 size-3" />
@@ -111,10 +111,12 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           ) : undefined}
         />
       </SettingsGroup>
-      <SettingsGroup footer={subscriptionFooter(accountError ? translate('subscriptions.unavailable.error', { message: accountError }) : null, deviceFull, plan, () => t('usage.na.deviceFull'))}>
+      <SettingsGroup footer={subscriptionFooter(deviceFull, plan, () => t('usage.na.deviceFull'))}>
         <SettingsRow title={translate('subscriptions.gugu.available')}
           description={reservedCredits(power, translate)}
-          control={<span className="subscription-figure" data-testid="subscription-credits-balance">{amount(power && formatCredits(power.spendable))}</span>} />
+          control={<span className="subscription-figure" data-testid="subscription-credits-balance">
+            {accountError ? <><OnPhone><ReadFailed kind="item" message={accountError} onRetry={refreshSpendingPower} /></OnPhone><OnComputer>{amount(power && formatCredits(power.spendable))}</OnComputer></> : amount(power && formatCredits(power.spendable))}
+          </span>} />
         {renderSubscriptionPeriod(period, unknown, amount, date, translate)}
         <SettingsRow title={translate('subscriptions.gugu.wallet')} data-testid="subscription-wallet"
           control={<span className="subscription-figure" data-testid="subscription-wallet-credits">{amount(power && formatCredits(power.walletCredits))}</span>} />

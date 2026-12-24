@@ -59,9 +59,9 @@ export function valueOf<V>(reading: Reading<V>): V | undefined {
 }
 
 /** The reading's own retry, for a 「重试」 drawn by hand beside its failure (none before the first answer). */
-export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
+export function retryOf(reading: Reading<unknown>): (() => Promise<void>) | undefined {
   const retry = reading.state === 'unknown' ? undefined : reading.retry
-  return retry ? () => void retry() : undefined
+  return retry ? () => retry() : undefined
 }
 
 type Scope = 'account' | 'device'

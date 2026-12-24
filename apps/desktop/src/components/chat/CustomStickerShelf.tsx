@@ -16,8 +16,7 @@ import { AwaitingNetwork } from '../connection/LinkDown'
 import { deleteStickerWithUndo, enqueuePickedStickers } from './sticker-library/stickerShelfMutations'
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
-import { Button } from '@/components/ui/Button'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 type Props = { userId: string; query: string; pasteActive?: boolean; onPickSticker: (id: string, signal: AbortSignal) => Promise<boolean>; onSent: () => void }
 type TileMenu = { item: StickerLibraryItem; x: number; y: number }
@@ -98,8 +97,7 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale, add }: Props &
     } else action.setNotice({ result })
   })
   return <>
-    {failed && failed.state !== 'unknown' && <ReadFailedLine phone={<p role="alert">{t('faults.' + stickerLibraryFault(failed.error))}
-      {failed.retry && <Button variant="ghost" size="sm" onClick={failed.retry}>{t('retry')}</Button>}</p>} message={t('faults.' + stickerLibraryFault(failed.error))} onRetry={failed.retry} />}
+    {failed && failed.state !== 'unknown' && <ReadFailed kind="block" message={t('faults.' + stickerLibraryFault(failed.error))} onRetry={failed.retry} />}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}
     {initialLoading && !failed ? <AwaitingNetwork><StickerShelfLoading label={t('messaging:composerExpressions.loading')} /></AwaitingNetwork>
       : <StickerWindow items={items} more={!!gallery.more && !failed} loading={gallery.loadingMore}

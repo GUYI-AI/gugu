@@ -9,8 +9,8 @@
   color: var(--muted-fg);
   text-align: center;
 }
-.gg-read-failed[data-read-failed='page'] { flex: 1; min-height: 200px; padding: var(--spacing-2xl) var(--spacing-lg); }
-.gg-read-failed[data-read-failed='block'] { padding: var(--spacing-xl) var(--spacing-lg); }
+.gg-read-failed[data-read-failed='page'] { flex: 1; min-height: 55vh; padding: var(--spacing-2xl) var(--spacing-lg); }
+.gg-read-failed[data-read-failed='block'] { align-self: stretch; padding: var(--spacing-xl) var(--spacing-lg); }
 .gg-read-failed[data-read-failed='stale'] { gap: var(--spacing-xs); padding: var(--spacing-sm) 0; }
 .gg-read-failed[data-read-failed='item'] { flex: none; }
 .gg-read-failed-message { margin: 0; font-size: var(--font-body); line-height: var(--lh-body); }

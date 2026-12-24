@@ -15,8 +15,7 @@ import { recentMachineLimitRefusals } from './machineLimitReplicas'
 import { newlyAppearedDevices } from './addServerFormat'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { desktopIpc } from '../../../platform/desktopIpc'
-import { InlineAction } from './InlineAction'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 
 // #6264 远程隧道(SSH 连不上的机器):「添加一台机器」菜单里的第二种装法,选了它就在那块里展开这一段。
@@ -51,14 +50,10 @@ type OneLineInstallProps = {
 }
 
 export function OneLineInstall(props: OneLineInstallProps) {
-  const { t } = useTranslation('settings')
   const infoReading = useReplica(sshInstallInfo, desktopIpc() ? [] : null)
   if (infoReading.state === 'unknown') return <LoadingIndicator size="inline" />
   if (infoReading.state === 'error') {
-    return <ReadFailedLine phone={<div className={text} role="alert">
-      {messageForUser(infoReading.error)}{' '}
-      {infoReading.retry && <InlineAction onClick={infoReading.retry}>{t('devices.retry')}</InlineAction>}
-    </div>} message={messageForUser(infoReading.error)} onRetry={infoReading.retry} />
+    return <ReadFailed kind="block" message={messageForUser(infoReading.error)} onRetry={infoReading.retry} />
   }
   if (!infoReading.value) {
     return <div className={text} data-testid="add-server-one-line">

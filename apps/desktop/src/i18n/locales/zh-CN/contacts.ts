@@ -108,6 +108,7 @@ export default {
     "nameRequired": "名称不能为空"
   },
   "friendRequests": {
+    "unread": "新的请求加载失败",
     "accept": "同意",
     "addAgent": "申请添加智能体：{{name}}",
     "agentJoin": "智能体加入请求",
@@ -304,6 +305,7 @@ export default {
     "noGroups": "暂无群聊",
     "contactsUnread": "联系人加载失败",
     "groupsUnread": "群聊加载失败",
+    "contactsAndGroupsUnread": "联系人和群聊加载失败",
     "agentsUnread": "智能体加载失败",
     "chatsUnread": "消息列表加载失败",
     "noGroupsPageHint": "群里可以有人，也可以有智能体。",

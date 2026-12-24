@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { cn } from '@/lib/cn'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { ReadFailedLine } from '../../session/renderer/lib/ui/read-failed-line'
+import { ReadFailedLine, type ReadFailedLineProps } from '../../session/renderer/lib/ui/read-failed-line'
 import './read-failed.css'
 
 /** A retry that answers at once (or is only sent) still shows that the tap was taken. */
@@ -20,28 +20,37 @@ const SEEN_MS = 500
  */
 export type ReadFailedKind = 'page' | 'block' | 'item' | 'stale'
 
-export interface ReadFailedProps {
+export interface ReadFailedProps extends ReadFailedLineProps {
   kind: ReadFailedKind
-  /** What is missing. */
-  message: string
-  /** Why, in a second smaller line (`page` only). */
+  /** What a phone says, where the computer's sentence is longer than a phone needs. */
+  phoneMessage?: string
+  /** Why, in a second smaller line (phone `page` only). */
   reason?: string
-  /** Read again; the loading animation shows until what it returns has settled. */
-  onRetry?: () => unknown
-  className?: string
-  /** For tests: on the retry button. */
+  /** For tests: on the phone's retry button. */
   retryTestId?: string
 }
 
 /** A failed reading where its content would be. A computer shows it as one line (read-failed-line). */
-export function ReadFailed(props: ReadFailedProps) {
+export function ReadFailed({ kind, phoneMessage, reason, retryTestId, ...line }: ReadFailedProps) {
   const mobile = useMobileShell()
-  const { message, onRetry, className } = props
-  if (mobile) return <PhoneReadFailed {...props} />
-  return <ReadFailedLine message={message} onRetry={onRetry && (() => void onRetry())} className={className} />
+  if (!mobile) return <ReadFailedLine {...line} />
+  const { message, center: _center, onRetry, ...rest } = line
+  return <PhoneReadFailed {...rest} kind={kind} message={phoneMessage ?? message} reason={reason} onRetry={onRetry} retryTestId={retryTestId} />
 }
 
-function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestId }: ReadFailedProps) {
+/** Drawn on a phone only, where a page needs more than swapping one look for the other. */
+export function OnPhone({ children }: { children: ReactNode }) {
+  return useMobileShell() ? children : null
+}
+
+/** Drawn on a computer only. */
+export function OnComputer({ children }: { children: ReactNode }) {
+  return useMobileShell() ? null : children
+}
+
+type PhoneProps = Omit<ReadFailedProps, 'center' | 'phoneMessage'>
+
+function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestId, ...marks }: PhoneProps) {
   const { t } = useTranslation('common')
   const [reading, setReading] = useState(false)
 
@@ -50,7 +59,7 @@ function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestI
     setReading(true)
     const seen = new Promise((resolve) => window.setTimeout(resolve, SEEN_MS))
     // A retry that fails leaves its reading failed, and that is what stays on screen.
-    await Promise.allSettled([Promise.resolve().then(onRetry), seen])
+    await Promise.allSettled([Promise.resolve().then((): unknown => onRetry()), seen])
     setReading(false)
   }
 
@@ -68,7 +77,7 @@ function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestI
   ) : null
 
   return (
-    <div role="alert" data-read-failed={kind} className={cn('gg-read-failed', className)}>
+    <div {...marks} role="alert" data-read-failed={kind} className={cn('gg-read-failed', className)}>
       {kind === 'page' ? <AlertCircle size={24} aria-hidden="true" /> : null}
       {kind === 'page' ? <p className="gg-read-failed-message">{message}</p> : null}
       {kind === 'page' && reason ? <p className="gg-read-failed-reason">{reason}</p> : null}

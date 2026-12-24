@@ -27,7 +27,7 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { edition } from '@gugu/edition/renderer'
 import { isImeComposing } from '@/lib/ime'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('settings/account')
 
@@ -171,10 +171,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     description={occupation.kind === 'ready' && refreshFailure(settingsRow) ? <RefreshFailed reading={settingsRow} /> : undefined}
     control={occupation.kind !== 'ready' ? (
       occupation.kind === 'unknown' ? <Unknown className="h-8 w-full max-w-xs" /> : (
-        <ReadFailedLine phone={(
-          <span className="gg-settings-row-value flex items-center gap-2" role="alert">{occupation.message}
-            <Button variant="secondary" size="sm" onClick={retryOf(settingsRow)}>{t('staleRead.retry', { ns: 'common' })}</Button></span>
-        )} className="min-h-9 items-center" message={t('account.occupationUnread')} onRetry={retryOf(settingsRow)} />
+        <ReadFailed kind="item" className="min-h-9 items-center" message={t('account.occupationUnread')} onRetry={retryOf(settingsRow)} />
       )
     ) : (
       <span className="flex w-full flex-col gap-2">

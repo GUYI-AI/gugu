@@ -23,7 +23,7 @@ export type ReadFailedLineProps = { message: string; onRetry?: () => void; cente
  * read), and its retry is not a click on a row around it.
  * Desktop: a mark, one gray sentence, and 「重试」 right after its last word; a long sentence breaks in even lines, so
  * 「重试」 is never left alone on the last one.
- * What a phone also shows takes it from `@/components/ui/ReadFailedLine`, which keeps the phone's own.
+ * What a phone also shows takes it from `@/components/ui/ReadFailed`, which gives the phone its own.
  */
 export function ReadFailedLine({ message, onRetry, center, className, ...rest }: ReadFailedLineProps) {
   const { t } = useTranslation('common');

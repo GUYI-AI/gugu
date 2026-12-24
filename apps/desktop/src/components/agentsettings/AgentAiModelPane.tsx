@@ -40,7 +40,7 @@ import { offeredInModelPicker } from '@/session/shared/core/agents/platform-mode
 import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import { useAuth } from '@/store/auth'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 function selectionValue(selection: AgentModelSelection): string {
   if (selection.source === 'default') return 'default'
@@ -340,7 +340,7 @@ function agentModelHarnessNotice(
   harness: SessionpageSessionCreateModels | null,
   t: TFunction<'agents'>,
 ) {
-  return harnessFailed ? <ReadFailedLine phone={<div className={asClass.aiModelArd} role="status">{harnessFailed} <Button variant="ghost" size="sm" onClick={retryOf(harnessReading)}>{t('settings.model.retryCatalog')}</Button></div>} message={harnessFailed} onRetry={retryOf(harnessReading)} />
+  return harnessFailed ? <ReadFailed kind="block" message={harnessFailed} onRetry={retryOf(harnessReading)} />
     : harness?.harnessState === 'auth-required' ? <div className={asClass.aiModelArd}>{t('settings.model.deviceSubscriptionMissing')}</div> : null
 }
 

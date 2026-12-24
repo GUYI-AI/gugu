@@ -27,7 +27,7 @@ import {
   settingsMobileBodyStyle,
   settingsSectionLabelStyle,
 } from './groupSettingsStyles'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 // @@@6418 群聊设置 = 一个页面栈(useSettingsPages):成员、公告、群管理、规则、描述各是一页。
 
@@ -129,7 +129,7 @@ export function GroupMembersSection({
   const folders = useGroupFolderDetails({ chatId, page, push, t })
   const { errorLine, bodyStyle, canExit, groupName, subHead } = groupSettingsPresentation({
     actionError: folders.error ?? actionError,
-    settingsError, retryRead, t, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+    settingsError, retryRead, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
   })
   let content: ReactNode
   if (page === 'members') {
@@ -260,19 +260,18 @@ function useGroupTextDraft({
 }
 
 function groupSettingsPresentation({
-  actionError, settingsError, retryRead, t, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+  actionError, settingsError, retryRead, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
 }: Pick<ReturnType<typeof useSettingsPages>, 'canPop' | 'pop'> &
   Pick<GroupMembersSectionProps, 'onDissolveGroup' | 'chat' | 'onClose'> & {
   actionError: string | null
   settingsError: GroupChatSettingsState['error']
   retryRead?: () => void
-  t: TFunction<'messaging'>
   mobileShell: boolean
   settings: GroupChatSettingsState['settings']
   viewerRole: GroupExitView['viewerRole']
 }) {
   const error = actionError ?? settingsError
-  const errorLine = !error ? null : !actionError && retryRead ? <ReadFailedLine phone={<div role="alert" style={settingsErrorStyle}>{error}<Button variant="ghost" size="sm" onClick={retryRead}>{t('common.retry')}</Button></div>} message={error} onRetry={retryRead} />
+  const errorLine = !error ? null : !actionError && retryRead ? <ReadFailed kind="block" message={error} onRetry={retryRead} />
     : <div role="alert" style={settingsErrorStyle}>{error}</div>
   const bodyStyle = mobileShell ? settingsMobileBodyStyle : settingsBodyStyle
   const canExit = !!settings && (viewerRole !== 'owner' || Boolean(onDissolveGroup))

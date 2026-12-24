@@ -6,8 +6,7 @@ import { subscribeRoomChanges } from '../../lib/roomChanges'
 import { subscribeTopicLineChanges } from '../../lib/topicLineChanges'
 import { AgentFloodThresholdSetting } from './AgentFloodThresholdSetting'
 import { SettingsSelectRow } from './groupSettingsUi'
-import { Button } from '../ui/Button'
-import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 
 function GroupThreshold({ chatId }: { chatId: string }) {
@@ -37,10 +36,7 @@ function TopicThresholds({ chatId }: { chatId: string }) {
   }, [chatId, selectedTopicId])
   return <>
     {loading ? <AwaitingNetwork><p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p></AwaitingNetwork> : null}
-    {error ? <ReadFailedLine phone={<div role="alert">
-      {messageForUser(error)}
-      <Button variant="ghost" size="sm" onClick={reload}>{t('common.retry')}</Button>
-    </div>} message={messageForUser(error)} onRetry={reload} /> : null}
+    {error ? <ReadFailed kind="block" message={messageForUser(error)} onRetry={reload} /> : null}
     {selected ? <>
       <SettingsSelectRow title={t('group.settings.agentFloodTopics')} value={selected.chat_id} onChange={setSelectedId}
         options={(topics ?? []).map((topic) => [topic.chat_id, topic.name] as const)} />

@@ -392,7 +392,9 @@ afterEach(async () => {
 it('subscriptions contains only Gugu membership and does not turn membership errors into Free', async () => {
   control.membershipError = true;
   root.render(<SessionSettingsContent section="subscriptions" portalContainer={layer} />);
-  await until('membership error is visible', () => host.querySelector('[data-testid="subscription-row-gugu"]')?.textContent?.includes('offline') === true);
+  // A phone says it as the retry standing where the credits would (components/ui/ReadFailed), no sentence on the page.
+  await page.viewport(390, 844);
+  await until('the failed read offers a retry where the credits go', () => !!host.querySelector('[data-testid="subscription-credits-balance"] button[aria-label*="offline"]'));
   const gugu = host.querySelector('[data-testid="subscription-row-gugu"]')!;
   expect(gugu.querySelector('.subscription-plan-badge')).toBeNull();
   expect(host.querySelector('[data-testid="subscription-row-claude"]')).toBeNull();

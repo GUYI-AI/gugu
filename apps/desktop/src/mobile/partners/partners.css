@@ -16,16 +16,6 @@
 
 .gg-partners .gg-partners-navrows { padding-bottom: 8px; }
 .gg-partners .gg-partners-status > div { padding: 12px 0; }
-.gg-partners .gg-partners-status button {
-  justify-content: flex-start;
-  width: 100%;
-  min-height: 44px;
-  padding-inline: 20px;
-  border-radius: 100px;
-  background: var(--fg);
-  color: var(--bg);
-}
-.gg-partners .gg-partners-status button:hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
 .gg-partners .gg-partners-navrow {
   position: relative;
   display: flex;

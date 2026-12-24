@@ -1,16 +1,27 @@
 /** @@@read-failed-phone: what is said when a reading failed grows with how much is missing, and the retry keeps its size. */
 import { act } from 'react'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { MessageLoadFailure } from '@/components/chat/MessageLoadFailure'
 import { ReadFailed } from '@/components/ui/ReadFailed'
+import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
+import { UsageCredits } from '@/components/usage/UsageCredits'
 import '@/i18n/registerMessagingCatalog'
+import '@/i18n/registerMainCatalog'
+import '@/i18n/registerContactsCatalog'
+import '@/i18n/registerSettingsCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
+
+const ledger = vi.hoisted(() => ({ reads: 0 }))
+vi.mock('@/lib/usage/cloud', async (original) => ({
+  ...(await original<object>()),
+  fetchLedgerPage: async () => { ledger.reads += 1; throw new TypeError('Failed to fetch') },
+}))
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
@@ -79,6 +90,46 @@ it('a conversation that cannot be read says why when the network is the reason, 
   expect(one('[data-read-failed="stale"]').textContent).toBe('不是最新内容')
   await userEvent.click(button('stale'))
   await until('the read goes again', () => tries === 1)
+})
+
+// A list missing from the Partners page is named under its ↻, which stands in the middle of the page.
+for (const [which, contacts, sentence] of [
+  ['contacts', { contactsStatus: 'error' }, '联系人加载失败'],
+  ['groups', { groupChatsStatus: 'error' }, '群聊加载失败'],
+] as const) {
+  it(`on the Partners page unread ${which} are named under a ↻ in the middle`, async () => {
+    await page.viewport(390, 780)
+    setLocalePreference('zh-CN')
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex'
+    const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 }
+    await renderWithAppProviders(harness, (
+      <LocalizationProvider><PhonePartnersPage user={user} active onPushedChange={() => {}} /></LocalizationProvider>
+    ), { auth: user, contacts })
+    const status = `[data-testid="phone-partners-${which}-status"]`
+    await until('the failure shows', () => !!harness.container.querySelector(`${status} button`))
+    expect(one(status).textContent).toBe(sentence)
+    const round = one(`${status} button`).getBoundingClientRect()
+    const whole = one('[data-testid="phone-partners"]').getBoundingClientRect()
+    expect(Math.abs((round.left + round.right) / 2 - (whole.left + whole.right) / 2)).toBeLessThanOrEqual(1)
+  })
+}
+
+it('on the Usage page records that cannot be read are said once, and one tap reads the chart and the list', async () => {
+  await page.viewport(390, 780)
+  setLocalePreference('zh-CN')
+  ledger.reads = 0
+  let charts = 0
+  await renderWithAppProviders(harness, (
+    <LocalizationProvider>
+      <UsageCredits range={{ from: '2026-11-01', to: '2026-12-01', days: 30 }}
+        credits={{ status: 'error', error: '网络连接失败', retry: () => { charts += 1 } }} />
+    </LocalizationProvider>
+  ), { auth: { id: 'user-1', email: 'user@example.test', nickname: 'User' } })
+  await until('the list was asked for and gave up', () => ledger.reads > 0 && !harness.container.querySelector('.na-skel-row'))
+  expect(harness.container.querySelectorAll('[data-read-failed]').length).toBe(1)
+  const before = ledger.reads
+  await userEvent.click(button('block'))
+  await until('both are read again', () => charts === 1 && ledger.reads > before)
 })
 
 it('on a computer it is one line', async () => {
