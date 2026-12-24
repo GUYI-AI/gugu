@@ -364,7 +364,7 @@ it.each([
 })
 
 it.each([
-  { mobile: true, lines: 3, phrases: 30 }, { mobile: false, lines: 7, phrases: 60 },
+  { mobile: true, lines: 3, phrases: 30 }, { mobile: false, lines: 13, phrases: 160 },
 ])('keeps the newest dictated words in view until the user scrolls away (phone=$mobile)', async ({ mobile, lines, phrases }) => {
   await page.viewport(mobile ? 390 : 1024, 844)
   const socket = new FakeSocket(false), editor = createRef<PromptEditorRef>()
