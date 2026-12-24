@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { enUSVoiceMessages, zhCNVoiceMessages } from './messages-voice';
 import { enUSCustomModelMessages, zhCNCustomModelMessages } from './messages-custom-models';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from './messages-annotations';
@@ -1490,7 +1491,7 @@ const enUSCoreMessages = {
   'composer.platformModelUpgrade': 'Upgrade to unlock more models',
   'composer.platformModelUpgradeTitle': 'Available with a membership',
   'composer.platformModelUpgradeList': 'Available with a membership: {models}',
-  'composer.manageModels': 'Configure custom models',
+  'composer.manageModels': CN_BUILD ? 'Manage models' : 'Configure custom models',
   'composer.modelDetailContext': 'Context',
   'composer.modelDetailRate': 'Consumption rate',
   'composer.modelDetailRateValue': '{rate} rate',
@@ -2978,7 +2979,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.platformModelUpgrade': '升级解锁更多模型',
   'composer.platformModelUpgradeTitle': '开通会员后可用',
   'composer.platformModelUpgradeList': '开通会员后可用：{models}',
-  'composer.manageModels': '配置自定义模型',
+  'composer.manageModels': CN_BUILD ? '管理模型' : '配置自定义模型',
   'composer.modelDetailContext': '上下文',
   'composer.modelDetailRate': '消耗速度',
   'composer.modelDetailRateValue': '{rate} 倍率',

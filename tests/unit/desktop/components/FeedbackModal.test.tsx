@@ -49,7 +49,7 @@ const toast = vi.fn()
 async function openFeedback(withSupport = false) {
   await renderWithAppProviders(
     harness,
-    <SupportContext.Provider value={withSupport ? { serviceId: 'support', chatId: null, questions: [] } : null}>
+    <SupportContext.Provider value={withSupport ? { serviceId: 'support', chatId: null, questions: [], feedback: [] } : null}>
       <FeedbackModal context={{ turn: { id: 'turn-1' } }} attachments={attachments} onClose={onClose} />
     </SupportContext.Provider>,
     { toast },

@@ -3,15 +3,19 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContactsStore } from '../../store/contactsContext'
 import { isGroupInvitationNote } from '@gugu/core/cloud/groupChat'
-import { decideGroupInvitation, invitationFailure, type GroupInvitation } from '../../lib/groupInvitations'
+import { decideGroupInvitation, invitationAsICallThem, invitationFailure, type GroupInvitation } from '../../lib/groupInvitations'
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { useChatStore } from '../../store/chatContext'
 import { rendererLogger } from '../../lib/log'
 import { DetailFooter, RequestRow } from '../requests/RequestRow'
 import { RequestDetailSheet } from '../requests/RequestDetailSheet'
 
 const invitationLog = rendererLogger('contacts/group-invitations')
 
-export function GroupInvitationRow({ invitation, phone }: { invitation: GroupInvitation; phone: boolean }) {
+export function GroupInvitationRow({ invitation: sent, phone }: { invitation: GroupInvitation; phone: boolean }) {
   const { t } = useTranslation('contacts')
+  const { identitiesById } = useChatStore('identitiesById')
+  const invitation = invitationAsICallThem(sent, useContactAliases(), identitiesById[sent.inviter_user_id]?.owner_user_id)
   const { refreshRequests } = useContactsStore()
   const groupName = useGroupDisplayName({ id: invitation.chat_id, name: invitation.group_name })
   const busyRef = useRef(false)

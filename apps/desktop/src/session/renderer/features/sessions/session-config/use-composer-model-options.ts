@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { useCapability } from '@/lib/installationCapabilities';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
@@ -63,7 +64,7 @@ export function useComposerModelOptions(
       if (agentName === null) return undefined;
       const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
         { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
-      if (providerId && (!records || error)) {
+      if (!CN_BUILD && providerId && (!records || error)) {
         return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
           disabled: true,
@@ -98,6 +99,8 @@ export function assembleComposerModelOptions(
     currentOptionId?: string | null;
   }
 ): Record<string, ComposerModelOption> | null {
+  // China build: every menu lists Gugu models only, never the harness's own tier or a model of the person's own.
+  if (CN_BUILD) { harnessOptions = null; custom = undefined; ownTag = null; }
   const providerId = custom?.providerId ?? custom?.agent?.id;
   const connections = custom?.connections ?? [];
   const visibleHarness = custom ? nativeModelMenuOptions(providerId, connections, harnessOptions) : harnessOptions;

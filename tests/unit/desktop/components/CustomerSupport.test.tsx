@@ -2,7 +2,6 @@
 import { act } from 'react'
 import '@/i18n/registerMessagingCatalog'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { annotationsFromRow } from '@gugu/core/cloud/messageItem'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { isSupportDm, pendingQuestion, readCustomerSupport, supportRows } from '@/features/support/customerSupport'
 import { i18n } from '@/i18n/runtime'
@@ -24,7 +23,7 @@ vi.mock('@/lib/supabase', async original => ({
 }))
 
 const dm = chat({ peer_user_id: 'peer-1' })
-const who = { enabled: true, service_user_id: 'peer-1', dm_chat_id: dm.id }
+const who = { enabled: true, service_user_id: 'peer-1', dm_chat_id: dm.id, feedback_message_ids: [] as string[] }
 const state = readCustomerSupport({ ...who, pending_confirmation_message_ids: ['first', 'second'] })!
 const question = message({ id: 'second', content: 'Any better?' })
 
@@ -39,20 +38,14 @@ describe('customer support identity and intake', () => {
     expect(readCustomerSupport({ ...who, staff: { can_handle: true } })).toEqual({ ...state, questions: [] })
   })
 
-  it('keeps the case number through the message parser and separates only the next feedback text', () => {
-    const item = (seq: number, number: number, image = false) => message({
-      id: String(seq), seq, is_mine: true, sender_user_id: 'user-1', content_type: image ? 'attachment' : 'text',
-      annotations: annotationsFromRow([{ number: 1, target: 'Feedback', promptText: 'Feedback', comment: '', support_feedback: number }]),
-    })
-    const messages = [item(1, 12), item(2, 12, true), item(3, 12, true), question, item(5, 13), item(6, 13, true)]
-    const rows = supportRows(messages, state)
-    expect(rows.map(row => row.message.id)).toEqual(messages.map(m => m.id))
-    expect(rows.filter(row => 'newFeedback' in row && row.newFeedback).map(row => row.message.seq)).toEqual([5])
-    expect(rows.flatMap(row => row.message.annotations ?? [])).toEqual([])
-    expect(messages[0]?.annotations?.[0]?.support_feedback).toBe(12)
-    expect(supportRows(messages.slice(1, 3), state).some(row => 'newFeedback' in row && row.newFeedback)).toBe(false)
-    const other = { ...item(3, 12), chat_id: 'ordinary' }
-    expect(supportRows([other], state)[0]?.message).toBe(other)
+  it('opens a section at each message the server names as a feedback start, after the first', () => {
+    const item = (seq: number) => message({ id: String(seq), seq, is_mine: true, sender_user_id: 'user-1' })
+    const messages = [item(1), item(2), question, item(5), item(6)]
+    const named = readCustomerSupport({ ...who, feedback_message_ids: ['1', '5'] })!
+    const rows = supportRows(messages, named)
+    expect(rows.map(row => row.message)).toEqual(messages)
+    expect(rows.filter(row => row.newFeedback).map(row => row.message.seq)).toEqual([5])
+    expect(supportRows([{ ...item(5), chat_id: 'ordinary' }], named)[0]?.newFeedback).toBe(false)
   })
 
   it('does not infer a pending question from the text, missing fields, other senders or retractions', () => {

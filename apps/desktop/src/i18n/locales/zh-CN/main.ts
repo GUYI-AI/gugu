@@ -4,6 +4,7 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
