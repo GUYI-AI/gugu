@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import * as toml from 'smol-toml';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLUGIN_CAPABILITIES, type ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
-import { diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome, scanAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { antigravitySessionBundleDescriptor } from './antigravity/session-bundle';
 import { claudeSessionBundleDescriptor } from './claude/session-bundle';
 import { codexSessionBundleDescriptor } from './codex/session-bundle';
@@ -586,5 +586,44 @@ describe('plugin layouts that differ from the marketplace one', () => {
     expect((await json(managed, 'plugins/installed.json')).plugins[0].root).toBe(join(managed, 'plugins/managed/tool'));
     expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
     expect(Object.keys((await readAgentHomeMarker(home))!.files)).toEqual(['#{"plugin":"tool"}']);
+  });
+});
+
+describe('an upgraded record counts only what the earlier import took', () => {
+  const hook = { Stop: [{ hooks: [{ type: 'command', command: 'echo added-later' }] }] };
+  const server = '[mcp_servers.added]\ncommand = "later"\n';
+  /** The record of a settings-only import made with the declaration released before plugins were items. */
+  async function earlierImport(providerId: 'claude' | 'codex', file: string, omitKeys: string[], content: string) {
+    const home = await agentHome(providerId);
+    const released = { ...home, importGroups: home.importGroups.map((group) => group.id !== 'settings' ? group
+      : { ...group, paths: [{ path: file, omitKeys }] }) };
+    await put(home.userConfigRoot, file, content);
+    await importAgentHome(released, { groups: new Set(['settings']) });
+    return home;
+  }
+  /** What sync and Refresh take: added or changed in the terminal, in a group that counts as imported. */
+  async function sync(home: ResolvedAgentHome) {
+    const imported = (await scanAgentHome(home)).groups.filter((group) => group.imported).map(({ id }) => id);
+    const entries = (await diffAgentHome(home)).entries.filter(({ group, state }) => imported.includes(group)
+      && (state === 'userAdded' || state === 'userChanged'));
+    await reimportAgentHome(home, new Set(entries.map(({ id }) => id)), new Map(entries.map(({ id, revision }) => [id, revision])));
+  }
+
+  it('leaves hooks unticked, and a hook added in the terminal later stays there', async () => {
+    const home = await earlierImport('claude', 'settings.json', ['hooks'], '{"theme":"dark"}');
+    expect((await readAgentHomeMarker(home))!.groups).not.toContain('hooks');
+    expect((await scanAgentHome(home)).sourceUpdated).toBe(false);
+    await put(home.userConfigRoot, 'settings.json', { theme: 'dark', hooks: hook });
+    await sync(home);
+    expect(await json(home.configRoot, 'settings.json')).toEqual({ theme: 'dark' });
+  });
+
+  it('leaves MCP unticked, and a server added in the terminal later stays there', async () => {
+    const home = await earlierImport('codex', 'config.toml', ['mcp_servers'], 'model = "a"\n');
+    expect((await readAgentHomeMarker(home))!.groups).not.toContain('mcp');
+    expect((await scanAgentHome(home)).sourceUpdated).toBe(false);
+    await put(home.userConfigRoot, 'config.toml', `model = "a"\n\n${server}`);
+    await sync(home);
+    expect(toml.parse(await text(home.configRoot, 'config.toml'))).toEqual({ model: 'a' });
   });
 });

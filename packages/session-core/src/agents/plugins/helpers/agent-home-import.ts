@@ -428,7 +428,8 @@ async function readMarker(home: ResolvedAgentHome, filename: string): Promise<Ag
  * split into keys; keys later moved into plugin records). Where a file is declared differently now, today's items take
  * their baseline from the side that still holds what was recorded: the terminal's, so what changed in Gugu stays, or
  * else Gugu's, so what changed only in the terminal follows. With neither they start without one, so a difference is
- * asked, never guessed. Every group the file feeds now counts as imported, because the file was.
+ * asked, never guessed. A group the file feeds now counts as imported where the record took something of it: what
+ * its declaration left out was never imported, and counting it would have sync follow a group nobody ticked.
  */
 async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
   const declarations = importDeclarations(home), files = declarations.filter((entry) => !isPlugin(entry));
@@ -447,7 +448,8 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
     const registries = [...new Set(declarations.filter((entry) => entry.spec.entries !== undefined
       && matchesPath(entry.path, path)).map((entry) => entry.path))];
     const fed = [...now, ...declarations.filter((entry) => isPlugin(entry)
-      && (matchesPath(path, entry.path) || matchesPath(entry.path, path)))];
+      && (matchesPath(path, entry.path) || matchesPath(entry.path, path)))]
+      .filter((entry) => isPlugin(entry) || marker.groups.includes(entry.group) || recordTook(id, entry.spec));
     let kept: Buffer | undefined;
     for (const registry of registries) recorded.add(registry);
     if (await unlinkRegistries(home, path, registries, marker.files[id]!)) {
@@ -468,10 +470,20 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
   return true;
 }
 
+/** How the file `id` names was declared when it was recorded. */
+const recordedDeclaration = (id: string): Partial<PathSpec> =>
+  id === itemPath(id) ? {} : JSON.parse(id.slice(itemPath(id).length + 1)) as Partial<PathSpec>;
+/** Whether the record `id` names took anything of what `spec` takes now. */
+function recordTook(id: string, { keys }: PathSpec): boolean {
+  const then = recordedDeclaration(id);
+  if (!keys) return !then.keys;
+  return keys.some((key) => (then.keys?.includes(key) ?? true) && !then.omitKeys?.includes(key));
+}
+
 /** The file `id` names, on each side that still holds what was recorded under it. */
 async function asRecorded(home: ResolvedAgentHome, root: string, id: string, recorded: string) {
   const path = itemPath(id);
-  const declared = id === path ? {} : JSON.parse(id.slice(path.length + 1)) as Partial<PathSpec>;
+  const declared = recordedDeclaration(id);
   const matching = async (read: () => Promise<Buffer | null>) => {
     // A file that cannot be read is not known to be as recorded; comparing it reports why.
     try {
