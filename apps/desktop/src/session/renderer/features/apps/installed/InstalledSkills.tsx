@@ -298,11 +298,13 @@ export function AddSkillButton() {
         {t('installedManager.addSkill')}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem icon={<FileText size={16} aria-hidden />} disabled={texts.isBusy} onClick={texts.createPrompt}>
+        <DropdownMenuItem disabled={texts.isBusy} onClick={texts.createPrompt}>
+          <FileText className="size-4" aria-hidden />
           {t('installedManager.addPrompt')}
         </DropdownMenuItem>
         {/* The folder picker is this computer's: another device's library takes folders on that device. */}
-        <DropdownMenuItem icon={<BookOpen size={16} aria-hidden />} disabled={!!host.remote || library.list.state !== 'value'} onClick={() => void add()}>
+        <DropdownMenuItem disabled={!!host.remote || library.list.state !== 'value'} onClick={() => void add()}>
+          <BookOpen className="size-4" aria-hidden />
           {t('installedManager.addSkillFolder')}
         </DropdownMenuItem>
       </DropdownMenuContent>
