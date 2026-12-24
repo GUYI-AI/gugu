@@ -13,6 +13,7 @@ vi.mock('@main/db/kv', () => ({
   },
 }));
 vi.mock('@main/worker-manifest', () => ({ guguMcpStdioRelayEntryPath: () => '/app/dist-electron/runtime/gugu-mcp-stdio-relay.mjs' }));
+vi.mock('@main/core/secrets/encrypted-app-secrets-store', () => ({ encryptedAppSecretsStore: {} }));
 const listForAgent = vi.fn();
 vi.mock('../mcp/services/McpService', () => ({ mcpService: { listForAgent: (...args: unknown[]) => listForAgent(...args) } }));
 const checkLibraryMcp = vi.fn();

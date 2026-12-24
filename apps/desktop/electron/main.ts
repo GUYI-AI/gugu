@@ -688,6 +688,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setPrimaryGuguMcpHost: (host) => { state.primaryGuguMcpHost = host },
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
+  signedInMcpServerFor: integrationMcp.signedInServerFor,
   integrationMcpLogger,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
