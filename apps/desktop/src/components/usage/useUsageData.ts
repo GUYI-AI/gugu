@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { replica, useReplica, type Reading } from '../../lib/replica'
+import { replica, retryOf, useReplica, type Reading } from '../../lib/replica'
 import type { CreditUsageDay, UsageDay } from '@gugu/core/shared/usage/dailyUsage'
 import { fetchCreditDays, fetchUsageDays, fetchUsageDevices, type UsageDevice } from '../../lib/usage/cloud'
 import { useSpendingPower } from '../../lib/billing/useSpendingPower'
+import { messageForUser } from '../../lib/userFacingError'
 import { HEATMAP_DAYS, addDays, localDay } from '../../lib/usage/derive'
 import { canSyncLocalUsage, syncLocalUsage } from '../../lib/usage/sync'
 
@@ -11,7 +12,7 @@ import { canSyncLocalUsage, syncLocalUsage } from '../../lib/usage/sync'
  * 一条挂了只让它那几段说「取不到」,❌ 不把整页吞掉,更❌ 不把失败画成 0 ——
  * 一次网络抖动长得像「你这一年什么都没干」,那是编造出来的事实(同 #2503)。
  */
-export type Loadable<T> = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ready'; value: T }
+export type Loadable<T> = { status: 'loading' } | { status: 'error'; error: string; retry?: () => void } | { status: 'ready'; value: T }
 
 export type UsageData = {
   today: string
@@ -79,7 +80,7 @@ const creditDays = replica({
 /** A reading as this page's three states: unknown is still loading (a placeholder block), ❌ an empty year. */
 function loadable<T>(reading: Reading<T>): Loadable<T> {
   if (reading.state === 'value') return { status: 'ready', value: reading.value }
-  if (reading.state === 'error') return { status: 'error', error: message(reading.error) }
+  if (reading.state === 'error') return { status: 'error', error: messageForUser(reading.error), retry: retryOf(reading) }
   return { status: 'loading' }
 }
 

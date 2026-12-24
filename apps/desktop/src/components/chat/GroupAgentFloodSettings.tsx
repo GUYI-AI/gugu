@@ -1,13 +1,14 @@
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
-import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTopicsOfChat } from '../../hooks/useTopics'
 import { subscribeRoomChanges } from '../../lib/roomChanges'
 import { subscribeTopicLineChanges } from '../../lib/topicLineChanges'
-import { Button } from '../ui/Button'
 import { AgentFloodThresholdSetting } from './AgentFloodThresholdSetting'
 import { SettingsSelectRow } from './groupSettingsUi'
+import { Button } from '../ui/Button'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { messageForUser } from '@/lib/userFacingError'
 
 function GroupThreshold({ chatId }: { chatId: string }) {
   const [revision, setRevision] = useState(0)
@@ -36,10 +37,10 @@ function TopicThresholds({ chatId }: { chatId: string }) {
   }, [chatId, selectedTopicId])
   return <>
     {loading ? <AwaitingNetwork><p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p></AwaitingNetwork> : null}
-    {error ? <div role="alert">
+    {error ? <ReadFailedLine phone={<div role="alert">
       {messageForUser(error)}
       <Button variant="ghost" size="sm" onClick={reload}>{t('common.retry')}</Button>
-    </div> : null}
+    </div>} message={messageForUser(error)} onRetry={reload} /> : null}
     {selected ? <>
       <SettingsSelectRow title={t('group.settings.agentFloodTopics')} value={selected.chat_id} onChange={setSelectedId}
         options={(topics ?? []).map((topic) => [topic.chat_id, topic.name] as const)} />

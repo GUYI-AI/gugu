@@ -19,6 +19,8 @@ import { SearchField } from '../ui/SearchField'
 import { RecoveryOffer } from '../password/PasswordRecovery'
 import { usePasswordCommand } from '../password/passwordModel'
 import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
+import { messageForUser } from '@/lib/userFacingError'
 
 declare global { interface Window { passwordVaultBeta?: PasswordBetaUi } }
 
@@ -114,10 +116,10 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
       {hasItems && !listed?.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noMatches')}</span>} />}
       {snapshot && !snapshot.items.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.empty')}</span>} />}
     </SettingsGroup>
-    {failure && <div className="flex items-center gap-2" data-testid="password-vault-failed">
+    {failure && <ReadFailedLine phone={<div className="flex items-center gap-2" data-testid="password-vault-failed">
       <SettingsNote tone="danger" role="alert">{failure.message}</SettingsNote>
       <Button variant="secondary" size="sm" onClick={retryOf(vault)}>{t('passwords.retry')}</Button>
-    </div>}
+    </div>} data-testid="password-vault-failed" message={messageForUser(failure)} onRetry={retryOf(vault)} />}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
     {offer}
   </SettingsPage>

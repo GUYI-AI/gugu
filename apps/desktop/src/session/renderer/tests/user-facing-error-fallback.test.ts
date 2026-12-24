@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n/runtime'
 import { messageForUser } from '@/lib/userFacingError'
+import { besideRetry } from '@/session/renderer/lib/ui/read-failed-line'
 
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn }) }))
@@ -13,6 +14,33 @@ it.each([
   await i18n.changeLanguage(locale)
   expect(messageForUser(new TypeError('Failed to fetch'), { fallback: 'operation failed', scope: 'test' })).toBe(expected)
   expect(warn).toHaveBeenCalledWith({ name: 'TypeError', message: 'Failed to fetch' }, 'operation failed')
+})
+
+// The browser's own words were shown as they are wherever a page had no fallback of its own to pass.
+it.each([
+  ['en-US', 'Could not connect. Check your network and try again.', 'Could not connect. Check your network'],
+  ['zh-CN', '网络连接失败，请检查网络后重试', '网络连接失败，请检查网络'],
+])('words a dead connection without a fallback, and without asking twice beside a retry: %s', async (locale, alone, beside) => {
+  await i18n.changeLanguage(locale)
+  for (const raw of ['Failed to fetch', 'Load failed']) {
+    expect(messageForUser(new TypeError(raw))).toBe(alone)
+    expect(besideRetry(messageForUser(new TypeError(raw)))).toBe(beside)
+  }
+})
+
+it.each([
+  ['搜索失败，请重试。', '搜索失败'],
+  ['服务器出错，请稍后重试。', '服务器出错'],
+  ['请先登录该设备，然后重试。', '请先登录该设备'],
+  ['文件已改动，请再试一次', '文件已改动'],
+  ['正在重试', '正在重试'],
+  ['上传失败，点按重试', '上传失败，点按重试'],
+  ['Search failed. Try again.', 'Search failed'],
+  ['Refresh the source and try again.', 'Refresh the source'],
+  ['Refresh to try again.', 'Refresh to try again'],
+  ['The disk is full.', 'The disk is full'],
+])('drops only a request to retry at the end of a sentence: %s', (said, left) => {
+  expect(besideRetry(said)).toBe(left)
 })
 
 it.each(['ECONNRESET', '23505', 'P0001', 'PGRST116'])('retains a stable name and %s without copying the original error', (code) => {

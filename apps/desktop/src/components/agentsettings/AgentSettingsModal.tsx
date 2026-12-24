@@ -32,6 +32,7 @@ import { useContact } from '../../hooks/useContact'
 import { personProfile } from '../../lib/contactsReplicas'
 import { retryOf, useReplica } from '../../lib/replica'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 interface AgentSettingsModalProps {
   agent: ContactUser
@@ -296,10 +297,12 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   function renderUnread() {
     if (unread.state !== 'error') return <Unknown className="w-48" />
     return (
-      <p role="alert" className="!m-0 flex items-center gap-2 text-[length:var(--font-body)] text-[var(--danger-fg)]">
-        {t('settings.profileUnread')}
-        <Button variant="ghost" size="sm" onClick={retryOf(unread)}>{common('staleRead.retry')}</Button>
-      </p>
+      <ReadFailedLine phone={(
+          <p role="alert" className="!m-0 flex items-center gap-2 text-[length:var(--font-body)] text-[var(--danger-fg)]">
+            {t('settings.profileUnread')}
+            <Button variant="ghost" size="sm" onClick={retryOf(unread)}>{common('staleRead.retry')}</Button>
+          </p>
+        )} message={t('settings.profileUnread')} onRetry={retryOf(unread)} />
     )
   }
 

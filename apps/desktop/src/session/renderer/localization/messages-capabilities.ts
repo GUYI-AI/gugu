@@ -82,7 +82,6 @@ export const enUSCapabilityMessages = {
 
   // ── settings · resource monitor ────────────────────────────────────────────
   'resourceMonitor.title': 'Resource monitor',
-  'resourceMonitor.retry': 'Retry',
   'resourceMonitor.processListFailed': 'Could not read the process list',
   'resourceMonitor.sampleFailed': 'Resource sampling failed',
   'resourceMonitor.staleData': 'Showing stale data',
@@ -1034,7 +1033,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
 
   // ── 设置 · 资源监视器 ───────────────────────────────────────────────────────
   'resourceMonitor.title': '资源监视器',
-  'resourceMonitor.retry': '重试',
   'resourceMonitor.processListFailed': '进程列表读取失败',
   'resourceMonitor.sampleFailed': '资源采样失败',
   'resourceMonitor.staleData': '当前显示过期数据',

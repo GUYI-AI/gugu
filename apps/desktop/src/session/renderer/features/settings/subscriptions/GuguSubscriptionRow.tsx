@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets';
 import { ArrowUpRight } from '@/lib/icons';
 import { useAuth } from '@/store/auth';
-import { formatCredits, quotaWindowViews, useSpendingPower } from '@/lib/billing';
+import { formatCredits, quotaWindowViews, refreshSpendingPower, useSpendingPower } from '@/lib/billing';
 import { compareCreditAmounts } from '@gugu/core/billing/creditAmount';
 import { creditRatio } from '@/lib/billing/creditGeometry';
 import { platform } from '@/platform';
@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/Button';
 import type { ReactNode } from 'react';
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import './subscriptions.css';
+import { messageForUser } from '@/lib/userFacingError';
+import { OnPhone, ReadFailedLine } from '@/components/ui/ReadFailedLine';
 
 const APP_ICON_URL = publicAssetPath('/assets/app/gugu-icon-small.png');
 
@@ -34,7 +36,7 @@ function subscriptionIdentity(
   return !signedIn
     ? translate('subscriptions.gugu.signIn')
     : accountError
-      ? translate('subscriptions.unavailable.error', { message: accountError })
+      ? <ReadFailedLine phone={translate('subscriptions.unavailable.error', { message: accountError })} message={accountError} onRetry={() => { void refreshSpendingPower(); }} />
       : unknown
         ? <Unknown className="w-32" />
         : plan
@@ -64,12 +66,9 @@ function renderSubscriptionPeriod(
 }
 
 function subscriptionFooter(
-  accountError: string | null | undefined, deviceFull: boolean, plan: ReturnType<typeof useSpendingPower>['membership'],
-  translate: SessionTranslate, deviceFullMessage: () => string,
+  phoneError: string | null, deviceFull: boolean, plan: ReturnType<typeof useSpendingPower>['membership'], deviceFullMessage: () => string,
 ) {
-  if (accountError) {
-    return <SettingsNote tone="danger" role="status">{translate('subscriptions.unavailable.error', { message: accountError })}</SettingsNote>;
-  }
+  if (phoneError) return <OnPhone><SettingsNote tone="danger" role="status">{phoneError}</SettingsNote></OnPhone>;
   return deviceFull && plan?.tier === 'free' ? <SettingsNote>{deviceFullMessage()}</SettingsNote> : undefined;
 }
 
@@ -90,7 +89,8 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
   const unknown = state === 'unknown';
   // 读到之前每个数位画同尺寸的占位;只有读到而这一项取不到时才写「—」。
   const amount = (value: string | null) => (unknown ? <Unknown className="w-12" /> : value ?? '—');
-  const accountError = membershipError || balanceError || windowsError;
+  const unread = membershipError || balanceError || windowsError;
+  const accountError = unread ? messageForUser(unread) : null;
   const date = (value: Date) =>
     new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(value);
   const period = windows ? quotaWindowViews(windows).period : null;
@@ -103,7 +103,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           stack="wrap"
           leading={<img className="subscription-gugu-icon" src={APP_ICON_URL} alt="" width={24} height={24} />}
           title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
-          description={<>{identity} · {translate('subscriptions.gugu.shared')}</>}
+          description={accountError ? <>{identity}<OnPhone> · {translate('subscriptions.gugu.shared')}</OnPhone></> : <>{identity} · {translate('subscriptions.gugu.shared')}</>}
           control={billingLinksAvailable() ? (
             <Button variant="secondary" size="sm" nativeButton={false} render={<a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openDashboard(); }} />}>
               {translate('subscriptions.gugu.manage')}<ArrowUpRight className="ml-1 size-3" />
@@ -111,7 +111,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           ) : undefined}
         />
       </SettingsGroup>
-      <SettingsGroup footer={subscriptionFooter(accountError, deviceFull, plan, translate, () => t('usage.na.deviceFull'))}>
+      <SettingsGroup footer={subscriptionFooter(accountError ? translate('subscriptions.unavailable.error', { message: accountError }) : null, deviceFull, plan, () => t('usage.na.deviceFull'))}>
         <SettingsRow title={translate('subscriptions.gugu.available')}
           description={reservedCredits(power, translate)}
           control={<span className="subscription-figure" data-testid="subscription-credits-balance">{amount(power && formatCredits(power.spendable))}</span>} />

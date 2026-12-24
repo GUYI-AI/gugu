@@ -11,6 +11,8 @@ import { useReferral } from './useReferral'
 import { useReferralActivity } from './useReferralActivity'
 import { referralOffer } from './referralOffer'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 declare const __GUGU_TIER__: string | undefined
 // Stable keeps its existing path; Beta confirms the running native scheme when copying.
@@ -29,17 +31,20 @@ export function InvitationPanel() {
     catch { setCopyStatus(t('referrals.copyFailed')) }
   }
   const offer = data ? referralOffer(data) : null
+  const onPhone = useMobileShell()
   return (
     <div className="gg-referral-panel" data-testid="referral-invitation">
       <div className="gg-referral-code-card">
         <span className="sr-only">{t('referralPreview.code')}</span>
-        <strong className="gg-referral-code">{data ? data.code : t(failed ? 'referrals.unavailable' : 'referrals.loading')}</strong>
+        {failed && !data && !onPhone ? <ReadFailedLine className="justify-center" message={t('referrals.unavailable')} onRetry={reload} />
+          : <strong className="gg-referral-code">{data ? data.code : t(failed ? 'referrals.unavailable' : 'referrals.loading')}</strong>}
         {data && <p className="gg-referral-note">{t(`referrals.condition.${data.policy.success_condition}`)} {offer && t(`referrals.offer.${offer.key}`, offer)}</p>}
         <div className="gg-referral-copy">
           <Button variant="secondary" size="sm" disabled={!data?.code_enabled} onClick={() => { if (data) void copy(data.code) }}>{t('referralPreview.copyCode')}</Button>
           <Button variant="primary" size="sm" disabled={!data?.code_enabled} onClick={() => { if (data) void copy(createReferralLinkForApp(data.code, betaBuild ? platform.authCallbacks?.redirectTo : undefined)) }}>{t('referralPreview.copyLink')}</Button>
         </div>
         {data && !data.code_enabled && <p role="status">{t('referrals.codeDisabled')}</p>}
+        {failed && data && !onPhone && <ReadFailedLine className="justify-center" message={t('staleRead.failed', { ns: 'common' })} onRetry={reload} />}
         {copyStatus && <p role="status" className="gg-referral-note">{copyStatus}</p>}
       </div>
       <div className="gg-referral-stats">
@@ -47,7 +52,7 @@ export function InvitationPanel() {
         <div><strong>{data ? t('referrals.credits', { amount: data.earned_cny.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') }) : '—'}</strong><span>{t('referrals.received')}</span></div>
       </div>
       <div className="gg-referral-activity-heading"><span>{t('referrals.history')}</span>
-        <Button variant="ghost" size="sm" onClick={() => { reload(); activity.reload() }}>{t(failed ? 'referrals.retry' : 'referrals.refresh')}</Button></div>
+        <Button variant="ghost" size="sm" onClick={() => { reload(); activity.reload() }}>{t(failed && onPhone ? 'referrals.retry' : 'referrals.refresh')}</Button></div>
       <div className="gg-referral-activity" data-testid="referral-activity">
         {activity.items.map(item => <div className="gg-referral-activity-row" key={item.key}>
           <Avatar name={item.display_name || t('referrals.friend')} avatarUrl={item.avatar} seed={item.key} size={28} isAgent={false} />
@@ -56,7 +61,7 @@ export function InvitationPanel() {
           <span className={item.credited ? 'gg-referral-paid' : 'gg-referral-pending'}>{item.credited ? '+' + item.credited_cny.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : t(`referrals.activity.${item.state}`)}</span>
         </div>)}
         {activity.loading && <AwaitingNetwork><p role="status" className="gg-referral-note">{t('referrals.loading')}</p></AwaitingNetwork>}
-        {activity.failed && <div role="alert"><p className="gg-referral-note">{t('referrals.historyUnavailable')}</p><Button variant="ghost" size="sm" onClick={activity.loadMore}>{t('referrals.retry')}</Button></div>}
+        {activity.failed && <ReadFailedLine phone={<div role="alert"><p className="gg-referral-note">{t('referrals.historyUnavailable')}</p><Button variant="ghost" size="sm" onClick={activity.loadMore}>{t('referrals.retry')}</Button></div>} message={t('referrals.historyUnavailable')} onRetry={activity.loadMore} />}
         {!activity.loading && !activity.failed && activity.items.length === 0 && <p className="gg-referral-note">{t('referrals.emptyHistory')}</p>}
         {activity.more && !activity.failed && <Button variant="ghost" size="sm" disabled={activity.loading} onClick={activity.loadMore}>{t('referrals.more')}</Button>}
       </div>

@@ -160,6 +160,7 @@ export default {
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
+    "occupationUnread": "Could not read your occupation",
     "occupationUnset": "Not set",
     "intro": "Your avatar, name and bio are what others see of you in Gugu.",
     "avatar": "Avatar",
@@ -1173,6 +1174,7 @@ export default {
     },
     "hours": "{{value}} h",
     "loadError": "Could not load. Try again later.",
+    "unread": "Could not load usage",
     "metric": "Heatmap metric",
     "metrics": {
       "sessions": "Agents",

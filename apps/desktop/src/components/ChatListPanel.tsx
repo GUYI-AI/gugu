@@ -589,7 +589,7 @@ export function ChatListPanel({
       {!hasSearchQuery && !selection.active && lead}
 
       {listReadFailed && !hasSearchQuery && (
-        <ContactsSectionState status="error" isEmpty align="center" onRetry={() => { void refreshChats() }} />
+        <ContactsSectionState status="error" isEmpty align="center" failed={t('panel.chatsUnread', { ns: 'contacts' })} onRetry={() => { void refreshChats() }} />
       )}
 
       {!inSidebar && !lead && !filtering && !runningOnly && !loadingChats && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (

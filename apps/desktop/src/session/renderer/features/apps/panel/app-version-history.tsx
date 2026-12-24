@@ -8,6 +8,8 @@ import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketCompatText, type MarketVersionHistoryEntry } from '@shared/extensions/market';
 import type { SessionTranslate } from '../app-consent';
 import { retryOf, type Reading } from '@/lib/replica';
+import { Button } from '@renderer/lib/ui/button';
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine';
 import { messageForUser } from '@/lib/userFacingError';
 
 const HISTORY_FOLDED = 5;
@@ -50,9 +52,8 @@ export function VersionHistorySection({
   if (reading.state === 'unknown') {
     return <AwaitingNetwork><p className="text-foreground-passive">{translate('apps.loading')}</p></AwaitingNetwork>;
   }
-  const retry = retryOf(reading);
   const failure = reading.error
-    ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-foreground-muted">{reading.error.message === 'history unreadable' ? translate('apps.historyUnavailable') : messageForUser(reading.error)}</p>{retry ? <button type="button" className="xp-link" onClick={retry}>{translate('settings.readAgain')}</button> : null}</div> : null;
+    ? <ReadFailedLine phone={<div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-foreground-muted">{reading.error.message === 'history unreadable' ? translate('apps.historyUnavailable') : messageForUser(reading.error)}</p>{retryOf(reading) ? <Button size="sm" variant="outline" onClick={retryOf(reading)}>{translate('common.retry')}</Button> : null}</div>} message={reading.error.message === 'history unreadable' ? translate('apps.historyUnavailable') : messageForUser(reading.error)} onRetry={retryOf(reading)} /> : null;
   if (reading.state === 'error') return failure;
   const versions = reading.value;
   if (versions.length === 0) {

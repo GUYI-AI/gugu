@@ -42,6 +42,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import './usage.css'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 /** The picker's first row: every device at once. No device has this id. */
 const ALL_DEVICES = 'usage-all-devices'
@@ -129,7 +130,7 @@ function Guarded<T>({ state, height = 120, placeholder, children }: { state: Loa
   const { t } = useTranslation('settings')
   if (state.status === 'loading') return placeholder ?? <div className="gg-usage-skeleton" style={heightPx(height)} data-testid="usage-loading" />
   // 失败原因只进 title(悬停可见、方便截图报障),❌ 不拼进句子:对用户不可操作(user-copy-leak-check)。
-  if (state.status === 'error') return <span className="gg-usage-muted" data-testid="usage-error" title={state.error}>{t('usage.loadError')}</span>
+  if (state.status === 'error') return <div data-testid="usage-error" title={state.error}><ReadFailedLine phone={<span className="gg-usage-muted">{t('usage.loadError')}</span>} message={t('usage.unread')} onRetry={state.retry} /></div>
   return <>{children}</>
 }
 
@@ -202,7 +203,7 @@ function Activity({ usageState, today, metric, onMetric, range }: {
   const usage = usageState.status === 'ready' ? usageState.value : EMPTY_USAGE
   const series = useMemo(() => heatSeries(metric, usage), [metric, usage])
   const active = useMemo(() => activeDays(usage), [usage])
-  const settled = usageState.status !== 'loading'
+  const settled = usageState.status === 'ready'
   const { current, longest } = streaks(active, today)
   const busiest = busiestDay(usage, range)
   const totals = totalsFor(usage, range)

@@ -10,9 +10,9 @@ import { useChatStore } from '../../store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
-/* 三个分区的空态 CTA 竖着排在一列窄边栏里，各自按文字长度收缩就是三种宽度。
-   用共享 <Button> 拿到统一的高度/字号/圆角，再给一个共同的最小宽度让三者对齐。 */
+/* 手机上读失败的重试钮:给一个共同的最小宽度让几个分区对齐。 */
 const ctaStyle: React.CSSProperties = { minWidth: 104 }
 /* 无框文本动作。padding 撑到 44px 命中区、再用等量负 margin 抵消占位 ——
    移动壳（<720px）要求触控目标 ≥44px，而这里视觉上必须仍是「一行字」，不能真占 44px 高。
@@ -84,6 +84,7 @@ export function ContactsSectionState({
   isEmpty,
   cta,
   emptyLabel,
+  failed = '',
   onRetry,
   align = 'start',
 }: {
@@ -91,6 +92,8 @@ export function ContactsSectionState({
   isEmpty: boolean
   cta?: ContactsSectionCta | null
   emptyLabel?: string
+  /** What could not be read, by name: two of these can stand under each other. */
+  failed?: string
   onRetry?: () => void
   align?: 'start' | 'center'
 }): React.ReactElement | null {
@@ -100,12 +103,10 @@ export function ContactsSectionState({
   }
   if (status === 'error') {
     return (
-      <StateWrap align={align}>
+      <StateWrap align={align}><ReadFailedLine phone={<>
         <span style={captionStyle}>{t('common.loadFailed')}</span>
-        {onRetry ? (
-          <Button variant="secondary" size="sm" onClick={onRetry} style={ctaStyle}>{t('common.retry')}</Button>
-        ) : null}
-      </StateWrap>
+        {onRetry ? <Button variant="secondary" size="sm" onClick={onRetry} style={ctaStyle}>{t('common.retry')}</Button> : null}
+      </>} message={failed} onRetry={onRetry} /></StateWrap>
     )
   }
   // status === 'ready'(权威快照)
@@ -133,6 +134,7 @@ export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'sta
       onRetry={() => { void refreshContacts() }}
       align={align}
       emptyLabel={t('panel.noContacts')}
+      failed={t('panel.contactsUnread')}
       cta={onAddContact ? { caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction,
         ...(page ? { art: <Illustration name="add-contact" />, hint: t('panel.noContactsPageHint') } : {}) } : null}
     />
@@ -158,6 +160,7 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
       onRetry={() => { void refreshContacts() }}
       align={align}
       emptyLabel={t('panel.noAgents')}
+      failed={t('panel.agentsUnread')}
       cta={onCreateAgent ? { caption: t(page ? 'panel.noAgentsPage' : 'panel.noAgentsYet'), actionLabel: t('panel.createAgent'), onAction: onCreateAgent, testId: AUTOMATION_TEST_IDS.contactsAgentEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsAgentEmptyAction,
         ...(page ? { art: <Illustration name="no-agents" />, hint: t('panel.noAgentsPageHint') } : {}) } : null}
     />
@@ -181,6 +184,7 @@ export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'sta
       onRetry={() => { void refreshChats() }}
       align={align}
       emptyLabel={t('panel.noGroups')}
+      failed={t('panel.groupsUnread')}
       cta={onCreateGroup ? { caption: t('panel.noGroupsYet'), actionLabel: t('panel.createGroup'), onAction: onCreateGroup, testId: AUTOMATION_TEST_IDS.contactsGroupEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsGroupEmptyAction,
         ...(page ? { art: <Illustration name="join-group" />, hint: t('panel.noGroupsPageHint') } : {}) } : null}
     />

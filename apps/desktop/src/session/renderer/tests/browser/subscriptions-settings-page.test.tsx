@@ -1020,7 +1020,7 @@ it('shows a localized connection-read failure and retries the same real reading'
   control.connectionsError = true;
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
   const card = () => host.querySelector('[data-testid="settings-coding-plans"]');
-  await until('the model list reports the failed read', () => card()?.textContent?.includes('暂时无法读取 Claude Code 的连接。') === true);
+  await until('the model list reports the failed read', () => card()?.textContent?.includes('暂时无法读取 Claude Code 的连接') === true);
   expect(card()?.textContent).not.toContain('Connections offline');
   control.connectionsError = false;
   const retry = [...card()!.querySelectorAll('button')].find(button => button.textContent === '重试')!;

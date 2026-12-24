@@ -99,7 +99,8 @@ function transportOrFallback(error: unknown, display?: ErrorDisplay): string {
     if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress[1] }, 'operation failed')
     return i18n.t('errors.offline', { ns: 'common' })
   }
-  if (!display) return safeFailureLine(raw)
+  // The browser's own words for a dead connection are no sentence for a person, with or without a caller's fallback.
+  if (!display) return networkFailure.test(raw) ? i18n.t('errors.offline', { ns: 'common' }) : safeFailureLine(raw)
 
   // This opt-in keeps opaque errors out of normal UI. Never log arbitrary response text, URLs, or identifiers.
   const network = networkFailure.test(raw)

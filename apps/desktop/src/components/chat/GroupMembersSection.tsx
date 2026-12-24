@@ -27,6 +27,7 @@ import {
   settingsMobileBodyStyle,
   settingsSectionLabelStyle,
 } from './groupSettingsStyles'
+import { ReadFailedLine } from '@/components/ui/ReadFailedLine'
 
 // @@@6418 群聊设置 = 一个页面栈(useSettingsPages):成员、公告、群管理、规则、描述各是一页。
 
@@ -271,10 +272,8 @@ function groupSettingsPresentation({
   viewerRole: GroupExitView['viewerRole']
 }) {
   const error = actionError ?? settingsError
-  const errorLine = error ? <div role="alert" style={settingsErrorStyle}>
-    {error}
-    {!actionError && retryRead && <Button variant="ghost" size="sm" onClick={retryRead}>{t('common.retry')}</Button>}
-  </div> : null
+  const errorLine = !error ? null : !actionError && retryRead ? <ReadFailedLine phone={<div role="alert" style={settingsErrorStyle}>{error}<Button variant="ghost" size="sm" onClick={retryRead}>{t('common.retry')}</Button></div>} message={error} onRetry={retryRead} />
+    : <div role="alert" style={settingsErrorStyle}>{error}</div>
   const bodyStyle = mobileShell ? settingsMobileBodyStyle : settingsBodyStyle
   const canExit = !!settings && (viewerRole !== 'owner' || Boolean(onDissolveGroup))
   const groupName = settings?.name ?? chat.name ?? null
