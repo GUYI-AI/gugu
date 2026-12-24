@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { draftWithConnection } from './connection-draft';
 
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
-vi.mock('../../../../../session-title-namer', () => ({
-  contentText: (payload: { choices?: Array<{ message?: { content?: string } }> }) => payload.choices?.[0]?.message?.content ?? null,
-}));
 
 let server: Server | undefined;
 afterEach(() => server?.close());

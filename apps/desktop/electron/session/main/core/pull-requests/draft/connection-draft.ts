@@ -1,3 +1,4 @@
+import { loopbackFetch } from '@gugu/core/local/loopback';
 import type { ModelProtocol } from '@gugu/session-core/models/custom-model';
 import type { ResolvedCustomModel } from '@main/core/agents/custom-models';
 import { log } from '@main/lib/logger';
@@ -68,7 +69,7 @@ export async function draftWithConnection(input: {
   const { connection, model, signal } = input;
   const { path, headers, body, text } = request(connection.protocol, model, connection.apiKey, input.prompt);
   // The address is Gugu's own forwarder on loopback; it reaches the provider through the egress.
-  const response = await fetch(`${connection.endpoint.replace(/\/+$/, '')}${path}`, {
+  const response = await loopbackFetch(`${connection.endpoint.replace(/\/+$/, '')}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
