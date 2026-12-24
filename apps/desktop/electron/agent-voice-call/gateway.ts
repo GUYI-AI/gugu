@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { egress } from '@gugu/core/shared/egress'
+import { serverNow } from '@gugu/core/shared/serverClock'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
 import { invokeVoiceCallTicket, ModelAccessHttpError } from '../model-access'
@@ -92,7 +93,8 @@ export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider |
     async keep(ticket, signal) {
       try {
         const account = await auth()
-        if (Date.now() >= ticket.renewAt) {
+        // renew_at and expires_at are on the backend's clock (model-access answers tune serverNow).
+        if (serverNow() >= ticket.renewAt) {
           Object.assign(ticket, read(await invokeVoiceCallTicket(account, { action: 'renew', ...target(ticket) }, signal), ticket))
         } else {
           await invokeVoiceCallTicket(account, { action: 'heartbeat', ...target(ticket) }, signal)
@@ -101,7 +103,7 @@ export function createVoiceCallGateway(authProvider: () => RuntimeAuthProvider |
       } catch (error) {
         voiceFailure('ticket', ticket.callId)('rejected', error)
         // A transient failure keeps the call until the ticket's own lease runs out; the renderer retries the next report.
-        if (ENDED.has(refusal(error) ?? '') || Date.now() >= ticket.expiresAt) return false
+        if (ENDED.has(refusal(error) ?? '') || serverNow() >= ticket.expiresAt) return false
         throw error
       }
     },

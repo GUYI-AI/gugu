@@ -44,9 +44,14 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   gateway: VoiceCallGateway,
 ): DeviceRpcHandlers {
   const settings = localSpeechSettings()
+  const devRealtime = Boolean(settings?.SPEECH_API_KEY?.trim())
   const pending = new Map<string, { owner: string; controller: AbortController }>()
   let registration = Promise.resolve()
-  let call: { id: string; sessionId: string; owner: string; expires: number; started: number; activity: number; account: ReturnType<typeof accountId>; ticket: CallTicket } | undefined
+  let call: { id: string; sessionId: string; owner: string; expires: number; started: number; activity: number; account: ReturnType<typeof accountId>; ticket?: CallTicket } | undefined
+  /** The call entry: an ordinary call the gateway offers, or a developer's realtime key. */
+  async function callAvailable() {
+    return devRealtime || await gateway.ordinaryAvailable()
+  }
   function release(ticket: CallTicket | undefined) {
     if (ticket) void gateway.revoke(ticket).catch(error => voiceFailure('ticket', ticket.callId)('rejected', error))
   }
@@ -77,7 +82,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     if (!request.active) {
       release(call?.ticket)
       call = undefined
-    } else if (delivered && ticket) {
+    } else if (delivered) {
       if (!authorized() || account !== accountId()) return false
       if (sameCall && call) {
         if (!active(owner, request.id)) return false
@@ -93,6 +98,24 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     return delivered
   }
 
+  /**
+   * Every report of a live call is its ticket's heartbeat; a new call first gets its own ticket. A refusal (signed out,
+   * no plan, no credit, call held elsewhere) leaves the call unregistered: null. Where the gateway offers no ordinary
+   * call, a developer's realtime key registers the call without a ticket, for the realtime mode only.
+   */
+  async function callTicket(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, sameCall: boolean,
+    initiatorDeviceId: string | undefined, warn: ReturnType<typeof voiceFailure>): Promise<{ ticket?: CallTicket } | null> {
+    if (!request.active) return {}
+    if (sameCall && call) {
+      if (call.ticket && !await gateway.keep(call.ticket, AbortSignal.timeout(10_000))) return null
+      return { ticket: call.ticket }
+    }
+    if (!await gateway.ordinaryAvailable()) return devRealtime ? {} : null
+    const ticket = await gateway.issue(request.id, initiatorDeviceId, AbortSignal.timeout(20_000))
+      .catch(error => { warn('rejected', error); return undefined })
+    return ticket ? { ticket } : null
+  }
+
   function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean,
     initiatorDeviceId?: string) {
     const warn = voiceFailure('registration', request.id)
@@ -106,17 +129,9 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       }
       const account = accountId()
       if (request.active && call && (sameCall ? !active(owner, request.id) : active(call.owner))) return false
-      // Every report of a live call is its ticket's heartbeat; a new call first gets its own ticket.
-      let ticket: CallTicket | undefined
-      if (request.active && sameCall && call) {
-        if (!await gateway.keep(call.ticket, AbortSignal.timeout(10_000))) return false
-        ticket = call.ticket
-      } else if (request.active) {
-        // A refusal (signed out, no plan, no credit, call held elsewhere) leaves the call unregistered.
-        ticket = await gateway.issue(request.id, initiatorDeviceId, AbortSignal.timeout(20_000))
-          .catch(error => { warn('rejected', error); return undefined })
-        if (!ticket) return false
-      }
+      const held = await callTicket(request, sameCall, initiatorDeviceId, warn)
+      if (!held) return false
+      const { ticket } = held
       try {
         const delivered = await announceVoiceCall(request.sessionId, request.active, request.id, request.active ? request.prompt : undefined)
         const applied = applyRegistration(request, owner, account, sameCall, delivered, authorized, ticket)
@@ -169,7 +184,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     if (sender !== getWindow() || event.senderFrame?.parent !== null) throw new Error('Voice call unavailable')
     const request = requestSchema.parse(payload)
     const owner = `window:${sender.id}`
-    if (request.type === 'available') return gateway.ordinaryAvailable()
+    if (request.type === 'available') return callAvailable()
     if (request.type === 'state') return setState(request, owner, () => sender === getWindow() && !sender.isDestroyed())
     if (request.type === 'cancel') return cancel(request.id, owner)
     if (!active(owner)) throw new Error('Voice call inactive')
@@ -251,7 +266,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   }
 
   function handleRealtime(command: z.infer<typeof realtimeRequest>, peer: VoicePeer) {
-    if (command.type === 'available') return Boolean(settings?.SPEECH_API_KEY?.trim())
+    if (command.type === 'available') return devRealtime
     const cleanup = command.type === 'close' || command.type === 'cancel-report'
     if (closeAtLimit(peer.owner, command.id, peer.streamId)) return
     if (!active(peer.owner, command.id)) {
@@ -350,7 +365,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         const raw = z.object({ command: z.record(z.string(), z.unknown()) }).parse(payload).command
         if (raw.type === 'audio') raw.pcm = Buffer.from(z.string().max(5120).base64().parse(raw.pcm), 'base64')
         const command = realtimeRequest.parse(raw)
-        if (command.type === 'available') return { result: Boolean(settings?.SPEECH_API_KEY?.trim()) }
+        if (command.type === 'available') return { result: devRealtime }
         const streamId = id.parse('streamId' in payload ? payload.streamId : undefined)
         if (closeAtLimit(owner, command.id, streamId)) return { result: true }
         if (!active(owner, command.id)) return { error: { code: 'inactive', message: 'Voice call inactive' } }
@@ -382,7 +397,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       }
       const request = requestSchema.safeParse(payload)
       const data = request.success ? request.data : uploadSchema.parse(payload)
-      if (data.type === 'available') return { result: await gateway.ordinaryAvailable() }
+      if (data.type === 'available') return { result: await callAvailable() }
       const updateCallState = async (data: Extract<z.infer<typeof requestSchema>, { type: 'state' }>) => {
         if (!data.active && upload?.owner === owner) upload = undefined
         const lifetime = new AbortController()

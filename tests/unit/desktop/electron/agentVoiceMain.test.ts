@@ -105,6 +105,23 @@ it('never announces a call the gateway refused, and ends one whose ticket ended'
   expect(ended.announce).toHaveBeenCalledOnce()
 })
 
+it('keeps a developer realtime call working where the gateway offers no ordinary call', async () => {
+  const offline = fakeGateway()
+  offline.ordinaryAvailable.mockResolvedValue(false)
+  const { ipc, ws } = setup(offline)
+  expect(await ipc({ type: 'available' }, voiceCallChannel)).toBe(true)
+  expect(await ipc(state, voiceCallChannel)).toBe(true)
+  expect(offline.issue).not.toHaveBeenCalled()
+  const ready = ipc(start)
+  ws.connect()
+  await ready
+  // Without the developer key there is no call at all.
+  vi.stubEnv('GUGU_DEV_VOICE_CALL_CONFIG', '')
+  const none = setup(offline)
+  expect(await none.ipc({ type: 'available' }, voiceCallChannel)).toBe(false)
+  expect(await none.ipc(state, voiceCallChannel)).toBe(false)
+})
+
 it('revokes the ticket of a call the Agent did not take', async () => {
   const { ipc, gateway } = setup(undefined, vi.fn(async () => false))
   expect(await ipc(state, voiceCallChannel)).toBe(false)

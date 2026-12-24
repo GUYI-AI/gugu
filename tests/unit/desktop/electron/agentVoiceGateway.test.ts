@@ -1,7 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createVoiceCallGateway, openRecognition, synthesize, transcribe, type CallTicket } from '../../../../apps/desktop/electron/agent-voice-call/gateway'
 
-const { fetch, webSocket, invoke, warn } = vi.hoisted(() => ({ fetch: vi.fn(), webSocket: vi.fn(), invoke: vi.fn(), warn: vi.fn() }))
+const { fetch, webSocket, invoke, warn, serverNow } = vi.hoisted(() => ({ fetch: vi.fn(), webSocket: vi.fn(), invoke: vi.fn(), warn: vi.fn(), serverNow: vi.fn() }))
+vi.mock('@gugu/core/shared/serverClock', () => ({ serverNow }))
 vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch, webSocket } }))
 vi.mock('@gugu/core', () => ({ requireRuntimeAuth: async () => ({ accessToken: 'login' }) }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ warn }) }))
@@ -15,6 +16,7 @@ const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron
   ModelAccessHttpError: new (message: string, status: number, reason: string | null) => Error
 }
 
+beforeEach(() => { serverNow.mockImplementation(() => Date.now()) })
 afterEach(() => { vi.resetAllMocks(); vi.useRealTimers() })
 
 const callId = crypto.randomUUID()
@@ -66,6 +68,22 @@ it('ends the call when the service ends the ticket, and lets a transient failure
   expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
   invoke.mockRejectedValueOnce(new Error('offline'))
   await expect(gateway.keep(held, AbortSignal.timeout(1000))).rejects.toThrow('offline')
+})
+
+it('judges renew_at and expiry on the backend clock, not the local one', async () => {
+  const gateway = createVoiceCallGateway(() => ({}) as never, async () => 'host')
+  const held = ticket()
+  invoke.mockImplementation(async (_auth, body: Record<string, unknown>) => ({ session_id: body.session_id, call_id: body.call_id,
+    relay_url: held.relayUrl, ws_url: held.wsUrl, renew_at: new Date(Date.now() + 900_000).toISOString(),
+    expires_at: new Date(Date.now() + 1_200_000).toISOString() }))
+  // This computer is 6 minutes behind: by the backend's clock the ticket is past renew_at.
+  serverNow.mockImplementation(() => Date.now() + 360_000)
+  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(true)
+  expect(invoke.mock.calls[0][1].action).toBe('renew')
+  // Past expiry by the backend's clock, a transient failure ends the call instead of retrying.
+  serverNow.mockImplementation(() => Date.now() + 1_300_000)
+  invoke.mockRejectedValueOnce(new Error('offline'))
+  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
 })
 
 it('offers the ordinary call only when the service says so', async () => {
