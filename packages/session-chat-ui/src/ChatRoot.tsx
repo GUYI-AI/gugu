@@ -460,6 +460,7 @@ export function ChatRoot(props: ChatRootProps) {
   const updateContentColumnGeometry = (boxWidth?: number) => {
     const width = boxWidth ?? widthProbeEl?.getBoundingClientRect().width ?? 0;
     if (width > 0) setColumnWidth(width);
+    if (scrollEl) composerSlotLayerEl?.style.setProperty('--chat-scrollbar-w', `${scrollEl.offsetWidth - scrollEl.clientWidth}px`);
   };
 
   const updateSlotPadBottom = (boxHeight?: number) => {

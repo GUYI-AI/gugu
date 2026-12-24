@@ -18,7 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const ROOTS = ['apps/desktop/src', 'apps/desktop/edition-team']
+const ROOTS = ['apps/desktop/src']
 const BASELINE = 'scripts/checks/check-panel-motion-baseline.json'
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules', 'dist', 'dist-electron', 'build', 'coverage', 'out', 'tests'])
 

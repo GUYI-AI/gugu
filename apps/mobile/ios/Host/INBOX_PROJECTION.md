@@ -13,8 +13,11 @@ answer semantics. No replacement source UUID is generated.
 Missing client_message_id, identity or private-file reference columns reject
 an incompatible row. Invalid machine IDs and a whisper with no exact recipient
 fail closed. A sender-less whisper is a server notice to this Agent and must name
-only it. Private attachments remain
-unsupported until the native reader can verify their identity and bytes.
+only it. An attachment is delivered as the shared reader writes it (name, type,
+caption) with a line saying this iPhone cannot open files: the native host has no
+tool that reads attachment bytes. It is never refused, because a refused row stays
+unread and the pump stops at it, so every later row of the agent's inbox waits.
+A webhook post (no sender) carries its webhook, as on other hosts.
 
 Projection alone does not establish permission or durable admission and does not
 advance a read cursor. `GuguIOSInboxDelivery` checks the projection against its
@@ -24,7 +27,7 @@ it. Re-projection after a name change cannot run the original UUID again. The fu
 source context, persist the exact input/route, then acknowledge
 delivery using the existing cloud cursor/fence protocol. Reopening a projection
 or journal never executes an input or retries an uncertain write. Inbox pumping,
-Pi communication tools and private attachments still block public readiness.
+Pi communication tools still block public readiness.
 
 This slice changes the runtime resource. A must rebuild it from the same frozen
 source, keep its exact manifest/hash and license bodies, and run the actual JSC

@@ -1,17 +1,13 @@
-import { useMutation } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { queryClient } from '@/lib/replica';
+import { useMemo, useState } from 'react';
 import { useSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
-import { rpc } from '@renderer/lib/ipc';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { PullRequest } from '@shared/core/pull-requests/pull-requests';
+import { randomSessionName } from '@shared/core/sessions/random-session-name';
 import { getIssueSessionName } from './issue-session-name';
 import { useSessionName } from './use-session-name';
 import { useWorkspaceConfig } from './use-workspace-config';
 
 type LinkedType = 'issue' | 'pr' | null;
-
-type NameRequest = { key: string; input: { title?: string; description?: string } };
 
 export type CreateSessionState = ReturnType<typeof useCreateSessionState>;
 
@@ -52,48 +48,17 @@ export function useCreateSessionState(
     setLinkedPRRaw(null);
   }
 
-  // Stable random key for the "plain task" name generation — one per modal session.
-  const randomKey = useMemo(() => crypto.randomUUID(), []);
+  // A plain task's name is drawn here, once per box: it needs no host. Asking the host for it left send greyed out
+  // with no reason whenever that one call failed (the 新建智能体 page has no name field to fill instead).
+  const randomName = useMemo(() => randomSessionName(), []);
 
-  const hasLinkedEntity =
-    (linkedType === 'issue' && linkedIssue !== null) || (linkedType === 'pr' && linkedPR !== null);
-  // Issue-derived name (Linear can derive directly from branchName; others need AI)
+  // Issue-derived name (Linear can derive directly from branchName); every other task gets the drawn one.
   const directIssueSessionName = getIssueSessionName(linkedIssue);
-
-  /** An LLM command whose answer fills an editable input: asked once per request, never read again as data. */
-  const request = useMemo((): NameRequest | null => {
-    if (autoGenerateName !== true) return null;
-    if (linkedType === 'issue' && linkedIssue !== null) {
-      return directIssueSessionName !== null ? null : {
-        key: `issue\u0000${linkedIssue.title}\u0000${linkedIssue.description ?? ''}`,
-        input: { title: linkedIssue.title, description: linkedIssue.description },
-      };
-    }
-    if (linkedType === 'pr' && linkedPR !== null) {
-      return {
-        key: `pr\u0000${linkedPR.title}\u0000${linkedPR.description ?? ''}`,
-        input: { title: linkedPR.title, description: linkedPR.description ?? undefined },
-      };
-    }
-    return hasLinkedEntity ? null : { key: `random\u0000${randomKey}`, input: {} };
-  }, [autoGenerateName, linkedType, linkedIssue, linkedPR, directIssueSessionName, hasLinkedEntity, randomKey]);
-
-  const generate = useMutation({
-    mutationFn: (asked: NameRequest) => rpc.sessionCreate.generateSessionName(asked.input),
-  }, queryClient);
-  const { mutate } = generate;
-  useEffect(() => {
-    if (request) mutate(request);
-  }, [request?.key, mutate]);
-  const answeredThis = request !== null && generate.variables?.key === request.key;
-  const suggestion = answeredThis && generate.isSuccess ? generate.data : undefined;
-
-  const generatedName = linkedType === 'issue' && linkedIssue !== null && directIssueSessionName !== null
-    ? directIssueSessionName
-    : suggestion;
-  // Not read yet, or asked and not answered: pending. A failed suggestion is not pending (the input is left to fill).
-  const isPending = autoGenerateName === null
-    || (request !== null && !(answeredThis && (generate.isSuccess || generate.isError)));
+  const generatedName = autoGenerateName !== true
+    ? undefined
+    : linkedType === 'issue' && directIssueSessionName !== null ? directIssueSessionName : randomName;
+  // Not read yet: pending. Once read, the name is there (or the input is left to fill) — nothing is waited on.
+  const isPending = autoGenerateName === null;
 
   const sessionName = useSessionName({
     generatedName,

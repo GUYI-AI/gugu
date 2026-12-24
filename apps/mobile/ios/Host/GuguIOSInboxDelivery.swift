@@ -17,9 +17,7 @@ struct GuguIOSInboxDelivery {
               let seq = row["seq"] as? Int, seq > 0, value["seq"] as? Int == seq,
               let prompt = value["envelope"] as? String, !prompt.isEmpty,
               let route = value["route"] as? [String: Any], route["kind"] as? String == "chat",
-              route["sourceMessageId"] as? String == id, route["chatId"] as? String == chat,
-              ["text", "system"].contains(row["content_type"] as? String ?? ""),
-              row["file_item_id"] is NSNull, row["file_blob_id"] is NSNull else { throw fail() }
+              route["sourceMessageId"] as? String == id, route["chatId"] as? String == chat else { throw fail() }
         let sender = row["sender_user_id"] as? String
         guard route["senderUserId"] as? String == sender,
               route["whisper"] as? Bool == (row["is_whisper"] as? Bool == true) else { throw fail() }

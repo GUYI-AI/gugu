@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
@@ -23,8 +23,6 @@ const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn
 // retried, that keeps the place unread for seconds).
 const settingsRead = vi.hoisted(() => ({ read: async (): Promise<Record<string, unknown>> => ({}) }))
 // Picking a folder remembers it in the same row: the row as the server saves it, on what was read.
-// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
-vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read(),
   updateUserSettingsKey: async (_client: unknown, _user: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
     const config: Record<string, unknown> = await settingsRead.read().catch(() => ({}))
@@ -58,10 +56,13 @@ vi.mock('../../../apps/desktop/src/components/RemoteFolderPicker', async () => {
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
-vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async () => {
+// A stand-in list with one pick; `modelList.real` draws the product's own.
+const modelList = vi.hoisted(() => ({ real: false }))
+vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async (original) => {
   const { createElement } = await import('react')
-  return { ModelChoices: ({ onPick }: { onPick: (model: string | null) => void }) => createElement('button', {
-    'data-testid': 'pick-own-default', onClick: () => onPick(null),
+  const actual = await original<typeof import('../../../apps/desktop/src/components/session-watch/ModelChoices')>()
+  return { ModelChoices: (props: Parameters<typeof actual.ModelChoices>[0]) => modelList.real ? createElement(actual.ModelChoices, props) : createElement('button', {
+    'data-testid': 'pick-own-default', onClick: () => props.onPick(null),
   }, 'Own default') }
 })
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
@@ -143,7 +144,7 @@ async function write(text: string) {
 }
 
 async function pickCodex() {
-  await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
+  await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="harness"]')!.click() })
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-option-id="codex"]')!.click() })
 }
@@ -239,7 +240,7 @@ describe('phone first-send host readiness', () => {
     expect(rpc.options).not.toHaveBeenCalled()
     settingsRead.read = async () => ({})
     await act(async () => { failed()!.click() })
-    await until('read again', () => !failed() && trigger.textContent === 'This phone · build')
+    await until('read again', () => !failed() && trigger.textContent === 'buildThis phone')
     expect(trigger.getAttribute('aria-label')).toBe('This phone · build')
   })
 
@@ -272,7 +273,7 @@ describe('phone first-send host readiness', () => {
     expect(rpc.options).not.toHaveBeenCalled()
     store.loading = false
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
-    await until('the place', () => trigger().textContent === 'This phone · build')
+    await until('the place', () => trigger().textContent === 'buildThis phone')
     expect(trigger().querySelector('[data-unknown]')).toBeNull()
     await until('options read', () => rpc.options.mock.calls.length > 0)
     expect(rpc.options.mock.calls.map(([id]) => id)).toEqual(rpc.options.mock.calls.map(() => remote.device_id))
@@ -290,7 +291,7 @@ describe('phone first-send host readiness', () => {
     await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent?.includes('没有在线电脑') === true)
     expect(document.querySelector('[data-testid="prompt-editor"]')).not.toBeNull()
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-target-place"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
     expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
     expect(rpc.options).not.toHaveBeenCalled()
@@ -300,8 +301,8 @@ describe('phone first-send host readiness', () => {
   it('outside a group, the computer\'s folder is chosen and its menu opens on the full page; the task starts there', async () => {
     prepareCodex(true)
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
-    await until('the folder control', () => !!document.querySelector('[data-testid="agent-watch-create-folder"]'))
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder control', () => !!document.querySelector('[data-testid="phone-task-target-place"]'))
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-target-place"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
     const rows = [...document.querySelectorAll('[data-testid="phone-task-folder"]')].map((row) => row.textContent)
     expect(rows).toHaveLength(1)
@@ -334,6 +335,33 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(false)
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ model: 'platform:available-model' }))
+  })
+
+  // The model's words open the sheet while the default is still read, so the engine can be switched; no model can be
+  // picked then, so none can be overwritten by the default arriving.
+  it('offers no model to pick while the default is still being read, and the engine picked then stays', async () => {
+    prepareCodex()
+    modelList.real = true
+    onTestFinished(() => { modelList.real = false })
+    const reading = deferred<SessionpageSessionCreateModels>()
+    rpc.models.mockReturnValue(reading.promise)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    const words = () => form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')
+    await until('the model words', () => !!words()?.querySelector('[data-unknown]'))
+    expect(words()!.disabled).toBe(false)
+    await act(async () => { words()!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!.click() })
+    expect(document.querySelector('[data-testid="agent-watch-create-models-note"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-testid="agent-watch-create-choice"]')).toHaveLength(0)
+    // The words open the sheet on its first page again: the engine is switched there.
+    await pickCodex()
+    await act(async () => {
+      reading.resolve({ harness: 'codex', transport: 'acp', selected: null, selectedEffort: null, harnessState: 'auth-required', harnessReason: null, guguReason: null, models: [{ id: 'platform:available-model', source: 'gugu', name: 'Available model' }], efforts: [] })
+      await reading.promise
+    })
+    await write('Start the one I picked')
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }))
   })
 
   it('sends the shared available default after switching to an unsigned-in Codex', async () => {
@@ -550,7 +578,7 @@ describe('phone first-send host readiness', () => {
     expect(notice?.textContent).not.toContain('host request timed out')
     expect(warnings).toHaveBeenCalledWith('[phone/create-options] operation failed', { name: 'Error', code: 'host_call_timeout' })
     expect(harness.container.querySelector('[data-refresh-failed]')).not.toBeNull()
-    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!)
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!)
     expect(document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')?.disabled).toBe(false)
     expect(send().disabled).toBe(false)
   })

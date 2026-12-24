@@ -232,7 +232,7 @@ module.exports = {
       // Type-only import 会在编译期擦除，仍允许用根出口共享类型。
       // #6264:session-record 根出口同样带 Node-only 的记录源(fs / sqlite);值导入走 /contract。
       // 范围扩到整个 apps/desktop/src(都是渲染进程),漏过一次就是整页白屏。
-      files: ['apps/desktop/src/**/*.{ts,tsx}', 'apps/desktop/edition-team/{ui,domain,wire}/**/*.{ts,tsx}'],
+      files: ['apps/desktop/src/**/*.{ts,tsx}', 'apps/desktop/edition-private/{ui,domain,wire}/**/*.{ts,tsx}'],
       rules: {
         '@typescript-eslint/no-restricted-imports': [
           'error',
@@ -319,7 +319,7 @@ module.exports = {
       // session/renderer 沿用与上面 task-fusion override 相同的目录级排除边界：
       // 它是独立并入的组件/视觉体系，不套用主应用的 Button，因此是永久的原则性排除；其余临时债
       // 来自机器可读 baseline，并由 shrink-only 元测试禁止扩张、催促删除陈旧条目。
-      files: ['apps/desktop/src/**/*.tsx', 'apps/desktop/edition-team/ui/**/*.tsx'],
+      files: ['apps/desktop/src/**/*.tsx', 'apps/desktop/edition-private/ui/**/*.tsx'],
       excludedFiles: [
         'apps/desktop/src/session/**',
         ...buttonStyleDebt

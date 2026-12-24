@@ -1,7 +1,7 @@
 import type { GuguToolsOff } from '@shared/gugu-tool-groups';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { applyGuguToolsOff } from './gugu-tools-off';
-import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, LibraryMcpServer } from '@shared/mcp-library';
+import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, LibraryMcpServer, LibraryMcpSignIn } from '@shared/mcp-library';
 import { libraryMcpProvided, libraryMcpProvidedTools, type AppMcpProvided } from './provided';
 import { mcpLibraryService } from './service';
 
@@ -14,6 +14,8 @@ export const createMcpLibraryController = (apps: AppMcpProvided) => createRPCCon
   setEnabledByDefault: (name: string, enabledByDefault: boolean): Promise<void> =>
     mcpLibraryService.setEnabledByDefault(name, enabledByDefault),
   check: (name: string): Promise<LibraryMcpCheck> => mcpLibraryService.check(name),
+  signIn: (server: LibraryMcpServer): Promise<LibraryMcpSignIn> => mcpLibraryService.signIn(server),
+  cancelSignIn: async (name: string): Promise<void> => mcpLibraryService.cancelSignIn(name),
   provided: (): Promise<LibraryMcpProvided> => libraryMcpProvided(apps),
   // 存下以后当场作用到已连上的会话(tools/list_changed),新会话连上时照读存着的那份。
   setGuguToolsOff: async (off: GuguToolsOff): Promise<void> => {
