@@ -155,6 +155,28 @@ it('＋ swaps only the panel under the bubble for the catalog, and back', async 
   await until('the actions are back', () => !!list().querySelector('[data-testid="message-action-reply"]'))
 })
 
+// The panel growing taller than the room under it takes the group up: it slides there, by translate alone.
+it('＋ near the bottom of the screen slides the group up', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('en-US')
+  document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  const bubble = createRef<HTMLDivElement>()
+  await renderWithAppProviders(harness, <>
+    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 660, width: 200, height: 40 }}>Short.</div>
+    <EveryAction bubble={bubble} reactions />
+  </>)
+  const strip = () => document.querySelector<HTMLElement>('.gg-phone-menu-reactions')
+  await until('strip drawn', () => strip()?.querySelectorAll('button').length === 7 && strip()!.style.visibility === '')
+  await until('settled', () => document.querySelector('.gg-phone-menu')!.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
+  const before = strip()!.offsetTop
+  strip()!.querySelectorAll('button')[6]!.click()
+  await until('the group moved up', () => strip()!.offsetTop < before)
+  const slides = strip()!.getAnimations().flatMap(animation => (animation.effect as KeyframeEffect).getKeyframes())
+  expect(slides.map(frame => frame.translate), 'from where it stood').toContain(`0px ${before - strip()!.offsetTop}px`)
+})
+
 const noop = () => {}
 /** Every action a message can offer, so the longest English labels are in the list. */
 function EveryAction({ bubble, reactions = false }: { bubble: RefObject<HTMLDivElement | null>; reactions?: boolean }) {

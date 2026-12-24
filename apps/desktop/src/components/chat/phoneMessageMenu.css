@@ -40,9 +40,6 @@
   animation: gg-phone-menu-lift 340ms var(--gg-phone-menu-ease) both;
 }
 .gg-phone-menu-preview[data-mine] { transform-origin: 100% 50%; }
-/* Only once the panel changed: the first placement comes with the entry animation. */
-.gg-phone-menu > [data-switched] { transition: top var(--dur-med) var(--ease), height var(--dur-med) var(--ease); }
-.gg-phone-menu-preview[data-switched] > * { transition: margin-top var(--dur-med) var(--ease); }
 .gg-phone-menu-preview > * { margin-top: var(--clip-top); pointer-events: none; }
 /* 长消息只露手指附近那一截:被裁的那头渐隐,看得出后面还有。遮罩只看不透明度,取哪个实色都一样。 */
 .gg-phone-menu-preview[data-clipped-bottom] { -webkit-mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); mask-image: linear-gradient(var(--color-white) calc(100% - 32px), transparent); }
@@ -110,7 +107,6 @@
   .gg-phone-menu-reactions [role='group'] > *,
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-name: gg-phone-menu-fade; animation-timing-function: linear; animation-direction: normal; }
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-direction: reverse; }
-  .gg-phone-menu > [data-switched], .gg-phone-menu-preview[data-switched] > * { transition: none; }
 }
 
 

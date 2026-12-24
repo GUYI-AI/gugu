@@ -9,6 +9,7 @@ import { DeferredReactionCatalog, DeferredReactionStrip } from './messageActionM
 import type { MessageActionItem } from './messageActionItems'
 import { useBackLayer } from '../ui/sheetStack'
 import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
+import { usePhoneMenuSlide } from './phoneMenuSlide'
 import './phoneMessageMenu.css'
 
 /** A long press lifts the selected bubble and opens the shared message actions. */
@@ -36,10 +37,10 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, top, more, reacti
 function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onReact, onClose }: Omit<Parameters<typeof PhoneMessageMenu>[0], 'open'>) {
   const { t } = useTranslation('messaging')
   // @@@phone-menu-panel — 气泡下面那块只换内容:一格格动作、「更多」那几行、全部表情。外框同宽同圆角,回应条和气泡留在原处;
-  // 放不下才一起往上让,让的时候滑过去(data-switched),❌ 整块闪到新位置。
+  // 放不下才一起往上让,让的时候滑过去(usePhoneMenuSlide),❌ 整块闪到新位置。
   const [panel, setPanel] = useState<'actions' | 'more' | 'reactions'>('actions')
-  const [switched, setSwitched] = useState(false)
-  const show = (next: typeof panel) => { setSwitched(true); setPanel(next) }
+  const switched = useRef(false)
+  const show = (next: typeof panel) => { switched.current = true; setPanel(next) }
   useBackLayer(() => show('actions'), panel !== 'actions') // Android Back = back to the grid of actions
   const [layout, setLayout] = useState<PhoneMenuLayout & { from: number }>()
   const frameRef = useRef<HTMLDivElement>(null)
@@ -103,20 +104,22 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       window.removeEventListener('resize', measure)
     }
   }, [panel, touchY, mine])
+  // The preview's copy moves inside it when a long message's clipping changes.
+  usePhoneMenuSlide(switched, () => [previewRef.current, previewRef.current?.firstElementChild, reactionsRef.current, listRef.current], layout)
   const grid = phoneMenuGrid(top, more)
   const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
   return <>
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
-    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined} data-switched={switched || undefined}
+    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined}
       data-clipped-top={(layout?.clipTop ?? 0) > 0 || undefined} data-clipped-bottom={layout && origin.current && layout.clipTop + layout.preview.height < origin.current.rect.height || undefined}
       style={phoneMenuPreviewStyle(layout, origin.current)} />
     {!reactionsDisabled && (
-      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-mine={mine || undefined} data-switched={switched || undefined}
+      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-mine={mine || undefined}
         style={placePhoneMenuBox(layout?.reactions, { '--origin': mine ? '100% 100%' : '0 100%' } as CSSProperties)}>
         <DeferredReactionStrip menu onPick={onReact} onClose={onClose} expanded={panel === 'reactions'} onExpandedChange={(open) => show(open ? 'reactions' : 'actions')} />
       </div>
     )}
-    <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu" data-switched={switched || undefined}
+    <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
       style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
       {panel === 'reactions' ? (
         <div className="gg-phone-menu-catalog"><DeferredReactionCatalog menu onPick={onReact} onClose={onClose} /></div>
