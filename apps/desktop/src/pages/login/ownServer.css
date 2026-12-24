@@ -72,3 +72,31 @@
 .gg-own-lamp[data-down] > i { background: var(--danger-fg); scale: 1; }
 .gg-own-lamp[data-down] > i::after { animation: none; }
 @media (prefers-reduced-motion: reduce) { .gg-own-line > span, .gg-own-scheme, .gg-own-lamp *, .gg-own-field { transition: none; } .gg-own-tail { display: none; } .gg-own-lamp i::after, .gg-own-mark > i, .gg-own-rail { animation: none !important; } }
+/* ── 手机:标识挨着页头标题,地址从底下起一张 ── */
+.gg-own-seat { display: flex; flex: none; align-self: center; align-items: center; height: 0; margin-inline-start: 8px; }
+.gg-own-seat .gg-own-lamp { --dot: 8px; }
+.gg-pane-header[data-mobile] > .gg-own-seat { margin-inline-end: auto; }
+.gg-pane-header[data-mobile][data-own-server] > :is(.gg-pane-title, .gg-pane-heading) { flex: 0 1 auto; }
+.gg-pane-header[data-mobile][data-centered] > .gg-own-seat { grid-area: 1 / 1; margin-inline: 44px 0; }
+.gg-pane-header[data-mobile][data-centered][data-own-server] > :first-child { grid-area: 1 / 1; }
+.gg-phone-inbox-title > .gg-own-seat { margin-inline-start: 0; }
+/* 这几种页头自己带间距,补成一样远 */
+.gg-pane-header[data-inline]:not([data-centered]) > .gg-own-seat, .gg-room-page-title > .gg-own-seat { margin-inline-start: -4px; }
+.gg-partner-page [data-phone-header-row]:not(.gg-pane-header) > .gg-own-seat { margin-inline-start: -8px; }
+.gg-pane-header.gg-phone-file-head[data-inline] > .gg-own-seat { margin-inline-start: 0; }
+.gg-pane-title:has(.gg-own-seat) { overflow: visible; }
+.gg-own-seat.gg-own-seat.gg-own-seat .gg-own-live.gg-own-live { color: var(--text-secondary); }
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header][data-own-server] { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr); }
+.gg-own-sheet { display: flex; flex-direction: column; gap: 16px; padding: 4px 20px 20px; }
+.gg-own-sheet > p { margin: 0; font-size: var(--font-size-md); line-height: var(--lh-title); overflow-wrap: anywhere; }
+/* ── 手机登录页:框和按钮用这一页自己的尺寸 ── */
+.gugu-auth-page[data-mobile] .gg-own-line > span { justify-self: start; }
+.gugu-auth-page[data-mobile] .gg-own-field { height: auto; min-height: var(--control-h-touch); border-color: transparent; border-radius: var(--radius-xl); background: var(--muted); --lamp-bed: var(--muted); font-size: var(--font-size-md); line-height: var(--lh-title); }
+.gugu-auth-page[data-mobile] .gg-own-field .gg-edge-trace rect { rx: calc(var(--radius-xl) - .75px); }
+.gugu-auth-page[data-mobile] .gg-own-field[data-linked] { border-color: var(--border-strong); background: var(--card); --lamp-bed: var(--card); font-size: var(--font-body); }
+.gugu-auth-page[data-mobile] .gg-own-field > .gg-own-lamp { margin-inline-end: 12px; }
+.gugu-auth-page[data-mobile] .gg-own-why { line-height: calc(16px * var(--text-scale, 1)); }
+.gugu-auth-page[data-mobile] .gg-own-entry { justify-content: flex-start; margin-top: 0; }
+.gugu-auth-page[data-mobile] .gg-own-entry > button { padding-inline: 0; border-inline-width: 0; font-size: var(--font-caption); }
+.gugu-auth-page[data-mobile] .gg-own-gap .gugu-auth-label { margin-top: 16px; }
+.gugu-auth-page[data-mobile] .gugu-auth-form[data-own][data-step='otp'] .gugu-auth-instructions { margin-top: 16px; }

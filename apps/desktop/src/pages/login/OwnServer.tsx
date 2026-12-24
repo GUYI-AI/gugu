@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/Button'
 import { EdgeTrace } from '@/components/ui/EdgeTrace'
 import { IconButton } from '@/components/ui/IconButton'
 import { Popover, PopoverContent } from '@/components/ui/Popover'
+import { Sheet } from '@/components/ui/Sheet'
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { Hint } from '@/components/ui/Tooltip'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
@@ -234,6 +236,11 @@ function AddressBox({ locked }: { locked: boolean }) {
 }
 
 const BREATH_MS = 3600
+/** A new page's mark goes on breathing where the last one was. */
+const breath = () => ({ '--beat': `-${Math.round(performance.now() % BREATH_MS)}ms` }) as CSSProperties
+
+/** A long address breaks after its dots and slashes. */
+const ServerAddress = ({ server }: { server: string }) => <>{server.split(/(?<=[./])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}</>
 
 /** Always there while the app runs against a self-hosted server; opening it shows which one. */
 export function OwnServerButton({ side = 'right', size = 'sm' }: { side?: 'right' | 'bottom'; size?: 'sm' | 'md' }) {
@@ -242,7 +249,7 @@ export function OwnServerButton({ side = 'right', size = 'sm' }: { side?: 'right
   const { logout } = useAuth()
   const [open, setOpen] = useState(false)
   // A new mount joins the light's rhythm instead of starting it over.
-  const [beat] = useState(() => ({ '--beat': `-${Math.round(performance.now() % BREATH_MS)}ms` }) as CSSProperties)
+  const [beat] = useState(breath)
   if (!server) return null
   const title = t('ownServer.connected')
   const signOut = async () => {
@@ -256,8 +263,38 @@ export function OwnServerButton({ side = 'right', size = 'sm' }: { side?: 'right
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Hint label={title} side={side}><Popover.Trigger render={button} /></Hint>
     <PopoverContent side={side} align="start" sideOffset={8} className="gg-own-pop" data-testid="own-server-panel">
-      <div><Popover.Title className="gg-own-pop-title">{title}</Popover.Title><p>{server.split(/(?<=[./])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}</p></div>
+      <div><Popover.Title className="gg-own-pop-title">{title}</Popover.Title><p><ServerAddress server={server} /></p></div>
       <Button variant="secondary" size="md" data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
     </PopoverContent>
   </Popover.Root>
+}
+
+/** The same mark beside a phone page's title; the server comes up from the bottom, within reach of a thumb. */
+export function PhoneOwnServerButton({ when = true }: { when?: boolean }) {
+  const { t } = useTranslation('main')
+  const server = ownServer()?.url
+  const { logout } = useAuth()
+  const [open, setOpen] = useState(false)
+  const [beat] = useState(breath)
+  if (!server || !when) return null
+  const title = t('ownServer.connected')
+  const signOut = async () => {
+    setOpen(false)
+    const result = await logout()
+    if (result.success) await ownServerHost()!.leave()
+  }
+  return <>
+    <span className="gg-own-seat">
+      <IconButton size="sm" tone="strong" className="gg-own-live" style={beat} data-testid="own-server-mark" aria-label={`${title}: ${server}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Lamp on size={20} />
+      </IconButton>
+    </span>
+    <Sheet open={open} onClose={() => setOpen(false)} mobileFitContent focusFrame ariaLabel={title} testId="own-server-panel">
+      <PhoneBottomSheetHeader title={title} onClose={() => setOpen(false)} />
+      <div className="gg-own-sheet">
+        <p><ServerAddress server={server} /></p>
+        <Button variant="secondary" size="lg" data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
+      </div>
+    </Sheet>
+  </>
 }

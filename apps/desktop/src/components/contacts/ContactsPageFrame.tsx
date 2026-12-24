@@ -4,6 +4,7 @@ import { DrawerContext } from './contactsDrawer'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { ModalBack } from '../ui/ModalClose'
 import { IconButton } from '../ui/IconButton'
+import { PhoneOwnServerButton } from '@/pages/login/OwnServer'
 import { PhoneChatChevronLeft } from '@/lib/icons'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { ct } from './contactsPanelStyles'
@@ -32,6 +33,7 @@ export function ContactsPanelHeader({ title, onBack }: { title: string; onBack?:
     <div data-phone-header-row="" className="flex shrink-0 gap-[9px] px-2 text-[length:var(--font-title)] font-semibold">
       <IconButton data-phone-header-round="" aria-label={ct('common.back')} onClick={onBack}><PhoneChatChevronLeft /></IconButton>
       {title}
+      <PhoneOwnServerButton />
     </div>
   )
   return (

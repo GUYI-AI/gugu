@@ -7,6 +7,8 @@ import './lib/diagnostics/errorCaptureBootstrap'
 import './lib/insecure-context-shims'
 // 没更新过的老 Android WebView(Chrome 91)没有 structuredClone,首屏渲染即抛;同样 import 即装。
 import './lib/platform/legacy-webview-shims'
+// Before anything asks for the backend: a phone may be pointed at a self-hosted server.
+import './mobile/own-server/installPhoneOwnServer'
 import { installPasswordSaveCards } from './lib/diagnostics/passwordSaveCards'
 import { installPasswordVaultUi } from './lib/diagnostics/passwordVaultUi'
 import React from 'react'

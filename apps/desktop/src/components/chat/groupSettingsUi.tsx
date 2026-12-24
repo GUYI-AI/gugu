@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
 import { ChevronLeft, ChevronRight, PhoneChatChevronLeft } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
+import { PhoneOwnServerButton } from '@/pages/login/OwnServer'
 import { useBackLayer } from '../ui/sheetStack'
 import './phone-details.css'
 import { Switch } from '../ui/Switch'
@@ -94,6 +95,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile, phone
       <div className={mobile ? 'gg-room-page-title' : undefined} style={mobile ? mobileHeadTitleStyle : headTitleStyle}>
         {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} data-phone-header-round={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
+        <PhoneOwnServerButton when={!!mobile} />
       </div>
       <div className="gg-room-head-actions" style={headActionsStyle}>
         {action}

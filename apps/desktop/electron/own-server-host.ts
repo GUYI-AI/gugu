@@ -8,42 +8,14 @@ import { causeCode, egress } from '@gugu/core/shared/egress'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
-  faultOfNetworkError, type OwnServerProbe,
+  probeServer, serverUrl, type ProbeFetch,
 } from '../shared/own-server'
+export { serverUrl }
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
 
-const PROBE_TIMEOUT_MS = 8_000
-type Fetch = (url: string, init: { signal: AbortSignal; cache: 'no-store'; redirect: 'error' }) => Promise<Response>
-
-export function serverUrl(input: string): string {
-  const url = new URL(input)
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('A server address is http or https')
-  return url.origin
-}
-
-/** Asks the address for its public key; anything else it answers says why it cannot be used. */
-export async function probeOwnServer(input: string, fetchImpl: Fetch): Promise<OwnServerProbe> {
-  const url = serverUrl(input)
-  const ask = (path: string) => fetchImpl(`${url}${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), cache: 'no-store', redirect: 'error' })
-  let response: Response
-  try {
-    response = await ask('/functions/v1/server-info')
-  } catch (error) {
-    // The egress keeps the runtime's own error, which names what failed, as the cause.
-    const reason = `${String(error)} ${String((error as { cause?: unknown }).cause ?? '')} ${causeCode(error) ?? ''}`
-    return { ok: false, fault: faultOfNetworkError(reason, url) }
-  }
-  if (response.status >= 500) return { ok: false, fault: 'broken' }
-  const body = (await response.json().catch(() => null)) as { service?: unknown; anonKey?: unknown } | null
-  if (response.ok && body?.service === 'gugu' && typeof body.anonKey === 'string' && body.anonKey) {
-    return { ok: true, server: { url, anonKey: body.anonKey } }
-  }
-  // A Supabase project without the function is a Gugu that has not been upgraded, or not one at all. Auth answers
-  // there either way, with 401 for the missing key.
-  const auth = response.status === 404 ? await ask('/auth/v1/health').then(r => r.status, () => 0) : 0
-  return { ok: false, fault: auth === 200 || auth === 401 ? 'old' : 'no-gugu' }
-}
+/** The egress keeps the runtime's own error, which names what failed, as the cause. */
+export const probeOwnServer = (input: string, fetchImpl: ProbeFetch) => probeServer(input, fetchImpl, causeCode)
 
 /**
  * Applies the saved server before anything reads the backend address. Returns the data directory this launch uses,
