@@ -2193,9 +2193,10 @@ export class SessionManager implements InboundRouter {
     });
   }
 
-  private turnOutcomeForSummary(cell: SessionCell | null): Pick<SessionSummary, 'retrying' | 'lastStopReason' | 'lastTurnOutcome' | 'lastTurnError'> {
+  private turnOutcomeForSummary(cell: SessionCell | null): Pick<SessionSummary, 'retrying' | 'continuing' | 'lastStopReason' | 'lastTurnOutcome' | 'lastTurnError'> {
     return {
       retrying: cell?.sessionState.retrying ?? null,
+      ...(cell?.sessionState.continuing ? { continuing: true } : {}),
       lastStopReason: cell?.sessionState.lastStopReason ?? null,
       lastTurnOutcome: cell?.sessionState.lastTurnOutcome ?? 'none',
       lastTurnError: cell?.lastTurnError ?? null,

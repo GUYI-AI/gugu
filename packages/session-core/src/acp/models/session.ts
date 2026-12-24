@@ -106,6 +106,8 @@ export type SessionRetrying = z.infer<typeof sessionRetryingSchema>;
 export const sessionStateSchema = z.object({
   /** Missing on older hosts; null means no retry has been reported for the current cycle. */
   retrying: sessionRetryingSchema.nullable().optional(),
+  /** The turn ended and the agent will open the next one itself (a Codex goal), so its work is not over. */
+  continuing: z.boolean().optional(),
   lifecycle: sessionLifecycleSchema,
   /** The transcript's open group (display grouping), or null. Not the agent's state: see `lifecycle`. */
   activeTurnId: z.string().nullable(),
@@ -179,6 +181,8 @@ export type PendingPermissionWait = z.infer<typeof pendingPermissionWaitSchema>;
 
 export const sessionSummarySchema = z.object({
   retrying: sessionRetryingSchema.nullable().optional(),
+  /** See `sessionStateSchema.continuing`. */
+  continuing: z.boolean().optional(),
   sessionId: z.string(),
   projectId: z.string(),
   providerId: z.string(),

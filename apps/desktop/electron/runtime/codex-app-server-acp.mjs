@@ -1131,6 +1131,29 @@ function goalLine(goal) {
     : `${used} / ${Number(goal.tokenBudget).toLocaleString('en-US')} tokens`
   return `${GOAL_STATUS_TEXT[goal.status] ?? `Goal ${goal.status}`}: ${tokens}`
 }
+// @@@goal-continues - codex opens the next turn of an active goal itself, moments after the last one ends. That end is
+// still said as idle, so queued input gets in; `guguContinues` tells the count of running work that more follows. When
+// no turn comes, the plain idle is said after GOAL_CONTINUE_MS.
+const GOAL_CONTINUE_MS = 2_000
+/** @type {ReturnType<typeof setTimeout> | null} */
+let goalContinueTimer = null
+function forgetGoalContinuation() {
+  if (!goalContinueTimer) return false
+  clearTimeout(goalContinueTimer)
+  goalContinueTimer = null
+  return true
+}
+function endGoalContinuation() {
+  if (forgetGoalContinuation()) sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
+}
+/** @param {TurnOutcome} outcome */
+function reportTurnIdle(outcome) {
+  const continues = outcome.stopReason === 'end_turn' && latestGoal?.status === 'active'
+  sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...outcome,
+    ...(continues ? { _meta: { ...outcome._meta, guguContinues: true } } : {}) })
+  forgetGoalContinuation()
+  if (continues) goalContinueTimer = setTimeout(endGoalContinuation, GOAL_CONTINUE_MS)
+}
 // Deduplicate the reply and its notification even if token usage has advanced.
 /** @param {CodexGoal | null | undefined} goal */
 function noticeGoalStatus(goal, force = false) {
@@ -1587,12 +1610,14 @@ function dispatchNativeContext(method, params) {
     goalNotices += 1
     latestGoal = params.goal ?? null
     noticeGoalStatus(params.goal)
+    if (latestGoal?.status !== 'active') endGoalContinuation()
     return true
   }
   if (method === 'thread/goal/cleared') {
     goalNotices += 1
     latestGoal = null
     lastGoalLine = null
+    endGoalContinuation()
     return true
   }
   if (method === 'thread/tokenUsage/updated') {
@@ -1785,6 +1810,7 @@ function completeNativeItem(params) {
 }
 /** @param {NativeTurnNotice} params */
 function startNativeTurn(params) {
+  forgetGoalContinuation()
   beginCycle(String(params.turn.id))
   sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
   if (compactInsertion !== null) {
@@ -1798,7 +1824,7 @@ function completeNativeTurn(params) {
   publishBackgroundCommands(params)
   settleCompactedInsertions(params)
   if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {
-    sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...turnOutcome(params.turn) })
+    reportTurnIdle(turnOutcome(params.turn))
   }
   settleCycle(params.turn)
 }
@@ -2808,6 +2834,8 @@ async function promptAcpSession(id, params) {
   // Register before the first await: a `session/cancel` that lands while native auth is being confirmed
   // (an HTTP round trip) must find this request, or the cancel is lost and the prompt still starts a turn.
   const insertion = expectPromptInsertion(id, params.prompt)
+  // This input's own turn takes over: the late plain idle must not end it.
+  if (!goalCommandOfPrompt(params.prompt)) forgetGoalContinuation()
   await nativeAuthSession?.ensure()
   throwIfInsertionCancelled(insertion)
   // The host puts a command in the first block and any context after it (cell `leadsWithCommand`): the goal is that block.
@@ -2966,6 +2994,7 @@ function handleAcpNotification(message) {
     // 人撤了这一轮 => 还在等他回答的提问就地了结(落到 `answers: []`),
     // 否则那条 promise 永不 settle,codex 的 turn 会一直挂着。
     cancelAcpPending('session cancelled')
+    forgetGoalContinuation()
   }
   if (message.method === 'session/cancel' && activeCycle) {
     void cancelTurn(activeCycle.turnId).catch((error) => {

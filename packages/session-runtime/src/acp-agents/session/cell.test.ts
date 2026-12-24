@@ -106,6 +106,28 @@ describe('SessionCell prompts', () => {
     }
   });
 
+  it('stays continuing from an idle that another turn follows until work starts or a plain idle', () => {
+    const seen: boolean[] = [];
+    let read: (() => boolean) | null = null;
+    const { cell } = makeCell(new FakeAcpAgent(), { callbacks: { onSessionStateChanged: () => { if (read) seen.push(read()); } } });
+    try {
+      // Whether a reading taken now says the session's work is not over.
+      read = () => cell.sessionState.lifecycle === 'working' || cell.sessionState.continuing === true;
+      const idle = { kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' } as const;
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ ...idle, _meta: { guguContinues: true } });
+      expect(cell.sessionState).toMatchObject({ lifecycle: 'ready', continuing: true });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      expect(cell.sessionState.continuing).toBeUndefined();
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen).not.toContain(false);
+      cell.push({ ...idle, _meta: { guguContinues: true } });
+      cell.push(idle);
+      expect(cell.sessionState.continuing).toBeUndefined();
+      expect(seen.at(-1)).toBe(false);
+    } finally { cell.dispose(); }
+  });
+
   it('publishes an explicit provider retry without changing work or cancellation, and clears it at its cycle end', () => {
     const { cell } = makeCell();
     try {

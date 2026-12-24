@@ -541,3 +541,32 @@ describe('Codex ACP /compact', () => {
       .toEqual(['cmp-1:in_progress', 'cmp-1:completed'])
   })
 })
+
+describe('Codex ACP goal continuation', () => {
+  const idles = (rig: ReturnType<typeof start>) => rig.updates
+    .filter((update) => update.sessionUpdate === 'state_update' && update.state === 'idle')
+    .map((update) => (update as Update & { _meta?: { guguContinues?: boolean } })._meta?.guguContinues === true)
+
+  async function turnUnderGoal() {
+    const rig = start()
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt('/goal ship it') }), 'goal set')
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt('first step') }), 'turn')
+    await awaitFact('the turn ended', () => idles(rig).length > 0 || undefined, { producer: adapter! })
+    return rig
+  }
+
+  it('says a turn of an active goal ended with more to follow, then plainly if no turn comes', async () => {
+    const rig = await turnUnderGoal()
+    expect(idles(rig)).toEqual([true])
+    await awaitFact('the plain idle', () => idles(rig).length > 1 || undefined, { producer: adapter! })
+    expect(idles(rig)).toEqual([true, false])
+  }, 10_000)
+
+  it('ends the continuation when the goal is cleared', async () => {
+    const rig = await turnUnderGoal()
+    const sessionId = (rig.requests().find(({ method }) => method === 'turn/start')!.params as { threadId: string }).threadId
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt('/goal clear') }), 'goal clear')
+    await awaitFact('the plain idle', () => idles(rig).at(-1) === false || undefined, { producer: adapter! })
+  })
+})
