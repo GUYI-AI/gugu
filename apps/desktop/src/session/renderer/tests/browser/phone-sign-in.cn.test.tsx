@@ -8,7 +8,6 @@ import '@/styles/tokens.css'
 
 const host_ = vi.hoisted(() => ({ kind: 'electron' as 'capacitor' | 'electron' }))
 const sms = vi.hoisted(() => ({ signInWithOtp: vi.fn(), verifyOtp: vi.fn(), accept: vi.fn(), updateUser: vi.fn() }))
-vi.mock('@gugu/core/shared/region', () => ({ CN_BUILD: true }))
 vi.mock('@/platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/platform')>()
   return { ...actual, platform: { ...actual.platform, get kind() { return host_.kind } } }
