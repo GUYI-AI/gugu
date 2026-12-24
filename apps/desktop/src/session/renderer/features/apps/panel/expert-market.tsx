@@ -6,7 +6,7 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
 import { Illustration } from '@/components/ui/Illustration';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
-import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
+import { expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
@@ -14,18 +14,20 @@ import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import { useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
+import { ExpertForge } from './expert-forge';
 import { MarketList, MarketRow } from './desktop-market-list';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
 type Kind = Expert['kind'];
+export type Forging = { start: Expert | null };
 
 /**
- * The market's 专家 tab (dev management msg:2fdb9cd1, design 「专家市场-定稿」): 专家 / 专家团 and the twelve categories on
- * the left, the rows in the middle (by category when nothing narrows them), the one clicked open on the right with
- * 「用这个专家 / 用这个专家团」. The page's search box narrows by name, profession, category, description and tags; the
- * page's 市场 / 已安装 shows only the used and the account's own. Nothing is created or published here.
+ * The market's 专家 tab (dev management msg:2fdb9cd1, design 「专家市场-定稿」): the rows, and the one clicked open on the
+ * right with 「用这个专家 / 用这个专家团」. The rail chooses 专家 / 专家团 while the market has teams. The page's search box
+ * narrows by name, profession, category, description and tags; the page's 市场 / 已安装 shows only the used and the
+ * account's own. 「锻造」, on the bar and on an expert's page, opens the forge in place of the rows.
  */
-export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }: {
+export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, forging, onForge }: {
   query: string;
   installedOnly: boolean;
   /** 专家 or 专家团: the page's search placeholder follows it. */
@@ -33,21 +35,21 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   onKindChange: (kind: Kind) => void;
   /** Use it for a new agent; a quick prompt clicked in its page goes into the composer too. */
   onUse: (expert: Expert, prompt?: string) => void;
+  /** The forge open, and the expert it was opened from. */
+  forging: Forging | null;
+  onForge: (next: Forging | null) => void;
 }) {
   const { translate } = useSessionMessages();
   const reading = useReplica(expertCatalog, []);
   const catalog = useLocalizedCatalog(valueOf(reading));
-  const [category, setCategory] = useState<ExpertCategory | 'all'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const categoryLabel = (id: ExpertCategory) => translate(`expert.category.${id}` as 'expert.category.engineering');
   const shown = useMemo(() => {
     if (!catalog) return { of: () => [] as Expert[] };
-    const order = (expert: Expert) => EXPERT_CATEGORIES.indexOf(expert.category);
     const narrowed = (of: Kind) => catalog.experts
-      .filter((expert) => expert.kind === of && (!installedOnly || isInstalled(catalog, expert)) && expertMatches(catalog, expert, query, categoryLabel))
-      .sort((a, b) => order(a) - order(b));
+      .filter((expert) => expert.kind === of && (!installedOnly || isInstalled(catalog, expert)) && expertMatches(catalog, expert, query, categoryLabel));
     const byKind = { expert: narrowed('expert'), team: narrowed('team') };
-    return { of: (of: Kind, inCategory: ExpertCategory | 'all' = 'all') => byKind[of].filter((expert) => inCategory === 'all' || expert.category === inCategory) };
+    return { of: (of: Kind) => byKind[of] };
   }, [catalog, installedOnly, query]);
 
   if (!catalog) {
@@ -60,10 +62,12 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
     ) : <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>;
   }
 
-  const cards = shown.of(kind, category);
+  if (forging) return <ExpertForge catalog={catalog} start={forging.start} query={query} onClose={() => onForge(null)} />;
+
+  const teams = catalog.experts.some((expert) => expert.kind === 'team');
+  const cards = shown.of(kind);
   // The page belongs to a card on screen: a search or filter that hides the card closes it.
   const open = cards.find((expert) => expert.id === openId) ?? null;
-  const grouped = category === 'all' && kind === 'expert' && !query.trim() && !installedOnly;
   const otherKind: Kind = kind === 'expert' ? 'team' : 'expert';
   const otherCount = query.trim() ? shown.of(otherKind).length : 0;
   const pickKind = (next: Kind) => { onKindChange(next); setOpenId(null); };
@@ -78,28 +82,20 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
 
   return (
     <div className="mk-browse-pair flex min-h-[480px] items-start gap-6 pb-14" data-browsing={open ? '' : undefined} data-testid="expert-market-panel">
-      {/* What narrows this section: its kinds and categories, in the rail where every section puts them. */}
-      <MarketShellSlot slot="rail">
-        <MarketRailList label={translate('apps.infoCategory')}>
-          <MarketRailRow selected={kind === 'expert'} onSelect={() => pickKind('expert')} icon={UserRound} testId="expert-market-kind-expert">
-            {translate('expert.tabExperts')}
-          </MarketRailRow>
-          <MarketRailRow selected={kind === 'team'} onSelect={() => pickKind('team')} icon={Users} testId="expert-market-kind-team">
-            {translate('expert.tabTeams')}
-          </MarketRailRow>
-        </MarketRailList>
-        <MarketRailList label={translate('apps.categories')} title={translate('apps.categories')} testId="expert-market-categories">
-          {(['all', ...EXPERT_CATEGORIES] as const).map((value) => {
-            const count = shown.of(kind, value).length;
-            const label = value === 'all' ? translate('expert.all') : categoryLabel(value);
-            return (
-              <MarketRailRow key={value} selected={category === value} onSelect={() => setCategory(value)} title={label} label={label}
-                testId={`expert-market-category-${value}`} trailing={count ? <span className="mk-rail-count">{count}</span> : undefined}>
-                {label}
-              </MarketRailRow>
-            );
-          })}
-        </MarketRailList>
+      {teams && (
+        <MarketShellSlot slot="rail">
+          <MarketRailList label={translate('apps.infoCategory')}>
+            <MarketRailRow selected={kind === 'expert'} onSelect={() => pickKind('expert')} icon={UserRound} label={translate('expert.tabExperts')} testId="expert-market-kind-expert">
+              {translate('expert.tabExperts')}
+            </MarketRailRow>
+            <MarketRailRow selected={kind === 'team'} onSelect={() => pickKind('team')} icon={Users} label={translate('expert.tabTeams')} testId="expert-market-kind-team">
+              {translate('expert.tabTeams')}
+            </MarketRailRow>
+          </MarketRailList>
+        </MarketShellSlot>
+      )}
+      <MarketShellSlot slot="tools">
+        <Button type="button" data-testid="expert-market-forge" onClick={() => onForge({ start: null })}>{translate('forge.open')}</Button>
       </MarketShellSlot>
       <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
@@ -120,20 +116,11 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
               </button>
             )}
           </div>
-        ) : grouped ? (
-          EXPERT_CATEGORIES.map((id) => {
-            const inCategory = cards.filter((expert) => expert.category === id);
-            return inCategory.length ? (
-              <div key={id} className="mb-4">
-                <MarketList title={categoryLabel(id)} heading testId={`expert-market-category-list-${id}`}>{inCategory.map(card)}</MarketList>
-              </div>
-            ) : null;
-          })
         ) : (
-          <MarketList title={translate('expert.all')} testId="expert-market-grid">{cards.map(card)}</MarketList>
+          <MarketList title={translate(kind === 'team' ? 'expert.tabTeams' : 'expert.tabExperts')} testId="expert-market-grid">{cards.map(card)}</MarketList>
         )}
       </div>
-      {open && <ExpertPage catalog={catalog} expert={open} categoryLabel={categoryLabel} onClose={() => setOpenId(null)} onUse={onUse} />}
+      {open && <ExpertPage catalog={catalog} expert={open} categoryLabel={categoryLabel} onClose={() => setOpenId(null)} onUse={onUse} onForge={(start) => onForge({ start })} />}
     </div>
   );
 }
@@ -147,12 +134,13 @@ function ReturnArrow() {
   );
 }
 
-function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
+function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse, onForge }: {
   catalog: ExpertCatalog;
   expert: Expert;
   categoryLabel: (id: ExpertCategory) => string;
   onClose: () => void;
   onUse: (expert: Expert, prompt?: string) => void;
+  onForge: (expert: Expert) => void;
 }) {
   const { translate } = useSessionMessages();
   const team = expert.kind === 'team';
@@ -215,10 +203,15 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
           </>
         )}
       </div>
-      <div className="flex-none border-t border-[var(--border)] px-6 pb-5 pt-4">
-        <Button type="button" className="h-10 w-full" data-testid="expert-market-use" onClick={() => onUse(expert)}>
+      <div className="flex flex-none gap-2 border-t border-[var(--border)] px-6 pb-5 pt-4">
+        <Button type="button" className="h-10 flex-1" data-testid="expert-market-use" onClick={() => onUse(expert)}>
           {translate(team ? 'expert.useTeam' : 'expert.use')}
         </Button>
+        {!team && (
+          <Button type="button" variant="outline" className="h-10 px-4" data-testid="expert-market-forge-with" onClick={() => onForge(expert)}>
+            {translate(expert.mine ? 'forge.update' : 'forge.with')}
+          </Button>
+        )}
       </div>
     </aside>
   );
