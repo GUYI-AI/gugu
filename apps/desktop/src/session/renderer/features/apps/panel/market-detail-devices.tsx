@@ -221,7 +221,7 @@ function DeviceLine({ row, checked, onCheck }: { row: PickerRow; checked: boolea
   return (
     <li data-device-id={row.id} data-state={row.state}>
       <label data-disabled={available ? undefined : ''}
-        className={cn(menuRowClassName, available && 'hover:bg-[var(--menu-item-hover)] has-[:focus-visible]:bg-[var(--menu-item-hover)]')}>
+        className={cn(menuRowClassName, available && 'hover:bg-[var(--menu-item-hover)] has-[:focus-visible:not([data-pointer-focus])]:bg-[var(--menu-item-hover)]')}>
         <Checkbox checked={checked} disabled={!available} aria-label={row.name} onCheckedChange={onCheck} />
         <span className={`${menuRowLabelClassName} truncate`} title={row.name}>{row.name}</span>
         <span className="text-right text-xs text-[var(--menu-icon)]" title={row.hint}>{row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail}</span>
