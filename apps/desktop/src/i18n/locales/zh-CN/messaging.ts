@@ -482,6 +482,8 @@ export default {
     "selected_one": "已选 {{count}} 个",
     "selected_other": "已选 {{count}} 个",
     "shareFailed": "分享失败，请稍后重试",
+    "preparingShare": "正在准备分享…",
+    "preparingOpen": "正在准备打开…",
     "shareToApps": "分享到其他应用",
     "title": "转发"
   },

@@ -10,6 +10,8 @@ import { platform } from '../../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from '../imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
 import { rendererLogger } from '../log'
+import { withHandoverNotice } from '../handover'
+import { i18n } from '@/i18n'
 import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
 import { useAttachmentChange } from '../attachmentChanges'
@@ -652,9 +654,14 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
 export async function openAttachmentInSystemApp(source: AttachmentSource, fileName: string, folder?: string | null): Promise<void> {
   if (!platform.capabilities.externalFileOpen) throw new Error('External file open is unavailable on this platform')
   if (await savedByMain(source, fileName, folder ? { folder } : {})) return
-  const file = await resolveAttachment(source)
-  if (file.status !== 'ready') throw new Error(file.status)
-  await openFileHandle(file, fileName)
+  await withHandoverNotice(i18n.t('forward.preparingOpen', { ns: 'messaging' }), async (signal, open) => {
+    const file = await open((progress) => resolveAttachment(source, { progress }))
+    if (file.status !== 'ready') throw new Error(file.status)
+    signal.addEventListener('abort', () => void file.dispose(), { once: true })
+    if (signal.aborted) await file.dispose()
+    signal.throwIfAborted()
+    await openFileHandle(file, fileName)
+  })
 }
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 
