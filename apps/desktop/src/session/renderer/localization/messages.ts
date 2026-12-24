@@ -2912,7 +2912,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.password.runSecretField': "{env} 是密码库「{credential}」的「{field}」",
   'transcript.password.runLines': "共 {count} 行，在框里往下滚动看全部",
   'transcript.password.runEscaped': "含特殊字符，已显示成编码：{codes}",
-  'transcript.password.runEscapedMore': "含特殊字符，已显示成编码：{codes} 等 {more} 种",
+  'transcript.password.runEscapedMore': "含特殊字符，已显示成编码：{codes} 及另外 {more} 种",
   'transcript.password.runCommandLines': "命令共 {count} 行",
   'transcript.password.runForeignHost': "网址里有非英文字母，可能在冒充别的网站：{host}",
   'transcript.password.runAllow': "允许",
