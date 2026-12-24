@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import type { AppDetailLink } from '@gugu/core/shared/ui/guguLink';
 import { cachedDevicesAccount, readCachedDevices } from '@/store/devicesCache';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
@@ -35,6 +36,8 @@ export async function openAppDetailLink(target: AppDetailLink, ownerId: string, 
     const fromInventory = appState.navigation.currentViewId === 'apps' && !here.detail && here.installed?.deviceId === device;
     openAppsLocation({
       ...here,
+      // Without markets (China build) an App's page belongs to the Apps tab only: the Skills tab would draw its market.
+      ...(CN_BUILD ? { tab: 'market' as const } : {}),
       installed: fromInventory ? here.installed : undefined,
       deviceId: device,
       detail: { extensionId: target.extensionId, ...(target.variant ? { variant: target.variant } : {}), ...(target.fromApp ? { fromApp: true } : {}) },

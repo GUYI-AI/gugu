@@ -1,7 +1,9 @@
 import { diffAgentHome, readAgentHomeMarker, reimportAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { assertImportOffered } from '@main/core/import-offered';
 
 /** Only an explicit CLI import may update a previous import; automatic migration stays idempotent. */
 export async function reimportTerminalAgentHome(home: Parameters<typeof readAgentHomeMarker>[0], groups: readonly string[]) {
+  assertImportOffered();
   const marker = await readAgentHomeMarker(home);
   if (!marker || marker.skipped) return null;
   const diff = await diffAgentHome(home);
