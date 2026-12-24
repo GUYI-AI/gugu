@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { PasswordItem, PasswordRunRequest, PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol'
 import type { CredentialReference } from './contracts'
@@ -9,9 +9,10 @@ const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
 const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|EDITOR|VISUAL|PAGER|GIT_(SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|CONFIG.*))$/
 /** Characters the card draws as nothing, or not as they are: controls but a newline (a tab, a lone \r), format and
- * direction characters, and every code point a font may show as nothing (soft hyphen, variation selectors, tags…).
+ * direction characters, and every code point a font may show as nothing (soft hyphen, variation selectors, tags, blank
+ * braille, the object replacement character…).
  * `bash ./deploy\u00ad.sh` must not look like `bash ./deploy.sh`. */
-const INVISIBLE = /[^\P{Cc}\n]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Bidi_Control}/u
+const INVISIBLE = /[^\P{Cc}\n]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Bidi_Control}|\u2800|\ufffc/u
 /** What draws a command differently from how bash reads it, or pushes part of it out of sight on the card: the above,
  * every space that bash does not take for a space, and a long run of spaces. */
 const HIDES = new RegExp(`${INVISIBLE.source}|[^\\S \\n]| {16}`, 'u')
@@ -23,7 +24,7 @@ export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
 type Source = { env: string; reference: CredentialReference; key: string }
 /** Who asks, as the owner's password permission rules name them. */
 export type RunCaller = { agentId: string; sessionId: string; toolScope: string }
-type Run = { view: PasswordRunRequest; caller: RunCaller; sources: Source[]; status: 'pending' | 'running' | 'ended'; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
+type Run = { view: PasswordRunRequest; caller: RunCaller; folder: string; sources: Source[]; status: 'pending' | 'running' | 'ended'; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
 
 export interface BetaRunHost {
   deviceId: string
@@ -65,9 +66,15 @@ function inputProblem(input: RunInput): string | undefined {
   if (INVISIBLE.test(input.name) || INVISIBLE.test(input.description)) return 'Remove control, format, text-direction and invisible characters from name and description: the card shows them.'
   const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
   if (reserved) return `${reserved.env} changes what the command runs; use another env name and refer to it in the command.`
+  // A folder name ending in a space, or a newline, draws as its twin without one.
+  if (/\n|\s(?:\/|$)/.test(input.cwd)) return 'cwd may not hold a newline or a folder name ending in a space.'
   if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return 'cwd must be an existing absolute directory.'
   if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return 'Each env name may appear once.'
   return undefined
+}
+/** Which folder a path is now (its resolved path, device and inode), or null when it is gone or no longer a folder. */
+function folder(cwd: string): string | null {
+  try { const stat = statSync(cwd); return stat.isDirectory() ? `${realpathSync(cwd)}\0${stat.dev}:${stat.ino}` : null } catch { return null }
 }
 const invalid = (error: string) => ({ status: 'invalid_request' as const, retry: false, error })
 
@@ -101,6 +108,9 @@ export class BetaPasswordRuns {
     if (await this.host.denied(caller)) return { status: 'not_allowed' as const, retry: false, error: DENIED }
     const wrong = inputProblem(input)
     if (wrong) return invalid(wrong)
+    // The card shows the folder it resolves to, and that is where the command runs.
+    const cwd = realpathSync(input.cwd)
+    if (cwd !== input.cwd && inputProblem({ ...input, cwd })) return invalid(`cwd resolves to a folder the card could not show: ${inputProblem({ ...input, cwd })}`)
     const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
     let origin = ''
     for (const entry of input.secrets) {
@@ -115,8 +125,8 @@ export class BetaPasswordRuns {
     }
     const requestId = randomUUID()
     const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, ...this.host.describe(caller.agentId, caller.sessionId),
-      sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, name: input.name, description: input.description, command: input.command, cwd: input.cwd, secrets }
-    const run: Run = { view, caller, sources, status: 'pending', abort: new AbortController() }
+      sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, name: input.name, description: input.description, command: input.command, cwd, secrets }
+    const run: Run = { view, caller, folder: folder(cwd)!, sources, status: 'pending', abort: new AbortController() }
     run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
     run.timer.unref?.()
     this.runs.set(requestId, run)
@@ -155,6 +165,8 @@ export class BetaPasswordRuns {
       const refused = await this.host.refusal(view.sessionId)
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
+      // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere.
+      if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')
       const raw = await this.host.execute(view.command, view.cwd, await this.release(run, values), run.abort.signal)
       output = { ...raw, stdout: maskValues(raw.stdout, values), stderr: maskValues(raw.stderr, values) }
     } catch (error) {

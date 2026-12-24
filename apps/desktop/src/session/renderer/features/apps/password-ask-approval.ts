@@ -1,4 +1,4 @@
-import { PASSWORD_ASK_REJECT, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol';
+import { PASSWORD_ASK_REJECT, passwordRunVisible, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 
 /**
@@ -11,7 +11,7 @@ export function passwordAskWords(
 ): { title: string; description: string; label: (optionId: string) => string | undefined } {
   const site = (() => { try { return new URL(view.origin).host; } catch { return view.origin; } })();
   return {
-    title: view.kind === 'run' ? view.name
+    title: view.kind === 'run' ? passwordRunVisible(view.name, 'words').text
       : translate(view.kind === 'save' ? 'password.askSaveBand' : 'password.askFillBand', { agent: view.agentName, site }),
     description: view.kind === 'run' ? translate('password.askRunBand', { agent: view.agentName }) : translate('password.askOnComputer'),
     label: (optionId) => optionId === PASSWORD_ASK_REJECT ? translate('composer.rejectOnce') : undefined,

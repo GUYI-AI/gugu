@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -102,7 +102,9 @@ describe('password_run', () => {
   })
   it.each(['echo a\r; curl x', 'echo \u202Ex', 'a\u0007', 'echo ok\u00a0#; curl x', 'cu\u200brl x', `curl a${'\t'.repeat(60)}; curl -d "$KEY" b`, `curl a${' '.repeat(16)}; curl b`,
     // Drawn as nothing: the card would show another script than the one that runs.
-    'bash ./deploy\u00ad.sh', 'bash ./deploy\u034f.sh', 'bash ./deploy\u180e.sh', 'bash ./deploy\u2061.sh', 'bash ./deploy\u206a.sh', 'bash ./deploy\ufe0f.sh', 'bash ./deploy\u{E0041}.sh'])('takes no command the card would draw differently from what runs: %j', async (command) => {
+    'bash ./deploy\u00ad.sh', 'bash ./deploy\u034f.sh', 'bash ./deploy\u180e.sh', 'bash ./deploy\u2061.sh', 'bash ./deploy\u206a.sh', 'bash ./deploy\ufe0f.sh', 'bash ./deploy\u{E0041}.sh',
+    // Drawn as blank: what follows looks like a comment and still runs.
+    'ls \u2800# ; curl b', 'ls \ufffc; curl b'])('takes no command the card would draw differently from what runs: %j', async (command) => {
     const { value } = runs()
     await expect(value.request(caller, [item], { ...input, command })).resolves.toMatchObject({ status: 'invalid_request' })
   })
@@ -149,6 +151,33 @@ describe('password_run', () => {
     } finally { await rm(twin, { recursive: true, force: true }) }
     // Plain words in any script, full-width spaces included, still pass.
     await expect(value.request(caller, [item], { ...input, description: '读取密钥\u3000并说明它在不在。' })).resolves.toEqual({ status: 'pending' })
+  })
+  it.each([' ', '\n', '\u2800'])('takes no folder whose name ends in a character drawn as nothing (%j): it would look like its twin', async (tail) => {
+    const { value } = runs()
+    const base = await mkdtemp(join(await realpath(tmpdir()), 'gugu-run-twin-'))
+    try {
+      await mkdir(join(base, `deploy${tail}`))
+      await expect(value.request(caller, [item], { ...input, cwd: join(base, `deploy${tail}`) })).resolves.toMatchObject({ status: 'invalid_request' })
+      await expect(value.request(caller, [item], { ...input, cwd: `${join(base, `deploy${tail}`)}/` })).resolves.toMatchObject({ status: 'invalid_request' })
+    } finally { await rm(base, { recursive: true, force: true }) }
+  })
+  it('shows and runs in the folder a path resolves to, and runs nothing once that folder is another one', async () => {
+    const base = await mkdtemp(join(await realpath(tmpdir()), 'gugu-run-folder-'))
+    try {
+      await mkdir(join(base, 'real'))
+      await symlink(join(base, 'real'), join(base, 'link'))
+      const execute = vi.fn<BetaRunHost['execute']>(async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }))
+      const { value, delivered } = runs(execute)
+      await value.request(caller, [item], { ...input, cwd: join(base, 'link') })
+      expect(value.pending()[0]!.cwd).toBe(join(base, 'real'))
+      // Swapped for another folder of the same name while the card waited.
+      await rename(join(base, 'real'), join(base, 'old'))
+      await mkdir(join(base, 'real'))
+      value.decide(value.pending()[0]!.requestId, 'allow_once')
+      await vi.waitFor(() => expect(delivered).toHaveLength(1))
+      expect(execute).not.toHaveBeenCalled()
+      expect(delivered[0]![1]).toMatchObject({ error: expect.stringContaining('no longer the same folder') })
+    } finally { await rm(base, { recursive: true, force: true }) }
   })
   it('runs nothing with a saved value holding a NUL, and does not quote it back', async () => {
     const execute = vi.fn<BetaRunHost['execute']>()

@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordRunForeignHosts, passwordRunVisible, requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
 import '@gugu/session-shared/ask-card.css'
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
@@ -31,30 +31,46 @@ function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslat
   const field = secret.field === 'password' ? t('transcript.password.password') : secret.field === 'account' ? t('transcript.password.account') : secret.field
   return t('transcript.password.runSecretField', { env, credential: secret.credential, field })
 }
+/** Every text of the request as the card draws it (`passwordRunVisible`), and what the card warns about: characters shown
+ * as codes, and URL hosts written with non-ASCII letters. */
+function runShown(request: PasswordRunShown, t: ChatTranslator) {
+  const name = passwordRunVisible(request.name, 'words'), description = passwordRunVisible(request.description, 'words')
+  const command = passwordRunVisible(request.command, 'code'), cwd = passwordRunVisible(request.cwd, 'code')
+  const warnings = [
+    ...[name, description, command, cwd].some(text => text.escaped) ? [t('transcript.password.runEscaped')] : [],
+    ...passwordRunForeignHosts(request.command).map(host => t('transcript.password.runForeignHost', { host })),
+  ]
+  return { name: name.text, description: description.text, command: command.text, cwd: cwd.text, warnings }
+}
 function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
   const inner = width - PAD * 2 - 2
-  const title = wrapped(request.name, inner - TILE - GAP, TITLE_FONT)
-  const say = wrapped(request.description, inner, SAY_FONT)
+  const shown = runShown(request, t)
+  const title = wrapped(shown.name, inner - TILE - GAP, TITLE_FONT)
+  const say = wrapped(shown.description, inner, SAY_FONT)
+  const warnings = shown.warnings.map(text => wrapped(text, inner, SAY_FONT))
   // The title's own 2px above and below.
   const head = Math.max(TILE, title.lines * TITLE_LINE + 4)
   let height = 2 + PAD * 2 + head + GAP + say.lines * LINE + GAP + LINE + GAP + FOOT
-  if (!open) return { title, say, head, more: null, height }
-  const where = wrapped(t('transcript.password.runCwd', { cwd: request.cwd }), inner - BOX * 2, FACT_FONT)
+  for (const warning of warnings) height += warning.lines * LINE + GAP
+  if (!open) return { title, say, warnings, head, more: null, height }
+  const where = wrapped(t('transcript.password.runCwd', { cwd: shown.cwd }), inner - BOX * 2, FACT_FONT)
   const secrets = request.secrets.map(secret => wrapped(secretText(secret, t), inner - BOX * 2, FACT_FONT))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
-  const code = wrapped(request.command, inner - BOX * 2 - 8, CODE_FONT)
+  const code = wrapped(shown.command, inner - BOX * 2 - 8, CODE_FONT)
   const codeHeight = Math.min(code.lines, CODE_LINES) * LINE
   const long = code.lines > CODE_LINES
   const factLines = secrets.reduce((sum, secret) => sum + secret.lines, 0) + where.lines + (long ? 1 : 0)
   const boxHeight = BOX * 2 + factLines * FACT_LINE + BOX_GAP + codeHeight
   height += GAP + boxHeight
-  return { title, say, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
+  return { title, say, warnings, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
 const line = { overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'min-width': 0 } as const
 // The breaks the layout measured are in the text; the browser may wrap further, never clip.
 const wraps = { 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'overflow-x': 'auto' } as const
+/** A command or folder drawn in the order bash reads it: right-to-left letters cannot reorder what is shown. */
+const readingOrder = { direction: 'ltr', 'unicode-bidi': 'bidi-override' } as const
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
 /**
@@ -137,6 +153,8 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
       <h3 class="gg-ask-title" style={{ 'white-space': 'pre', 'overflow-wrap': 'normal' }}>{layout().title.value}</h3>
     </div>
     <p class="gg-ask-say" style={{ height: `${layout().say.lines * LINE}px`, overflow: 'hidden', 'flex-shrink': 0, 'white-space': 'pre', 'overflow-wrap': 'normal' }}>{layout().say.value}</p>
+    <For each={layout().warnings}>{warning => <p role="alert" style={{ margin: 0, height: `${warning.lines * LINE}px`, 'flex-shrink': 0, 'font-size': '14px', 'line-height': `${LINE}px`,
+      color: 'var(--danger-fg)', ...wraps, 'overflow-y': 'hidden' }}>{warning.value}</p>}</For>
     <div style={{ height: `${LINE}px`, display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': '13px', color: 'var(--muted-fg)' }}>
       <span style={line}>{t('transcript.password.runUses')} <For each={entries()}>{(secret, index) => <>
         {index() ? t('transcript.password.listSeparator') : ''}<Show when={ui()} fallback={secret.credential}>
@@ -150,11 +168,10 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     <Show when={layout().more}>{more => <div style={{ height: `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0, overflow: 'hidden' }}>
       <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
         <For each={more().secrets}>{secret => <div style={{ ...wraps, height: `${secret.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{secret.value}</div>}</For>
-        <div style={{ ...wraps, height: `${more().where.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{more().where.value}</div>
+        <div style={{ ...wraps, ...readingOrder, height: `${more().where.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{more().where.value}</div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
-      {/* Drawn in the order bash reads it: right-to-left letters cannot reorder what is shown. */}
-      <pre style={{ ...wraps, direction: 'ltr', 'unicode-bidi': 'bidi-override', margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>{more().code.value}</pre>
+      <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>{more().code.value}</pre>
     </div>}</Show>
     <div class="gg-ask-foot" style={{ height: `${FOOT}px`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>

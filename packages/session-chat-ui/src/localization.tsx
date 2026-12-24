@@ -421,6 +421,8 @@ const fallbackMessages = {
   'transcript.password.runSecret': "{env} comes from “{credential}”",
   'transcript.password.runSecretField': "{env} is the {field} of “{credential}”",
   'transcript.password.runLines': "{count} lines: scroll the box to read them all",
+  'transcript.password.runEscaped': "Holds special characters: they are shown as codes like ‹U+2800›.",
+  'transcript.password.runForeignHost': "A web address uses non-English letters and may imitate another site: {host}",
   'transcript.password.runAllow': "Allow",
   'transcript.password.runAllowedWith': "Allowed: {note}",
   'composer.approvalNotePlaceholder': 'Tell {agent} what to do…',

@@ -47,6 +47,34 @@ export interface PasswordRunResult { request: PasswordRunShown; decision: Passwo
 /** What the card draws of a run request. The Agent reads it too, so no request, session or device id is in it. */
 export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
+/** What a run card draws as it is: in a command or folder, printable ASCII and the Chinese, Japanese and Korean scripts
+ * with their punctuation; in the Agent's words, any letter, digit, punctuation or symbol. Never a code point a font may
+ * draw as nothing (blank braille, the object replacement character, fillers). */
+const CODE_SHOWN = /^[\x20-\x7e\n\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}、-〿！-～]$/u
+const WORDS_SHOWN = /^[\p{L}\p{N}\p{P}\p{S} \n　]$/u
+const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}⠀￼]$/u
+/** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
+ * new invisible character appears. `escaped`: the card says it holds such characters. */
+export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text: string; escaped: boolean } {
+  let escaped = false
+  const shown = [...text].map(char => {
+    if ((kind === 'code' ? CODE_SHOWN : WORDS_SHOWN).test(char) && !NEVER_SHOWN.test(char)) return char
+    escaped = true
+    return `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
+  }).join('')
+  return { text: shown, escaped }
+}
+/** Hosts of the URLs in a command written with non-ASCII letters (аpi.example.com can look like api.example.com), as
+ * their ASCII (punycode) form: the card points them out. */
+export function passwordRunForeignHosts(command: string): string[] {
+  const hosts = new Set<string>()
+  for (const match of command.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^\s/?#'"`\\]+)/giu)) {
+    const host = match[1]!.slice(match[1]!.lastIndexOf('@') + 1).replace(/:\d*$/, '')
+    if (!/[^\x00-\x7f]/.test(host)) continue
+    try { hosts.add(new URL(`http://${host}`).hostname) } catch { hosts.add(passwordRunVisible(host, 'code').text) }
+  }
+  return [...hosts]
+}
 export function passwordRunResultOf(body: string): PasswordRunResult | null {
   if (!body.startsWith(PASSWORD_RUN_RESULT_PREFIX)) return null
   try {
