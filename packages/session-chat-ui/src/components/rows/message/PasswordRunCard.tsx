@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { passwordRunForeignHosts, passwordRunVisible, requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordRunCodesNotice, passwordRunForeignHosts, passwordRunVisible, requestPasswordItem, type PasswordBetaUi, type PasswordRunResult, type PasswordRunShown } from '@gugu/core/shared/passwordBetaProtocol'
 import '@gugu/session-shared/ask-card.css'
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
@@ -15,8 +15,12 @@ export const IconKey = () => <svg width="16" height="16" viewBox="0 0 24 24" ari
 // The card is the shared ask card (`ask-card.css`) and is laid out here before it is drawn, with the same fonts and
 // breaks, so the transcript knows its height from how wide it is and whether the command is shown. One geometry from
 // asking to answered: only the last row changes. A command past `CODE_LINES` scrolls in its box, and the box says how
-// many lines it has. Nothing is ever cut off sideways: what does not fit wraps.
+// many lines it has. Nothing is ever cut off sideways: what does not fit wraps. Each line of the command has its number;
+// what wraps from it goes on under ↪ and no number, so a wrapped line never looks like a new one, nor a new one like a
+// wrapped one.
 const PAD = 16, GAP = 12, FOOT = 32, TILE = 28, LINE = 20, TITLE_LINE = 24, FACT_LINE = 18, CODE_LINES = 10, BOX = 12, BOX_GAP = 8
+/** The line numbers' column, and the indent of what wraps (the width of `↪ `), in the code font. */
+const GUTTER = 30, INDENT = 16
 export const RUN_WIDTH = 600
 const SANS = DEFAULT_CONFIG.fonts.sans.join(', '), MONO = DEFAULT_CONFIG.fonts.mono.join(', ')
 const TITLE_FONT = `600 16px ${SANS}`, SAY_FONT = `14px ${SANS}`, FACT_FONT = `12px ${SANS}`, CODE_FONT = `12px ${MONO}`
@@ -25,22 +29,34 @@ function wrapped(value: string, width: number, font: string) {
   return { value: applySoftWraps(value, softWrapOffsets), lines: visualLineCount }
 }
 /** Which entry, and which of its values, a variable takes: whole on the card, however long, so it wraps. */
-function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslator) {
-  const env = `$${secret.env}`
-  if (!secret.field) return t('transcript.password.runSecret', { env, credential: secret.credential })
-  const field = secret.field === 'password' ? t('transcript.password.password') : secret.field === 'account' ? t('transcript.password.account') : secret.field
-  return t('transcript.password.runSecretField', { env, credential: secret.credential, field })
+function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslator, seen: (text: string) => string) {
+  const env = `$${secret.env}`, credential = seen(secret.credential)
+  if (!secret.field) return t('transcript.password.runSecret', { env, credential })
+  const field = secret.field === 'password' ? t('transcript.password.password') : secret.field === 'account' ? t('transcript.password.account') : seen(secret.field)
+  return t('transcript.password.runSecretField', { env, credential, field })
 }
 /** Every text of the request as the card draws it (`passwordRunVisible`), and what the card warns about: characters shown
- * as codes, and URL hosts written with non-ASCII letters. */
+ * as codes (named), a command of more than one line, and URL hosts written with non-ASCII letters. */
 function runShown(request: PasswordRunShown, t: ChatTranslator) {
-  const name = passwordRunVisible(request.name, 'words'), description = passwordRunVisible(request.description, 'words')
-  const command = passwordRunVisible(request.command, 'code'), cwd = passwordRunVisible(request.cwd, 'code')
+  const codes = new Set<string>()
+  const visible = (text: string, kind: 'code' | 'words') => { const shown = passwordRunVisible(text, kind); for (const code of shown.codes) codes.add(code); return shown.text }
+  const seen = (text: string) => visible(text, 'words')
+  const name = seen(request.name), description = seen(request.description)
+  const command = visible(request.command, 'code'), cwd = visible(request.cwd, 'code')
+  const secrets = request.secrets.map(secret => secretText(secret, t, seen))
+  const entries = [...new Map(request.secrets.map(secret => [secret.credentialId, { credentialId: secret.credentialId, credential: seen(secret.credential) }])).values()]
+  const lines = request.command.split('\n').length
+  const notice = passwordRunCodesNotice([...codes], t)
   const warnings = [
-    ...[name, description, command, cwd].some(text => text.escaped) ? [t('transcript.password.runEscaped')] : [],
+    ...notice ? [notice] : [],
+    ...lines > 1 ? [t('transcript.password.runCommandLines', { count: lines })] : [],
     ...passwordRunForeignHosts(request.command).map(host => t('transcript.password.runForeignHost', { host })),
   ]
-  return { name: name.text, description: description.text, command: command.text, cwd: cwd.text, warnings }
+  return { name, description, command, cwd, secrets, entries, warnings }
+}
+/** The command as its box draws it: each of its lines, numbered, as the visual lines it wraps into. */
+function codeRows(command: string, width: number) {
+  return command.split('\n').map((text, index) => ({ number: index + 1, parts: wrapped(text, width - GUTTER - INDENT, CODE_FONT).value.split('\n') }))
 }
 function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
   const inner = width - PAD * 2 - 2
@@ -52,17 +68,18 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   const head = Math.max(TILE, title.lines * TITLE_LINE + 4)
   let height = 2 + PAD * 2 + head + GAP + say.lines * LINE + GAP + LINE + GAP + FOOT
   for (const warning of warnings) height += warning.lines * LINE + GAP
-  if (!open) return { title, say, warnings, head, more: null, height }
+  if (!open) return { title, say, warnings, entries: shown.entries, head, more: null, height }
   const where = wrapped(t('transcript.password.runCwd', { cwd: shown.cwd }), inner - BOX * 2, FACT_FONT)
-  const secrets = request.secrets.map(secret => wrapped(secretText(secret, t), inner - BOX * 2, FACT_FONT))
+  const secrets = shown.secrets.map(text => wrapped(text, inner - BOX * 2, FACT_FONT))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
-  const code = wrapped(shown.command, inner - BOX * 2 - 8, CODE_FONT)
+  const rows = codeRows(shown.command, inner - BOX * 2 - 8)
+  const code = { rows, lines: rows.reduce((sum, row) => sum + row.parts.length, 0) }
   const codeHeight = Math.min(code.lines, CODE_LINES) * LINE
   const long = code.lines > CODE_LINES
   const factLines = secrets.reduce((sum, secret) => sum + secret.lines, 0) + where.lines + (long ? 1 : 0)
   const boxHeight = BOX * 2 + factLines * FACT_LINE + BOX_GAP + codeHeight
   height += GAP + boxHeight
-  return { title, say, warnings, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
+  return { title, say, warnings, entries: shown.entries, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
@@ -71,6 +88,8 @@ const line = { overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': '
 const wraps = { 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'overflow-x': 'auto' } as const
 /** A command or folder drawn in the order bash reads it: right-to-left letters cannot reorder what is shown. */
 const readingOrder = { direction: 'ltr', 'unicode-bidi': 'bidi-override' } as const
+/** A code `passwordRunVisible` wrote, red in the command, where it is easy to miss. */
+const codeSpans = (text: string) => text.split(/(‹U\+[0-9A-F]+›)/).map(piece => /^‹U\+[0-9A-F]+›$/.test(piece) ? <span data-code-escape style={{ color: 'var(--danger-fg)' }}>{piece}</span> : piece)
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
 /**
@@ -84,7 +103,6 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   const [shownHere, setShownHere] = createSignal(false)
   const open = () => props.toggle ? props.toggle.open : shownHere()
   // One name per saved entry, however many variables it fills; a link only where there is a vault to open.
-  const entries = () => [...new Map(props.request.secrets.map(secret => [secret.credentialId, secret])).values()]
   const openEntry = (credentialId: string) => {
     requestPasswordItem(credentialId)
     window.dispatchEvent(new CustomEvent('__open_settings', { detail: { section: 'passwords' } }))
@@ -156,7 +174,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     <For each={layout().warnings}>{warning => <p role="alert" style={{ margin: 0, height: `${warning.lines * LINE}px`, 'flex-shrink': 0, 'font-size': '14px', 'line-height': `${LINE}px`,
       color: 'var(--danger-fg)', ...wraps, 'overflow-y': 'hidden' }}>{warning.value}</p>}</For>
     <div style={{ height: `${LINE}px`, display: 'flex', 'justify-content': 'space-between', gap: '12px', 'flex-shrink': 0, 'font-size': '13px', color: 'var(--muted-fg)' }}>
-      <span style={line}>{t('transcript.password.runUses')} <For each={entries()}>{(secret, index) => <>
+      <span style={line}>{t('transcript.password.runUses')} <For each={layout().entries}>{(secret, index) => <>
         {index() ? t('transcript.password.listSeparator') : ''}<Show when={ui()} fallback={secret.credential}>
           <button type="button" title={t('transcript.password.runOpenEntry')} style={{ ...textButton, color: 'var(--fg)', 'font-weight': 500, 'text-decoration': 'underline', 'text-underline-offset': '3px' }}
             onClick={() => openEntry(secret.credentialId)}>{secret.credential}</button></Show>
@@ -171,7 +189,13 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
         <div style={{ ...wraps, ...readingOrder, height: `${more().where.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{more().where.value}</div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
-      <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>{more().code.value}</pre>
+      <pre style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>
+        <For each={more().code.rows}>{row => <div data-code-line={row.number} style={{ display: 'flex' }}>
+          <span aria-hidden="true" style={{ flex: 'none', width: `${GUTTER}px`, color: 'var(--muted-fg)', 'user-select': 'none' }}>{row.number}</span>
+          <span style={{ 'min-width': 0 }}><For each={row.parts}>{(part, index) => <div data-code-wrap={index() > 0 || undefined}>
+            <Show when={index() > 0}><span aria-hidden="true" style={{ color: 'var(--muted-fg)', 'user-select': 'none' }}>↪ </span></Show>{codeSpans(part)}</div>}</For></span>
+        </div>}</For>
+      </pre>
     </div>}</Show>
     <div class="gg-ask-foot" style={{ height: `${FOOT}px`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>

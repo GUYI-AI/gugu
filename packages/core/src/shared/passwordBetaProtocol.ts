@@ -48,21 +48,32 @@ export interface PasswordRunResult { request: PasswordRunShown; decision: Passwo
 export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
 /** What a run card draws as it is: in a command or folder, printable ASCII and the Chinese, Japanese and Korean scripts
- * with their punctuation; in the Agent's words, any letter, digit, punctuation or symbol. Never a code point a font may
+ * with their punctuation; in words (the Agent's, an entry's name), any letter with its marks, digit, punctuation or
+ * symbol, on one line. Never a code point a font may
  * draw as nothing (blank braille, the object replacement character, fillers). */
 const CODE_SHOWN = /^(?![^\S \n])[\x20-\x7e\n\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}、-〿！-～]$/u
-const WORDS_SHOWN = /^[\p{L}\p{N}\p{P}\p{S} \n\u3000]$/u
+const WORDS_SHOWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} \u3000]$/u
 const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}⠀￼]$/u
 /** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
- * new invisible character appears. `escaped`: the card says it holds such characters. */
-export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text: string; escaped: boolean } {
-  let escaped = false
+ * new invisible character appears. `codes`: each code it holds, once, in order; the card names them. */
+export function passwordRunVisible(text: string, kind: 'code' | 'words'): { text: string; codes: string[] } {
+  const codes = new Set<string>()
   const shown = [...text].map(char => {
     if ((kind === 'code' ? CODE_SHOWN : WORDS_SHOWN).test(char) && !NEVER_SHOWN.test(char)) return char
-    escaped = true
-    return `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
+    const code = `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
+    codes.add(code)
+    return code
   }).join('')
-  return { text: shown, escaped }
+  return { text: shown, codes: [...codes] }
+}
+/** A code as `passwordRunVisible` writes it, also when a line break was put inside it. */
+export const PASSWORD_RUN_CODE = /‹U\+[0-9A-F\n]+›/g
+/** The notice naming the codes a card shows: the first three, and how many more. */
+export function passwordRunCodesNotice(codes: readonly string[], translate: (key: 'transcript.password.runEscaped' | 'transcript.password.runEscapedMore', values: Record<string, string | number>) => string): string | null {
+  if (!codes.length) return null
+  const first = codes.slice(0, 3).join(' ')
+  return codes.length > 3 ? translate('transcript.password.runEscapedMore', { codes: first, more: codes.length - 3, total: codes.length })
+    : translate('transcript.password.runEscaped', { codes: first })
 }
 /** Hosts of the URLs in a command written with non-ASCII letters (аpi.example.com can look like api.example.com), as
  * their ASCII (punycode) form: the card points them out. */

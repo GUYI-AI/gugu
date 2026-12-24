@@ -1,4 +1,4 @@
-import { PASSWORD_ASK_REJECT, passwordRunVisible, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol';
+import { PASSWORD_ASK_REJECT, passwordRunCodesNotice, passwordRunVisible, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 
 /**
@@ -10,10 +10,13 @@ export function passwordAskWords(
   translate: (key: SessionMessageLookupKey, params?: Readonly<Record<string, string | number>>) => string,
 ): { title: string; description: string; label: (optionId: string) => string | undefined } {
   const site = (() => { try { return new URL(view.origin).host; } catch { return view.origin; } })();
+  // A run's name drawn as it is, naming any character shown as a code, as on the computer's card.
+  const name = view.kind === 'run' ? passwordRunVisible(view.name, 'words') : undefined;
+  const notice = name ? passwordRunCodesNotice(name.codes, translate) : null;
   return {
-    title: view.kind === 'run' ? passwordRunVisible(view.name, 'words').text
+    title: name ? name.text
       : translate(view.kind === 'save' ? 'password.askSaveBand' : 'password.askFillBand', { agent: view.agentName, site }),
-    description: view.kind === 'run' ? translate('password.askRunBand', { agent: view.agentName }) : translate('password.askOnComputer'),
+    description: view.kind === 'run' ? [notice, translate('password.askRunBand', { agent: view.agentName })].filter(Boolean).join('\n') : translate('password.askOnComputer'),
     label: (optionId) => optionId === PASSWORD_ASK_REJECT ? translate('composer.rejectOnce') : undefined,
   };
 }

@@ -179,6 +179,21 @@ describe('password_run', () => {
       expect(delivered[0]![1]).toMatchObject({ error: expect.stringContaining('no longer the same folder') })
     } finally { await rm(base, { recursive: true, force: true }) }
   })
+  it('checks the folder after the values are released, right before the command starts', async () => {
+    const base = await mkdtemp(join(await realpath(tmpdir()), 'gugu-run-folder-'))
+    try {
+      await mkdir(join(base, 'real'))
+      const execute = vi.fn<BetaRunHost['execute']>(async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }))
+      const { value, release, delivered } = runs(execute)
+      // The folder is swapped while the vault releases the values.
+      release.mockImplementation(async () => { await rename(join(base, 'real'), join(base, 'old')); await mkdir(join(base, 'real')); return 'canary-value' })
+      await value.request(caller, [item], { ...input, cwd: join(base, 'real') })
+      value.decide(value.pending()[0]!.requestId, 'allow_once')
+      await vi.waitFor(() => expect(delivered).toHaveLength(1))
+      expect(execute).not.toHaveBeenCalled()
+      expect(delivered[0]![1]).toMatchObject({ error: expect.stringContaining('no longer the same folder') })
+    } finally { await rm(base, { recursive: true, force: true }) }
+  })
   it('runs nothing with a saved value holding a NUL, and does not quote it back', async () => {
     const execute = vi.fn<BetaRunHost['execute']>()
     const { value, release, delivered } = runs(execute)

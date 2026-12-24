@@ -166,9 +166,11 @@ export class BetaPasswordRuns {
       const refused = await this.host.refusal(view.sessionId)
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
-      // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere.
+      const env = await this.release(run, values)
+      // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere. Read after
+      // the values are out, right before the command starts: no wait between this check and the start.
       if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')
-      const raw = await this.host.execute(view.command, view.cwd, await this.release(run, values), run.abort.signal)
+      const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal)
       output = { ...raw, stdout: maskValues(raw.stdout, values), stderr: maskValues(raw.stderr, values) }
     } catch (error) {
       output = { error: maskValues(error instanceof Error ? error.message : String(error), values) }
