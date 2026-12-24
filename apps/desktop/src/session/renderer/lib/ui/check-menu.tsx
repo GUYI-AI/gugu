@@ -4,7 +4,7 @@
  * chosen beside a small button. ❌ A row layout or footer of one's own next to these.
  */
 import type { ReactNode } from 'react';
-import { menuRowClassName, menuRowLabelClassName, pinnedMenuFooterClassName } from '@/components/ui/Menu';
+import { MenuRowName, menuRowClassName, menuRowLabelClassName, pinnedMenuFooterClassName } from '@/components/ui/Menu';
 import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { cn } from '@renderer/utils/utils';
 
@@ -16,7 +16,7 @@ export function CheckMenuRow({ name, label = name, note, status, checked, indete
   label?: ReactNode;
   /** A second line under the label. */
   note?: ReactNode;
-  /** The row's state in a word, right after the label. ❌ At the row's far edge: it reads as nobody's. */
+  /** The row's state in a word, right after the label (`MenuRowName`). */
   status?: ReactNode;
   checked: boolean;
   indeterminate?: boolean;
@@ -33,11 +33,7 @@ export function CheckMenuRow({ name, label = name, note, status, checked, indete
           data-testid={testId} onCheckedChange={onCheckedChange} />
       </span>
       <span className={menuRowLabelClassName}>
-        <span className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 truncate" title={name}>{label}</span>
-          {/* A long state takes about half the line at most, as a machine row's does: ❌ squeezing the name out. */}
-          {status && <span className={`max-w-[55%] shrink-0 truncate ${caption}`}>{status}</span>}
-        </span>
+        <MenuRowName title={name} state={status && <span className={caption}>{status}</span>}>{label}</MenuRowName>
         {note && <span className={`block truncate ${caption}`}>{note}</span>}
       </span>
     </label>

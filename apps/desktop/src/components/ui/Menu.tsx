@@ -64,6 +64,18 @@ export function useMenuLayerStyle(override?: number | string) {
   return { zIndex: override ?? inherited }
 }
 
+/**
+ * A row's name and, right after it on the same baseline, its state in a word (offline, installed…). ❌ The state at the
+ * row's far edge: across the gap it reads as nobody's. A long name is cut before the state; a long state takes about half
+ * the line at most, ❌ squeezing the name out. The state keeps the look its caller gives it.
+ */
+export function MenuRowName({ title, state, children }: { title: string; state?: ReactNode; children: ReactNode }) {
+  return <span className="flex min-w-0 flex-1 items-baseline gap-2">
+    <span className="min-w-0 truncate" title={title}>{children}</span>
+    {state ? <span className="max-w-[55%] shrink-0 truncate">{state}</span> : null}
+  </span>
+}
+
 /** A row the size of a menu item that is not one: a placeholder while the items are not known, or why they are not. */
 export function MenuRow({ children }: { children: ReactNode }) {
   return <div className={cn(menuItem, 'cursor-default')}>{children}</div>
