@@ -337,6 +337,8 @@ export class RealtimeTranscription {
     void this.open()
   }
   get incomplete() { return this.retryable }
+  /** Stop waiting for the words still to come: what is here and the audio stay, as when the wait times out. */
+  stopWaiting() { if (!this.recording && this.finishPromise) this.incompleteResult() }
   retry() {
     if (!this.active || !this.retryable) return Promise.resolve()
     this.retryable = false

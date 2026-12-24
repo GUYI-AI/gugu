@@ -20,7 +20,7 @@ export interface ComposerVoice {
   /** Recordings that ended in an error so far. */
   failures?: number
   start(): void
-  /** Ends a recording and leaves the draft as it stands. */
+  /** While the microphone opens: gives it up, draft untouched. After Stop: stops waiting and keeps the words and audio. */
   dismiss?(): void
   cancel(): void
   stop(): void

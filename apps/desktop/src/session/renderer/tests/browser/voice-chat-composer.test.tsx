@@ -30,6 +30,12 @@ const transcribe = vi.hoisted(() => vi.fn<SegmentTranscriber['transcribe']>(() =
 vi.mock('@/lib/voice/segment-transcription', async original => ({
   ...await original<typeof import('@/lib/voice/segment-transcription')>(), segmentTranscriber: () => ({ open: async () => {}, transcribe }),
 }))
+/** Holds the start of a recording where its client does not exist yet. */
+const converter = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined }))
+vi.mock('@/lib/voice/voice-language', async original => {
+  const actual = await original<typeof import('@/lib/voice/voice-language')>()
+  return { ...actual, transcriptConverter: async (script: Parameters<typeof actual.transcriptConverter>[0]) => { await converter.gate; return actual.transcriptConverter(script) } }
+})
 vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true, askVoiceConsent: async () => true }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio, failed?: () => void) => {
   capture.audio = audio; capture.failed = failed
@@ -56,7 +62,7 @@ class FakeSocket implements VoiceSocket {
   event(type: string, fields = {}) { this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type, ...fields }) })) }
   close() { this.readyState = 3 }
 }
-afterEach(() => { dismissNotice('voice-input'); root?.unmount(); host?.remove(); capture.audio = null; capture.failed = undefined; vi.clearAllMocks() })
+afterEach(() => { dismissNotice('voice-input'); root?.unmount(); host?.remove(); capture.audio = null; capture.failed = undefined; converter.gate = undefined; vi.clearAllMocks() })
 /** A host like the real ones: Send is enabled only by a non-empty draft. */
 function mountDraftHost(socket: FakeSocket, dispose: () => void, sent: (draft: string) => void) {
   function Host() {
@@ -307,6 +313,39 @@ it('phone: says what it is doing where the next words will be', async () => {
   await until('the service is ready', () => socket.sent.includes('session.update'))
   socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'one', content_index: 0, delta: '你好' })
   await until('the word replaces the hint', () => phone.words().includes('你好') && !phone.words().includes('听到了'))
+})
+it('phone: a second tap while offline after Stop keeps the words and the audio', async () => {
+  const socket = new FakeSocket(false)
+  const phone = await mountPhone(socket)
+  phone.mic().click()
+  capture.audio!(speech(), .5)
+  await until('the service is ready', () => socket.sent.includes('session.update') && phone.state() === 'live')
+  const stopLabel = phone.mic().getAttribute('aria-label')
+  socket.close()
+  socket.onclose!(new CloseEvent('close'))
+  await until('offline', () => phone.composer().hasAttribute('data-voice-off'))
+  phone.mic().click()
+  await until('waiting for the file', () => phone.state() === 'done' && transcribe.mock.calls.length === 1)
+  expect(phone.mic().getAttribute('aria-label')).not.toBe(stopLabel)
+  phone.mic().click()
+  const notice = () => persistentNotices.read().find(({ key }) => key === 'voice-input')
+  await until('incomplete, with a way back', () => !phone.state() && !!notice()?.action)
+  transcribe.mockResolvedValueOnce('刚才说的话')
+  notice()!.action!.onClick()
+  await until('the audio was still here', () => phone.editor.getText() === '刚才说的话')
+})
+it('phone: Stop is not offered before there is anything to take the words', async () => {
+  let open!: () => void
+  converter.gate = new Promise<void>(resolve => { open = resolve })
+  const socket = new FakeSocket(false)
+  const phone = await mountPhone(socket)
+  phone.mic().click()
+  capture.audio!(speech(), .5)
+  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  expect(phone.state()).toBe('prep')
+  open()
+  await until('listening once the words can be taken', () => phone.state() === 'live')
+  await until('the early words sent', () => socket.sent.includes('input_audio_buffer.append'))
 })
 it('keeps a late final out of the next message after an edited segment was sent', async () => {
   let late!: (text: string) => void

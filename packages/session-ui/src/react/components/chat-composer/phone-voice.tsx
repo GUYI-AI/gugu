@@ -88,6 +88,12 @@ function tapOf(voice: ComposerVoice) {
   return voice.start
 }
 
+function labelKey({ phase, offline }: ComposerVoice) {
+  if (phase === 'prep') return 'voice.cancel'
+  if (phase === 'done' && offline) return 'voice.stopWaiting'
+  return phase ? 'voice.stop' : 'voice.start'
+}
+
 export function PhoneVoiceMicrophone({ voice, disabled }: { voice: ComposerVoice; disabled: boolean }) {
   const { translate } = useMessages()
   const MicrophoneButton = voice.button ?? ComposerToolbarButton
@@ -96,7 +102,7 @@ export function PhoneVoiceMicrophone({ voice, disabled }: { voice: ComposerVoice
   return <MicrophoneButton data-voice-microphone data-denied={voice.denied || undefined} data-shake={shake || undefined}
     data-listening={phase === 'live' || undefined} disabled={disabled || !phase && voice.busy}
     aria-disabled={phase === 'done' && !voice.offline || undefined}
-    aria-label={translate(phase === 'prep' ? 'voice.cancel' : phase ? 'voice.stop' : 'voice.start')}
+    aria-label={translate(labelKey(voice))}
     onPointerDown={event => event.preventDefault()} onClick={() => tapOf(voice)?.()}>
     <PhoneChatMic />
     <span data-phone-voice-wave aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <i key={i} style={{ '--i': i } as CSSProperties} />)}</span>

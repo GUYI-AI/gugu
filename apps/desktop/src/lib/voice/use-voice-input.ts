@@ -177,9 +177,9 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const held: Uint8Array[] = []
       const microphone = captureMicrophone(run.abort.signal, (pcm, level) => {
         if (current.current !== run) return
-        if (run.client) run.client.audio(pcm)
+        // Stop is offered only once something can take the words: before that a tap is the cancel it says it is.
+        if (run.client) { run.client.audio(pcm); setPhase(now => now === 'prep' ? 'live' : now) }
         else held.push(pcm)
-        setPhase(now => now === 'prep' ? 'live' : now)
         setLevels(previous => [...previous.slice(1 - LEVELS), level])
       }, () => runFailed('transcription'))
       // Awaited below; a refusal before then is not an unhandled rejection.
@@ -215,6 +215,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       if (current.current !== run) return
       // Nothing can arrive between these lines, so the held frames stay in order.
       for (const pcm of held) client.audio(pcm)
+      if (held.length) setPhase(now => now === 'prep' ? 'live' : now)
       run.microphone = await microphone
       if (current.current !== run) { await run.microphone.stop(); return }
       setDenied(false); setBusy(false)
@@ -256,6 +257,6 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
   }, [enabled, shown, finish, cancel])
   const pending = state.pending && !current.current?.editable
   const voice: ComposerVoice = { ...state, pending, busy: busy || pending && !state.recording, denied, levels, phase, words, failures, start: () => { void start() }, cancel: () => cancel(),
-    dismiss: () => cancel(false), stop: () => { void finish() }, send: () => {} }
+    dismiss: () => { const run = current.current; if (run?.finishing) run.client?.stopWaiting(); else cancel(false) }, stop: () => { void finish() }, send: () => {} }
   return { voice, finish, active: () => current.current !== null }
 }
