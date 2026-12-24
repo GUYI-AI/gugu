@@ -894,7 +894,7 @@ describe('NewSessionPage', () => {
       // Design review 12-06: the ones that can be used, then the offline one, dimmed, at the bottom (`usableFirst`).
       expect(rows).toHaveLength(3);
       expect(rows.map((row) => Array.from(row.children, (line) => line.textContent))).toEqual([
-        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C · 上次用的'],
+        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C离线 · 上次用的'],
       ]);
       expect(rows.map((row) => row.getAttribute('aria-disabled') === 'true' || row.disabled)).toEqual([false, false, true]);
       await vi.waitFor(async () => {

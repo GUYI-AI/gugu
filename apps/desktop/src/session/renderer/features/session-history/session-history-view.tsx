@@ -42,7 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
-import { MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { MenuRowName, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import type { SessionMessageKey, SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -949,10 +949,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                     {translate('sessionHistory.machineAll')}
                   </DropdownMenuRadioItem>
                   {machineSearch.shown.map((choice) => (
-                    <DropdownMenuRadioItem key={choice.id} value={choice.id} data-testid={`session-history-machine-${choice.id}`}>
+                    <DropdownMenuRadioItem key={choice.id} value={choice.id} data-testid={`session-history-machine-${choice.id}`}
+                      className={cn(isOffline(choice.id) && 'text-foreground-muted')}>
                       {isOffline(choice.id) && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-foreground-passive" />}
-                      <span className={cn('min-w-0 truncate', isOffline(choice.id) && 'text-foreground-muted')}>{choice.label}</span>
-                      {isOffline(choice.id) && <small className="ml-auto pl-3 text-foreground-muted">{translate('machinePicker.offline')}</small>}
+                      <MenuRowName state={isOffline(choice.id) && <small className="text-foreground-muted">{translate('machinePicker.offline')}</small>}>
+                        {choice.label}
+                      </MenuRowName>
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>

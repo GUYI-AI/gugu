@@ -167,7 +167,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
         </Button>
       )}
       // A sign-in belongs to the computer it was made on, so it is not copied to the others.
-      devices={entry.login ? undefined : <MarketDevicePicker {...picker} submitLabel={translate('apps.directory.add')} />}
+      devices={entry.login ? undefined : <MarketDevicePicker {...picker} action="add" />}
     >
       {!added && fields.length > 0 && (
         <div className="space-y-3">

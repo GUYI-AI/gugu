@@ -8,7 +8,7 @@ import { openDeviceRecovery } from '@/lib/deviceActionsIntent';
 //   · title:页标题右边,text-sm、muted、悬停变前景色(同项目顶栏那个名字下拉);
 //   · compact:新建框托盘里,直接用托盘触发器那一条样式(sessionComposerTrayTriggerClassName)。
 // 触发器里只放:机器种类图标 · (别的机器才有的)在线点 · 名字 · (离线时)淡色「离线」 · 箭头。
-// 系统与连法只在菜单行里:行的写法同项目选择器的行(图标 + 名字,右边一段淡色的 small)。
+// 系统与连法只在菜单行里:图标 + 名字,紧跟一段淡色的 small。
 import type { ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User, type IconComponent } from '@/lib/icons';
 import { cn } from '@renderer/utils/utils';
@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
-import { MenuSearch, searchableMenuClassName, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
+import { MenuRowName, MenuSearch, searchableMenuClassName, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
 import { menuGroupLabel, menuNote } from '@gugu/session-ui/styles/recipes/menu';
 import {
   sessionComposerTrayChipClassName,
@@ -97,7 +97,7 @@ function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | 
 }
 
 /**
- * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 右边淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
+ * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 紧跟着淡色的状态(machineMeta,`MenuRowName`)。选择器菜单与安装卡的设备表同一副,
  * ❌ 各处再拼一个;`trailing` 是行尾的勾(安装卡多选)。外层的行容器由用处给(菜单项 / label)。
  * `twoLine`:手机的菜单里一行放不下名字和「离线 · X 前」(名字被挤成「Ma…」),状态排到名字下面一行。
  */
@@ -119,12 +119,10 @@ export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine
   return (
     <>
       {lead}
-      <span title={machine.label} className="min-w-0 truncate">
+      <MenuRowName title={machine.label} state={meta ? <small title={typeof meta === 'string' ? meta : undefined} data-slot="machine-meta" className="text-foreground-muted">{meta}</small> : null}>
         {machine.label}
-      </span>
-      {/* 淡色字可能是一整条文件夹路径(项目里在哪台跑):它至多占一半多一点、截断,❌ 把机器名挤没;短的淡色字照旧不截。 */}
-      {meta ? <small title={typeof meta === 'string' ? meta : undefined} className="ml-auto min-w-0 max-w-[55%] shrink-0 truncate pl-3 text-foreground-muted">{meta}</small> : null}
-      {trailing ? <span className={cn('flex shrink-0', meta ? 'pl-2' : 'ml-auto pl-3')}>{trailing}</span> : null}
+      </MenuRowName>
+      {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
     </>
   );
 }
