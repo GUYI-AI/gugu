@@ -109,6 +109,7 @@ export default {
     "unlinked": "Not linked",
     "linkGoogle": "Link Google",
     "unlinkGoogle": "Unlink Google",
+    "phone": "Phone number",
     "sameEmailNote": "Your sign-in email matches Google. Change your email before unlinking Google.",
     "working": "Working…",
     "retry": "Retry",

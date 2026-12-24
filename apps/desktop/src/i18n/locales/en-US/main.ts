@@ -575,6 +575,21 @@ export default {
       "consentRequired": "Update Gugu before creating an account.",
       "notRegistered": "This email is not registered yet. Choose Change email, then Create an account."
     },
+    "phone": {
+      "subtitle": "Sign in with your phone number. A new number gets an account.",
+      "label": "Phone number",
+      "placeholder": "Phone number",
+      "sendCode": "Send code",
+      "sentTo": "Code sent to +86 {{phone}}",
+      "change": "Change number",
+      "invalid": "Enter an 11-digit mainland China mobile number",
+      "codeRejected": "The code is wrong or has expired",
+      "tooSoon": "Too soon. Try again in {{seconds}} seconds",
+      "limitMinutes": "Too many codes. Try again in {{minutes}} minutes",
+      "limitHours": "Too many codes. Try again in {{hours}} hours",
+      "smsUnavailable": "We cannot send text messages right now. Try again later",
+      "banned": "This account is banned and cannot sign in"
+    },
     "otpLabel": "Verification code",
     "or": "or",
     "invalidEmail": "Enter a valid email address.",

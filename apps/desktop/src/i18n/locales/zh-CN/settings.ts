@@ -109,6 +109,7 @@ export default {
     "unlinked": "未绑定",
     "linkGoogle": "绑定 Google",
     "unlinkGoogle": "解绑 Google",
+    "phone": "手机号",
     "sameEmailNote": "登录邮箱与 Google 地址相同，请先更换邮箱再解绑。",
     "working": "正在处理…",
     "retry": "重试",
