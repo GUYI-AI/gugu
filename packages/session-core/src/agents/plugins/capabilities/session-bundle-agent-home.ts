@@ -47,6 +47,11 @@ export type AgentHomeImportGroup = {
   id: AgentHomeGroupId;
   paths: readonly AgentHomeImportPath[];
   evidence: string;
+  /**
+   * For a group whose content older import records counted under other groups: such a record counts this one where all
+   * of these were ticked. Absent: a record without this group never imported it.
+   */
+  broughtBy?: readonly AgentHomeGroupId[];
 };
 
 /** A persistent per-harness root. Declared groups drive fresh import, upgrade and explicit re-import. */

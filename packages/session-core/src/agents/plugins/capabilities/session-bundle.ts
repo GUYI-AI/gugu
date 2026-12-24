@@ -265,6 +265,7 @@ const agentConfigRootSchema = z
     evidence: z.string().min(1),
     importGroups: z.array(z.object({
       id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'plugins', 'models']),
+      broughtBy: z.array(z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'plugins', 'models'])).min(1).optional(),
       paths: z.array(z.union([importPathSchema(true), z.object({
         path: importPathSchema(true),
         keys: z.array(z.string().min(1)).optional(),

@@ -195,7 +195,8 @@ export const codexSessionBundleDescriptor = {
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
-      { id: 'plugins', paths: [
+      // Before plugins were a group, `[plugins]` and `[marketplaces]` in config.toml came with settings.
+      { id: 'plugins', broughtBy: ['settings'], paths: [
         { path: 'config.toml', entries: 'plugins' },
         { path: 'config.toml', entries: 'marketplaces' },
         { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['__pycache__'] } },

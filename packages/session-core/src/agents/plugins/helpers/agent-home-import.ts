@@ -57,6 +57,8 @@ export type AgentHomeMarker = {
   importedAt: string;
   sourceRoot: string;
   groups: AgentHomeGroupId[];
+  /** The groups there were to tick when the record was written; a group missing here arrived later. */
+  offered?: AgentHomeGroupId[];
   files: Record<string, string>;
   migratedFrom?: 'shared';
   skipped?: true;
@@ -410,7 +412,7 @@ async function readMarker(home: ResolvedAgentHome, filename: string): Promise<Ag
       const legacy: AgentHomeMarker = {
         importedAt: new Date((await disk.stat(join(home.shadowHome, AGENT_HOME_MARKER))).mtimeMs).toISOString(),
         sourceRoot: home.userConfigRoot, groups: home.importGroups.map((group) => group.id),
-        files: {}, legacyBaseline: true
+        offered: home.importGroups.map((group) => group.id), files: {}, legacyBaseline: true
       };
       await writeMarker(home, legacy);
       return legacy;
@@ -429,17 +431,21 @@ async function readMarker(home: ResolvedAgentHome, filename: string): Promise<Ag
  * their baseline from the side that still holds what was recorded: the terminal's, so what changed in Gugu stays, or
  * else Gugu's, so what changed only in the terminal follows. With neither they start without one, so a difference is
  * asked, never guessed. A group the file feeds now counts as imported where the record took something of it: what
- * its declaration left out was never imported, and counting it would have sync follow a group nobody ticked.
+ * its declaration left out was never imported, and counting it would have sync follow a group nobody ticked. A group
+ * that arrived after the record says itself which earlier ticks brought its content (`broughtBy`), whether or not
+ * there was any then.
  */
 async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
   const declarations = importDeclarations(home), files = declarations.filter((entry) => !isPlugin(entry));
   const stale = Object.keys(marker.files).filter((id) => !pluginItemName(id)
     && !files.some(({ path, spec }) => matchesPath(itemPath(id), path) && itemId(itemPath(id), spec) === id));
-  if (!stale.length) return false;
+  const arrived = home.importGroups.filter(({ id }) => !marker.offered?.includes(id));
+  if (!stale.length && !arrived.length) return false;
   const root = await realSource(home.userConfigRoot);
   const terminal = await readPlugins(await personPlugins(home, root, declarations.map(({ path }) => path)), declarations.filter(isPlugin));
   // While a terminal registry cannot be read, what it fed cannot be told apart: the record waits, and nothing changes.
   if (terminal.failures.some(({ registry }) => registry)) return false;
+  offerGroups(home, marker, arrived);
   // Plugin registries the earlier import recorded, and those Gugu still holds as they were: nothing in these is a change made in Gugu.
   const recorded = new Set<string>(), untouched = new Set<string>();
   let plugins = false;
@@ -449,9 +455,7 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
       && matchesPath(entry.path, path)).map((entry) => entry.path))];
     const fed = [...now, ...declarations.filter((entry) => isPlugin(entry)
       && (matchesPath(path, entry.path) || matchesPath(entry.path, path)))]
-      .filter((entry) => marker.groups.includes(entry.group)
-        // Plugin files were part of the agents group until plugins became their own.
-        || (isPlugin(entry) ? marker.groups.includes('agents') : recordTook(id, entry.spec)));
+      .filter((entry) => marker.groups.includes(entry.group) || (!isPlugin(entry) && recordTook(id, entry.spec)));
     let kept: Buffer | undefined;
     for (const registry of registries) recorded.add(registry);
     if (await unlinkRegistries(home, path, registries, marker.files[id]!)) {
@@ -470,6 +474,14 @@ async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): P
   }
   if (plugins) await baselinePlugins(home, marker, terminal.plugins, recorded, untouched);
   return true;
+}
+
+/** The groups that arrived after the record are offered to it now, and counted where its ticks brought their content. */
+function offerGroups(home: ResolvedAgentHome, marker: AgentHomeMarker, arrived: ResolvedAgentHome['importGroups']): void {
+  for (const { id, broughtBy } of arrived) {
+    if (broughtBy?.every((group) => marker.groups.includes(group)) && !marker.groups.includes(id)) marker.groups.push(id);
+  }
+  marker.offered = home.importGroups.map((group) => group.id);
 }
 
 /** How the file `id` names was declared when it was recorded. */
@@ -875,6 +887,7 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
       const signInSource = options.signInSource ?? existing?.signInSource;
       const marker: AgentHomeMarker = {
         importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot, groups: [...options.groups],
+        offered: home.importGroups.map((group) => group.id),
         files: Object.fromEntries(items.filter(item => !notLinked.has(item.path)).map(item => [item.id, item.hash])),
         ...(options.skip ? { skipped: true } : {}),
         ...(signInSource ? { signInSource } : {}),

@@ -171,7 +171,7 @@ describe('plugins are one import item each', () => {
     // The record as that import wrote it: settings without their hooks, enablement included.
     const recorded = createHash('sha256').update('{"enabledPlugins":{"tool@market":true},"theme":"dark"}').digest('hex');
     // Agents, the group plugin files were in then, was ticked.
-    await put(home.shadowHome, '.gugu-agent-home.json', { ...marker, groups: ['settings', 'agents'], files: { 'settings.json#{"omitKeys":["hooks"]}': recorded } });
+    await put(home.shadowHome, '.gugu-agent-home.json', { ...marker, offered: undefined, groups: ['settings', 'agents'], files: { 'settings.json#{"omitKeys":["hooks"]}': recorded } });
 
     expect((await readAgentHomeMarker(home))!.groups).toContain('plugins');
     expect(await pluginStates(home)).toEqual({ 'tool@market': 'userChanged' });
@@ -636,5 +636,97 @@ describe('an upgraded record counts only what the earlier import took', () => {
     await put(home.userConfigRoot, 'config.toml', `model = "a"\n\n${server}`);
     await sync(home);
     expect(toml.parse(await text(home.configRoot, 'config.toml'))).toEqual({ model: 'a' });
+  });
+});
+
+/** A record from before plugins were a group: which earlier ticks bring them, whether or not there was one then. */
+describe('an upgraded record follows plugins where the earlier ticks brought them', () => {
+  type Engine = keyof typeof descriptors;
+  /** The import declarations released before plugins were a group of their own. */
+  function released(home: ResolvedAgentHome, providerId: Engine): ResolvedAgentHome {
+    const paths: Partial<Record<Engine, Record<string, ResolvedAgentHome['importGroups'][number]['paths']>>> = {
+      claude: {
+        settings: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }],
+        agents: ['agents/', 'commands/', 'plugins/'],
+      },
+      codex: { settings: [{ path: 'config.toml', omitKeys: ['mcp_servers'] }] },
+      kimi: { agents: ['agents/', 'plugins/'] },
+    };
+    return {
+      ...home,
+      importGroups: home.importGroups.filter((group) => group.id !== 'plugins')
+        .map((group) => ({ ...group, paths: paths[providerId]?.[group.id] ?? group.paths })),
+      carryExclusions: providerId === 'claude' ? [...home.carryExclusions, 'plugins/cache', 'plugins/marketplaces'] : home.carryExclusions,
+    };
+  }
+  const file: Record<Engine, (plugin: string) => string> = {
+    claude: (plugin) => `plugins/cache/market/${plugin}/1.0.0/skills/use/SKILL.md`,
+    codex: (plugin) => `plugins/cache/market/${plugin}/1.0.0/skills/use/SKILL.md`,
+    kimi: (plugin) => `plugins/managed/${plugin}/skills/use/SKILL.md`,
+    qwen: (plugin) => `extensions/${plugin}/skills/use/SKILL.md`,
+    antigravity: (plugin) => `config/plugins/${plugin}/skills/use/SKILL.md`,
+  };
+  /** The terminal as its CLI leaves it with these plugins installed. */
+  async function terminal(home: ResolvedAgentHome, providerId: Engine, plugins: string[]) {
+    const user = home.userConfigRoot;
+    if (providerId === 'claude') {
+      if (plugins.length) await claudePlugins(user, Object.fromEntries(plugins.map((plugin) => [`${plugin}@market`, '1.0.0'])));
+      else await put(user, 'settings.json', { theme: 'dark' });
+    } else if (providerId === 'codex') {
+      await put(user, 'config.toml', `model = "a"\n${plugins.map((plugin) => `\n[plugins."${plugin}@market"]\nenabled = true\n`).join('')}`);
+      for (const plugin of plugins) await put(user, file.codex(plugin), plugin);
+    } else {
+      await put(user, providerId === 'kimi' ? 'config.toml' : providerId === 'qwen' ? 'settings.json' : 'antigravity-cli/settings.json',
+        providerId === 'kimi' ? 'default_model = "a"\n' : {});
+      for (const plugin of plugins) await layouts[providerId].install(user, plugin, '1.0.0');
+    }
+  }
+  async function sync(home: ResolvedAgentHome) {
+    const imported = (await scanAgentHome(home)).groups.filter((group) => group.imported).map(({ id }) => id);
+    const entries = (await diffAgentHome(home)).entries.filter(({ group, state }) => imported.includes(group)
+      && (state === 'userAdded' || state === 'userChanged'));
+    await reimportAgentHome(home, new Set(entries.map(({ id }) => id)), new Map(entries.map(({ id, revision }) => [id, revision])));
+  }
+
+  const table: [Engine, ResolvedAgentHome['importGroups'][number]['id'][], boolean][] = [
+    ['claude', ['settings'], false],
+    ['claude', ['agents'], false],
+    ['claude', ['settings', 'agents'], true],
+    ['claude', ['settings', 'mcp', 'rules', 'skills', 'agents'], true],
+    // As on dev, where `[plugins]` in config.toml was part of the settings.
+    ['codex', ['settings'], true],
+    ['codex', ['mcp', 'rules', 'skills'], false],
+    ['codex', ['settings', 'mcp', 'rules', 'skills'], true],
+    ['kimi', ['settings'], false],
+    ['kimi', ['agents'], true],
+    ['kimi', ['settings', 'rules', 'skills', 'agents'], true],
+    ['qwen', ['settings', 'mcp', 'rules', 'skills'], false],
+    ['antigravity', ['settings', 'skills', 'hooks', 'mcp'], false],
+  ];
+  it.each(table.flatMap((row) => [[...row, true], [...row, false]] as const))(
+    '%s with %j ticked: plugins follow %s (one installed at import: %s)', async (providerId, ticked, follows, installed) => {
+      const home = await agentHome(providerId);
+      await terminal(home, providerId, installed ? ['tool'] : []);
+      await importAgentHome(released(home, providerId), { groups: new Set(ticked) });
+      const record = await json(home.shadowHome, '.gugu-agent-home.json');
+      delete record.offered;
+      await put(home.shadowHome, '.gugu-agent-home.json', record);
+
+      expect((await readAgentHomeMarker(home))!.groups.includes('plugins')).toBe(follows);
+      // The first sync, nothing changed in the terminal.
+      await sync(home);
+      if (installed) expect(await exists(home.configRoot, file[providerId]('tool'))).toBe(follows);
+      await terminal(home, providerId, installed ? ['tool', 'late'] : ['late']);
+      await sync(home);
+      expect(await exists(home.configRoot, file[providerId]('late'))).toBe(follows);
+    });
+
+  it('keeps plugins unticked on a record made since they are a group', async () => {
+    const home = await agentHome('claude');
+    await terminal(home, 'claude', ['tool']);
+    await importAgentHome(home, { groups: new Set(['settings', 'agents']) });
+    expect((await readAgentHomeMarker(home))!.groups).toEqual(['settings', 'agents']);
+    await sync(home);
+    expect(await exists(home.configRoot, file.claude('tool'))).toBe(false);
   });
 });

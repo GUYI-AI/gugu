@@ -588,7 +588,8 @@ export const kimiSessionBundleDescriptor = {
       { id: 'rules', paths: ['AGENTS.md', 'SYSTEM.md'], evidence: 'Kimi global instruction files.' },
       { id: 'skills', paths: ['skills/'], evidence: 'Kimi skills directory.' },
       { id: 'agents', paths: ['agents/'], evidence: 'Kimi agents directory.' },
-      { id: 'plugins', paths: [
+      // Before plugins were a group, the whole plugins directory came with agents.
+      { id: 'plugins', broughtBy: ['agents'], paths: [
         { path: 'plugins/installed.json', entries: 'plugins', nameField: 'id', header: ['version'] },
         // The record says where the copy is: `managed/<id>`, or `<id>~<suffix>` when the old folder was in use.
         { path: 'plugins/managed/', directories: { at: (_name, [record]) => kimiManagedCopy(record), ignore: ['__pycache__'] } },
