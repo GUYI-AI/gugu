@@ -63,6 +63,22 @@ it('picking the first file leaves the list where it was', async () => {
   await page.viewport(390, 700);
 });
 
+it('a phone group\'s Select, alone on its bar, ends 16 from the screen edge', async () => {
+  document.body.classList.add('phone-group-folder-menu');
+  const button = document.getElementById('select-files')!;
+  const fromEdge = () => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    return Math.round(window.innerWidth - range.getBoundingClientRect().right);
+  };
+  expect(fromEdge()).toBe(16);
+  expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  await page.elementLocator(button).click();
+  expect(fromEdge()).toBe(16);
+  await page.elementLocator(button).click();
+  document.body.classList.remove('phone-group-folder-menu');
+});
+
 it('the row being renamed keeps its file mark', async () => {
   row('two').dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
   await until('the name is a field', () => !!row('two').querySelector('.rename-input'));
