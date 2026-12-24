@@ -83,6 +83,13 @@ describe('a turn that ends with nothing after the message', () => {
     expect(shape(ended(kind, [say('ask', 0)]))).toEqual(['ask', []]);
   });
 
+  it('draws no line after a message the turn was stopped to take', () => {
+    const blocks = planConversationSegments({ id: 't', seq: 0, initiator: 'user', startedAt: 0, endedAt: 10,
+      outcome: { kind: 'cancelled', reason: 'interrupted_for_message' },
+      items: [say('ask', 0), run('quick', 1, 2), say('steer', 10)] } as TranscriptTurn, false);
+    expect(shape(blocks)).toEqual(['ask', ['quick'], 'steer']);
+  });
+
   it('gives that line the step that was still running', () => {
     expect(shape(ended('cancelled', [say('ask', 0), run('slow', 1, 70), say('steer', 10)])))
       .toEqual(['ask', 'steer', ['slow']]);
