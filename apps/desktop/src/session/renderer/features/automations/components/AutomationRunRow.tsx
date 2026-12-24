@@ -52,7 +52,7 @@ export const AutomationRunRow = observer(function AutomationRunRow({
     <div
       className={cn(
         'group relative flex cursor-pointer flex-col px-2 py-2 transition-colors',
-        interactive ? 'hover:bg-row-hover' : 'cursor-default opacity-70'
+        interactive ? 'hover:bg-row-hover' : 'cursor-default'
       )}
       role="button"
       tabIndex={interactive ? 0 : -1}
