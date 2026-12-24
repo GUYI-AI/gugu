@@ -14,7 +14,7 @@ export function ChoiceRow({ icon, title, description, end, error, className, ...
       <button
         type="button"
         className={cn(
-          'flex min-h-11 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-row-hover active:bg-row-press disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent',
+          'flex min-h-11 w-full items-center gap-3 rounded-[inherit] px-3 py-2.5 text-left transition-colors focus-visible:-outline-offset-2 hover:bg-row-hover active:bg-row-press disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent',
           className
         )}
         {...props}

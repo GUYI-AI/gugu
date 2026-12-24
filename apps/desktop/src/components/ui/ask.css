@@ -41,8 +41,8 @@
   gap: 8px;
   color: var(--fg);
 }
-/* The box is centred on the label's first line. */
-.gg-askbox-check > [data-slot='checkbox'] { margin-block-start: calc((var(--lh-body) - 16px) / 2); }
+/* The box is centred on the label's first line. A theme wrapper may stand between them. */
+.gg-askbox-check [data-slot='checkbox'] { margin-block-start: calc((var(--lh-body) - 16px) / 2); }
 .gg-askbox-actions {
   display: flex;
   flex: none;
@@ -80,13 +80,12 @@
 
 /* The larger dialogs (session lib/ui/dialog.tsx): title, a body that scrolls, buttons. A field starts further below the title
    than a line of text does. */
-[data-slot='dialog-body']:has(> :first-child:is(input, textarea, fieldset, [data-slot^='field'], [data-slot='toggle-group'], [data-slot='choice'], [role='radiogroup']), > form > label:first-child) { padding-block-start: 16px; }
+[data-slot='dialog-body']:not(.gg-model-dialog-body):has(> :first-child:is(input, textarea, fieldset, [data-slot^='field'], [data-slot='toggle-group'], [data-slot='choice'], [role='radiogroup']), > form > label:first-child) { padding-block-start: 16px; }
 /* The ✕ is a 28 square round a 16 icon whose strokes stop 3 short of it: the strokes end where the fields do, and the square
    adds nothing to the title's line. The model dialogs keep the place they were signed with. */
 :where([data-slot='dialog-header']) > [data-slot='dialog-close'] { margin: -2px -9px -2px 0; }
-.gg-model-dialog [data-slot='dialog-close'] { margin-inline-end: -6px; }
 /* A hairline over the buttons while there is more of the body below. */
-[data-slot='dialog-body'][data-more-below] { box-shadow: inset 0 -1px 0 var(--border); }
+[data-slot='dialog-body']:not(.gg-model-dialog-body)[data-more-below] { box-shadow: inset 0 -1px 0 var(--border); }
 
 /* Phone: the floating card of the signed small sheets (group name, feedback), buttons sharing its width. A label too long
    for half of it takes a line of its own, the answer on top. */
@@ -115,7 +114,7 @@
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
-:root[data-phone-root] .gg-askbox-check > [data-slot='checkbox'] { margin-block-start: calc((var(--lh-prose-phone) - 16px) / 2); }
+:root[data-phone-root] .gg-askbox-check [data-slot='checkbox'] { margin-block-start: calc((var(--lh-prose-phone) - 16px) / 2); }
 :root[data-phone-root] .gg-askbox-aside { flex: 1 0 100%; }
 :root[data-phone-root] .gg-askbox-buttons {
   flex: 1 0 100%;
