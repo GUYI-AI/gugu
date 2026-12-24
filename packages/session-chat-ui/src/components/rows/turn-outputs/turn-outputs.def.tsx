@@ -5,9 +5,11 @@ import { FileMark, IconGlobe } from '@session-chat/components/primitives/icons';
 import { defineUnit } from '@session-chat/core/units';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { useChatTranslator } from '@session-chat/localization';
-import type { ImageOrFileOutput, TurnOutput, TurnOutputsItem } from '@session-chat/model';
+import type { ImageOrFileOutput, OpenedOutput, TurnOutput, TurnOutputsItem } from '@session-chat/model';
 import { openedOutputLook } from '@session-chat/state/opened-outputs';
-import { OutputRowEnd } from '../file-change-summary/file-change-controls';
+import { FILE_ROW, fileRowsHeight, fileRowStyle } from '@gugu/session-shared/file-row';
+import { FileCard, fileTypeText, OpenWithButton } from '../file-card/FileCard';
+import { strip } from '../file-card/file-card.css';
 import { conversationColumnWidth } from '../message/metrics';
 import * as css from './turn-outputs.css';
 import { useOpenedImagePreview } from './opened-image-preview';
@@ -16,6 +18,8 @@ import { TranscriptionTile } from './transcription-tile';
 import { VideoTile } from './video-tile';
 
 const widthOf = (ctx: MeasureCtx) => ctx.theme.layout.agentConversation ? conversationColumnWidth(ctx.width, ctx.theme.layout.phone) : ctx.width;
+/** A file or a page is a file card; a picture, a video and a transcript in the making are drawn. */
+const isFile = (output: TurnOutput) => output.kind === 'opened' && openedOutputLook(output.output).kind !== 'image';
 const columnsOf = (width: number) => Math.max(1, Math.min(css.MAX_COLUMNS, Math.floor((width + css.GAP) / (css.SIZE + css.GAP))));
 
 export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, never>>({
@@ -24,21 +28,48 @@ export const turnOutputsUnitDef = defineUnit<TurnOutputsItem, Record<string, nev
   vars: {},
   measure(data, ctx) {
     const width = widthOf(ctx);
-    const rows = Math.ceil(data.outputs.length / columnsOf(width));
-    return rows * Math.min(css.SIZE, width) + (rows - 1) * css.GAP;
+    const files = data.outputs.filter(isFile), drawn = data.outputs.length - files.length, rows = Math.ceil(drawn / columnsOf(width));
+    const tiles = drawn ? rows * Math.min(css.SIZE, width) + (rows - 1) * css.GAP : 0;
+    return tiles + (tiles && files.length ? FILE_ROW.gap : 0) + fileRowsHeight(files.map(() => ({ kind: 'file' })), width);
   },
   Render(props) {
     const t = useChatTranslator();
     const outputs = createMemo(() => new Map(props.data.outputs.map(output => [output.id, output])));
+    const drawn = createMemo(() => props.data.outputs.filter(output => !isFile(output)).map(output => output.id));
+    const files = createMemo(() => props.data.outputs.filter(isFile).map(output => output.id));
+    const opened = (id: string) => (outputs().get(id) as Extract<TurnOutput, { kind: 'opened' }>).output;
     return (
-      <div data-slot="turn-outputs" class={css.grid} style={{ width: `${widthOf(props.ctx.measureCtx!())}px` }}>
-        <For each={[...outputs().keys()]}>
-          {(id, index) => <OutputTile output={() => outputs().get(id)!} index={index()} animate={props.data.active} imageName={t('transcript.outputImage')} />}
-        </For>
+      <div data-slot="turn-outputs" style={{ width: `${widthOf(props.ctx.measureCtx!())}px` }}>
+        <Show when={drawn().length}>
+          <div class={css.grid}>
+            <For each={drawn()}>
+              {(id, index) => <OutputTile output={() => outputs().get(id)!} index={index()} animate={props.data.active} imageName={t('transcript.outputImage')} />}
+            </For>
+          </div>
+        </Show>
+        <Show when={files().length}>
+          <div class={`${strip} gg-file-rows`} style={{ ...fileRowStyle(), 'margin-top': drawn().length ? `${FILE_ROW.gap}px` : undefined }}>
+            <For each={files()}>{(id) => <OutputFile id={id} output={opened(id)} />}</For>
+          </div>
+        </Show>
       </div>
     );
   },
 });
+
+/** A finished file or page: its type, or why it cannot be opened on this device. */
+function OutputFile(props: { id: string; output: OpenedOutput }) {
+  const t = useChatTranslator();
+  const commands = useCommands();
+  const look = () => openedOutputLook(props.output);
+  const reason = () => commands().outputUnavailable?.(props.output);
+  const canOpen = () => !reason() && !!commands().onOpenOutput;
+  return <FileCard outputId={props.id} name={look().name} title={reason() || look().name} icon={look().kind === 'page' ? <IconGlobe /> : undefined} disabled={!canOpen()}
+    label={canOpen() ? t('transcript.outputOpenLabel', { name: look().name }) : undefined}
+    detail={reason() || (look().kind === 'page' ? t('transcript.outputWebsite') : fileTypeText(look().name, t))}
+    onOpen={() => commands().onOpenOutput?.({ output: props.output, itemId: props.id })}
+    end={<Show when={canOpen()}><OpenWithButton output={props.output} itemId={props.id} name={look().name} /></Show>} />;
+}
 
 function OutputTile(props: { output: () => TurnOutput; index: number; animate: boolean; imageName: string }) {
   const transcription = () => { const output = props.output(); return output.kind === 'transcription' ? output : undefined; };
@@ -132,8 +163,7 @@ function ImageOrFileTile(props: { output: () => ImageOrFileOutput; animate: bool
           </Show>
         )}</Show>
       </button>
-      <Show when={opened()}>{output => <span class={css.menu}><OutputRowEnd output={output()} itemId={result().id}
-        name={name()} canOpen={canOpen()} /></span>}</Show>
+      <Show when={canOpen() && opened()}>{output => <span class={css.menu}><OpenWithButton output={output()} itemId={result().id} name={name()} onPicture /></span>}</Show>
     </>
   );
 }
