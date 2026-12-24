@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CapsuleHalo } from '@renderer/features/tabs/tab-bar/capsule-halo'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Avatar } from '@/components/Avatar'
 import { ChatManagementActions } from '@/components/chat/ChatManagementActions'
@@ -69,6 +70,7 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
         {portrait(24)}
         <span className="min-w-0 text-start"><span className="block truncate">{title}</span></span>
         <ChevronDown size={16} aria-hidden className="shrink-0" />
+        <CapsuleHalo />
       </Popover.Trigger>}
     {open && <Popover.Portal>
       <Popover.Positioner align={topic ? 'start' : 'center'} sideOffset={8} collisionPadding={12}>
