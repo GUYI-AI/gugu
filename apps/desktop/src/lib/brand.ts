@@ -23,9 +23,33 @@ export const BRAND_KEY = "gugu.brand"
 /** A still first frame of the startup picture (data URL), written by the edition layer. */
 export const BRAND_POSTER_KEY = "gugu.brand.poster"
 
+const HEX = /^#[0-9a-f]{6}$/i
+const text = (value: unknown): string => typeof value === "string" ? value : ""
+const picture = (value: unknown): string | null => typeof value === "string" && value ? value : null
+function colors(value: unknown): BrandColors | null {
+  const { fill, ink } = (value ?? {}) as Partial<BrandColors>
+  return HEX.test(text(fill)) && HEX.test(text(ink)) ? { fill: fill!, ink: ink! } : null
+}
+
+// A stored copy or a caller can miss fields or hold the wrong type. The first frame reads this before anything can
+// repair it, so every field gets a usable value here: ❌ cast what was parsed to Brand.
+function readBrand(value: unknown): Brand | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const given = value as Partial<Record<keyof Brand, unknown>>
+  const pair = (given.accent ?? {}) as { light?: unknown; dark?: unknown }
+  const light = colors(pair.light), dark = colors(pair.dark)
+  return {
+    name: text(given.name), slogan: text(given.slogan), word: text(given.word),
+    logo: picture(given.logo), logoDark: picture(given.logoDark),
+    // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
+    accent: light && dark ? { light, dark } : null,
+    emptyBare: given.emptyBare === true,
+  }
+}
+
 function stored(): Brand | null {
   if (typeof localStorage === "undefined") return null
-  try { return JSON.parse(localStorage.getItem(BRAND_KEY) ?? "null") as Brand | null }
+  try { return readBrand(JSON.parse(localStorage.getItem(BRAND_KEY) ?? "null")) }
   catch { return null }
 }
 
@@ -38,12 +62,8 @@ export function brand(): Brand | null {
   return current
 }
 
-const HEX = /^#[0-9a-f]{6}$/i
-const usable = (colors: BrandColors): boolean => HEX.test(colors.fill) && HEX.test(colors.ink)
-
 export function setBrand(given: Brand | null): void {
-  // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
-  const next = given?.accent && !(usable(given.accent.light) && usable(given.accent.dark)) ? { ...given, accent: null } : given
+  const next = readBrand(given)
   current = next
   if (next) localStorage.setItem(BRAND_KEY, JSON.stringify(next))
   else {

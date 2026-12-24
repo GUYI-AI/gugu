@@ -120,3 +120,26 @@ it('shows the edition picture in place of the dot letters until content is ready
   await new Promise(resolve => setTimeout(resolve))
   expect(boot.isConnected).toBe(false)
 })
+
+it('starts with the dot letters when what is stored misses fields', async () => {
+  setBrand({ name: '青澜', slogan: null } as unknown as Brand)
+  await reducedMotion(true)
+  mount()
+  const handle = startStartupMotion({ initialPhase: 'settled' })!
+  await handle.frameReady
+  await expect.poll(async () => (await lettersIn(handle.frame!)).pixels).toBeGreaterThan(100)
+  expect((await lettersIn(handle.frame!)).label).toBe('青澜')
+})
+
+it('starts with the dot letters when the edition fails to draw its picture', async () => {
+  edition.startBrandStartup.mockImplementation((host: HTMLElement) => {
+    host.append(document.createElement('video'))
+    throw new Error('no picture')
+  })
+  const boot = mount()
+  const handle = startStartupMotion({ initialPhase: 'settled' })!
+  await handle.frameReady
+  expect(handle.frame).not.toBeNull()
+  expect(boot.querySelector('video')).toBeNull()
+})
+

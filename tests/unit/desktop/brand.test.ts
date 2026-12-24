@@ -47,4 +47,25 @@ describe('organization brand', () => {
   ])('spells %o as %s', (input, word) => {
     expect(brandWord(input)).toBe(word)
   })
+
+  it.each([
+    ['a null slogan', { name: 'Acme', slogan: null, word: '' }],
+    ['no word', { name: 'Acme' }],
+    ['nothing in it', {}],
+    ['numbers and half a colour pair', { name: 7, word: 7, logo: 3, accent: { light: null } }],
+  ])('reads a stored brand with %s into usable fields', async (_case, saved) => {
+    localStorage.setItem(BRAND_KEY, JSON.stringify(saved))
+    vi.resetModules()
+    const fresh = await import('../../../apps/desktop/src/lib/brand')
+    const read = fresh.brand()!
+    expect([read.slogan, read.word]).toEqual(['', ''])
+    expect([read.logo, read.accent, read.emptyBare]).toEqual([null, null, false])
+    expect(fresh.brandWord()).toBe(read.name || null)
+  })
+
+  it.each([['a string', '"Acme"'], ['a list', '[]'], ['broken JSON', '{bad']])('keeps the app own look for %s', async (_case, saved) => {
+    localStorage.setItem(BRAND_KEY, saved)
+    vi.resetModules()
+    expect((await import('../../../apps/desktop/src/lib/brand')).brand()).toBeNull()
+  })
 })

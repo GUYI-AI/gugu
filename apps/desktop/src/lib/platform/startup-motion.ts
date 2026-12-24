@@ -4,6 +4,16 @@ import { brandWord, wordWidth } from '../brand'
 import motionDocument from '../startup-motion.html?raw'
 import { mountStartupSlogan } from './startup-slogan'
 
+// This runs while the entry module loads: a throw here would leave a blank window on every launch.
+function editionPicture(host: HTMLElement): boolean {
+  try { return startBrandStartup(host) }
+  catch (error) {
+    console.warn('[startup] the edition could not draw its picture', error)
+    host.replaceChildren()
+    return false
+  }
+}
+
 type StartupMotionOptions = {
   initialPhase?: 'assemble' | 'settled'
   hold?: boolean
@@ -113,7 +123,7 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
     state.held = Boolean(options.hold)
     state.attemptId = options.attemptId ?? crypto.randomUUID()
     state.host.style.backgroundColor = palette.background
-    state.picture = startBrandStartup(state.host)
+    state.picture = editionPicture(state.host)
     if (state.picture) reportPictureReady(state)
     else mountDotLetters(state, options, palette)
   }
