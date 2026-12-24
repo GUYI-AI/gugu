@@ -43,8 +43,8 @@ export function ContactsSectionRow({ section, selected, onSelect, mobile = false
       leading={navIcon(Icon)}
       title={section.title}
       meta={<>
-        {/* The phone says a device is offline beside its count (白石 12-17); online says nothing. */}
-        {mobile && section.offline ? <span className={cn(sidebarCountClass, 'mr-2 text-[var(--muted-fg)]')}>{ct('panel.deviceOffline')}</span> : null}
+        {/* A device that is offline says so beside its count (白石 12-17); online says nothing. */}
+        {section.offline ? <span className={cn(sidebarCountClass, 'mr-2 text-[var(--muted-fg)]')}>{ct('panel.deviceOffline')}</span> : null}
         <span className={cn(sidebarCountClass, 'text-[var(--faint-fg)]')}>{section.count}</span>
       </>}
       trailing={trailing}

@@ -55,7 +55,7 @@ export function GroupInvitationRow({ invitation, phone }: { invitation: GroupInv
         phone={phone}
         name={invitation.inviter_name}
         // 同意按钮就在行上:谁会进群(你和 Agent 一同 / 只有 Agent / 你)这句同意前必须看得到,不能只放进详情。
-        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(' · ')}
+        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(t('common.listSeparator'))}
         createdAt={invitation.created_at}
         onOpen={() => setOpen(true)}
         selected={open}

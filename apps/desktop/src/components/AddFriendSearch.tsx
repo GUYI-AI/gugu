@@ -360,7 +360,7 @@ export function AddFriendSearch({
         </div>
         {phoneDirectory && myAccountActions ? <div className="gg-phone-add-contact-account">{myAccountActions}</div> : null}
         {waiting.length > 0 ? (
-          <section className="mt-8" data-testid="friend-search-waiting">
+          <section className={cn('mt-8', phoneDirectory && 'gg-phone-add-contact-rows')} data-testid="friend-search-waiting">
             <SectionLabel>{t('friendSearch.waitingForReply', { count: waiting.length })}</SectionLabel>
             {waiting.map((request) => (
               <div key={request.id} className="gg-list-row gg-row" data-static="">
@@ -397,9 +397,9 @@ export function AddFriendSearch({
     )
   } else {
     body = (
-      <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', (!answer || fetching) && 'opacity-60')}>
-        {people.length > 0 ? <><SectionLabel className="!mt-3">{t('panel.contactSectionTitle')} · {people.length}</SectionLabel>{people.map(rowFor)}</> : null}
-        {agents.length > 0 ? <><SectionLabel className="!mt-3">{t('panel.agentSectionTitle')} · {agents.length}</SectionLabel>{agents.map(rowFor)}</> : null}
+      <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', phoneDirectory && 'gg-phone-add-contact-rows', (!answer || fetching) && 'opacity-60')}>
+        {people.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.contactSectionTitle'), count: people.length })}</SectionLabel>{people.map(rowFor)}</> : null}
+        {agents.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.agentSectionTitle'), count: agents.length })}</SectionLabel>{agents.map(rowFor)}</> : null}
       </div>
     )
   }

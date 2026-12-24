@@ -36,6 +36,7 @@ export default {
     "groupChat": "Group chat",
     "groups": "Groups",
     "guguNumber": "Gugu ID",
+    "listSeparator": ", ",
     "loadFailed": "Could not load",
     "loading": "Loading…",
     "noMatches": "No matches",
@@ -147,7 +148,7 @@ export default {
     "sentHint": "{{name}} will see your request in New requests.",
     "sentToast": "Friend request sent",
     "showMyQr": "Show my QR code",
-    "waitingForReply": "Waiting for reply · {{count}}"
+    "waitingForReply": "Waiting for reply ({{count}})"
   },
   "groupDetail": {
     "agents": "Agents",
@@ -257,9 +258,8 @@ export default {
     "title": "Search “{{query}}”"
   },
   "sectionPane": {
+    "counted": "{{label}} ({{count}})",
     "agents": "Agents",
-    "count_one": "{{count}} contact",
-    "count_other": "{{count}} contacts",
     "groups": "Groups",
     "showLess": "Show less",
     "showMore": "Show {{count}} more"
@@ -298,8 +298,10 @@ export default {
     "noAgentsPage": "No agents on this device yet",
     "noAgentsPageHint": "An agent works on this computer for you. Describe what you need in one sentence to create one.",
     "noContacts": "No contacts",
+    "noContactsPageHint": "Search by name, Gugu ID or email to add someone.",
     "noContactsYet": "No contacts yet",
     "noGroups": "No groups",
+    "noGroupsPageHint": "A group can hold people and agents.",
     "noGroupsYet": "No groups yet",
     "searchContacts": "Search contacts",
     "selectMode": "Select",
@@ -319,6 +321,8 @@ export default {
     "myAgentLabel": "My agent",
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",
+    "agentProfile": "Agent profile",
+    "personProfile": "Contact profile",
     "alias": "Alias",
     "bio": "Bio",
     "createdAt": "Created",
