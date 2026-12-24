@@ -485,6 +485,8 @@ export default {
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "shareFailed": "Could not share. Try again later.",
+    "preparingShare": "Preparing to share…",
+    "preparingOpen": "Preparing to open…",
     "shareToApps": "Share to other apps",
     "title": "Forward"
   },

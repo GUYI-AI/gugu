@@ -38,11 +38,22 @@ interface GuguSharePlugin {
 
 const plugin = registerPlugin<GuguSharePlugin>('GuguShare')
 
-export async function shareToApps(payload: ShareToAppsPayload): Promise<void> {
-  const files = []
-  for (const { file, name, mimeType } of payload.files ?? []) files.push({ id: await stage(file, name), name, mimeType })
-  for (const { blob, name } of payload.blobs ?? []) files.push({ id: await stageBlob(blob, name), name, mimeType: blob.type })
-  await plugin.share({ text: payload.text, title: payload.title, ...(files.length ? { files } : {}) })
+export async function shareToApps({ signal, ...payload }: ShareToAppsPayload): Promise<void> {
+  const files: Array<{ id: string; name: string; mimeType?: string }> = []
+  // Disposing a handle stops its download; what was staged by then is let go, and no sheet is shown.
+  const drop = () => { for (const { file } of payload.files ?? []) void file.dispose() }
+  signal?.addEventListener('abort', drop, { once: true })
+  try {
+    if (signal?.aborted) drop()
+    signal?.throwIfAborted()
+    for (const { file, name, mimeType } of payload.files ?? []) files.push({ id: await stage(file, name), name, mimeType })
+    for (const { blob, name } of payload.blobs ?? []) files.push({ id: await stageBlob(blob, name), name, mimeType: blob.type })
+    signal?.throwIfAborted()
+    await plugin.share({ text: payload.text, title: payload.title, ...(files.length ? { files } : {}) })
+  } catch (error) {
+    if (signal?.aborted) for (const { id } of files) await sendStage({ op: 'abort', id })
+    throw error
+  } finally { signal?.removeEventListener('abort', drop) }
 }
 
 const sendStage = (command: FileStageCommand) => plugin.stage(command.op === 'chunk' ? { ...command, bytes: bytesToBase64(command.bytes) } : command)
