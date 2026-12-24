@@ -765,7 +765,7 @@ it('Lane B F26/F33: shows topic action and switches the real menu to More and ba
   await expect.element(menu.getByTestId('message-action-select')).toBeVisible()
   for (const action of ['message-action-more-back', 'message-action-select']) {
     const typography = getComputedStyle(menu.getByTestId(action).element().querySelector('.gg-menu-item-label')!)
-    expect([typography.fontSize, typography.fontWeight], 'the text of every other menu').toEqual(['14px', '400'])
+    expect([typography.fontSize, typography.fontWeight], 'the text of every other phone menu').toEqual(['16px', '400'])
   }
   await captureLaneB('F33')
   await menu.getByTestId('message-action-more-back').click()
