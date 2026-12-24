@@ -27,10 +27,7 @@ export function useChatRows(messages: readonly MessageItem[], pendingCards: read
   return useMemo(() => {
     const pending = userId ? pendingCards.filter((card) => !landed.includes(card)).map((card) => pendingCardRow(card, userId)) : []
     const listedMessages = visibleDeliveryMessages(pending.length ? [...messages, ...pending] : messages)
-    if (support) {
-      const rows = supportRows(listedMessages, support)
-      return { rows, listedMessages: rows.map(row => row.message) }
-    }
-    return { rows: listedMessages.map((message) => ({ type: 'message' as const, message })), listedMessages }
+    const rows = support ? supportRows(listedMessages, support) : listedMessages.map((message) => ({ type: 'message' as const, message }))
+    return { rows, listedMessages }
   }, [messages, pendingCards, landed, userId, support])
 }
