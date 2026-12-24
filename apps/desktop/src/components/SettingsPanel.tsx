@@ -38,7 +38,7 @@ import { useTranslation } from 'react-i18next'
  * ❌ 桌面手机各写一个判断:
  * - 「权限」只在读得到系统权限真值的宿主上(product spec);
  * - 「App」只在手机壳上:那里的 App 由这一页自己的 App 仓管(L9);桌面在最左栏的「App」里管,网页不装 App;
- * - 「这台手机」只在手机能自己跑智能体时有(PHONE_AGENT_HOSTING);
+ * - 「这台手机」由原生动作或 Agent 宿主能力开放；平台各自保管动作协议与宿主生命周期;
  * - 会话页那几格只在有会话页宿主的桌面形态上(它们是会话页的组件);手机「我的」不画。
  * - 手机的连接应用入口在市场的连接器页。
  */
@@ -47,7 +47,7 @@ const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filt
     case 'passwords': return platform.kind === 'electron' && !mobile
     case 'permissions': return platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings
     case 'apps': return mobile && platform.capabilities.mobileApps
-    case 'phone': return platform.capabilities.phoneAgentHost === true
+    case 'phone': return platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost
     case 'connectors': return false
     default: return section !== 'data-import' && !SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)
   }
@@ -102,7 +102,7 @@ export function SettingsPanel({
   const destination = managed && requestedSection === 'subscriptions' ? (mobile ? 'organization' : 'account') : marketConnections ? 'apps' : requestedSection
   const unsupportedSection = (destination === 'organization' && (!managed || !mobile))
     || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
-    || (destination === 'phone' && !platform.capabilities.phoneAgentHost)
+    || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
   const activeSection = unsupportedSection ? 'account' : destination
   const setActiveSection = onSectionChange ?? setInternalSection
   const [internalPane, setInternalPane] = useState<'nav' | 'detail'>(mobile ? 'nav' : 'detail')

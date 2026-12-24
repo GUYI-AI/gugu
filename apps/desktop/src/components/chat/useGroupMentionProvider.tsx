@@ -51,7 +51,7 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   ] : [], [isGroupChat, groupMembers, currentUserId, aliases, t])
   const { byEngine, renderMentionIcon: renderSessionMentionIcon } = useSessionAgentCreationTools()
   const renderMentionIcon = useCallback<NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>>((attrs) => {
-    if (attrs.id === MENTION_ALL_USER_ID) return <Avatar name={attrs.name ?? attrs.label} size={14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
+    if (attrs.id === MENTION_ALL_USER_ID) return <Avatar name={attrs.name ?? attrs.label} size={attrs.size ?? 14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
     return renderSessionMentionIcon(attrs)
   }, [chatId, groupAvatarUrl, renderSessionMentionIcon])
   const localProvider = useMemo(() => createLocalSessionMentionProvider({ creationToolsByEngine: byEngine }), [byEngine])

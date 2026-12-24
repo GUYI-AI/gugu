@@ -20,6 +20,8 @@ vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { getProject: () => ({ id: 'project-1' }) },
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
+// Signed-in connectors keep their tokens in the app's secret store, which binds the database as soon as it is imported.
+vi.mock('@main/core/secrets/encrypted-app-secrets-store', () => ({ encryptedAppSecretsStore: {} }));
 // @@@5173 createSession 现在会先问「这台机器上这个引擎此刻起得来吗」。本文件验的是落库语义,
 // 不是引擎可用性(那条在 resolve-agent-executable.test.ts / createSession.test.ts) ——
 // 这里显式声明「引擎可用」,否则跑测试的机器上装没装 codex 会决定这几条用例的红绿。

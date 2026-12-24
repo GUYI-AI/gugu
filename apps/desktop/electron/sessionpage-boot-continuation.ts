@@ -287,6 +287,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       }))
       return {
         servers,
+        signedIn: picked.servers.filter((server) => server.auth === 'oauth').map((server) => server.name),
         settle: ({ delivered, collided }) => {
           const leftOut = [...picked.leftOut, ...collided.map((item) => ({ name: item.name, reason: 'collides' as const, with: item.with }))]
           if (leftOut.length > 0) createLogger('library-mcp').info({ sessionId, leftOut }, 'library MCP left out of the session')

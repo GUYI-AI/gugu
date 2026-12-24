@@ -10,11 +10,11 @@ import { useCallback, useMemo } from 'react';
 
 type RenderMentionIcon = NonNullable<ChatComposerProps['renderMentionIcon']>;
 
-function MentionAvatar({ id, name, role }: { id: string; name: string; role?: MentionItem['role'] | null }) {
+function MentionAvatar({ id, name, role, size }: { id: string; name: string; role?: MentionItem['role'] | null; size?: number }) {
   const identityId = id.replace(/^(?:aid|user):/, '');
   const identity = useAvatarIdentity(identityId);
   return <Avatar seed={identityId} name={name} avatarUrl={identity?.avatar}
-    isAgent={role ? role === 'agent' : undefined} size={14} />;
+    isAgent={role ? role === 'agent' : undefined} size={size ?? 14} />;
 }
 
 /** The agent tools this computer can create agents with (web and mobile have the static catalog). */
@@ -36,7 +36,7 @@ export function useSessionAgentCreationTools(): {
   const reading = useReplica(agentCreationTools, []);
   const tools = reading.state === 'value' ? reading.value : null;
   const byEngine = useMemo(() => (tools ? new Map<string, LocalAgentCreationTool>(tools.map((tool) => [tool.engine, tool])) : null), [tools]);
-  const renderMentionIcon = useCallback<RenderMentionIcon>(({ id, label, name, kind, role }) =>
-    kind === 'custom' ? <MentionAvatar id={id} name={name ?? label} role={role} /> : null, []);
+  const renderMentionIcon = useCallback<RenderMentionIcon>(({ id, label, name, kind, role, size }) =>
+    kind === 'custom' ? <MentionAvatar id={id} name={name ?? label} role={role} size={size} /> : null, []);
   return { byEngine, renderMentionIcon };
 }

@@ -13,7 +13,7 @@ vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 const { AgentCreationBody } = await import('./agent-creation-body');
 const { composerDrafts } = await import('./composer-drafts');
 
-const FOLDER = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'];
+const FOLDER = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'];
 const GENERAL = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'];
 
 let host: HTMLDivElement;

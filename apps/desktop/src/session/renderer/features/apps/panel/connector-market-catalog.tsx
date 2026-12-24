@@ -5,6 +5,7 @@ import {
 } from '@/components/connections/connected-app-catalog';
 import { connectorDirectory, directoryNeeds, searchDirectory, type DirectoryEntry } from '@/components/connections/connector-directory';
 import { useReplica } from '@/lib/replica';
+import type { LibraryMcpServer } from '@shared/mcp-library';
 import { platform } from '@/platform';
 import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -24,8 +25,8 @@ type ConnectorMarketProps<T extends CatalogApp> = {
 };
 
 /** The directory's entries and which of them this computer already has; absent where there is no computer to add one to. */
-type DirectoryShelf = { entries: readonly DirectoryEntry[]; state: 'unknown' | 'value' | 'error'; added: ReadonlySet<string> };
-const NO_DIRECTORY: DirectoryShelf = { entries: [], state: 'value', added: new Set() };
+type DirectoryShelf = { entries: readonly DirectoryEntry[]; state: 'unknown' | 'value' | 'error'; added: ReadonlyMap<string, LibraryMcpServer> };
+const NO_DIRECTORY: DirectoryShelf = { entries: [], state: 'value', added: new Map() };
 
 function Catalog<T extends CatalogApp>({
   apps, query, open, icon, shelf,
@@ -62,6 +63,12 @@ function Catalog<T extends CatalogApp>({
     const need = directoryNeeds(item);
     return need && translate(need === 'key' ? 'apps.directory.needsKey' : 'apps.directory.needsConfig');
   };
+  const status = (item: DirectoryEntry) => {
+    const server = shelf.added.get(item.server);
+    if (!server) return needs(item);
+    if (!server.auth) return translate('apps.directory.added');
+    return translate(server.check?.status === 'needs-login' ? 'apps.directory.signInExpired' : 'integrations.deviceConnected');
+  };
   const card = (app: T) => (
     <MarketRow
       key={app.id}
@@ -88,7 +95,7 @@ function Catalog<T extends CatalogApp>({
               description={locale.startsWith('zh') ? item.zh : item.en}
               detail={categoryLabel(categoryOf(item), locale)}
               icon={<DirectoryIcon entry={item} />}
-              status={shelf.added.has(item.server) ? translate('apps.directory.added') : needs(item)}
+              status={status(item)}
               onOpen={() => setEntry(item)}
             />
           ))}
@@ -114,7 +121,7 @@ function WithDirectory<T extends CatalogApp>(props: ConnectorMarketProps<T>) {
     // Empty while unread; `state` says so.
     entries: directory.state === 'value' ? directory.value : [],
     state: directory.state,
-    added: new Set(library.servers?.map((server) => server.name)),
+    added: new Map(library.servers?.map((server) => [server.name, server])),
   }} />;
 }
 

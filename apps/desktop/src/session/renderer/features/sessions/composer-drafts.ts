@@ -184,6 +184,10 @@ export const composerDrafts = {
     draft.setDeliveryError(null);
     drafts.delete(key);
   }),
+  /** The account's page went away: nothing typed or attached under it is shown to the next one. */
+  discardAll(): void {
+    for (const key of [...drafts.keys()]) composerDrafts.discard(key);
+  },
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
   /** Unsent words or files are in this box. */
   hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),

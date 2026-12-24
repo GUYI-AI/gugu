@@ -121,12 +121,22 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     return found
   }
   async function popup(signal: AbortSignal) {
-    for (const one of mayBeOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)) {
+    const over = mayBeOver(listedIn(await said(use('list_windows', { pid: target.pid }, signal))), target.window_id)
+    for (const one of over) {
+      if (one.layer) return one
       // Another normal window of the app, in front, is only over this one when it is this window's own sheet: the app's
       // other windows have sheets too, and what is typed here must not reach theirs.
-      if (one.layer || (await shape(one.window_id, signal))?.sheet && await ours(one, signal)) return one
+      if ((await shape(one.window_id, signal))?.sheet && await ours(one, signal) && !await twinned(one, over, signal)) return one
     }
     return undefined
+  }
+  /** Two sheets at one place cannot be told apart, and one of them is another window's: neither is taken, and what is
+   * typed still reaches this window's own sheet through the window. */
+  async function twinned(sheet: Window, over: Window[], signal: AbortSignal) {
+    for (const other of over) {
+      if (other !== sheet && !other.layer && placeOf(other.bounds!) === placeOf(sheet.bounds!) && (await shape(other.window_id, signal))?.sheet) return true
+    }
+    return false
   }
   const current = async (signal: AbortSignal) => (await popup(signal))?.window_id ?? target.window_id
 
@@ -186,8 +196,11 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     const run = async (tool: string, args: Record<string, unknown>) => {
       let result = await use(tool, args, signal)
       // A press that opens a menu does not return while the menu is up, and is reported as failed though it worked.
-      if (result.isError && tool.endsWith('click') && /AXUIElementPerformAction/.test(textOf(result)) && await current(signal) !== seen)
-        return 'The click opened a menu or popup of the app. Read it with getAXState().'
+      if (result.isError && tool.endsWith('click') && /AXUIElementPerformAction/.test(textOf(result))) {
+        const now = await current(signal)
+        // Something new over the window. One that only closed leaves the window itself, and then the press did fail.
+        if (now !== seen && now !== target.window_id) return 'The click opened a menu or popup of the app. Read it with getAXState().'
+      }
       if (result.isError) result = await onCover(tool, args, (result.structuredContent ?? {}) as Covered, signal) ?? result
       if (result.isError && UNREACHABLE.test(textOf(result))) {
         const listed = (await said(use('list_windows', { pid: target.pid }, signal))).structuredContent as { windows?: unknown } | undefined

@@ -189,6 +189,18 @@ describe.skipIf(!driver || process.platform !== 'darwin')('working real software
     await effect('alert:Keep')
   })
 
+  it('answers a sheet put on top of the Save panel', async () => {
+    const read = () => ok('await app.getAXState({ disableDiffing: true })')
+    await ok(`await app.click(${num('app', '"Save over"')})`)
+    await vi.waitFor(async () => expect(await read()).toContain('system file panel'), { timeout: 8000 })
+    await ok(`await app.click(${num('app', 'AXButton "Save"')})`)
+    await vi.waitFor(async () => expect(await read()).toContain('Replace'), { timeout: 8000 })
+    await ok(`await app.click(${num('app', 'AXButton "Cancel"')})`)
+    await vi.waitFor(async () => expect(await read()).not.toContain('Replace'), { timeout: 8000 })
+    await ok(`await app.click(${num('app', 'AXButton "Cancel"')})`)
+    await effect('save-over:cancel')
+  })
+
   it('keeps what is typed on its own window while another window of the app has a panel open', async () => {
     await ok(`await app.click(${num('app', '"Other document"')})`)
     await ok("var other = await cua.getApp({ windowId: (await cua.getState()).apps.find(one => one.title === 'Other document').windowId })")

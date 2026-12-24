@@ -37,6 +37,14 @@ describe('what adding an entry asks for and writes', () => {
     expect(directoryServer(item, { Authorization: 'Token abc' }).headers).toEqual({ Authorization: 'Token abc' })
   })
 
+  it('marks a web sign-in entry as one, with no header of its own', () => {
+    const item = entry({ url: 'https://a.example/mcp', login: true })
+    expect(directoryNeeds(item)).toBeUndefined()
+    expect(directoryServer(item, {})).toEqual({
+      name: 'y', transport: 'http', url: 'https://a.example/mcp', auth: 'oauth', enabledByDefault: true,
+    })
+  })
+
   it('fills the address and the launch arguments', () => {
     expect(directoryServer(entry({ url: 'https://{host}/mcp' }), { host: 'a.example' }).url).toBe('https://a.example/mcp')
     const local = entry({ command: ['npx', '-y', 'pkg', '{directory}'] })
@@ -57,8 +65,8 @@ describe('searching the directory', () => {
     entry({ id: 'c/more-docs', server: 'more-docs', name: 'More docs' }),
     entry({ id: 'd/docs', server: 'docs', name: 'Docs' }),
   ]
-  it('leaves out what a built-in covers and what needs a web sign-in', () => {
-    expect(searchDirectory(entries, '', [{ id: 'notion', name: 'Notion' }]).map((item) => item.server)).toEqual(['more-docs', 'docs'])
+  it('leaves out what a built-in covers', () => {
+    expect(searchDirectory(entries, '', [{ id: 'notion', name: 'Notion' }]).map((item) => item.server)).toEqual(['sign', 'more-docs', 'docs'])
   })
   it('matches every word and puts the name match first', () => {
     expect(searchDirectory(entries, 'docs', []).map((item) => item.server)[0]).toBe('docs')

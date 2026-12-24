@@ -127,7 +127,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
     await act(async () => { requestGroupAgentCreation('position-task') })
     await until('group creation page mounts', () => !!document.querySelector('[data-testid="agent-watch-create-page"]'))
     composerHost = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
-    await page.getByTestId('agent-watch-create-folder').click()
+    await page.getByTestId('phone-task-target-place').click()
     await page.getByTestId('phone-task-folder').click()
   }
   await until('normal file picker mounts', () => !!composerHost.querySelector('input[type="file"][multiple]'))

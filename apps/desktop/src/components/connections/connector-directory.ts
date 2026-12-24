@@ -71,6 +71,7 @@ function authorization(format: string | undefined, values: Record<string, string
 
 export function directoryServer(entry: DirectoryEntry, values: Record<string, string>): LibraryMcpServer {
   const base = { name: entry.server, enabledByDefault: true }
+  if (entry.url && entry.login) return { ...base, transport: 'http', url: fill(entry.url, values), auth: 'oauth' }
   if (entry.url) {
     return {
       ...base,
@@ -97,17 +98,14 @@ export function directoryServer(entry: DirectoryEntry, values: Record<string, st
 
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '')
 
-/**
- * The entries a search finds, a name match first. One that a built-in connector already covers is not offered twice, and
- * one that wants a web sign-in is not offered while there is no way to sign in.
- */
+/** The entries a search finds, a name match first. One that a built-in connector already covers is not offered twice. */
 export function searchDirectory(
   entries: readonly DirectoryEntry[], query: string, builtins: readonly { id: string; name: string }[]
 ): DirectoryEntry[] {
   const covered = new Set(builtins.flatMap((app) => [normalize(app.id), normalize(app.name)]))
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const found = entries.filter((entry) => {
-    if (entry.login || covered.has(normalize(entry.name))) return false
+    if (covered.has(normalize(entry.name))) return false
     const text = `${entry.name} ${entry.id} ${entry.zh} ${entry.en}`.toLowerCase()
     return words.every((word) => text.includes(word))
   })

@@ -124,7 +124,7 @@ vi.mock('@main/core/projects/operations/getProjects', async (importOriginal) => 
   getLocalProjectByPath: async (path: string) => path === '/work/site' ? { id: 'proj-1' } : undefined,
 }));
 
-vi.mock('@main/core/sessions/name-generation/generateSessionName', () => ({ generateRandom: () => 'task-name' }));
+vi.mock('@shared/core/sessions/random-session-name', () => ({ randomSessionName: () => 'task-name' }));
 
 vi.mock('@main/core/sessions/operations/createSession', () => ({
   prepareCreateSession: async (params: { projectId: string; sessionType?: string }) => {

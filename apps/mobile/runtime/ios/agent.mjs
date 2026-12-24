@@ -11,6 +11,7 @@ import { getSystemMessageText } from '@earendil-works/pi-ai'
 import { readNativeTimeline } from './timeline.mjs'
 import { nativeChatDelivery } from './delivery.mjs'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
+import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
 
 // JSC has ECMAScript primitives, but no browser/Node host API. The native boundary
 // below is deliberately narrower than fetch/filesystem and never receives a token.
@@ -139,19 +140,23 @@ async function run(command) {
   const agent = new Agent({ initialState: { model, systemPrompt: command.systemPrompt, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
     streamFn: streamFor(context), toolExecution: 'sequential', sessionId: context.sessionId })
   active.set(context.sessionId, { context, agent })
+  let loop = null
+  const guard = createRefusedCallGuard((reason) => { loop = reason; agent.abort() })
   agent.subscribe(async (event) => {
+    guard(event)
     await native('journal.event', { context, event, ...(event.type === 'message_end' ? { messages: agent.state.messages } : {}) })
     __guguNativeEvent(JSON.stringify({ context, event }))
   })
   try {
     await agent.prompt(command.prompt)
     const last = agent.state.messages.at(-1)
-    const status = last?.stopReason === 'aborted' ? 'cancelled' : last?.stopReason === 'error' ? 'failed' : 'done'
-    const result = { context, status, messages: agent.state.messages, ...(last?.errorMessage ? { error: last.errorMessage } : {}),
+    const status = loop ? 'failed' : last?.stopReason === 'aborted' ? 'cancelled' : last?.stopReason === 'error' ? 'failed' : 'done'
+    const error = loop ?? last?.errorMessage
+    const result = { context, status, messages: agent.state.messages, ...(error ? { error } : {}),
       text: status === 'done' && last?.role === 'assistant' ? last.content.filter((block) => block.type === 'text').map((block) => block.text).join('') : '' }
     await native('turn.finished', result)
   } catch (error) {
-    await native('turn.finished', { context, status: agent.signal?.aborted ? 'cancelled' : 'failed', text: '', error: error.message, messages: agent.state.messages })
+    await native('turn.finished', { context, status: !loop && agent.signal?.aborted ? 'cancelled' : 'failed', text: '', error: loop ?? error.message, messages: agent.state.messages })
   } finally {
     if (active.get(context.sessionId)?.agent === agent) active.delete(context.sessionId)
   }
