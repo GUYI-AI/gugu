@@ -20,6 +20,7 @@ import type { MentionRender } from './useMentionRender'
 import { WidgetBubble } from './WidgetBubble'
 import { MessageAnnotations } from './MessageAnnotations'
 import { MessageQuoteFrame } from './MessageQuoteFrame'
+import { AiWritten } from './aiWritten'
 import { InlineFluentText, StandaloneFluentEmoji } from './FluentEmoji'
 import { standaloneMessageEmoji } from './fluentEmojiMessage'
 import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
@@ -31,6 +32,8 @@ import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
  */
 type MessageBodyProps = {
   message: MessageItem
+  /** An agent wrote it: its file cards say so in the China edition. */
+  byAgent?: boolean
   singleEmoji?: string | null
   /** Phone layout. */
   compact: boolean
@@ -51,6 +54,10 @@ type MessageBodyProps = {
 
 /** A message's body; the comments it was sent with (on a send of several files, its captioned file's) are drawn above it. */
 export function MessageBody(props: MessageBodyProps) {
+  return <AiWritten.Provider value={props.byAgent === true}><Body {...props} /></AiWritten.Provider>
+}
+
+function Body(props: MessageBodyProps) {
   const album = useMessageAlbum(props.message.id)
   const annotations = album ? album.find((member) => member.annotations?.length)?.annotations : props.message.annotations
   // @@@pending-agent-card - a card on its way is drawn as the card it will be (its type, when known, is its engine).
