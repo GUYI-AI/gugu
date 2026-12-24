@@ -6,12 +6,13 @@ import { readServerAccount } from './server-layout'
 
 // China build: nothing is imported from the person's own configuration.
 const usage = CN_BUILD
-  ? 'Usage: gugu-server agent-home status | skip <provider>'
+  ? 'Usage: gugu-server agent-home status'
   : 'Usage: gugu-server agent-home status | import <provider> [--groups settings,mcp,...] | skip <provider>'
 
 function parseAgentHomeArgs(args: readonly string[]) {
   const [action, providerId, option, value]: readonly (string | undefined)[] = args
-  if (CN_BUILD && action === 'import') return null
+  // With no import there is nothing to skip either.
+  if (CN_BUILD && action !== 'status') return null
   const groups = option === '--groups' ? value : option?.startsWith('--groups=') ? option.slice('--groups='.length) : undefined
   const validLength = action === 'status' ? args.length === 1
     : action === 'skip' ? args.length === 2
