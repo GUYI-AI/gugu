@@ -1,13 +1,13 @@
-// The disc behind each market expert's bird, one colour in light and dark.
+// The disc behind each market expert's portrait, one colour in light and dark.
 export const EXPERT_FACE_COLORS: Readonly<Record<string, string>> = {
-  cr: '#bba7eb',
-  eq: '#da993e',
-  gr: '#fb7455',
-  hz: '#83a58a',
-  job: '#3a458f',
-  lit: '#af6a80',
-  lw: '#004d62',
-  mt: '#8dd6f0',
-  ppt: '#f2c41d',
-  ui: '#f0d9c6',
+  cr: '#af8ff1',
+  eq: '#c6a065',
+  gr: '#f56e5c',
+  hz: '#88ae9d',
+  job: '#7e93d9',
+  lit: '#af6775',
+  lw: '#00515d',
+  mt: '#7dcff3',
+  ppt: '#fcbd32',
+  ui: '#f0be9d',
 }
