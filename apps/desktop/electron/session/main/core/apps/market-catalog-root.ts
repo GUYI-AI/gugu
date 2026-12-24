@@ -1,6 +1,7 @@
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { egress } from '@gugu/core/shared/egress'
 import { app } from 'electron';
+import { hostCopy } from '../../../../foundation/host-locale-store';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appVersion, events, log } from '../session-extension-services';
@@ -40,7 +41,8 @@ function snapshotFileStore(file: string): MarketSnapshotStore {
 
 // The China build has no App market: every reader (the page, chat offers, the agents' app tools, updates) gets this.
 const noMarket = async (): Promise<never> => {
-  throw new Error('This edition has no App market');
+  // Shown to the person as it is (a shared App link's notice).
+  throw new Error(hostCopy().hostErrors.noAppMarket);
 };
 
 let market: CloudAppMarket | null = null;
