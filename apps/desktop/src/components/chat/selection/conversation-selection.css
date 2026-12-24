@@ -10,24 +10,12 @@
   pointer-events: none;
 }
 .gg-batch-bar {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: center;
-  gap: 4px;
   min-height: 46px;
-  padding: 4px 8px 4px 16px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl, 12px);
-  background: var(--popover);
-  box-shadow: var(--shadow-lift);
-  color: var(--text-secondary);
-  font-size: var(--font-body);
   pointer-events: auto;
-  white-space: nowrap;
 }
 .gg-batch-selected { padding-right: 8px; font-variant-numeric: tabular-nums; }
-.gg-batch-divider { width: 1px; height: 16px; margin-inline: 4px; background: var(--border-color); }
 .gg-batch-action { position: relative; }
 .gg-batch-count {
   position: absolute;

@@ -568,7 +568,7 @@ describe('MessageBubble touch menu', () => {
     })
     const sheet = document.querySelector('[role="menu"]')!
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
-    expect(sheet.querySelector('[role="group"][aria-label="快速回应"]')).toBeNull()
+    expect(sheet.querySelectorAll('[role="group"][aria-label="快速回应"] [role="menuitem"]'), 'the strip stays, so ＋ can take the catalog back').toHaveLength(7)
     expect(sheet.querySelector('[data-testid="message-action-reply"]')).toBeNull()
     expect(sheet.querySelector('input')).toBeNull()
     expect([...sheet.querySelectorAll('section[aria-label="表态"] button')].map((button) => button.textContent)).toEqual(REACTIONS.filter(({ kind }) => kind === 'mood').map(({ emoji }) => emoji))
@@ -626,7 +626,7 @@ describe('MessageBubble touch menu', () => {
     await clickElement(document.querySelector('[aria-label="更多表情"]') as HTMLElement)
     await act(async () => { await vi.dynamicImportSettled() })
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
-    expect(document.querySelector('[role="group"][aria-label="快速回应"]')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="快速回应"]')).not.toBeNull()
     expect(document.querySelectorAll('section[aria-label="工作状态"] button')).toHaveLength(6)
   })
   // @@@copy-fail-loud (#1123) — clipboard 复制必须 await + 反馈，失败不静默。

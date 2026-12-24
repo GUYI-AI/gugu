@@ -1,0 +1,12 @@
+/* @@@reaction-cell — one emoji. The strip and the catalog use the same cell, so their first and last ones stand under each
+   other. The surface that is narrower than the usual one sets --reaction-cell; without it a cell is 36, touch size on a phone. */
+.gg-reaction-cell { flex: 0 0 auto; width: var(--reaction-cell, 36px); min-width: 0; min-height: 36px; padding: 0; }
+.gg-reaction-cell-labelled { flex-direction: column; gap: 4px; width: auto; min-width: var(--reaction-cell, 36px); padding-block: 6px 4px; }
+.gg-reaction-popover { --reaction-cell: 36px; }
+.gg-reaction-menu { --reaction-cell: 32px; padding: 4px; }
+/* Over the first glyph, not over its cell. */
+.gg-reaction-heading { padding-inline-start: calc((var(--reaction-cell, 36px) - 1em * var(--reaction-glyph, 2.1)) / 2); }
+@media (max-width: 719px) {
+  .gg-reaction-cell { width: var(--reaction-cell, var(--control-h-touch)); min-height: var(--control-h-touch); }
+  .gg-reaction-cell-labelled { width: auto; min-width: var(--reaction-cell, var(--control-h-touch)); }
+}

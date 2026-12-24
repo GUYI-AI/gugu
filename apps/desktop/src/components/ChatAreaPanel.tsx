@@ -69,6 +69,7 @@ import { ChatAreaEmpty } from './chat/ChatAreaEmpty'
 import { ChatBlockHead } from './chat/ChatBlockHead'
 import { ChatPageHeader } from './chat/ChatPageHeader'
 import { useMessageSelectMode } from './chat/useMessageSelectMode'
+import { MessageSelectBar } from './chat/MessageSelectBar'
 import { ChatTailNotice } from './chat/ChatTailNotice'
 import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
@@ -546,37 +547,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         />
       </RunningBarSlot>}>
       {/* Input area — white card with rounded border floating in gray.
-          @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
+          @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位）。 */}
       {selectMode && (
-        // Desktop selection and editing use the same ACP slot frame; phone spacing stays local.
-        <div style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? '8px 8px max(8px, env(safe-area-inset-bottom))' : 0, flexShrink: 0 }}>
-          <div
-            data-testid="message-select-bar"
-            style={{ display: 'flex', flexWrap: mobile ? 'wrap' : undefined, alignItems: 'center', gap: 10, padding: '8px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-surface)', background: 'var(--bg-secondary)' }}
-          >
-            <span style={{ flex: mobile ? '1 0 100%' : 1, fontSize: 'var(--font-body)', color: 'var(--text-secondary)', paddingLeft: 4 }}>{t('chatArea.selectedMessages', { count: selectedIds.size })}</span>
-            <button
-              onClick={exitSelectMode}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', cursor: 'pointer' }}
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              onClick={handleBatchForward}
-              disabled={selectedIds.size === 0}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: 'none', borderRadius: 'var(--radius-control)', background: selectedIds.size > 0 ? 'var(--primary)' : 'var(--border-subtle)', color: 'var(--card)', fontSize: 'var(--font-body)', cursor: selectedIds.size > 0 ? 'pointer' : 'default' }}
-            >
-              {t('forward.title')}
-            </button>
-            <button
-              onClick={handleBatchDelete}
-              disabled={selectedIds.size === 0}
-              style={{ height: mobile ? undefined : 30, minHeight: mobile ? 44 : undefined, flex: mobile ? '1 1 0' : undefined, minWidth: mobile ? 0 : undefined, padding: '0 14px', border: '1px solid var(--danger)', borderRadius: 'var(--radius-control)', background: 'var(--card)', color: 'var(--danger-fg)', fontSize: 'var(--font-body)', cursor: selectedIds.size > 0 ? 'pointer' : 'default', opacity: selectedIds.size > 0 ? 1 : 0.5 }}
-            >
-              {t('message.actions.delete')}
-            </button>
-          </div>
-        </div>
+        <MessageSelectBar mobile={mobile} count={selectedIds.size} onForward={handleBatchForward} onDelete={handleBatchDelete} onExit={exitSelectMode} />
       )}
       {/* 多选态只把输入框藏起来(和切走的面同一个 hidden),不卸载:卸载 = 编辑器拆掉再建,点「多选」/「取消」都卡一下。 */}
         <div data-chat-composer="" hidden={selectMode} style={{ padding: mobile ? '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))' : 0, flexShrink: 0 }}>

@@ -20,7 +20,19 @@ function useMessageActionModule<T>(load: () => Promise<T>) {
   return ready ?? result?.module
 }
 
-export function DeferredEmojiQuickPicker(props: ComponentProps<typeof import('./EmojiQuickPicker').EmojiQuickPicker>) {
+type QuickPicker = typeof import('./EmojiQuickPicker')
+
+export function DeferredEmojiQuickPicker(props: ComponentProps<QuickPicker['EmojiQuickPicker']>) {
   const module = useMessageActionModule(loadQuickPicker)
   return module ? <module.EmojiQuickPicker {...props} /> : null
+}
+
+export function DeferredReactionStrip(props: ComponentProps<QuickPicker['ReactionStrip']>) {
+  const module = useMessageActionModule(loadQuickPicker)
+  return module ? <module.ReactionStrip {...props} /> : null
+}
+
+export function DeferredReactionCatalog(props: ComponentProps<QuickPicker['ReactionCatalog']>) {
+  const module = useMessageActionModule(loadQuickPicker)
+  return module ? <module.ReactionCatalog {...props} /> : null
 }

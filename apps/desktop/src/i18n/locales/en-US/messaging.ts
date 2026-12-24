@@ -150,6 +150,10 @@ export default {
     "selectedMessages": "{{count}} selected",
     "selectedMessages_one": "{{count}} selected",
     "selectedMessages_other": "{{count}} selected",
+    "deleteSelectedTitle_one": "Delete message",
+    "deleteSelectedTitle_other": "Delete {{count}} messages",
+    "deleteSelectedConfirm_one": "Hide this message on this device? Your other devices and other members will still see it.",
+    "deleteSelectedConfirm_other": "Hide these {{count}} messages on this device? Your other devices and other members will still see them.",
     "settings": {
       "conversation": "Chat settings",
       "members": "Chat members"
