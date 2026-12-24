@@ -1,4 +1,5 @@
 import type { GitHubAccountSummary, GitHubImportCliAccountsResponse } from '@shared/github';
+import { GitHubCliOutdatedError } from '../services/github-cli-token-reader';
 import {
   GITHUB_PROVIDER_ID,
   toGitHubAccount,
@@ -32,12 +33,20 @@ export class GitHubAccountService {
   }
 
   async importCliAccounts(): Promise<Extract<GitHubImportCliAccountsResponse, { success: true }>> {
-    const imported = await this.cliAccountImporter.importAccounts();
+    let imported: GitHubAccount[] = [];
+    let cliOutdated = false;
+    try {
+      imported = await this.cliAccountImporter.importAccounts();
+    } catch (error) {
+      if (!(error instanceof GitHubCliOutdatedError)) throw error;
+      cliOutdated = true;
+    }
     const importedAccountIds = [...new Set(imported.map((account) => account.id))];
     return {
       success: true,
       accounts: await this.listAccounts(),
       importedAccountIds,
+      ...(cliOutdated ? { cliOutdated } : {}),
     };
   }
 
