@@ -250,7 +250,7 @@ it.each(['before', 'after', 'reconnect'])('a busy ACP denial goes once, ahead of
   mocks.cancel.mockImplementationOnce(() => { cancelling.resolve(); return ack.promise; });
   const answer = refusal('acp', 'denied');
   await Promise.race([cancelling.promise, answer]);
-  expect(mocks.cancel).toHaveBeenCalledWith({ sessionId: 's', turnId: 'old' });
+  expect(mocks.cancel).toHaveBeenCalledWith({ sessionId: 's', turnId: 'old', forMessage: true });
   expect(s.sent).toEqual([]);
   if (order === 'before') { ack.resolve({ success: true }); await answer; }
   if (order === 'reconnect') { await s.life.signOut(); await s.life.signIn('A'); await s.life.quiescent('s'); }
@@ -314,7 +314,7 @@ it('a late state read for a second refusal cannot cancel the first note', async 
   expect(s.sent).toEqual(['A']);
   delayed.resolve({ isGenerating: true, activeTurnId: 'turn-A' });
   await second;
-  expect(mocks.cancel.mock.calls).toEqual([[{ sessionId: 's', turnId: 'old' }]]);
+  expect(mocks.cancel.mock.calls).toEqual([[{ sessionId: 's', turnId: 'old', forMessage: true }]]);
   await s.idle();
   expect(s.sent).toEqual(['A', 'B']);
   await s.idle();
