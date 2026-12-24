@@ -1,0 +1,163 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { createVoiceCallGateway, openRecognition, synthesize, transcribe, type CallTicket } from '../../../../apps/desktop/electron/agent-voice-call/gateway'
+
+const { fetch, webSocket, invoke, warn } = vi.hoisted(() => ({ fetch: vi.fn(), webSocket: vi.fn(), invoke: vi.fn(), warn: vi.fn() }))
+vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch, webSocket } }))
+vi.mock('@gugu/core', () => ({ requireRuntimeAuth: async () => ({ accessToken: 'login' }) }))
+vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ warn }) }))
+vi.mock('../../../../apps/desktop/electron/model-access', () => ({
+  invokeVoiceCallTicket: invoke,
+  ModelAccessHttpError: class extends Error {
+    constructor(message: string, readonly status: number, readonly reason: string | null = null) { super(message) }
+  },
+}))
+const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron/model-access') as unknown as {
+  ModelAccessHttpError: new (message: string, status: number, reason: string | null) => Error
+}
+
+afterEach(() => { vi.resetAllMocks(); vi.useRealTimers() })
+
+const callId = crypto.randomUUID()
+const ticket = (): CallTicket => ({ sessionId: crypto.randomUUID(), callId, deviceId: 'host', token: 'gma-ticket',
+  relayUrl: 'https://relay.example.invalid/base', wsUrl: 'wss://relay.example.invalid/base/v1/voice-call/recognition',
+  renewAt: Date.now() + 300_000, expiresAt: Date.now() + 600_000 })
+function wav(pcm = Buffer.alloc(3200)) {
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(16000, 24); header.writeUInt32LE(32000, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34)
+  header.write('data', 36); header.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([header, pcm])
+}
+function sse(...events: [string, object][]) {
+  return new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''),
+    { headers: { 'Content-Type': 'text/event-stream' } })
+}
+const requestId = () => JSON.parse(String(fetch.mock.calls[0][1].body)).request_id as string
+
+it('issues a call ticket for this computer and keeps, renews and revokes it by its ids', async () => {
+  const gateway = createVoiceCallGateway(() => ({}) as never, async () => 'host-device')
+  invoke.mockImplementation(async (_auth, body: Record<string, unknown>) => ({
+    session_id: body.session_id, call_id: body.call_id, token: body.action === 'issue' ? 'gma-ticket' : undefined,
+    relay_url: 'https://relay.example.invalid/', ws_url: 'wss://relay.example.invalid/v1/voice-call/recognition',
+    renew_at: new Date(Date.now() + (body.action === 'renew' ? 300_000 : -1)).toISOString(),
+    expires_at: new Date(Date.now() + 600_000).toISOString(),
+  }))
+  const held = await gateway.issue(callId, 'phone-1', AbortSignal.timeout(1000))
+  expect(invoke.mock.calls[0][1]).toEqual({ action: 'issue', mode: 'ordinary', session_id: held.sessionId, call_id: callId,
+    device_id: 'host-device', initiator_device_id: 'phone-1' })
+  expect(held).toMatchObject({ token: 'gma-ticket', relayUrl: 'https://relay.example.invalid' })
+  // Past renew_at the report renews (same token), before it a heartbeat.
+  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(true)
+  expect(invoke.mock.calls[1][1]).toEqual({ action: 'renew', session_id: held.sessionId, call_id: callId, device_id: 'host-device' })
+  expect(held.token).toBe('gma-ticket')
+  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(true)
+  expect(invoke.mock.calls[2][1].action).toBe('heartbeat')
+  await gateway.revoke(held)
+  expect(invoke.mock.calls[3][1]).toEqual({ action: 'revoke', session_id: held.sessionId, call_id: callId, device_id: 'host-device' })
+})
+
+it('ends the call when the service ends the ticket, and lets a transient failure retry', async () => {
+  const gateway = createVoiceCallGateway(() => ({}) as never, async () => 'host')
+  const held = ticket()
+  invoke.mockRejectedValueOnce(new ModelAccessHttpError('refused', 409, 'session_ended'))
+  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
+  invoke.mockRejectedValueOnce(new ModelAccessHttpError('refused', 409, 'call_in_use'))
+  expect(await gateway.keep(held, AbortSignal.timeout(1000))).toBe(false)
+  invoke.mockRejectedValueOnce(new Error('offline'))
+  await expect(gateway.keep(held, AbortSignal.timeout(1000))).rejects.toThrow('offline')
+})
+
+it('offers the ordinary call only when the service says so', async () => {
+  invoke.mockResolvedValueOnce({ ordinary: { available: true, reason: null }, realtime: { available: false } })
+  expect(await createVoiceCallGateway(() => ({}) as never, async () => 'host').ordinaryAvailable()).toBe(true)
+  invoke.mockResolvedValueOnce({ ordinary: { available: false, reason: 'credits_exhausted' } })
+  expect(await createVoiceCallGateway(() => ({}) as never, async () => 'host').ordinaryAvailable()).toBe(false)
+  expect(await createVoiceCallGateway(() => null, async () => 'host').ordinaryAvailable()).toBe(false)
+})
+
+it('transcribes one WAV on the ticket ingress with the ticket and a request id', async () => {
+  fetch.mockImplementationOnce(async (_url, init: RequestInit) => Response.json({
+    request_id: (init.headers as Record<string, string>)['X-Request-Id'], text: '测试一句。' }))
+  const audio = wav()
+  expect(await transcribe(ticket(), audio, AbortSignal.timeout(1000))).toBe('测试一句。')
+  const [url, init] = fetch.mock.calls[0]
+  expect(url).toBe('https://relay.example.invalid/base/v1/voice-call/transcriptions')
+  expect(init.headers).toMatchObject({ Authorization: 'Bearer gma-ticket', 'Content-Type': 'audio/wav' })
+  expect(Buffer.from(init.body)).toEqual(audio)
+  fetch.mockResolvedValueOnce(Response.json({ code: 'credits_exhausted', retryable: false }, { status: 402 }))
+  await expect(transcribe(ticket(), audio, AbortSignal.timeout(1000))).rejects.toMatchObject({ code: 'credits_exhausted' })
+})
+
+it('plays synthesized audio in order and succeeds only on the matching done', async () => {
+  const audio = (seq: number, id: string) => ['audio', { request_id: id, seq, sampleRate: 24000, pcmBase64: Buffer.alloc(4, seq + 1).toString('base64') }] as [string, object]
+  const chunks: Buffer[] = []
+  fetch.mockImplementationOnce(async (_url, init: RequestInit) => {
+    const id = JSON.parse(String(init.body)).request_id
+    return sse(audio(0, id), audio(1, id), ['done', { request_id: id, seq: 2 }])
+  })
+  await synthesize(ticket(), '你好', 'vivi', -25, 1 << 20, AbortSignal.timeout(1000), pcm => { chunks.push(pcm) })
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ request_id: requestId(), text: '你好', voice: 'vivi', speed: -25 })
+  expect(chunks).toEqual([Buffer.alloc(4, 1), Buffer.alloc(4, 2)])
+
+  for (const ending of [
+    (id: string) => sse(audio(0, id)),
+    (id: string) => sse(audio(0, id), ['error', { request_id: id, seq: 1, code: 'upstream_unavailable' }]),
+    (id: string) => sse(audio(1, id), ['done', { request_id: id, seq: 2 }]),
+  ]) {
+    fetch.mockReset()
+    fetch.mockImplementationOnce(async (_url, init: RequestInit) => ending(JSON.parse(String(init.body)).request_id))
+    await expect(synthesize(ticket(), '你好', 'default', 0, 1 << 20, AbortSignal.timeout(1000), () => {}))
+      .rejects.toMatchObject({ code: expect.stringMatching(/stream_interrupted|upstream_unavailable/) })
+  }
+})
+
+class Socket extends EventTarget {
+  OPEN = 1
+  readyState = 1
+  bufferedAmount = 0
+  sent: unknown[] = []
+  send = vi.fn((data: unknown) => { this.sent.push(data) })
+  close = vi.fn()
+  event(data: object) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })) }
+}
+
+it('streams a sentence on the ingress socket and commits it only on done', async () => {
+  const ws = new Socket()
+  webSocket.mockReturnValue(ws)
+  const disposed = vi.fn()
+  const stream = openRecognition(ticket(), disposed)
+  expect(webSocket).toHaveBeenCalledWith('wss://relay.example.invalid/base/v1/voice-call/recognition',
+    { protocols: ['realtime', 'openai-insecure-api-key.gma-ticket'] })
+  ws.dispatchEvent(new Event('open'))
+  const start = JSON.parse(String(ws.sent[0]))
+  expect(start).toEqual({ type: 'start', request_id: expect.any(String), sampleRate: 16000 })
+  await stream.send(new Uint8Array(640), false)
+  const result = stream.send(new Uint8Array(640), true)
+  await Promise.resolve()
+  expect(ws.sent.slice(1).map(data => typeof data === 'string' ? JSON.parse(data).type : 'pcm')).toEqual(['pcm', 'pcm', 'finish'])
+  const id = start.request_id
+  ws.event({ type: 'partial', request_id: id, seq: 0, text: '测' })
+  ws.event({ type: 'final', request_id: id, seq: 1, text: '测试。' })
+  expect(disposed).not.toHaveBeenCalled()
+  ws.event({ type: 'done', request_id: id, seq: 2 })
+  expect(await result).toEqual({ text: '测试。' })
+  expect(disposed).toHaveBeenCalledOnce()
+})
+
+it('fails a streamed sentence on an error, a gap or a dropped socket', async () => {
+  for (const fail of [
+    (ws: Socket, id: string) => ws.event({ type: 'error', request_id: id, seq: 0, code: 'timeout' }),
+    (ws: Socket, id: string) => ws.event({ type: 'final', request_id: id, seq: 1, text: '跳号' }),
+    (ws: Socket) => ws.dispatchEvent(new Event('close')),
+  ]) {
+    const ws = new Socket()
+    webSocket.mockReturnValue(ws)
+    const stream = openRecognition(ticket(), () => {})
+    ws.dispatchEvent(new Event('open'))
+    const result = stream.send(new Uint8Array(640), true)
+    await Promise.resolve()
+    fail(ws, JSON.parse(String(ws.sent[0])).request_id)
+    await expect(result).rejects.toThrow('interrupted')
+  }
+})

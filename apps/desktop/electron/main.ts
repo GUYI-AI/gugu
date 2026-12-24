@@ -1,4 +1,5 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
+import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
@@ -781,6 +782,7 @@ const {
 const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
   async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
+  createVoiceCallGateway(() => state.authProvider, () => localDeviceId()),
 )
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({

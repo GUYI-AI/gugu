@@ -33,16 +33,27 @@ class Socket extends EventTarget {
     this.message({ type: 'session.created' })
   }
 }
-function setup() {
+function fakeGateway() {
+  const ticket = (callId: string) => ({ sessionId: crypto.randomUUID(), callId, deviceId: 'host', token: 'ticket',
+    relayUrl: 'https://relay.example.invalid', wsUrl: 'wss://relay.example.invalid/v1/voice-call/recognition',
+    renewAt: Date.now() + 300_000, expiresAt: Date.now() + 600_000 })
+  return {
+    ordinaryAvailable: vi.fn(async () => true),
+    issue: vi.fn(async (callId: string, _initiator: string | undefined, _signal: AbortSignal) => ticket(callId)),
+    keep: vi.fn(async () => true),
+    revoke: vi.fn(async () => {}),
+  }
+}
+function setup(gateway = fakeGateway(), announce = vi.fn(async () => true)) {
   const ws = new Socket()
   socket.mockReturnValue(ws)
   const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send: vi.fn() })
-  const rpc = registerAgentVoiceCall(() => sender as never, () => 'owner', async () => true)[voiceCallDeviceRpc]!
+  const rpc = registerAgentVoiceCall(() => sender as never, () => 'owner', announce, gateway)[voiceCallDeviceRpc]!
   const ipc = (payload: unknown, channel = realtimeVoiceChannel) => handlers.get(channel)!({ sender, senderFrame: { parent: null } }, payload)
   const phone = async (payload: unknown, device = 'phone', user = 'owner') => rpc(payload, {
     request: { user_id: user }, asker: { id: device, onDetached: () => () => {} }, publishEvent: vi.fn(),
   } as never)
-  return { ws, ipc, phone, sender }
+  return { ws, ipc, phone, sender, gateway, announce }
 }
 beforeEach(() => {
   vi.useFakeTimers()
@@ -65,6 +76,39 @@ it('isolates accounts, devices and streams and closes an expired phone lease', a
   vi.advanceTimersByTime(15_000)
   expect(ws.close).toHaveBeenCalledOnce()
   expect(await phone(remote)).toMatchObject({ error: { code: 'inactive' } })
+})
+
+it('gives each call its own gateway ticket, keeps it with every report and revokes it at hangup', async () => {
+  const { phone, gateway, announce } = setup()
+  expect(await phone(state)).toEqual({ result: true })
+  expect(gateway.issue).toHaveBeenCalledExactlyOnceWith(id, 'phone', expect.any(AbortSignal))
+  const ticket = await gateway.issue.mock.results[0].value
+  expect(await phone(state)).toEqual({ result: true })
+  expect(gateway.issue).toHaveBeenCalledOnce()
+  expect(gateway.keep).toHaveBeenCalledExactlyOnceWith(ticket, expect.any(AbortSignal))
+  expect(await phone({ ...state, active: false })).toEqual({ result: true })
+  expect(gateway.revoke).toHaveBeenCalledExactlyOnceWith(ticket)
+  expect(announce).toHaveBeenLastCalledWith('session', false, id, undefined)
+})
+
+it('never announces a call the gateway refused, and ends one whose ticket ended', async () => {
+  const refused = fakeGateway()
+  refused.issue.mockRejectedValueOnce(new Error('credits_exhausted'))
+  const first = setup(refused)
+  expect(await first.ipc(state, voiceCallChannel)).toBe(false)
+  expect(first.announce).not.toHaveBeenCalled()
+
+  const ended = setup()
+  expect(await ended.ipc(state, voiceCallChannel)).toBe(true)
+  ended.gateway.keep.mockResolvedValueOnce(false)
+  expect(await ended.ipc(state, voiceCallChannel)).toBe(false)
+  expect(ended.announce).toHaveBeenCalledOnce()
+})
+
+it('revokes the ticket of a call the Agent did not take', async () => {
+  const { ipc, gateway } = setup(undefined, vi.fn(async () => false))
+  expect(await ipc(state, voiceCallChannel)).toBe(false)
+  expect(gateway.revoke).toHaveBeenCalledExactlyOnceWith(await gateway.issue.mock.results[0].value)
 })
 
 it('rejects gaps in uploaded audio', async () => {

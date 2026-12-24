@@ -213,6 +213,15 @@ export function invokeAccountToolsTicket(
   return invokeModelAccessAs(auth, { purpose: 'account_tools', ...body }, signal)
 }
 
+/** The Agent voice call's ticket actions (gugu-dev#2826; `agent-voice-call/gateway.ts` holds the ticket). */
+export function invokeVoiceCallTicket(
+  auth: RuntimeAuth,
+  body: { action: 'capabilities' | 'issue' | 'heartbeat' | 'renew' | 'revoke' } & Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, { purpose: 'voice_call', ...body }, signal)
+}
+
 /** The catalog's models that make `outputModality` (images or videos), with one call's price; text stays the composer's. */
 export function invokeToolModelCatalog(auth: RuntimeAuth, modalities: readonly string[], signal: AbortSignal): Promise<Record<string, unknown>> {
   return invokeModelAccessAs(auth, { action: 'catalog', output_modalities: modalities.join(',') }, signal)
