@@ -48,6 +48,8 @@ const {
   codexTerminalSignedIn,
   assertHarnessConnectionSelectable,
   beginCodexAccountLogin,
+  codexPlanAsReported,
+  recordCodexReportedPlan,
   cancelCodexAccountLogin,
   canonicalCodexConnectionId,
   completeCodexAccountLogin,
@@ -102,8 +104,9 @@ afterEach(async () => {
   await rm(state.home, { recursive: true, force: true });
 });
 
-function chatgptAuth(subject: string, refresh = 'r1'): string {
-  const payload = Buffer.from(JSON.stringify({ sub: subject, 'https://api.openai.com/auth': { chatgpt_account_id: 'ws' } })).toString('base64url');
+function chatgptAuth(subject: string, refresh = 'r1', token: { iat?: number; plan?: string } = {}): string {
+  const payload = Buffer.from(JSON.stringify({ sub: subject, iat: token.iat,
+    'https://api.openai.com/auth': { chatgpt_account_id: 'ws', chatgpt_plan_type: token.plan } })).toString('base64url');
   return JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: `h.${payload}.s`, access_token: `access-${subject}-${refresh}`, refresh_token: refresh, account_id: 'ws' } });
 }
 
@@ -511,6 +514,38 @@ it('removes the current Codex account credentials and restores the same row on s
   expect((await state.fixture!.registry.getAccount('harness:codex', work.id))?.meta?.harnessConnection?.removed).toBe(false);
   expect(await readFile(join(vault(work.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('work', 'new'));
   expect((await state.fixture!.registry.listAccounts('harness:codex')).filter(row => row.accountId !== 'native')).toHaveLength(1);
+});
+
+it('names a Codex plan from the latest usage answer until a newer token is saved, for that account only', async () => {
+  vi.stubEnv('HOME', state.home);
+  const terminal = join(state.home, 'terminal', '.codex');
+  await writeAuthAt(terminal, chatgptAuth('local', 'r1', { iat: 1_000, plan: 'plus' }));
+  await listHarnessConnections('codex');
+  const names = async () => ({
+    menus: (await listSignedInCodexAccounts()).map(account => account.plan),
+    rows: (await codexPlanAsReported('native', { payer: 'subscription', plan: 'saved by the token' })).plan,
+  });
+  const answer = (plan: string, readAt: number) => recordCodexReportedPlan('native',
+    { kind: 'windows', windows: [{ usedPercent: 1 }], readAt, currentPlan: { plan } });
+
+  expect(await names()).toEqual({ menus: ['ChatGPT Plus'], rows: 'saved by the token' });
+  await answer('ChatGPT Free', 2_000_000);
+  expect(await names()).toEqual({ menus: ['ChatGPT Free'], rows: 'ChatGPT Free' });
+  // Kept in the account row, not in memory: it is what a restarted app reads.
+  expect((await state.fixture!.registry.getAccount('harness:codex', 'native'))?.meta?.codexReportedPlan)
+    .toMatchObject({ plan: 'ChatGPT Free', readAt: 2_000_000 });
+
+  // Signed in again after renewing: the token is newer than the answer.
+  await writeAuthAt(terminal, chatgptAuth('local', 'r2', { iat: 3_000, plan: 'plus' }));
+  expect(await names()).toEqual({ menus: ['ChatGPT Plus'], rows: 'ChatGPT Plus' });
+  // An answer read before that token is not recorded over it.
+  await answer('ChatGPT Team', 2_500_000);
+  expect((await names()).menus).toEqual(['ChatGPT Plus']);
+
+  // Another account on the same connection does not inherit the plan.
+  await answer('ChatGPT Free', 4_000_000);
+  await writeAuthAt(terminal, chatgptAuth('someone-else', 'r1', { iat: 1_000, plan: 'pro' }));
+  expect((await names()).menus).toEqual([expect.stringContaining('ChatGPT Pro')]);
 });
 
 it('offers the terminal sign-in as a subscription, alone or beside a Gugu account', async () => {

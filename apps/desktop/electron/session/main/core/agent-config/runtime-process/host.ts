@@ -31,7 +31,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, completeCodexAccountLogin, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -351,10 +351,22 @@ export function withHostResolvedCli(
     },
     modelCredential: async (input, options) =>
       client.modelCredential({ ...input, runContext: await runContextFor(input) }, options),
-    readSubscription: async (input, options) =>
-      client.readSubscription({ ...input, runContext: await runContextFor(input) }, options),
-    readSubscriptionUsage: async (input, options) =>
-      client.readSubscriptionUsage({ ...input, runContext: await runContextFor(input) }, options),
+    readSubscription: async (input, options) => {
+      const runContext = await runContextFor(input);
+      const result = await client.readSubscription({ ...input, runContext }, options);
+      if (input.providerId !== 'codex' || !result.success) return result;
+      return ok(await codexPlanAsReported(runContext.connectionId ?? 'native', result.data));
+    },
+    readSubscriptionUsage: async (input, options) => {
+      const runContext = await runContextFor(input);
+      const result = await client.readSubscriptionUsage({ ...input, runContext }, options);
+      // The answer stands whether or not its plan can be remembered.
+      if (input.providerId === 'codex' && result.success) {
+        await recordCodexReportedPlan(runContext.connectionId ?? 'native', result.data).catch((error: unknown) =>
+          log.warn('Could not record the reported Codex plan', { error: String(error) }));
+      }
+      return result;
+    },
   };
 }
 
