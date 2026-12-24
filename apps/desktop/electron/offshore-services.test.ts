@@ -23,4 +23,13 @@ describe('China build without offshore services', () => {
     const { offeredConnections } = await import('../src/session/shared/offshore-connections')
     expect(offeredConnections([{ id: 'github' }, { id: 'feishu' }, { id: 'notion' }])).toEqual([{ id: 'feishu' }])
   })
+
+  // The route an account without a connection head lists from.
+  it('lists none of them from the main process either', async () => {
+    const { buildIntegrationListPayload } = await import('./session/main/core/integrations/integration-payload-builder')
+    const ids = buildIntegrationListPayload('zh-CN', undefined, undefined, null).map(item => item.id)
+    expect(ids).toContain('feishu')
+    expect(ids).not.toContain('github')
+    expect(ids).toHaveLength(11)
+  })
 })
