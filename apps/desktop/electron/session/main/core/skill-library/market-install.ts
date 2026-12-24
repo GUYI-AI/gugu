@@ -1,3 +1,4 @@
+import { CN_BUILD } from '@gugu/core/shared/region';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -31,6 +32,7 @@ export function skillMarketUrl(params: Record<string, string>): string {
 /** The skill's files at `commit`, fetched by this computer itself (an install on another computer runs there). */
 export async function fetchMarketFiles(id: string, commit: string,
   fetch: (url: string, init: { signal: AbortSignal }) => Promise<Response> = (url, init) => egress.fetch(url, init)): Promise<MarketFiles> {
+  if (CN_BUILD) throw new MarketInstallError('missing', 'the China build has no skill market');
   let response: Response;
   try {
     response = await fetch(skillMarketUrl({ op: 'files', id, commit }), { signal: AbortSignal.timeout(120_000) });
