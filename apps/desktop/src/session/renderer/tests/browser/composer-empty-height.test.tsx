@@ -113,7 +113,7 @@ describe('the session composer\'s box', () => {
 
   it.each([false, true])('grows from its desktop or approved phone minimum to its height cap (mobile=%s)', async (mobile) => {
     const minimum = mobile ? 56 : sessionComposerBox.editorMinHeightPx
-    const maximum = mobile ? 128 : sessionComposerBox.editorMaxHeightPx
+    const maximum = mobile ? 128 : sessionComposerBox.editorMaxHeightPx(innerHeight)
     const editorApiRef: { current: PromptEditorRef | null } = { current: null }
     root!.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} editorApiRef={editorApiRef} onSubmit={() => {}} /></SessionLocalizationProvider>)
     const area = () => container!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
@@ -121,7 +121,7 @@ describe('the session composer\'s box', () => {
     await until('editor at its minimum', () => !!editorApiRef.current && area()?.offsetHeight === minimum)
     editorApiRef.current!.setText('One\nTwo\nThree\nFour')
     await until('four lines grow the input', () => area().offsetHeight > minimum)
-    expect(area().offsetHeight).toBeLessThan(sessionComposerBox.editorMaxHeightPx)
+    expect(area().offsetHeight).toBeLessThan(sessionComposerBox.editorMaxHeightPx(innerHeight))
     expect(area().scrollHeight).toBe(area().clientHeight)
     editorApiRef.current!.setText(Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join('\n'))
     await until('long text reaches the cap', () => area().offsetHeight === maximum)

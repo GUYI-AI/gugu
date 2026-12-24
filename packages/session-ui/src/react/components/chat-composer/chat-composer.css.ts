@@ -249,19 +249,23 @@ export const attachmentChip = style({
   alignItems: 'center',
   gap: '0.625rem',
   overflow: 'hidden',
-  // Desktop keeps content-sized wrapping cards; mobile uses five small square columns.
+  // Every desktop chip is the same card, a third of a full-width row and half of a narrow one, whatever its name or state;
+  // mobile uses five small square columns.
   flexShrink: 0,
+  boxSizing: 'border-box',
+  width: 'max(min(15rem, calc((100cqi - 2.625rem) / 3)), min(13.5rem, calc((100cqi - 2.125rem) / 2)))',
+  minHeight: '3.25rem',
   // 上游是 14px。14 不在 design.md 的 shape 表上(表是 0/6/6/8/10/12/16/9999),
   // chip 是压出来的控件 ⇒ 落到 `radiusMd`(= --radius-control,8px)。
   borderRadius: tokenVars.radiusMd,
   paddingTop: '0.375rem',
   paddingBottom: '0.375rem',
-  paddingLeft: '0.375rem',
-  paddingRight: '0.625rem',
+  paddingLeft: '0.5rem',
+  paddingRight: '0.5rem',
   backgroundColor: vars.surfaceBaseSelected,
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      width: '100%', minWidth: 0, aspectRatio: '1', boxSizing: 'border-box', padding: 0,
+      width: '100%', minWidth: 0, minHeight: 0, aspectRatio: '1', padding: 0,
     },
     '&[data-viewable]': {
       cursor: 'pointer',
@@ -313,6 +317,7 @@ export const attachmentThumbImg = style({
 export const attachmentLabel = style({
   display: 'flex',
   flexDirection: 'column',
+  flexGrow: 1,
   minWidth: 0,
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { display: 'none' },
@@ -320,7 +325,6 @@ export const attachmentLabel = style({
 });
 
 export const attachmentName = style({
-  maxWidth: '9rem',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -335,21 +339,16 @@ export const attachmentMeta = recipe({
   base: {
     fontSize: tokenVars.textTiny,
     lineHeight: 1.5,
-    whiteSpace: 'nowrap',
-    color: vars.foregroundPassive,
-    selectors: {
-      [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { whiteSpace: 'nowrap', maxWidth: 'none' },
-    },
+    display: 'flex',
+    whiteSpace: 'pre',
+    color: vars.foregroundMuted,
   },
   variants: {
     error: {
       // 语义 token 在 embedded 入口(theme.css)下有值;主 app 树 / 浏览器测试装置没加载 theme.css,
       // 那里退到 noticeBand 同款的 destructive 前景,别让红字静默变白。
-      // 失败原因是一句话(「那台机器上的咕咕 server 版本太旧…」),允许折行、限宽,❌ 把 chip 撑成一整行。
       true: {
         color: fallbackVar(vars.foregroundError, vars.surfaceDestructiveForeground),
-        whiteSpace: 'normal',
-        maxWidth: '15rem',
       },
       false: {},
     },
@@ -357,8 +356,17 @@ export const attachmentMeta = recipe({
   defaultVariants: { error: false },
 });
 
+/** The size or the state; it is cut before what can be pressed beside it. */
+export const attachmentMetaText = style({
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  selectors: { [`${composerRoot}:not([data-mobile], [data-phone-shell] *) ${attachmentChip}:is(:hover, :focus-within) &:has(+ button[aria-pressed='false']:not(:disabled))`]: { display: 'none' } },
+});
+
 // 失败原因后面那段「重试」:句子里的一段强调色文字(与会话里状态行的「重新连接」同一个样子),❌ 另起一颗按钮。
 export const attachmentRetry = style({
+  flexShrink: 0,
   padding: 0,
   border: 'none',
   background: 'none',
@@ -373,16 +381,40 @@ export const attachmentRetry = style({
   },
 });
 
+// Off, the toggle is an action: it takes the size's place while the chip is pointed at or holds focus, so it always fits.
+// On, it is a fact about the file and stays beside the size, in ink with a lock.
+export const attachmentReadOnly = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  gap: '0.25rem',
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  font: 'inherit',
+  color: vars.foreground,
+  cursor: 'pointer',
+  selectors: {
+    "&[aria-pressed='false']": { position: 'absolute', opacity: 0, textDecoration: 'underline', textUnderlineOffset: '2px' },
+    [`${attachmentChip}:is(:hover, :focus-within) &[aria-pressed='false']:not(:disabled)`]: { position: 'static', opacity: 1 },
+    // A phone has nothing to point with, and never offered it there.
+    [`${composerRoot}[data-mobile] &[aria-pressed='false'], [data-phone-shell] &[aria-pressed='false']`]: { display: 'none' },
+    '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}`, outlineOffset: '1px' },
+    '&:disabled': { cursor: 'default' },
+  },
+});
+export const attachmentReadOnlyIcon = style({ width: '0.75rem', height: '0.75rem' });
+
 export const attachmentTrailing = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'flex-end',
   flexShrink: 0,
-  width: '1.25rem',
-  marginLeft: '0.25rem',
+  width: '1.5rem',
+  marginLeft: '-0.25rem',
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      position: 'absolute', top: '0.125rem', right: '0.125rem', marginLeft: 0,
+      position: 'absolute', top: '0.125rem', right: '0.125rem', width: '1.25rem', marginLeft: 0,
       borderRadius: '9999px', backgroundColor: vars.surfaceBase,
     },
   },
@@ -394,19 +426,23 @@ export const attachmentCheck = style({
   color: fallbackVar(vars.foregroundSuccess, vars.foregroundMuted),
 });
 
-// 上游 `ghostButton` size-5:圆形、透明底、hover 起 6% 墨、按下缩 0.96。
+// 圆形、透明底、hover 起 6% 墨、按下缩 0.96。24px,可点的范围再放到 chip 的右缘和上下缘:点偏一点不会变成打开预览。
 export const attachmentRemove = style({
+  position: 'relative',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: '1.25rem',
-  height: '1.25rem',
+  width: '1.5rem',
+  height: '1.5rem',
   padding: 0,
   borderRadius: '9999px',
   color: vars.foregroundMuted,
   outline: 'none',
   transition: `background-color ${durFast}, color ${durFast}, scale ${durFast}`,
   selectors: {
+    '&::after': { content: '""', position: 'absolute', inset: '-0.75rem -0.5rem -0.75rem -0.25rem' },
+    [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { width: '1.25rem', height: '1.25rem' },
+    [`${composerRoot}[data-mobile] &::after, [data-phone-shell] &::after`]: { content: 'none' },
     '&:hover': { backgroundColor: vars.surfaceHover, color: vars.foreground },
     '&:active': { scale: '0.96' },
     '&:focus-visible:not([data-pointer-focus])': { boxShadow: `0 0 0 1px ${vars.border1}` },
@@ -417,8 +453,9 @@ export const attachmentRemove = style({
 });
 
 export const attachmentRemoveIcon = style({
-  width: '0.75rem',
-  height: '0.75rem',
+  width: '0.875rem',
+  height: '0.875rem',
+  selectors: { [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { width: '0.75rem', height: '0.75rem' } },
 });
 
 // 底边进度条:只在 uploading 时挂载;done 直接卸掉,不停在 100% 上。
@@ -475,6 +512,8 @@ export const editorArea = style({
     [`${composerRoot}:not([data-mobile]):not([data-phone-shell] *) &`]: {
       // Restore the desktop editor's previous empty height; phones keep one line.
       minHeight: 'calc(2.875rem + var(--spacing-xl))',
+      // Twelve lines on a tall window, seven on a low one, so a long draft can be read over while it is written.
+      maxHeight: 'max(200px, min(40dvh, 20rem))',
     },
   },
   maxHeight: '200px',
@@ -734,7 +773,8 @@ export const stopIcon = style({
 // ── Context usage indicator ────────────────────────────────────────────────────
 
 export const usageRing = style({ color: vars.foregroundMuted });
-export const usageRingTrack = style({ stroke: vars.border });
+// The track is a gauge's, not a hairline: too faint, the filled part alone reads as a spinner.
+export const usageRingTrack = style({ stroke: 'currentColor', opacity: 0.28 });
 export const usageRingWarn = style({ color: vars.surfaceWarningForeground });
 export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingInline: 12 });
 export const usageTitle = style({ color: vars.foregroundMuted, fontSize: tokenVars.textTiny });

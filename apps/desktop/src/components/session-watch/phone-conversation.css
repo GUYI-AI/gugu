@@ -14,11 +14,6 @@
   padding-bottom: 0;
 }
 
-.gg-aw .gg-aw-thread-host [data-slot='composer-attachments'] {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-}
-
 /* A directory is a set of conversations, not a table of devices. */
 .gg-aw .gg-aw-list {
   gap: var(--spacing-xs);
