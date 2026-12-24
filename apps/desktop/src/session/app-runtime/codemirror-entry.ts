@@ -74,7 +74,8 @@ export const codemirror = Object.freeze({
   diffHunks,
   /**
    * The host's code editing: `languageFor(path)` the language id, `load(id)` its package (a chunk of its own, fetched when a
-   * file in that language opens), `editing({ language, dark, editable })` the look, find, completion and keys, undo apart.
+   * file in that language opens), `editing({ language, dark, editable, phrases })` the look, find, completion and keys, undo apart; `phrases`
+   * the editor's own words in the reader's language, by the English CodeMirror asks for.
    */
   code: Object.freeze({ languageFor: (path: string) => fileLanguage(path) ?? 'plaintext', load: loadLanguage, editing: codeEditing, highlighting: codeHighlighting }),
 });
