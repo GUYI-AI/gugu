@@ -24,6 +24,14 @@ describe('the typed server replaces everything this build was compiled with', ()
     expect(resolveRelayEndpoint()).toBeNull()
   })
 
+  it('is read from a phone’s storage by whoever asks first, with nothing published beforehand', () => {
+    const saved = JSON.stringify({ url: 'https://own.example', anonKey: 'own-key' })
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    vi.stubGlobal('localStorage', { getItem: () => saved })
+    try { expect(getSupabaseUrl()).toBe('https://own.example') }
+    finally { vi.unstubAllGlobals(); delete (globalThis as { guguOwnServer?: unknown }).guguOwnServer }
+  })
+
   it('refuses a saved server that lost its key instead of using the built-in one', () => {
     vi.stubEnv(OWN_SERVER_ENV, JSON.stringify({ url: 'https://own.example' }))
     expect(() => getSupabaseUrl()).toThrow('missing')

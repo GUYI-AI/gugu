@@ -45,6 +45,7 @@ final class GuguViewController: CAPBridgeViewController {
             let code = (error as? GuguHostFailure)?.code ?? "native_setup_failed"
             NSLog("Gugu native identity unavailable (%@)", code)
         }
+        bridge?.registerPluginInstance(GuguOwnServerPlugin())
         bridge?.registerPluginInstance(GuguTextSelectionPlugin())
         bridge?.registerPluginInstance(GuguSharePlugin())
         bridge?.registerPluginInstance(GuguImageViewerChromePlugin())
@@ -295,6 +296,39 @@ public final class GuguImageViewerChromePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             controller.setImageViewerActive(active)
             call.resolve()
+        }
+    }
+}
+
+/// Saves the self-hosted server for native code, then starts the app's native side and page again so that nothing
+/// keeps the backend it opened with.
+@objc(GuguOwnServerPlugin)
+final class GuguOwnServerPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "GuguOwnServerPlugin"
+    let jsName = "GuguOwnServer"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func set(_ call: CAPPluginCall) {
+        guard let url = call.getString("url"), url.hasPrefix("https://"),
+              let key = call.getString("anonKey"), !key.isEmpty else { call.reject("invalid_server"); return }
+        UserDefaults.standard.set(["url": url, "anonKey": key], forKey: GuguIOSBackendConfiguration.ownServerDefaultsKey)
+        restart(call)
+    }
+
+    @objc func clear(_ call: CAPPluginCall) {
+        UserDefaults.standard.removeObject(forKey: GuguIOSBackendConfiguration.ownServerDefaultsKey)
+        restart(call)
+    }
+
+    private func restart(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve()
+            guard let window = self.bridge?.viewController?.view.window else { return }
+            GuguIOSAppRuntime.forget()
+            window.rootViewController = UIStoryboard(name: "Main", bundle: nil).instantiateInitialViewController()
         }
     }
 }

@@ -73,3 +73,36 @@ export function faultOfNetworkError(reason: string, url: string): OwnServerFault
   if (/ERR_SSL_|EPROTO|wrong version number|packet length too long/i.test(reason) && url.startsWith('https:')) return 'no-https'
   return 'silent'
 }
+
+const PROBE_TIMEOUT_MS = 8_000
+export type ProbeFetch = (url: string, init: { signal: AbortSignal; cache: 'no-store'; redirect: 'error' }) => Promise<Response>
+
+export function serverUrl(input: string): string {
+  const url = new URL(input)
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('A server address is http or https')
+  return url.origin
+}
+
+/** Asks the address for its public key; anything else it answers says why it cannot be used. */
+export async function probeServer(
+  input: string, fetchImpl: ProbeFetch, causeOf: (error: unknown) => unknown = () => undefined,
+): Promise<OwnServerProbe> {
+  const url = serverUrl(input)
+  const ask = (path: string) => fetchImpl(`${url}${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), cache: 'no-store', redirect: 'error' })
+  let response: Response
+  try {
+    response = await ask('/functions/v1/server-info')
+  } catch (error) {
+    const reason = `${String(error)} ${String((error as { cause?: unknown }).cause ?? '')} ${causeOf(error) ?? ''}`
+    return { ok: false, fault: faultOfNetworkError(reason, url) }
+  }
+  if (response.status >= 500) return { ok: false, fault: 'broken' }
+  const body = (await response.json().catch(() => null)) as { service?: unknown; anonKey?: unknown } | null
+  if (response.ok && body?.service === 'gugu' && typeof body.anonKey === 'string' && body.anonKey) {
+    return { ok: true, server: { url, anonKey: body.anonKey } }
+  }
+  // A Supabase project without the function is a Gugu that has not been upgraded, or not one at all. Auth answers
+  // there either way, with 401 for the missing key.
+  const auth = response.status === 404 ? await ask('/auth/v1/health').then(r => r.status, () => 0) : 0
+  return { ok: false, fault: auth === 200 || auth === 401 ? 'old' : 'no-gugu' }
+}
