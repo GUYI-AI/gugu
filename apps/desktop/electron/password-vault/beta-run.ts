@@ -69,6 +69,8 @@ function inputProblem(input: RunInput): string | undefined {
   // A folder name ending in a space, or a newline, draws as its twin without one.
   if (/\n|\s(?:\/|$)/.test(input.cwd)) return 'cwd may not hold a newline or a folder name ending in a space.'
   if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return 'cwd must be an existing absolute directory.'
+  const real = realpathSync(input.cwd), resolved = real === input.cwd ? undefined : inputProblem({ ...input, cwd: real })
+  if (resolved) return `cwd resolves to a folder the card could not show: ${resolved}`
   if (new Set(input.secrets.map(entry => entry.env)).size !== input.secrets.length) return 'Each env name may appear once.'
   return undefined
 }
@@ -106,11 +108,10 @@ export class BetaPasswordRuns {
     const refused = await this.host.refusal(caller.sessionId)
     if (refused) return { status: 'not_allowed' as const, retry: false, error: refused }
     if (await this.host.denied(caller)) return { status: 'not_allowed' as const, retry: false, error: DENIED }
+    // The card shows the folder the path resolves to, and that is where the command runs.
     const wrong = inputProblem(input)
     if (wrong) return invalid(wrong)
-    // The card shows the folder it resolves to, and that is where the command runs.
     const cwd = realpathSync(input.cwd)
-    if (cwd !== input.cwd && inputProblem({ ...input, cwd })) return invalid(`cwd resolves to a folder the card could not show: ${inputProblem({ ...input, cwd })}`)
     const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
     let origin = ''
     for (const entry of input.secrets) {

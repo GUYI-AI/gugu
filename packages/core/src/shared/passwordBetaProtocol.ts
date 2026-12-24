@@ -51,7 +51,7 @@ export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
  * with their punctuation; in the Agent's words, any letter, digit, punctuation or symbol. Never a code point a font may
  * draw as nothing (blank braille, the object replacement character, fillers). */
 const CODE_SHOWN = /^(?![^\S \n])[\x20-\x7e\n\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}、-〿！-～]$/u
-const WORDS_SHOWN = /^[\p{L}\p{N}\p{P}\p{S} \n　]$/u
+const WORDS_SHOWN = /^[\p{L}\p{N}\p{P}\p{S} \n\u3000]$/u
 const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}⠀￼]$/u
 /** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
  * new invisible character appears. `escaped`: the card says it holds such characters. */
@@ -70,7 +70,7 @@ export function passwordRunForeignHosts(command: string): string[] {
   const hosts = new Set<string>()
   for (const match of command.matchAll(/[a-z][a-z0-9+.-]*:\/\/([^\s/?#'"`\\]+)/giu)) {
     const host = match[1]!.slice(match[1]!.lastIndexOf('@') + 1).replace(/:\d*$/, '')
-    if (!/[^\x00-\x7f]/.test(host)) continue
+    if (/^[\x20-\x7e]*$/.test(host)) continue
     try { hosts.add(new URL(`http://${host}`).hostname) } catch { hosts.add(passwordRunVisible(host, 'code').text) }
   }
   return [...hosts]
