@@ -37,6 +37,22 @@ afterEach(() => {
 });
 
 describe('organization brand', () => {
+  it('gives a dark part of a light app the dark colours, for a preview of the other theme', () => {
+    const background = (element: Element) => getComputedStyle(element).getPropertyValue('--bg').trim();
+    const rootTheme = document.documentElement.dataset.theme;
+    document.documentElement.dataset.theme = 'dark';
+    const dark = background(document.documentElement);
+    document.documentElement.dataset.theme = 'light';
+    mount(<div data-theme="dark" />);
+    const part = document.createElement('div');
+    part.dataset.theme = 'dark';
+    host.append(part);
+    expect(background(part)).toBe(dark);
+    expect(background(part)).not.toBe(background(document.documentElement));
+    if (rootTheme) document.documentElement.dataset.theme = rootTheme;
+    else delete document.documentElement.dataset.theme;
+  });
+
   it('puts the mark and the line on the sign-in page, and hands the left side to the edition', async () => {
     mount(<LoginPage />);
     await until('the page is up', () => q('.gugu-auth-brand-copy') !== null);
