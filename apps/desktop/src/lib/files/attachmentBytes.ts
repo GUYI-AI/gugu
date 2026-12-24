@@ -3,7 +3,7 @@ import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlo
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
-import { fullKey, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
+import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
 import { platform } from '../../platform'
@@ -519,6 +519,14 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
   return { ...presentation(view), retry }
 }
 
+/** `reader`'s address of an original only when this device already has its bytes: nothing is downloaded. */
+function keptOriginal(source: AttachmentSource, reader: { load(): Promise<string> }): () => Promise<string | null> {
+  return async () => {
+    const known = await knownFile(source)
+    return known && await hasLocalAttachmentCopy(known.sha256, known.content_type) ? reader.load() : null
+  }
+}
+
 /** One file in the shared viewer: the bubble's thumbnail cache first, then the verified original, each read when shown. */
 function attachmentImageItem(source: AttachmentSource, fileName: string, origin?: ImageViewerItem['source']): ImageViewerItem {
   const file: NonNullable<ImageViewerItem['file']> = { name: fileName }
@@ -535,7 +543,7 @@ function attachmentImageItem(source: AttachmentSource, fileName: string, origin?
   const full = createImageRead(progress => read('full', progress))
   const item: ImageViewerItem = {
     url: '', alt: fileName, file, source: origin,
-    preview: preview.load, full: full.load,
+    preview: preview.load, full: full.load, kept: keptOriginal(source, full),
     release: () => { preview.release(); full.release() },
     resource: source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: source.itemId } } : undefined,
   }
@@ -574,7 +582,7 @@ export function registerAttachmentImage(thumb: HTMLImageElement, source: Attachm
     return bytes.blob
   })
   const resource = source.kind === 'item' ? { kind: 'file' as const, target: { kind: 'file' as const, itemId: source.itemId } } : undefined
-  const unregister = registerFullImage(thumb, reader.load, resource, file, origin, size)
+  const unregister = registerFullImage(thumb, { full: reader.load, kept: keptOriginal(source, reader) }, resource, file, origin, size)
   return () => { unregister(); reader.release() }
 }
 
