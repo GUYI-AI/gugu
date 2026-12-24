@@ -560,6 +560,7 @@ export default {
     "otpLabel": "验证码",
     "or": "或",
     "invalidEmail": "邮箱地址格式不正确",
+    "signupClosed": "这个服务器不接受新注册，请让管理员添加你的邮箱。",
     "emailNotAuthorized": "这台服务器还不能给这个邮箱发信，请让管理员配置发信服务（SMTP）。",
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",

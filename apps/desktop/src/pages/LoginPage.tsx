@@ -83,7 +83,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const sendOtp = (address: string) => {
     const intent: LoginOtpIntent | undefined = !needsConsent ? undefined
       : registering && confirmedConsent ? { kind: 'signup', consent: confirmedConsent } : { kind: 'login' }
-    void otpSend.send(address, intent)
+    return otpSend.send(address, intent)
   }
   const otpRequestPending = useSyncExternalStore(subscribeLoginOtpRequests, loginOtpRequestPending)
   const own = useOwnServerForm()
@@ -110,7 +110,14 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     setEmail(address)
     setStep('otp')
     clearErrors()
-    sendOtp(address)
+    void sendOtp(address).then(showRefusal)
+  }
+  // A server that takes no new account sent no code: there is nothing to type, so stay on the address.
+  const showRefusal = (settled: { refused?: boolean; error?: string } | undefined) => {
+    if (!settled?.refused) return
+    otpSend.reset()
+    setStep('email')
+    setError(settled.error!)
   }
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
