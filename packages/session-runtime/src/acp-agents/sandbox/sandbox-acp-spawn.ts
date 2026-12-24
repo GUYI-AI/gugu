@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -96,6 +97,11 @@ export async function sandboxAcpSpawn(
   const { remote, loopback } = endpointHosts(spawn.env);
   const masked = credentialNames(spawn.env);
 
+  // srt's own helpers (seccomp filter, apply-seccomp) run inside the sandbox from its package folder, which can sit
+  // under the home directory (a per-user install of Gugu).
+  const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
+  const srtRoot = srtEntry.slice(0, srtEntry.lastIndexOf('/dist/'));
+
   const commandId = randomBytes(16).toString('base64url');
   srt.registerCommandNetworkLists(commandId, { allowedDomains: [...profile.domains, ...remote, ...loopback] });
   launch.scope.add(() => srt.unregisterCommandNetworkLists(commandId));
@@ -107,7 +113,7 @@ export async function sandboxAcpSpawn(
     srt.wrapWithSandboxArgv(quoted, undefined, {
       filesystem: {
         denyRead: [home],
-        allowRead: [spawn.cwd, ...configRoots, tmp, ...programs, ...(profile.homeRead ?? []).map((p) => join(home, p))],
+        allowRead: [spawn.cwd, ...configRoots, tmp, srtRoot, ...programs, ...(profile.homeRead ?? []).map((p) => join(home, p))],
         allowWrite: [spawn.cwd, ...configRoots, tmp, ...(profile.homeWrite ?? []).map((p) => join(home, p))],
         denyWrite: [],
       },
