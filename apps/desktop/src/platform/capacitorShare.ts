@@ -1,12 +1,11 @@
 // @@@share-with-apps — 安卓壳的系统分享两个方向(product spec)。原生 GuguSharePlugin 只搬运;
 // 分享进来的文件在这里读成 File 就让原生删副本,界面不认识路径。
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import type { IncomingShare, IncomingShareFailure, ShareToAppsPayload } from './types'
+import type { IncomingShare, IncomingShareFailure, SaveResult, SaveStream, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
 import { hostCatalog } from '../../shared/host-localization'
 import { getLocaleSnapshot } from '@/i18n/runtime'
 import { stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
-import { fileSha256 } from '@gugu/core/shared/fileDigest'
 import { bytesToBase64 } from '../session/shared/lib/base64'
 
 const log = rendererLogger('mobile/share-with-apps')
@@ -61,25 +60,28 @@ const stage = (file: FileHandle, name: string) => stageFileSource(file, name, se
 export const openInApps = async (file: FileHandle, name: string): Promise<void> => plugin.open({ id: await stage(file, name), name })
 
 /** A generated Blob in the same bounded native staging a file takes. */
-async function stageBlob(blob: Blob, name: string): Promise<string> {
-  const stream = async function* () {
-    const reader = blob.stream().getReader()
-    try { for (;;) { const part = await reader.read(); if (part.done) break; for (let i = 0; i < part.value.length; i += FILE_CHUNK_BYTES) yield part.value.subarray(i, i + FILE_CHUNK_BYTES) } }
-    finally { await reader.cancel() }
-  }
-  const hash = fileSha256.create(); for await (const bytes of stream()) hash.update(bytes)
-  const sha256 = Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('')
-  return stageFileSource({ revision: { size_bytes: blob.size, sha256, content_type: blob.type }, stream, dispose: async () => {} }, name, sendStage)
+const stageBlob = (blob: Blob, name: string) => stageStream(blobSource(blob), name)
+
+async function* blobFrames(blob: Blob): AsyncIterable<Uint8Array> {
+  const reader = blob.stream().getReader()
+  try { for (;;) { const part = await reader.read(); if (part.done) break; for (let i = 0; i < part.value.length; i += FILE_CHUNK_BYTES) yield part.value.subarray(i, i + FILE_CHUNK_BYTES) } }
+  finally { await reader.cancel() }
 }
+const blobSource = (blob: Blob): SaveStream => ({ size: blob.size, contentType: blob.type, stream: () => blobFrames(blob) })
+const stageStream = (source: SaveStream, name: string) => stageFileSource(
+  { revision: { size_bytes: source.size, content_type: source.contentType }, stream: source.stream, dispose: async () => {} }, name, sendStage)
 
 /**
- * A generated Blob uses the same bounded native staging, then the native save: pictures and videos into the photo album,
- * other files through the system save picker. Android says "saved to the album" itself (`announced`).
+ * Bytes staged frame by frame as they arrive, then the native save: pictures and videos into the photo album, other files
+ * through the system save picker. No more than a few frames are ever in this page's memory. Android says "saved to the
+ * album" itself (`announced`).
  */
-export async function saveToDevice(blob: Blob, name: string): Promise<{ saved: boolean; announced?: boolean }> {
+export async function saveStreamToDevice(source: SaveStream, name: string): Promise<SaveResult> {
   const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
-  return plugin.save({ id: await stageBlob(blob, name), name, mimeType: blob.type, albumMessage })
+  return plugin.save({ id: await stageStream(source, name), name, mimeType: source.contentType, albumMessage })
 }
+
+export const saveToDevice = (blob: Blob, name: string): Promise<SaveResult> => saveStreamToDevice(blobSource(blob), name)
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
 function incomingShareText(subject: string | null, text: string | null): string | null {

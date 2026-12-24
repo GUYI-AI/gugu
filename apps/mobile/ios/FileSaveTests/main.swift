@@ -20,6 +20,16 @@ let incomplete = try store.begin(name: "short.pdf", size: 20, sha256: sha, mime:
 try rejected { try store.commit(id: incomplete) }
 let overflow = try store.begin(name: "overflow.pdf", size: 1, sha256: sha, mime: "application/pdf")
 try rejected { try store.append(id: overflow, data: bytes) }; try store.remove(id: overflow)
+func late(_ digest: String?) throws -> String {
+    let id = try store.begin(name: "late.mp4", size: Int64(bytes.count), sha256: nil, mime: "video/mp4")
+    try store.append(id: id, data: bytes); try store.commit(id: id, sha256: digest); return id
+}
+let lateEntry = try store.take(id: late(sha))
+try require(try Data(contentsOf: lateEntry.url) == bytes, "digest named at commit publishes the bytes")
+try store.remove(lateEntry)
+try rejected { _ = try late(String(repeating: "0", count: 64)) }
+try rejected { _ = try late(nil) }
+try require(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty, "wrong or missing late digest cleaned")
 for saved in [true, false] {
     let entry = try store.take(id: staged())
     let result = try store.finish(entry, saved: saved, error: nil)

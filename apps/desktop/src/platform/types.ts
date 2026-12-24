@@ -51,6 +51,10 @@ interface PlatformCapabilities {
   calendarSettings?: boolean
 }
 
+export type SaveResult = { saved: boolean; announced?: boolean }
+/** A file to save that is read as it is written: `stream` yields its bytes in order, frames of at most FILE_CHUNK_BYTES. */
+export interface SaveStream { size: number; contentType: string; stream(): AsyncIterable<Uint8Array> }
+
 /** 交给系统分享面板的一份内容。附件只给地址,由宿主自己取字节,交出去的是文件本身。 */
 export interface ShareToAppsPayload {
   text?: string
@@ -185,7 +189,9 @@ export interface AppPlatform {
    * 手机上图片和视频进相册,其他文件交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    * announced:系统已经自己告诉过人存好了,界面别再报一遍。
    */
-  saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean; announced?: boolean }>
+  saveFile: (blob: Blob, filename: string) => Promise<SaveResult>
+  /** 「保存」 of bytes still arriving: the phone shells write them to disk as they come, so a file's size is not held in memory. */
+  saveStream?: (source: SaveStream, filename: string) => Promise<SaveResult>
   /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
   fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>

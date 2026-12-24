@@ -118,7 +118,7 @@ public class GuguSharePlugin extends Plugin {
                     stages.values().removeIf(old -> !old.exists());
                     JSObject revision = call.getObject("revision");
                     if (revision == null || revision.getDouble("size_bytes") != revision.getLong("size_bytes")) throw new IOException("Invalid file commitment");
-                    sink = new PrivateFileSink(root, safeName(call.getString("name"), "file"), revision.getLong("size_bytes"), revision.getString("sha256"));
+                    sink = new PrivateFileSink(root, safeName(call.getString("name"), "file"), revision.getLong("size_bytes"), revision.has("sha256") ? revision.getString("sha256") : null);
                     stages.put(sink.id, sink);
                     JSObject result = new JSObject(); result.put("id", sink.id); call.resolve(result); return;
                 }
@@ -132,7 +132,7 @@ public class GuguSharePlugin extends Plugin {
                         String bytes = call.getString("bytes");
                         if (bytes == null || bytes.length() > 699052) throw new IOException("File frame is too large");
                         sink.write(Base64.decode(bytes, Base64.DEFAULT));
-                    } else if (op.equals("commit")) { sink.commit(); stages.remove(id); }
+                    } else if (op.equals("commit")) { sink.commit(call.getString("sha256")); stages.remove(id); }
                     else throw new IOException("Unknown file stage operation");
                 }
                 if (op.equals("abort")) stages.remove(id);

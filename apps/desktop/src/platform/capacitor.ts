@@ -19,7 +19,7 @@ import { getLocaleSnapshot } from '@/i18n/runtime'
 import type { AppPlatform, SystemPermission, SystemPermissionState } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
-import { openInApps, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
+import { openInApps, saveStreamToDevice, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
 import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
@@ -315,6 +315,7 @@ export const capacitorPlatform: AppPlatform = {
   subscribeIncomingShares,
   openRemoteFile: openInApps,
   saveFile: saveToDevice,
+  saveStream: saveStreamToDevice,
   checkSystemPermission,
   async requestSystemPermission(permission) {
     if (permission === 'notifications') {

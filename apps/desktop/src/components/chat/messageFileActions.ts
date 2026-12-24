@@ -10,7 +10,7 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 import { useToast } from '../toastContext'
 import type { MessageActionTarget, MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
-import { downloadBlob } from '@/lib/files/download'
+import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
 import type { MessageStickerSource } from './sticker-library/messageStickerAction'
 
@@ -100,6 +100,10 @@ export function messageFileActions(file: MenuFile | null, { hasWords, mobile, gr
     onShowInFolder: itemId && chatId && showInFolder ? () => showInFolder(chatId, itemId) : undefined,
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
-    onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,
+    onDownload: read ? () => {
+      // Without a way of its own it is the file's bytes under its name, keyed by where they come from.
+      void (download ? download() : saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, async task => task.save(await read(), file.fileName))).catch(failed)
+      close()
+    } : undefined,
   }
 }

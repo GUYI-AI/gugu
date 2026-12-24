@@ -1,5 +1,5 @@
 import { nativeIOSAccountClosure } from './iosAccountClosure'
-import { saveToDevice, shareToApps } from './capacitorShare'
+import { saveStreamToDevice, saveToDevice, shareToApps } from './capacitorShare'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -66,6 +66,7 @@ export const iosPlatform: AppPlatform = {
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }
   },
   saveFile: saveToDevice,
+  saveStream: saveStreamToDevice,
   shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,

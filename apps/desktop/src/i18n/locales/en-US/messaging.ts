@@ -1,6 +1,14 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "Downloading…",
+    "done": "Saved",
+    "keepOpen": "keep Gugu open",
+    "files": "{{count}} files",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files"
+  },
   "composerExpressions": {
     "keyboard": "Show keyboard",
     "findStickers": "Search stickers",

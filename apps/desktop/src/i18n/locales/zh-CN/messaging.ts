@@ -1,6 +1,14 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "正在下载…",
+    "done": "已保存",
+    "keepOpen": "请让咕咕留在前台",
+    "files": "{{count}} 个文件",
+    "files_one": "{{count}} 个文件",
+    "files_other": "{{count}} 个文件"
+  },
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",

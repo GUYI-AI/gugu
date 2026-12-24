@@ -22,7 +22,8 @@ import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
 import { bindFileViewerMenu } from './preview/file-viewer-menu'
 import { quoteChatFile } from './preview/quote-preview-file'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
-import { fetchBlob, downloadBlob } from '../lib/download'
+import { fetchBlob } from '../lib/download'
+import { saveWithFeedback } from '../lib/files/saveFeedback'
 import { canWriteImageToClipboard, writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { rendererLogger } from '../lib/log'
 import { holderText, unreadableHolder } from '../lib/fileHost'
@@ -502,8 +503,11 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
 
   const handleDownload = useCallback(async () => {
     try {
-      const blob = await fetchBlob(current.full ? await current.full() : current.url)
-      await downloadBlob(blob, downloadNameFor(current, blob.type))
+      const file = current.resource?.target
+      await saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, current.file?.name ?? current.alt ?? '', async task => {
+        const blob = await fetchBlob(current.full ? await current.full() : current.url)
+        return task.save(blob, downloadNameFor(current, blob.type))
+      })
     } catch (error) {
       rendererLogger('chat/file-open').error({ error }, 'image download failed')
       toast(t('shell.imagePreview.downloadFailed'), 'error', imageFailureLine(error))

@@ -27,13 +27,13 @@ final class GuguSharePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelega
                 case "begin":
                     guard let r = call.getObject("revision"), let n = r["size_bytes"] as? NSNumber,
                           n.doubleValue.isFinite, n.doubleValue >= 0, n.doubleValue <= 9_007_199_254_740_991, n.doubleValue.rounded() == n.doubleValue,
-                          let hash = r["sha256"] as? String, let name = call.getString("name") else { throw GuguSaveFileStore.failure() }
-                    let token = try store.begin(name: name, size: n.int64Value, sha256: hash, mime: r["content_type"] as? String ?? "application/octet-stream")
+                          let name = call.getString("name") else { throw GuguSaveFileStore.failure() }
+                    let token = try store.begin(name: name, size: n.int64Value, sha256: r["sha256"] as? String, mime: r["content_type"] as? String ?? "application/octet-stream")
                     call.resolve(["id": token]); return
                 case "chunk":
                     guard let text = call.getString("bytes"), text.count <= 699_052, let bytes = Data(base64Encoded: text) else { throw GuguSaveFileStore.failure() }
                     try store.append(id: id, data: bytes)
-                case "commit": try store.commit(id: id)
+                case "commit": try store.commit(id: id, sha256: call.getString("sha256"))
                 case "abort": try store.remove(id: id)
                 default: throw GuguSaveFileStore.failure()
                 }
