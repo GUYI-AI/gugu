@@ -9,19 +9,26 @@ const usage = CN_BUILD
   ? 'Usage: gugu-server agent-home status | skip <provider>'
   : 'Usage: gugu-server agent-home status | import <provider> [--groups settings,mcp,...] | skip <provider>'
 
-export async function runAgentHome(
-  args: readonly string[],
-  io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
-  deps = { account: readServerAccount, call: callAccountProcess },
-): Promise<number> {
+function parseAgentHomeArgs(args: readonly string[]) {
   const [action, providerId, option, value]: readonly (string | undefined)[] = args
-  if (action === '--help' || action === '-h') { io.stdout.write(`${usage}\n`); return 0 }
+  if (CN_BUILD && action === 'import') return null
   const groups = option === '--groups' ? value : option?.startsWith('--groups=') ? option.slice('--groups='.length) : undefined
   const validLength = action === 'status' ? args.length === 1
     : action === 'skip' ? args.length === 2
       : args.length === 2 || !!groups && args.length === (option === '--groups' ? 4 : 3)
   const request = agentHomeOperationSchema.safeParse({ action, providerId, groups: groups?.split(',') })
-  if (!validLength || !request.success || (CN_BUILD && action === 'import')) { io.stderr.write(`${usage}\n`); return 2 }
+  return validLength && request.success ? request.data : null
+}
+
+export async function runAgentHome(
+  args: readonly string[],
+  io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
+  deps = { account: readServerAccount, call: callAccountProcess },
+): Promise<number> {
+  const [action]: readonly (string | undefined)[] = args
+  if (action === '--help' || action === '-h') { io.stdout.write(`${usage}\n`); return 0 }
+  const request = parseAgentHomeArgs(args)
+  if (!request) { io.stderr.write(`${usage}\n`); return 2 }
 
   const account = deps.account()
   const accountError = accountRequestError(account, process.env.GUGU_SERVER_ACCOUNT?.trim() ?? null)
@@ -29,7 +36,7 @@ export async function runAgentHome(
     io.stderr.write(`${accountError} Run gugu-server login and gugu-server start.\n`)
     return ATTACH_EXIT.notSignedIn
   }
-  const outcome = await deps.call(account, { type: AGENT_HOME_CALL, payload: request.data })
+  const outcome = await deps.call(account, { type: AGENT_HOME_CALL, payload: request })
   if ('code' in outcome) { io.stderr.write(`${outcome.message}\n`); return outcome.code }
   let response: { result?: unknown; error?: { message?: string } }
   try { response = JSON.parse(outcome.reply.toString('utf8')) }
