@@ -207,6 +207,7 @@ export type {
   AgentHomeGroupId,
   AgentHomeImportPath,
   AgentHomeImportGroup,
+  AgentHomePluginDirectories,
   NativeHome,
   HarnessSkills,
   ShellEnv,

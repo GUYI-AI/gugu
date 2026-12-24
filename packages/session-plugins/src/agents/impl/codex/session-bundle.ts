@@ -6,6 +6,7 @@ import { nativeHistoryClosure, scanNativeRollouts } from './native-history-reloc
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
+import { marketplacePluginDirectory } from '../../helpers/marketplace-plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization } from '../../helpers/session-mcp';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import { codexNotifyConfigValue, isLegacyCodexTrustFile, stripLegacyCodexNotify } from './hooks';
@@ -196,7 +197,7 @@ export const codexSessionBundleDescriptor = {
       { id: 'plugins', paths: [
         { path: 'config.toml', entries: 'plugins' },
         { path: 'config.toml', entries: 'marketplaces' },
-        { path: 'plugins/cache/', directories: { depth: 2, ignore: ['__pycache__'] } },
+        { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['__pycache__'] } },
       ], evidence: 'openai/codex codex-rs/plugin-materialization/src/store.rs: an installed plugin is plugins/cache/<marketplace>/<plugin>/<version>, enabled by config.toml [plugins."<plugin>@<marketplace>"]; plugins/data is its runtime state, not imported. Codex 0.180.0: with config.toml alone, offline, no plugin skill or MCP server loads.' },
     ],
     historySession: (path: string) => {

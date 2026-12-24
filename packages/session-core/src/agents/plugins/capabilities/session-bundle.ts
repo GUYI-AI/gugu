@@ -2,7 +2,7 @@ import type { HarnessPlatform } from './platform';
 import semver from 'semver';
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
-import type { AgentConfigRoot, AgentFirstRunState } from './session-bundle-agent-home';
+import type { AgentConfigRoot, AgentFirstRunState, AgentHomePluginDirectories } from './session-bundle-agent-home';
 import type { HarnessSessionSurface } from './session-bundle-delivery';
 import { matchesRuntimeCompatibility } from './session-bundle-runtime-compat';
 import { citedEvidenceSchema, hasCitedEvidence } from './session-bundle-evidence';
@@ -272,8 +272,14 @@ const agentConfigRootSchema = z
         target: importPathSchema(false).optional(),
         isLegacyGeneratedTarget: z.custom<(existing: string) => boolean>((value) => typeof value === 'function').optional(),
         entries: z.string().optional(),
+        nameField: z.string().min(1).optional(),
         header: z.array(z.string().min(1)).optional(),
-        directories: z.object({ depth: z.number().int().positive(), ignore: z.array(z.string().min(1)), retired: z.string().min(1).optional() }).strict().optional(),
+        directories: z.object({
+          at: z.custom<AgentHomePluginDirectories['at']>((value) => typeof value === 'function'),
+          listed: z.literal(true).optional(),
+          ignore: z.array(z.string().min(1)),
+          retired: z.string().min(1).optional(),
+        }).strict().optional(),
       }).strict()])),
       evidence: z.string().min(1),
     }).strict()),

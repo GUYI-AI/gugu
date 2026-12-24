@@ -74,7 +74,7 @@ type Item = {
   hash: string; mode: number; count: number; mcpCount: number;
   linkTarget?: string;
   sourceFile?: string; sourceRoot?: string;
-  /** A plugin or marketplace: `path` is its name. */
+  /** A plugin item: `path` is its name. */
   parts?: PluginPart[];
 };
 type SnapshotItem = Item & { bytes: Buffer; source?: Buffer };
@@ -147,7 +147,7 @@ function managedPlugins(home: ResolvedAgentHome): PluginRoot {
     real: async (path) => { await noLinks(home.configRoot, dirname(path)); await disk.lstat(path); return path; } };
 }
 
-/** What Gugu holds of one plugin or marketplace. */
+/** What Gugu holds of one plugin. */
 async function managedPlugin(home: ResolvedAgentHome, name: string): Promise<PluginPart[]> {
   const { plugins, failures } = await readPlugins(managedPlugins(home), pluginDeclarations(home), { name });
   if (failures.length) throw failures[0]!.error;
@@ -1080,11 +1080,11 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
   }
   return { entries, issues };
 }
-/** A rejected source is unreadable, never proof of a deletion; one unread registry leaves every plugin unknown. */
+/** A rejected source is unreadable, never proof of a deletion; an unread source of names leaves every plugin unknown. */
 function unread(home: ResolvedAgentHome, id: string, issues: readonly AgentHomeImportIssue[]): boolean {
-  const registries = pluginItemName(id) === undefined ? [] : pluginDeclarations(home)
-    .filter(({ spec }) => spec.entries !== undefined).map(({ path }) => path);
-  return issues.some((issue) => matchesPath(itemPath(id), issue.path) || registries.includes(issue.path));
+  const naming = pluginItemName(id) === undefined ? [] : pluginDeclarations(home)
+    .filter(({ spec }) => spec.entries !== undefined || spec.directories?.listed).map(({ path }) => path);
+  return issues.some((issue) => matchesPath(itemPath(id), issue.path) || naming.includes(issue.path));
 }
 /** What Gugu holds of an item; `onlyAdds` and `records` are a plugin's. */
 type ManagedState = { managedHash: string | undefined; onlyAdds: boolean; records?: string };

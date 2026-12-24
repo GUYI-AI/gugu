@@ -26,6 +26,7 @@ import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
 } from '../../helpers/session-mcp';
+import { marketplacePluginDirectory } from '../../helpers/marketplace-plugins';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
@@ -106,8 +107,9 @@ export const claudeSessionBundleDescriptor = {
         ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins' }, { path, entries: 'extraKnownMarketplaces' }]),
         { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'] },
         { path: 'plugins/known_marketplaces.json', entries: '' },
-        { path: 'plugins/cache/', directories: { depth: 2, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at' } },
-        { path: 'plugins/marketplaces/', directories: { depth: 1, ignore: ['__pycache__'] } },
+        { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at' } },
+        // A marketplace is an item like a plugin: its records are keyed by its own name.
+        { path: 'plugins/marketplaces/', directories: { at: (name) => name.includes('@') ? null : [name], ignore: ['__pycache__'] } },
       ], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: a plugin is its installed_plugins.json record, its enabledPlugins entry and plugins/cache/<marketplace>/<plugin>; without cache and marketplaces nothing loads and nothing is reinstalled. plugins/data, store and synced are runtime state.' },
     ],
     historySession: (path: string) => {

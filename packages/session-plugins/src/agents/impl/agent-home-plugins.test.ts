@@ -6,16 +6,23 @@ import * as toml from 'smol-toml';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { antigravitySessionBundleDescriptor } from './antigravity/session-bundle';
 import { claudeSessionBundleDescriptor } from './claude/session-bundle';
 import { codexSessionBundleDescriptor } from './codex/session-bundle';
+import { kimiSessionBundleDescriptor } from './kimi/session-bundle';
+import { qwenSessionBundleDescriptor } from './qwen/session-bundle';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-async function agentHome(providerId: 'claude' | 'codex'): Promise<ResolvedAgentHome> {
+const descriptors = {
+  claude: claudeSessionBundleDescriptor, codex: codexSessionBundleDescriptor, kimi: kimiSessionBundleDescriptor,
+  qwen: qwenSessionBundleDescriptor, antigravity: antigravitySessionBundleDescriptor,
+};
+async function agentHome(providerId: keyof typeof descriptors): Promise<ResolvedAgentHome> {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-plugins-'));
   roots.push(root);
-  const descriptor = providerId === 'claude' ? claudeSessionBundleDescriptor : codexSessionBundleDescriptor;
+  const descriptor = descriptors[providerId];
   return resolveAgentHome({ providerId, injectionMode: descriptor.injectionMode, configRoot: descriptor.configRoot,
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
 }
@@ -377,5 +384,160 @@ describe('plugins are one import item each', () => {
     expect(installed['own@gugu']).toEqual(own);
     expect(installed['tool@market'][0].installPath).toBe(join(home.configRoot, 'plugins/cache/market/tool/2.0.0'));
     expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': true, 'own@gugu': true });
+  });
+});
+
+/**
+ * The other three layouts, as their CLIs leave one plugin (Kimi Code 2.9.1, Qwen Code 0.24.4, agy 1.6.4): Kimi keeps a
+ * list whose records name the folder, Qwen and Antigravity load a folder whether or not anything records it.
+ */
+type Layout = {
+  directory: string;
+  install: (root: string, name: string, version: string) => Promise<void>;
+  disable: (root: string, name: string) => Promise<void>;
+  enabled: (root: string, name: string) => Promise<boolean>;
+};
+const jsonOr = async <T>(root: string, path: string, empty: T): Promise<T> => await exists(root, path) ? json(root, path) : empty;
+const agyConfig = { plugins: {} as Record<string, { enabled?: boolean }> };
+const layouts: Record<'kimi' | 'qwen' | 'antigravity', Layout> = {
+  kimi: {
+    directory: 'plugins/managed',
+    async install(root, name, version) {
+      await put(root, `plugins/managed/${name}/skills/use/SKILL.md`, version);
+      const { plugins } = await jsonOr(root, 'plugins/installed.json', { plugins: [] as { id: string }[] });
+      const record = { id: name, root: join(root, 'plugins/managed', name), enabled: true, updatedAt: version };
+      await put(root, 'plugins/installed.json', { version: 1, plugins: [...plugins.filter((entry) => entry.id !== name), record] });
+    },
+    async disable(root, name) {
+      const file = await json(root, 'plugins/installed.json');
+      for (const entry of file.plugins) if (entry.id === name) entry.enabled = false;
+      await put(root, 'plugins/installed.json', file);
+    },
+    enabled: async (root, name) => (await json(root, 'plugins/installed.json')).plugins.find((entry: { id: string }) => entry.id === name).enabled,
+  },
+  qwen: {
+    directory: 'extensions',
+    async install(root, name, version) {
+      await put(root, `extensions/${name}/skills/use/SKILL.md`, version);
+      await put(root, 'extensions/extension-enablement.json', await jsonOr(root, 'extensions/extension-enablement.json', {}));
+    },
+    async disable(root, name) {
+      const rules = await json(root, 'extensions/extension-enablement.json');
+      await put(root, 'extensions/extension-enablement.json', { ...rules, [name]: { overrides: ['!/home/me/*'] } });
+    },
+    enabled: async (root, name) => !(name in await json(root, 'extensions/extension-enablement.json')),
+  },
+  antigravity: {
+    directory: 'config/plugins',
+    async install(root, name, version) {
+      await put(root, `config/plugins/${name}/skills/use/SKILL.md`, version);
+      const { imports } = await jsonOr(root, 'config/import_manifest.json', { imports: [] as { name: string }[] });
+      await put(root, 'config/import_manifest.json', { imports: [...imports.filter((entry) => entry.name !== name),
+        { name, source: 'antigravity', importedAt: version }] });
+    },
+    async disable(root, name) {
+      const config = await jsonOr(root, 'config/config.json', agyConfig);
+      await put(root, 'config/config.json', { ...config, plugins: { ...config.plugins, [name]: { enabled: false } } });
+    },
+    enabled: async (root, name) => (await jsonOr(root, 'config/config.json', agyConfig)).plugins[name]?.enabled !== false,
+  },
+};
+const others = ['kimi', 'qwen', 'antigravity'] as const;
+
+describe('plugin layouts that differ from the marketplace one', () => {
+  const skill = (layout: Layout, name: string) => `${layout.directory}/${name}/skills/use/SKILL.md`;
+
+  it.each(others)('brings and follows a %s plugin beside one installed inside Gugu', async (providerId) => {
+    const home = await agentHome(providerId), user = home.userConfigRoot, managed = home.configRoot, layout = layouts[providerId];
+    await layout.install(managed, 'own', 'gugu');
+    await layout.install(user, 'tool', '1.0.0');
+
+    const { issues } = await importAgentHome(home, everything);
+
+    expect(issues).toEqual([]);
+    expect(await text(managed, skill(layout, 'tool'))).toBe('1.0.0');
+    expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
+
+    await layout.install(user, 'tool', '2.0.0');
+    await layout.disable(user, 'tool');
+    expect(await pluginStates(home)).toEqual({ tool: 'userChanged' });
+    await follow(home);
+
+    expect(await text(managed, skill(layout, 'tool'))).toBe('2.0.0');
+    expect(await layout.enabled(managed, 'tool')).toBe(false);
+    expect(await layout.enabled(managed, 'own')).toBe(true);
+    expect(await text(managed, skill(layout, 'own'))).toBe('gugu');
+    expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
+  });
+
+  it.each(['qwen', 'antigravity'] as const)('brings a %s plugin that only its folder records', async (providerId) => {
+    const home = await agentHome(providerId), layout = layouts[providerId];
+    await put(home.userConfigRoot, skill(layout, 'bare'), 'x');
+    await importAgentHome(home, everything);
+    expect(await text(home.configRoot, skill(layout, 'bare'))).toBe('x');
+    expect(await pluginStates(home)).toEqual({ bare: 'unchanged' });
+  });
+
+  it.each(others)('changes nothing while the %s plugin folders are a link leading nowhere', async (providerId) => {
+    const home = await agentHome(providerId), user = home.userConfigRoot, layout = layouts[providerId];
+    await layout.install(user, 'tool', '1.0.0');
+    const at = join(user, layout.directory), kept = join(home.osHomeDir, 'kept');
+    await rename(at, kept);
+    await symlink(kept, at);
+    await importAgentHome(home, everything);
+
+    await rename(kept, `${kept}.away`);
+    expect(Object.values(await pluginStates(home)).filter((state) => state !== 'unchanged')).toEqual([]);
+    await follow(home);
+
+    expect(await text(home.configRoot, skill(layout, 'tool'))).toBe('1.0.0');
+  });
+
+  it('points a Kimi record into Gugu and drops the folder an update moved away from', async () => {
+    const home = await agentHome('kimi'), user = home.userConfigRoot, managed = home.configRoot;
+    await layouts.kimi.install(user, 'tool', '1.0.0');
+    await importAgentHome(home, everything);
+    const record = async () => (await json(managed, 'plugins/installed.json')).plugins[0];
+    expect((await record()).root).toBe(join(managed, 'plugins/managed/tool'));
+
+    // Kimi Code publishes beside a folder that is in use, and the record names the new one.
+    await put(user, 'plugins/managed/tool~1a2b3c4d/skills/use/SKILL.md', '2.0.0');
+    await rm(join(user, 'plugins/managed/tool'), { recursive: true });
+    await put(user, 'plugins/installed.json', { version: 1, plugins: [{ id: 'tool', root: join(user, 'plugins/managed/tool~1a2b3c4d'), enabled: true }] });
+    await follow(home);
+
+    expect((await record()).root).toBe(join(managed, 'plugins/managed/tool~1a2b3c4d'));
+    expect(await text(managed, 'plugins/managed/tool~1a2b3c4d/skills/use/SKILL.md')).toBe('2.0.0');
+    expect(await exists(managed, 'plugins/managed/tool')).toBe(false);
+    expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
+  });
+
+  it('takes no folder from a name or record that leads out of the plugin directory', async () => {
+    const home = await agentHome('antigravity'), user = home.userConfigRoot;
+    await put(user, 'config/import_manifest.json', { imports: [{ name: '../../escape' }, { name: '..' }] });
+    await put(user, 'escape/file', 'x');
+    await importAgentHome(home, everything);
+    expect(await exists(dirname(home.configRoot), 'escape')).toBe(false);
+    expect(await exists(home.configRoot, 'escape')).toBe(false);
+  });
+
+  it('brings an earlier Kimi import, which left the records pointing at the terminal, over to Gugu', async () => {
+    const home = await agentHome('kimi'), user = home.userConfigRoot, managed = home.configRoot;
+    await layouts.kimi.install(user, 'tool', '1.0.0');
+    // What the earlier import did: everything under plugins/, file by file, as part of agents and commands.
+    const files: Record<string, string> = {};
+    for (const path of ['plugins/installed.json', 'plugins/managed/tool/skills/use/SKILL.md']) {
+      const content = await text(user, path);
+      await put(managed, path, content);
+      files[path] = createHash('sha256').update(content).digest('hex');
+    }
+    await put(home.shadowHome, '.gugu-agent-home.json', { importedAt: new Date().toISOString(), sourceRoot: user, groups: ['settings', 'agents'], files });
+
+    expect(await pluginStates(home)).toEqual({ tool: 'userChanged' });
+    await follow(home);
+
+    expect((await json(managed, 'plugins/installed.json')).plugins[0].root).toBe(join(managed, 'plugins/managed/tool'));
+    expect(await pluginStates(home)).toEqual({ tool: 'unchanged' });
+    expect(Object.keys((await readAgentHomeMarker(home))!.files)).toEqual(['#{"plugin":"tool"}']);
   });
 });

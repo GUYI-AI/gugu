@@ -1,8 +1,8 @@
 /**
- * @@@one-plugin-one-item - a plugin (or a marketplace) is its files, its registry records and its enablement together:
- * imported, compared, kept and replaced as one, so it is never there in part. Its name is what the records are keyed by
- * (`plugin@marketplace`, or the marketplace's own name), and its directory is that name read backwards
- * (`<marketplace>/<plugin>`). A directory nothing records is a leftover, not a plugin.
+ * @@@one-plugin-one-item - a plugin is its files, its registry records and its enablement together: imported, compared,
+ * kept and replaced as one, so it is never there in part. Its name is what the records know it by. What a name is made
+ * of, and where the files of one sit, is each harness's declaration. So is whether a directory nothing records is a
+ * plugin or a leftover.
  */
 import { sha256Hex as hash } from '@gugu/core/local/sha256Hex';
 import { randomUUID } from 'node:crypto';
@@ -17,14 +17,14 @@ import { streamImportFile } from './agent-home-migration';
 /** A registry (`entries`) or the directories that together say what plugins there are. */
 export type PluginDeclaration = {
   path: string;
-  spec: { entries?: string; header?: readonly string[]; directories?: AgentHomePluginDirectories };
+  spec: { entries?: string; nameField?: string; header?: readonly string[]; directories?: AgentHomePluginDirectories };
 };
 type TreeEntry = { path: string; hash: string; linkTarget?: string };
 type Record_ = {
   kind: 'record'; key: string; path: string; value: unknown; header: Record<string, unknown>;
   document: Record<string, unknown>; bytes: Buffer;
 };
-type Files = { kind: 'files'; key: string; root: string; entries: TreeEntry[] };
+type Files = { kind: 'files'; key: string; at: readonly string[]; root: string; entries: TreeEntry[] };
 export type PluginPart = Record_ | Files;
 
 /** One configuration root being read: the person's, or Gugu's. */
@@ -65,10 +65,15 @@ function repoint(value: unknown, moves: PluginRoot['moves']): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, repoint(entry, moves)]));
 }
 
-/** `tool@market` two levels down is `market/tool`; a name of another shape has no directory at this depth. */
-function segments(name: string, depth: number): string[] | null {
-  const parts = name.split('@').reverse();
-  return parts.length === depth && parts.every((part) => part && part !== '.' && part !== '..' && !/[/\\]/.test(part)) ? parts : null;
+/** Names and records come from files anyone may have written: none of them leads out of the declared directory. */
+const below = (parts: readonly string[] | null) =>
+  parts?.length && parts.every((part) => part && part !== '.' && part !== '..' && !/[/\\]/.test(part)) ? parts : null;
+
+/** The members of a registry by name: a map keyed by it or, with `field`, a list whose members carry it. */
+function members(registry: unknown, field?: string): [string, unknown][] {
+  if (field === undefined) return object(registry) ? Object.entries(registry) : [];
+  return !Array.isArray(registry) ? [] : [...new Map(registry.flatMap((member): [string, unknown][] =>
+    object(member) && typeof member[field] === 'string' ? [[member[field], member]] : []))];
 }
 
 async function statOrNull(path: string): Promise<Stats | null> {
@@ -118,37 +123,54 @@ async function readRecords(
   const at = await source.real(resolve(source.root, path));
   const bytes = await snapshot(dirname(at), at, undefined, options.signal);
   if (!bytes) return [];
-  const document = parseDocument(bytes, path), map = spec.entries ? document[spec.entries] : document;
-  if (!object(map)) return [];
+  const document = parseDocument(bytes, path);
   const header = Object.fromEntries((spec.header ?? []).filter((key) => key in document).map((key) => [key, document[key]]));
-  return Object.entries(map).filter(([name]) => options.name === undefined || name === options.name)
+  return members(spec.entries ? document[spec.entries] : document, spec.nameField)
+    .filter(([name]) => options.name === undefined || name === options.name)
     .map(([name, value]) => [name, { kind: 'record', key: partKey(declaration), path, value: repoint(value, source.moves), header, document, bytes }]);
 }
 
-/** The plugins recorded under a root; with `name`, what that root holds of that one, recorded or not. */
+/** The names a directory gives by itself, one per directory in it. */
+async function readNames(source: PluginRoot, { path }: PluginDeclaration): Promise<string[]> {
+  const at = await source.real(resolve(source.root, path));
+  return (await disk.readdir(at, { withFileTypes: true }))
+    .filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith('.'))
+    .map((entry) => entry.name);
+}
+
+/** The plugins under a root; with `name`, what that root holds of that one, recorded or not. */
 export async function readPlugins(
   source: PluginRoot, declarations: readonly PluginDeclaration[], options: { name?: string; signal?: AbortSignal } = {},
 ): Promise<PluginReading> {
   const plugins = new Map<string, PluginPart[]>(), failures: PluginReading['failures'] = [];
   const add = (name: string, part: PluginPart) => plugins.set(name, [...(plugins.get(name) ?? []), part]);
+  const unread = (path: string, error: unknown) => {
+    options.signal?.throwIfAborted();
+    if (!missing(error)) failures.push({ path, registry: true, error });
+  };
   for (const declaration of declarations.filter(({ spec }) => spec.entries !== undefined)) {
     try {
       for (const [name, record] of await readRecords(source, declaration, options)) add(name, record);
-    } catch (error) {
-      options.signal?.throwIfAborted();
-      if (!missing(error)) failures.push({ path: declaration.path, registry: true, error });
-    }
+    } catch (error) { unread(declaration.path, error); }
+  }
+  const names = new Set(plugins.keys());
+  for (const declaration of declarations.filter(({ spec }) => spec.directories?.listed)) {
+    try {
+      for (const name of await readNames(source, declaration)) names.add(name);
+    } catch (error) { unread(declaration.path, error); }
   }
   // An unread registry leaves every plugin's records unknown: a plugin read without them would be one in part.
   if (failures.length) return { plugins: new Map(), failures };
-  for (const name of options.name === undefined ? [...plugins.keys()] : [options.name]) {
+  for (const name of options.name === undefined ? names : [options.name]) {
+    const records = (plugins.get(name) ?? []).flatMap((part) => part.kind === 'record' ? [part.value] : []);
     for (const declaration of declarations) {
-      const rules = declaration.spec.directories, parts = rules && segments(name, rules.depth);
-      if (!rules || !parts) continue;
-      const directory = join(source.root, declaration.path, ...parts);
+      const rules = declaration.spec.directories, at = rules && below(rules.at(name, records));
+      if (!rules || !at) continue;
+      const directory = join(source.root, declaration.path, ...at);
       try {
         if (!await present(source, directory)) continue;
-        add(name, { kind: 'files', key: partKey(declaration), root: directory, entries: await readTree(source, directory, rules, options.signal) });
+        add(name, { kind: 'files', key: partKey(declaration), at, root: directory,
+          entries: await readTree(source, directory, rules, options.signal) });
       } catch (error) {
         options.signal?.throwIfAborted();
         failures.push({ path: name, registry: false, error });
@@ -192,6 +214,26 @@ async function replaceDirectory(home: ResolvedAgentHome, target: string, files: 
   }
 }
 
+/** Puts `value` in a registry under `name`, in the shape `members` reads; undefined takes the member out. */
+function setMember(document: Record<string, unknown>, { entries, nameField }: PluginDeclaration['spec'], name: string, value: unknown) {
+  const held = entries ? document[entries] : document;
+  if (nameField !== undefined) {
+    if (value === undefined && !Array.isArray(held)) return;
+    const others = (Array.isArray(held) ? held : []).filter((member) => !(object(member) && member[nameField] === name));
+    const was = Array.isArray(held) ? held.findIndex((member) => object(member) && member[nameField] === name) : -1;
+    if (value !== undefined) others.splice(was < 0 ? others.length : was, 0, value);
+    document[entries!] = others;
+    return;
+  }
+  if (value === undefined) {
+    if (object(held)) delete held[name];
+    return;
+  }
+  const next = object(held) ? held : {};
+  next[name] = value;
+  if (entries) document[entries] = next;
+}
+
 async function writeRegistry(
   home: ResolvedAgentHome, path: string, declarations: readonly PluginDeclaration[], name: string, parts: readonly PluginPart[],
 ) {
@@ -202,17 +244,12 @@ async function writeRegistry(
   const before = stable(document);
   let source: Record_ | undefined;
   for (const declaration of declarations) {
-    const key = declaration.spec.entries!, part = parts.find((entry) => entry.key === partKey(declaration));
-    const map = key ? document[key] : document;
-    if (part?.kind !== 'record') {
-      if (object(map)) delete map[name];
-      continue;
-    }
-    source = part;
-    const next = object(map) ? map : {};
-    next[name] = part.value;
-    if (key) document[key] = next;
-    for (const [field, value] of Object.entries(part.header)) document[field] ??= value;
+    const part = parts.find((entry) => entry.key === partKey(declaration));
+    const record = part?.kind === 'record' ? part : undefined;
+    setMember(document, declaration.spec, name, record?.value);
+    if (!record) continue;
+    source = record;
+    for (const [field, value] of Object.entries(record.header)) document[field] ??= value;
   }
   if (stable(document) === before) return;
   // @@@verbatim - when Gugu's copy comes out equal to the terminal's whole file, keep that file's own bytes.
@@ -236,14 +273,14 @@ export async function writePlugin(
   parts: readonly PluginPart[], signal?: AbortSignal,
 ): Promise<void> {
   const held = (await readPlugins(managed, declarations, { name, signal })).plugins.get(name) ?? [];
-  for (const declaration of declarations) {
-    const rules = declaration.spec.directories, at = rules && segments(name, rules.depth);
-    if (!at) continue;
-    const key = partKey(declaration);
-    const files = parts.find((part): part is Files => part.kind === 'files' && part.key === key);
-    const current = held.find((part) => part.key === key);
-    if (files && current && digest(files) === digest(current)) continue;
-    if (files || current) await replaceDirectory(home, join(home.configRoot, declaration.path, ...at), files, signal);
+  for (const declaration of declarations.filter(({ spec }) => spec.directories)) {
+    const mine = (part: PluginPart): part is Files => part.kind === 'files' && part.key === partKey(declaration);
+    const files = parts.find(mine), current = held.find(mine);
+    // A record may name another directory for the newer copy: the old one goes once the new one is there.
+    const moved = !!current && files?.at.join('/') !== current.at.join('/');
+    if (files && current && !moved && digest(files) === digest(current)) continue;
+    if (files) await replaceDirectory(home, join(home.configRoot, declaration.path, ...files.at), files, signal);
+    if (moved) await replaceDirectory(home, current.root, undefined, signal);
   }
   const registries = declarations.filter(({ spec }) => spec.entries !== undefined);
   for (const path of new Set(registries.map((declaration) => declaration.path))) {

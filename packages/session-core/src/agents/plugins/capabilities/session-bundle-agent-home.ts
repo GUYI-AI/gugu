@@ -17,19 +17,26 @@ export type AgentHomeImportPath = string | {
   /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
   isLegacyGeneratedTarget?: (existing: string) => boolean;
   /**
-   * A plugin registry: each member of the map at this key (`''`: the document itself) belongs to the plugin or
-   * marketplace it is keyed by, which is imported as one item with its other records and its directories.
+   * A plugin registry: each member of the map at this key (`''`: the document itself) belongs to the plugin it is keyed
+   * by, which is imported as one item with its other records and its directories.
    */
   entries?: string;
+  /** `entries` is a list, not a map, and this field of a member is the name it belongs to. */
+  nameField?: string;
   /** Top-level fields of a registry that a copy of it starts with (its format version). */
   header?: readonly string[];
-  /** The directories of plugins and marketplaces under this path. */
+  /** The plugins' own directories under this path. */
   directories?: AgentHomePluginDirectories;
 };
 
 export type AgentHomePluginDirectories = {
-  /** How far below the path one sits: `plugin@marketplace` is `<marketplace>/<plugin>`, two levels down. */
-  depth: number;
+  /**
+   * Where the plugin of this name keeps its files, as path segments below the declared path; null when it keeps none
+   * here. `records` are what the registries hold under the name, for a harness whose record says where.
+   */
+  at: (name: string, records: readonly unknown[]) => readonly string[] | null;
+  /** The harness loads a directory here that no registry records: each one is a plugin, named by it. */
+  listed?: true;
   /** Names the harness writes while running: neither compared nor copied. */
   ignore: readonly string[];
   /** A directory holding this file is a replaced version the harness has yet to delete: not part of the plugin. */
