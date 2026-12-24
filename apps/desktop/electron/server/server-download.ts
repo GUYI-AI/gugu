@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { CN_BUILD } from '@gugu/core/shared/region'
 import { backendIdentity, ownPackageIdentity } from './server-package-environment.mts'
 
 /**
@@ -13,12 +14,14 @@ import { backendIdentity, ownPackageIdentity } from './server-package-environmen
  */
 const SERVER_DOWNLOAD_BASE_FILE = 'download-base'
 export const OFFICIAL_SERVER_DOWNLOAD_BASE = 'https://download.gugu.nextmind.space/releases/server'
+/** A China edition with no download site filled in asks a name that never resolves, ❌ the other edition's site. */
+export const UNSET_SERVER_DOWNLOAD_BASE = 'https://server-download-not-set.invalid/releases/server'
 declare const __GUGU_SERVER_DOWNLOAD_BASE__: string | undefined
 
 /** The site this build's server packages are published on (baked with the backend; official when unset). */
 export function builtServerDownloadBase(): string {
   const baked = typeof __GUGU_SERVER_DOWNLOAD_BASE__ === 'string' ? __GUGU_SERVER_DOWNLOAD_BASE__.trim() : ''
-  return (baked || OFFICIAL_SERVER_DOWNLOAD_BASE).replace(/\/$/, '')
+  return (baked || (CN_BUILD ? UNSET_SERVER_DOWNLOAD_BASE : OFFICIAL_SERVER_DOWNLOAD_BASE)).replace(/\/$/, '')
 }
 
 export function serverDownloadBase(env: NodeJS.ProcessEnv = process.env): string {
@@ -33,7 +36,8 @@ export function serverInstallTarget() {
   const downloadBase = backendIdentity(serverDownloadBase())
   const official = typeof __GUGU_OFFICIAL_SERVER_PACKAGES__ !== 'undefined' && __GUGU_OFFICIAL_SERVER_PACKAGES__
     && backend === ownPackageIdentity().backendUrl
-  return { backend, downloadBase: downloadBase === OFFICIAL_SERVER_DOWNLOAD_BASE && !official ? null : downloadBase }
+  const none = downloadBase === UNSET_SERVER_DOWNLOAD_BASE || (downloadBase === OFFICIAL_SERVER_DOWNLOAD_BASE && !official)
+  return { backend, downloadBase: none ? null : downloadBase }
 }
 
 function recordedDownloadBase(env: NodeJS.ProcessEnv): string | null {
