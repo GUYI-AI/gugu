@@ -12,10 +12,10 @@ import { ChevronRight, Eye, EyeOff, Lock, LockOpen, Plus, Trash, X } from '@/lib
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { Button } from '../ui/Button'
-import { Sheet } from '../ui/Sheet'
 import { Field } from '../ui/Field'
 import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
+import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
 import { usePasswordCommand } from '../password/passwordModel'
 import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
@@ -278,17 +278,9 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
       <SettingsRow title={<span className="text-[var(--danger)]">{t('passwords.delete')}</span>} onClick={() => setConfirming(true)} />
     </SettingsGroup>
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-    {confirming && <Sheet onClose={() => setConfirming(false)} desktopWidth="400px" mobileFitContent ariaLabel={t('passwords.deleteLabel', { name: title(item) })}
-      testId="password-delete-dialog" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('passwords.deleteTitle', { name: title(item) })}</div>
-        <div className="text-[length:var(--font-body)] leading-[1.5] text-[var(--muted-fg)]">{t('passwords.deleteBody')}</div>
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={() => setConfirming(false)}>{t('passwords.cancel')}</Button>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }}>{t('passwords.delete')}</Button>
-        </div>
-      </div>
-    </Sheet>}
+    {confirming && <Confirm title={t('passwords.deleteTitle', { name: title(item) })} label={t('passwords.deleteLabel', { name: title(item) })} body={t('passwords.deleteBody')} action={t('passwords.delete')} busy={busy}
+      testId="password-delete-dialog" onClose={() => setConfirming(false)}
+      onConfirm={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }} />}
   </SettingsPage>
 }
 

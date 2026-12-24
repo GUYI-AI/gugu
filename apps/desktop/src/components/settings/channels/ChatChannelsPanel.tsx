@@ -6,13 +6,11 @@ import type { ChatChannel, ChatChannelKind, ChatChannelList, ChatChannelsClient 
 import { ChevronDown } from '@/lib/icons'
 import { Button } from '../../ui/Button'
 import { DropdownMenu, MenuItem } from '../../ui/Menu'
-import { Sheet } from '../../ui/Sheet'
+import { AskSheet, AskText } from '../../ui/Ask'
 import { SettingsGroup, SettingsNote, SettingsRow } from '../SettingsPrimitives'
 import { ChannelAgentPicker } from './ChannelAgentPicker'
 import { useOwnedAgents } from './channelAgents'
 import { ChannelBrandIcon } from './ChannelBrandIcon'
-
-const body = 'text-[length:var(--font-body)] leading-[1.5]'
 
 function useTimeLabel() {
   const { i18n } = useTranslation()
@@ -48,35 +46,32 @@ function DisconnectDialog({ onCancel, onConfirm }: { onCancel: () => void; onCon
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
   return (
-    <Sheet onClose={onCancel} desktopWidth="400px" desktopMaxHeight="80vh" mobileFitContent ariaLabel={t('channels.disconnectConfirm.title')} testId="wechat-disconnect-dialog" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('channels.disconnectConfirm.title')}</div>
-        <div className={`${body} text-[var(--muted-fg)]`}>{t('channels.disconnectConfirm.body')}</div>
-        {failed ? <div className={`${body} text-[var(--danger-fg)]`}>{failed}</div> : null}
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={onCancel}>{t('channels.disconnectConfirm.cancel')}</Button>
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={busy}
-            data-testid="wechat-disconnect-confirm"
-            onClick={() => {
-              setBusy(true)
-              setFailed('')
-              onConfirm().then(
-                () => setBusy(false),
-                (error: unknown) => {
-                  setBusy(false)
-                  rendererLogger('actions/ChatChannelsPanel').error({ error }, 'action failed'); setFailed(messageForUser(error))
-                },
-              )
-            }}
-          >
-            {t('channels.disconnectConfirm.confirm')}
-          </Button>
-        </div>
-      </div>
-    </Sheet>
+    <AskSheet onClose={onCancel} desktopMaxHeight="80vh" title={t('channels.disconnectConfirm.title')} testId="wechat-disconnect-dialog" zIndex="var(--z-settings-modal)"
+      actions={<>
+        <Button onClick={onCancel}>{t('channels.disconnectConfirm.cancel')}</Button>
+        <Button
+          variant="danger"
+          disabled={busy}
+          data-testid="wechat-disconnect-confirm"
+          onClick={() => {
+            setBusy(true)
+            setFailed('')
+            onConfirm().then(
+              () => setBusy(false),
+              (error: unknown) => {
+                setBusy(false)
+                rendererLogger('actions/ChatChannelsPanel').error({ error }, 'action failed'); setFailed(messageForUser(error))
+              },
+            )
+          }}
+        >
+          {t('channels.disconnectConfirm.confirm')}
+        </Button>
+      </>}
+    >
+      <AskText>{t('channels.disconnectConfirm.body')}</AskText>
+      {failed ? <AskText tone="danger">{failed}</AskText> : null}
+    </AskSheet>
   )
 }
 

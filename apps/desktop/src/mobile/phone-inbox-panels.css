@@ -13,7 +13,7 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-:root[data-phone-root] :is(.gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])), .gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body))) {
+:root[data-phone-root] :is(.gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])), .gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> .gg-group-invite-sheet-body)) {
   --font-title: var(--phone-name);
   --lh-title: var(--phone-name-line);
   --font-body: var(--phone-name);
@@ -83,10 +83,10 @@
 }
 
 :root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body),
-:root[data-phone-root] .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body)) {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-group-invite-sheet-body) {
   margin-inline: 8px;
   margin-block-end: max(8px, env(safe-area-inset-bottom));
-  border-radius: 32px;
+  border-radius: 32px !important;
 }
 :root[data-phone-root] .gg-camera-permission-body {
   display: flex;

@@ -33,7 +33,7 @@ const tier = (element: Element) => {
   return [Number.parseFloat(style.fontSize), Number.parseFloat(style.lineHeight)];
 };
 const textElement = (root: ParentNode, text: string) => {
-  const element = [...root.querySelectorAll<HTMLElement>('div, span, button, h3, p')].findLast((item) => item.textContent === text);
+  const element = [...root.querySelectorAll<HTMLElement>('h2, div, span, button, h3, p')].findLast((item) => item.textContent === text);
   if (!element) throw new Error(`Missing rendered text: ${text}`);
   return element;
 };
