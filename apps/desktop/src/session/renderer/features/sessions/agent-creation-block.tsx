@@ -293,7 +293,8 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
       hasFolder={place.hasFolder} prompts={team.expert?.quickPrompts}
       intro={team.expert ? undefined : intro}
      
-      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
+      // On the line of the words in the box below, as the chips are (sessionComposerChipRowClassName).
+      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} className="px-[23px] text-start" />}
       controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
       <LibraryHostProvider value={place.host}>
         <NewSessionComposer

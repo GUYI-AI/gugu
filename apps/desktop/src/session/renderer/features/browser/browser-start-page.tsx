@@ -34,9 +34,9 @@ export function BrowserStartPage({
           })}
         </div>}
         {localUrls.length > 0 && (
-          <>
+          <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-foreground-muted">
+              <h2 className="text-sm font-semibold text-foreground">
                 {translate('browser.localServers')}
               </h2>
               <Server className="size-4 text-foreground-tertiary-muted" />
@@ -66,7 +66,7 @@ export function BrowserStartPage({
                 </button>
               ))}
             </div>
-          </>
+          </section>
         )}
       </div>
     </div>

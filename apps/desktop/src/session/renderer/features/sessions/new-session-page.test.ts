@@ -1193,7 +1193,7 @@ describe('NewSessionPage', () => {
     try {
       await renderPage();
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取此对话上次使用的文件夹，请重试。');
+      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取上次使用的文件夹，请重试。');
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
