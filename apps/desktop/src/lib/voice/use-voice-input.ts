@@ -168,10 +168,21 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     dismissNotice('voice-input')
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {
+      // The microphone opens with the tap, so words said while the rest starts are not lost. They wait here.
+      const held: Uint8Array[] = []
+      const microphone = captureMicrophone(run.abort.signal, (pcm, level) => {
+        if (current.current !== run) return
+        if (run.client) run.client.audio(pcm)
+        else held.push(pcm)
+        setLevels(previous => [...previous.slice(1 - LEVELS), level])
+      }, () => runFailed('transcription'))
+      // Awaited below; a refusal before then is not an unhandled rejection.
+      microphone.catch(() => {})
       const choice = readDevicePreferences().voiceInputLanguage
       const locale = getLocaleSnapshot().resolvedLocale
       const convert = await transcriptConverter(transcriptScript(choice, locale))
-      if (current.current !== run) return
+      // Send can end a run before its client exists; the microphone opened for it closes here.
+      if (current.current !== run) { run.abort.abort(); return }
       const language = transcriptionLanguage(choice, locale)
       const client = new RealtimeTranscription({
         connect: () => run.access.connect(), language, files: segmentTranscriber(run.userId, language),
@@ -192,14 +203,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
           run.access.dispose(); current.current = null; setState(IDLE); setBusy(false); setLevels([])
         } })
       run.client = client
-      // The worklet and connection start together. Only this run retains the PCM.
+      // The connection starts beside the microphone. Only this run retains the PCM.
       void client.start()
       if (current.current !== run) return
-      run.microphone = await captureMicrophone(run.abort.signal, (pcm, level) => {
-        if (current.current !== run) return
-        client.audio(pcm)
-        setLevels(previous => [...previous.slice(1 - LEVELS), level])
-      }, () => runFailed('transcription'))
+      // Nothing can arrive between these lines, so the held frames stay in order.
+      for (const pcm of held) client.audio(pcm)
+      run.microphone = await microphone
       if (current.current !== run) { await run.microphone.stop(); return }
       setDenied(false); setBusy(false)
     } catch (error) {
