@@ -319,7 +319,7 @@ export type { SettlementOption } from '../../../core/src/shared/questionAnswer.t
  * 全部可选：宿主没填时手机如实说「请在桌面端回答」，❌ 不渲染任何猜出来的按钮。
  */
 /** What a permission request asks to do, where the card can say it better than a tool name. */
-export type ApprovalFacts = { about?: 'command' | 'edit'; purpose?: string; files?: readonly string[] };
+export type ApprovalFacts = { about?: 'command' | 'edit' | 'read'; purpose?: string; files?: readonly string[] };
 
 export type Settlement = {
   itemId: string;
@@ -329,6 +329,8 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** An approval's explanation, where `detail` says what would be touched. Absent on older hosts. */
+  description?: string;
   /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
@@ -610,6 +612,7 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  description?: string;
   tool?: string;
   subject?: PermissionSubject | null;
   about?: ApprovalFacts['about'];

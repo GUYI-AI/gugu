@@ -66,16 +66,25 @@ function inputText(rawInput: string | undefined, field: string): string | undefi
 /** Titles harnesses give a command they have no sentence for. */
 const UNSAID_COMMAND_TITLES = new Set(['Command', 'Command execution']);
 
+/** A change to files, or a read of one. */
+function fileFacts(toolCall: ToolCallItem | undefined): ApprovalFacts | undefined {
+  if (toolCall?.kind === 'patch-tool-call') {
+    const files = changedFilePaths(projectToolContent(toolCall.contentBlocks ?? []).diffs);
+    return { about: 'edit', ...(files.length ? { files } : {}) };
+  }
+  if (toolCall?.kind !== 'read-tool-call') return undefined;
+  const file = toolCall.path ?? toolCall.resource;
+  return file ? { about: 'read', files: [file] } : {};
+}
+
 /**
  * What an approval is about, for its card: a command or a file change, the agent's own sentence for a command, and the
  * files changed. The sentence is the call's `description` (Claude), else a title that is not just the command (Codex
  * titles a request with its reason).
  */
 export function approvalFacts(title: string, toolCall: ToolCallItem | undefined, subject?: PermissionSubject | null): ApprovalFacts {
-  if (toolCall?.kind === 'patch-tool-call') {
-    const files = changedFilePaths(projectToolContent(toolCall.contentBlocks ?? []).diffs);
-    return { about: 'edit', ...(files.length ? { files } : {}) };
-  }
+  const onFiles = fileFacts(toolCall);
+  if (onFiles) return onFiles;
   const call = toolCall?.kind === 'execute-tool-call' ? toolCall : undefined;
   if (!call && subject?.type !== 'command') return {};
   const command = call?.command ?? (subject?.type === 'command' && typeof subject.command === 'string' ? subject.command : undefined);
@@ -96,6 +105,7 @@ export type ApprovalHeadline =
   | { kind: 'runCommand' | 'changeFiles' | 'requested' }
   | { kind: 'editFile'; file: string }
   | { kind: 'editFiles'; count: number }
+  | { kind: 'readFile'; file: string }
   | { kind: 'allowTool'; tool: string };
 
 export function approvalHeadline(facts: ApprovalFacts, named: string | undefined, title: string | undefined): ApprovalHeadline {
@@ -105,6 +115,7 @@ export function approvalHeadline(facts: ApprovalFacts, named: string | undefined
     if (files.length === 1) return { kind: 'editFile', file: files[0]!.split(/[/\\]/).pop()! };
     return files.length ? { kind: 'editFiles', count: files.length } : { kind: 'changeFiles' };
   }
+  if (facts.about === 'read') return { kind: 'readFile', file: facts.files![0]!.split(/[/\\]/).filter(Boolean).pop() ?? facts.files![0]! };
   if (named) return { kind: 'allowTool', tool: named };
   return title ? { kind: 'said', text: title } : { kind: 'requested' };
 }
@@ -125,6 +136,17 @@ export function toolApproval(request: AcpPermissionRequest, optionId: string, no
   return { title, ...facts, ...(named ? { named } : {}), answer, ...(note ? { note } : {}), ...(diff.length ? { diff } : {}) };
 }
 
+/**
+ * What the call would touch is what gets approved, so an explanation goes beside it, never in its place. A plan's words
+ * are the thing approved: they stay the detail.
+ */
+function requestWords(request: AcpPermissionRequest): { detail?: string; why?: string } {
+  const touched = request.toolCall && describeToolCall(request.toolCall)?.trim();
+  const said = permissionDescription(request)?.trim();
+  if (!touched || request.toolCall?.kind === 'create-plan-tool-call') return { detail: said || touched };
+  return { detail: touched, why: permissionDescription({ ...request, subject: undefined })?.trim() };
+}
+
 export function permissionToPendingRequest(request: AcpPermissionRequest): PendingRequest {
   const options: SettlementOption[] = request.options.map((option) => ({
     optionId: option.optionId,
@@ -132,7 +154,7 @@ export function permissionToPendingRequest(request: AcpPermissionRequest): Pendi
     ...(option.kind ? { kind: option.kind } : {})
   }));
   const title = permissionTitle(request);
-  const detail = (permissionDescription(request) ?? (request.toolCall ? describeToolCall(request.toolCall) : undefined))?.trim();
+  const { detail, why } = requestWords(request);
   return {
     itemId: request.requestId,
     // ACP 这条通道上问的永远是「准不准做这件事」。提问（从几项里挑一个）在协议上不是
@@ -142,7 +164,9 @@ export function permissionToPendingRequest(request: AcpPermissionRequest): Pendi
     title,
     ...(request.toolCall ? { tool: toolCallName(request.toolCall) } : {}),
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
-    ...(detail && detail !== title ? { detail: clip(detail) } : {}),
+    // A path is shown whole: cut short, it may name another file.
+    ...(detail && detail !== title ? { detail: request.toolCall?.kind === 'read-tool-call' ? detail : clip(detail) } : {}),
+    ...(why && why !== detail ? { description: clip(why) } : {}),
     ...approvalFacts(title, request.toolCall ?? undefined, request.subject),
     options
   };

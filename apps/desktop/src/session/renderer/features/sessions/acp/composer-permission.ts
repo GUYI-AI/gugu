@@ -103,6 +103,7 @@ function approvalHeading(req: ApprovalSource, facts: ApprovalFacts, translate: T
     case 'runCommand': return translate('composer.approvalRunCommand');
     case 'editFile': return translate('composer.approvalEditFile', { file: line.file });
     case 'editFiles': return translate('composer.approvalEditFiles', { count: line.count });
+    case 'readFile': return translate('composer.approvalReadFile', { file: line.file });
     case 'changeFiles': return translate('composer.approvalApplyChanges');
     case 'allowTool': return translate('composer.approvalAllowTool', { tool: line.tool });
     case 'requested': return translate('composer.approvalRequested');

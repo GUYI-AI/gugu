@@ -12,18 +12,19 @@ import { approvalHeadline, describeToolCall } from '@gugu/session-core/session-r
 import { commandPieces, pathPieces } from '@gugu/session-shared/ask-card';
 import '@gugu/session-shared/ask-card.css';
 import { IconEdit } from '@session-chat/components/primitives/icons/IconEdit';
+import { IconFileText } from '@session-chat/components/primitives/icons/IconFileText';
 import { IconSquareTerminal } from '@session-chat/components/primitives/icons/IconSquareTerminal';
 import { IconChevronRight } from '@session-chat/components/primitives/icons/OutputIcons';
 import type { RenderCtx } from '@session-chat/core/define';
 import { defineUnit, type SegmentCtx } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import type { ChatApprovalReceipt, ToolNode } from '@session-chat/model';
-import { For, Show, createEffect, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
+import { For, createEffect, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
 
 export type ApprovalReceipt = {
   kind: 'approval-receipt';
   id: string;
-  about: 'command' | 'edit' | undefined;
+  about: 'command' | 'edit' | 'read' | undefined;
   title: string;
   /** The command, the files, or what a named tool was handed. */
   detail: string;
@@ -39,6 +40,7 @@ export function approvalReceiptFromItem(receipt: ChatApprovalReceipt, ctx: Segme
   const title = line.kind === 'said' ? line.text
     : line.kind === 'editFile' ? t('transcript.approval.editFile', { file: line.file })
     : line.kind === 'editFiles' ? t('transcript.approval.editFiles', { count: line.count })
+    : line.kind === 'readFile' ? t('transcript.approval.readFile', { file: line.file })
     : line.kind === 'allowTool' ? t('transcript.approval.allowTool', { tool: line.tool })
     : t(`transcript.approval.${line.kind}`);
   const result = approval.answer.startsWith('reject')
@@ -49,8 +51,9 @@ export function approvalReceiptFromItem(receipt: ChatApprovalReceipt, ctx: Segme
     id: receipt.id,
     about: approval.about,
     title,
-    // A refused change is in no record: the call names no file and holds no diff, the answer does (`ToolApproval`).
-    detail: (approval.about === 'edit' && approval.files?.join(', ')) || (describeToolCall(call)?.trim() ?? ''),
+    // The answer names the files the card asked about (`ToolApproval`): a refused change is in no record, and a read's
+    // call need not say which file it was.
+    detail: ((approval.about === 'edit' || approval.about === 'read') && approval.files?.join(', ')) || (describeToolCall(call)?.trim() ?? ''),
     diff: approval.diff ? [...approval.diff] : call.kind === 'patch-tool-call' ? diffLines(call.contentBlocks ?? []) : [],
     result,
   };
@@ -134,7 +137,7 @@ function ApprovalReceiptRender(props: { data: ApprovalReceipt; ctx: RenderCtx })
   return (
     <div ref={card} class="gg-ask" role="group" aria-label={`${props.data.title} · ${props.data.result}`} data-slot="approval-receipt">
       <div class="gg-ask-head">
-        <span class="gg-ask-tile"><Show when={props.data.about === 'edit'} fallback={<IconSquareTerminal />}><IconEdit /></Show></span>
+        <span class="gg-ask-tile">{props.data.about === 'edit' ? <IconEdit /> : props.data.about === 'read' ? <IconFileText /> : <IconSquareTerminal />}</span>
         <h3 class="gg-ask-title">{props.data.title}</h3>
       </div>
       {detailOf(props.data)}

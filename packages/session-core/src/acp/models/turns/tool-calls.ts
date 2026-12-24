@@ -280,7 +280,7 @@ export const toolApprovalSchema = z.object({
   /** The request's own title. */
   title: z.string(),
   /** What the card was about, and what it took from the request (`approvalFacts`). */
-  about: z.enum(['command', 'edit']).optional(),
+  about: z.enum(['command', 'edit', 'read']).optional(),
   purpose: z.string().optional(),
   files: z.array(z.string()).readonly().optional(),
   /** The tool the agent named, for a call that is neither a command nor a file change. */

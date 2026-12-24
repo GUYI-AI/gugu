@@ -49,4 +49,12 @@ describe('answered approval card', () => {
   it('keeps the file and the lines of a refused change, which the call itself does not hold', () => {
     expect(settledData(refusedEdit)).toMatchObject({ detail: '/work/a.py', diff: ['-print(1)', '+print(2)'] });
   });
+
+  it('names the file of an answered read, whose call does not say it', () => {
+    const read: ChatApprovalReceipt = { kind: 'approval-receipt', id: 't1:tool:r:approval', call: {
+      kind: 'read-tool-call', id: 't1:tool:r', seq: 2, toolCallId: 'r', title: 'Read File', status: 'done',
+      approval: { title: 'Read /etc/hosts', about: 'read', files: ['/etc/hosts'], answer: 'allow_once' },
+    } };
+    expect(settledData(read)).toMatchObject({ title: 'Read hosts', about: 'read', detail: '/etc/hosts' });
+  });
 });

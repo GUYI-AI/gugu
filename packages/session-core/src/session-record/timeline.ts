@@ -1363,6 +1363,7 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     title: request.title,
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(request.detail !== undefined ? { detail: request.detail } : {}),
+    ...(request.description ? { description: request.description } : {}),
     ...(request.tool !== undefined ? { tool: request.tool } : {}),
     ...(request.about ? { about: request.about } : {}),
     ...(request.purpose ? { purpose: request.purpose } : {}),

@@ -93,6 +93,8 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+  /* The clamp counts a piece that wraps inside itself (a path with no space) as one line. */
+  max-height: calc(60px * var(--text-scale, 1));
   overflow: hidden;
   font-family: var(--font-mono, ui-monospace, Menlo, monospace);
   font-size: calc(12px * var(--text-scale, 1));
