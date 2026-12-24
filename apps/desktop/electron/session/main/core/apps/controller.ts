@@ -19,6 +19,7 @@ import {
   appDataRoot,
   appsService,
 } from '@main/core/apps/apps-root';
+import { refreshAppPolicy } from '@main/core/apps/app-policy-source';
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
@@ -718,7 +719,7 @@ export const appsController = createRPCController({
   marketOffers: async () => {
     try {
       const offers = await cloudAppMarket().offers();
-      return { success: true as const, data: offers.map((entry) => ({ manifest: entry.manifest, version: entry.version })) };
+      return { success: true as const, data: offers.map((entry) => ({ manifest: entry.manifest, version: entry.version, iconUrl: entry.iconUrl })) };
     } catch (error) {
       log.warn('The market could not be read for an offer:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -726,6 +727,11 @@ export const appsController = createRPCController({
   },
 
   /** 再装一次还没装上的那几个(有人打开了它们会开的文件):答在这一趟装完以后。 */
+  /** The account's answer about its Apps was just changed from this window: asked again now. */
+  refreshAppPolicy: async () => {
+    await refreshAppPolicy();
+  },
+
   retryFirstRun: async () => {
     try {
       const { runFirstRunApps } = await import('./first-run-apps');

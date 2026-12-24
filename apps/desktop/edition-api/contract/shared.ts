@@ -30,6 +30,8 @@ export interface AppPolicy {
   withheld(appId: string): AppWithheld | null
   /** `listener` runs when an answer changed; returns the stop. */
   subscribe(listener: () => void): () => void
+  /** Ask again now: the person has just changed the answer here. */
+  refresh(): Promise<void>
 }
 
 export interface AppWithheld {

@@ -26,6 +26,8 @@ export const UI_EVENTS = {
   sessionpageOpenFeedback: '__sessionpage_open_feedback',
   /** The organization pages of a managed account: `detail.section` names one (`usage`, …). */
   openOrganization: 'gugu:open-organization',
+  /** The person changed which Apps the account may use: this device asks its edition again at once. */
+  accountAppsChanged: 'gugu:account-apps-changed',
   // 会话页要打开设置(⌘, / 应用菜单 / 命令面板 / 浏览器工具栏):设置是壳的弹窗(product spec),
   // detail = { section?: ActiveSection },缺省落在「账户」。
   openSettings: '__open_settings',

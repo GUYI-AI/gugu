@@ -64,6 +64,8 @@ interface AppsHere {
   installFromMarket(args: AppMarketInstall): Promise<Answer<AppMarketAnswer>>
   /** The market's Apps this device can install, each its version for here: what a group's 「用 X 打开」 offer looks among. */
   marketOffers(): Promise<Answer<{ manifest: ExtensionManifest; version: string }[]>>
+  /** Every App the market has for a computer, whether or not this device runs it: what a list that picks among Apps shows. */
+  catalog(): Promise<Answer<{ manifest: ExtensionManifest; iconUrl: string | null }[]>>
   /** The market index this device reads was fetched again and differs (`changed`): what it offers is read again. Returns stop. */
   onMarketChanged(listener: () => void): () => void
   /** `at`: the place a pill points at — the App that opens the file gets it as a `link` event (desktop: main; phone: its host). */
@@ -83,6 +85,7 @@ const desktop: AppsHere = {
   installAttachment: (args) => rpc.extensions.installAttachment(args),
   installFromMarket: (args) => rpc.extensions.installFromMarket(args),
   marketOffers: () => rpc.extensions.marketOffers(),
+  catalog: () => rpc.extensions.marketOffers(),
   onMarketChanged: (listener) => onMachineEvent(null, marketRefreshedChannel, (refreshed) => { if (refreshed.outcome === 'changed') listener() }),
   groupFileOpener: (args) => rpc.extensions.groupFileOpener(args),
   appInChat: (args) => rpc.extensions.appInChat(args),
@@ -114,6 +117,14 @@ const phone: AppsHere = {
       // Only what this phone can use at all (app-redesign §5), as its card's install would say.
       const offers = entries.filter((entry) => entry.compat === null && !entry.deprecated && phoneRuns(entry.manifest))
       return { success: true, data: offers.map((entry) => ({ manifest: entry.manifest, version: entry.version })) }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  catalog: async () => {
+    try {
+      const { entries } = await phoneMarketCatalog.fetch('desktop')
+      return { success: true, data: entries.filter((entry) => entry.compat === null && !entry.deprecated) }
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) }
     }

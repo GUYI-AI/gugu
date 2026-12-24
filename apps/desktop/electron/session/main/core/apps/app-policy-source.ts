@@ -10,6 +10,10 @@ export function appWithheld(appId: string): AppWithheld | null {
   return policy?.withheld(appId) ?? null;
 }
 
+export async function refreshAppPolicy(): Promise<void> {
+  await policy?.refresh();
+}
+
 export function holdAppPolicy(next: AppPolicy): void {
   policy = next;
 }
