@@ -17,7 +17,7 @@ import { streamImportFile } from './agent-home-migration';
 /** A registry (`entries`) or the directories that together say what plugins there are. */
 export type PluginDeclaration = {
   path: string;
-  spec: { entries?: string; nameField?: string; header?: readonly string[]; directories?: AgentHomePluginDirectories };
+  spec: { entries?: string; enablement?: true; nameField?: string; header?: readonly string[]; directories?: AgentHomePluginDirectories };
 };
 type TreeEntry = { path: string; hash: string; linkTarget?: string };
 type Record_ = {
@@ -76,6 +76,16 @@ function members(registry: unknown, field?: string): [string, unknown][] {
   if (field === undefined) return object(registry) ? Object.entries(registry) : [];
   return !Array.isArray(registry) ? [] : [...new Map(registry.flatMap((member): [string, unknown][] =>
     object(member) && typeof member[field] === 'string' ? [[member[field], member]] : []))];
+}
+
+/**
+ * Whether the harness would load a plugin that holds these parts: its last enablement record, in declaration order
+ * (a later file overrides an earlier one), is there and does not say off.
+ */
+export function switchedOn(declarations: readonly PluginDeclaration[], parts: readonly PluginPart[]): boolean {
+  const keys = new Set(declarations.filter(({ spec }) => spec.enablement).map(partKey));
+  const last = parts.filter((part) => part.kind === 'record' && keys.has(part.key)).at(-1) as Record_ | undefined;
+  return !!last && last.value !== false && !(object(last.value) && last.value.enabled === false);
 }
 
 async function statOrNull(path: string): Promise<Stats | null> {
@@ -273,6 +283,19 @@ async function writeRegistry(
 }
 
 /**
+ * Brings Gugu's records of one plugin to the terminal's (`parts`) in the registries of `declarations` only, taking out
+ * those the terminal no longer has. No file is copied or removed.
+ */
+export async function writePluginRecords(
+  home: ResolvedAgentHome, declarations: readonly PluginDeclaration[], name: string, parts: readonly PluginPart[],
+): Promise<void> {
+  const registries = declarations.filter(({ spec }) => spec.entries !== undefined);
+  for (const path of new Set(registries.map((declaration) => declaration.path))) {
+    await writeRegistry(home, path, registries.filter((declaration) => declaration.path === path), name, parts);
+  }
+}
+
+/**
  * Makes what Gugu holds of one plugin equal to `parts`. Files land before the records that point at them; records of
  * other plugins in the same registry are left as they are.
  */
@@ -290,8 +313,5 @@ export async function writePlugin(
     if (files) await replaceDirectory(home, join(home.configRoot, declaration.path, ...files.at), files, signal);
     if (moved) await replaceDirectory(home, current.root, undefined, signal);
   }
-  const registries = declarations.filter(({ spec }) => spec.entries !== undefined);
-  for (const path of new Set(registries.map((declaration) => declaration.path))) {
-    await writeRegistry(home, path, registries.filter((declaration) => declaration.path === path), name, parts);
-  }
+  await writePluginRecords(home, declarations, name, parts);
 }

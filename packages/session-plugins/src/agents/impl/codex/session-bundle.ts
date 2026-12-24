@@ -197,7 +197,7 @@ export const codexSessionBundleDescriptor = {
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
       // Before plugins were a group, `[plugins]` and `[marketplaces]` in config.toml came with settings.
       { id: 'plugins', broughtBy: ['settings'], paths: [
-        { path: 'config.toml', entries: 'plugins' },
+        { path: 'config.toml', entries: 'plugins', enablement: true },
         { path: 'config.toml', entries: 'marketplaces' },
         { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['__pycache__'] } },
       ], evidence: 'openai/codex codex-rs/plugin-materialization/src/store.rs: an installed plugin is plugins/cache/<marketplace>/<plugin>/<version>, enabled by config.toml [plugins."<plugin>@<marketplace>"]; plugins/data is its runtime state, not imported. Codex 0.180.0: with config.toml alone, offline, no plugin skill or MCP server loads.' },

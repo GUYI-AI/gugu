@@ -106,7 +106,7 @@ export const claudeSessionBundleDescriptor = {
       { id: 'agents', paths: ['agents/', 'commands/'], evidence: 'https://code.claude.com/docs/en/sub-agents' },
       // Before plugins were a group, their enablement came with settings and their registries with agents.
       { id: 'plugins', broughtBy: ['settings', 'agents'], paths: [
-        ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins' }, { path, entries: 'extraKnownMarketplaces' }]),
+        ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins', enablement: true as const }, { path, entries: 'extraKnownMarketplaces' }]),
         { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'] },
         { path: 'plugins/known_marketplaces.json', entries: '' },
         { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at' } },

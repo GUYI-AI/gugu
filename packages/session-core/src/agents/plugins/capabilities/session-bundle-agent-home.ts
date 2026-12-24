@@ -21,6 +21,11 @@ export type AgentHomeImportPath = string | {
    * by, which is imported as one item with its other records and its directories.
    */
   entries?: string;
+  /**
+   * The harness loads a plugin by this registry: one whose member is gone, or says off (`false` or `enabled: false`),
+   * is not loaded. A plugin switched off or uninstalled in the terminal is switched off in Gugu through it.
+   */
+  enablement?: true;
   /** `entries` is a list, not a map, and this field of a member is the name it belongs to. */
   nameField?: string;
   /** Top-level fields of a registry that a copy of it starts with (its format version). */

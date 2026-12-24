@@ -273,6 +273,7 @@ const agentConfigRootSchema = z
         target: importPathSchema(false).optional(),
         isLegacyGeneratedTarget: z.custom<(existing: string) => boolean>((value) => typeof value === 'function').optional(),
         entries: z.string().optional(),
+        enablement: z.literal(true).optional(),
         nameField: z.string().min(1).optional(),
         header: z.array(z.string().min(1)).optional(),
         directories: z.object({
