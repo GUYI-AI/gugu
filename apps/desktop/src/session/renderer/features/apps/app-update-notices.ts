@@ -33,6 +33,8 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
       updatedNotice.set(hostKey, (updatedNotice.get(hostKey) ?? 0) + 1);
       updatedThisRun.delete(hostKey);
     }
+    // The first news of this run: the key's number starts over, and a card closed in an earlier run was about other Apps.
+    if (!updatedThisRun.has(hostKey)) dismissNotice(updatedKey(hostKey));
     const updated = updatedThisRun.get(hostKey) ?? new Map<string, AppAutoUpdate>();
     updatedThisRun.set(hostKey, updated);
     for (const update of pass.updated) updated.set(update.id, update);
