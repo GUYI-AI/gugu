@@ -61,7 +61,8 @@ function showPhoneLoginExpiry(mobile: boolean, status: string, registering: bool
   return mobile && status === 'expired' && !registering
 }
 
-/** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. */
+/** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. No
+ *  Google there: its flow only runs signed out (googleLogin, authCallbacks), so the button would do nothing. */
 export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const mobile = useMobileShell()
   const { status: authStatus } = useAuth()
@@ -95,7 +96,8 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
   const otpBlocked = google.busy || loading
   const loginInProgress = otpBlocked || otpRequestPending
-  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable: googleLogin.available,
+  const googleAvailable = !overWindow && googleLogin.available
+  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable,
     brand: mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined })
   const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
@@ -160,7 +162,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   }
 
   const emailFields = () => {
-    const offersGoogle = !registering && googleLogin.available
+    const offersGoogle = !registering && googleAvailable
     const googleRunning = google.busy && google.phase !== 'failed'
     const googleActionBlocked = loading || otpRequestPending || ['restoring', 'accepting'].includes(google.phase) || (google.busy && google.phase === 'failed')
     return <>

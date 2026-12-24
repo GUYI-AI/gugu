@@ -28,6 +28,7 @@ import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/en
 import { edition } from '@gugu/edition/renderer'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
+import { PhoneShownSpace } from '@/components/me/PhoneSpaceRows'
 import { useAppShowSession } from '@/mobile/agent-watch/useAppShowSession'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { MobileTabPager } from '@/mobile/MobileTabPager'
@@ -1015,6 +1016,7 @@ function renderShellBody(view: ShellView) {
       <ServerLoginApproveHost active={effectsActive} onScanRoute={openScanRoute} />
       {effectsActive && <PasswordDeviceHost />}
       {mobile && platform.kind === 'capacitor' && <PhoneDeviceRoot />}
+      {mobile && platform.kind === 'capacitor' && <PhoneShownSpace />}
 
 
     </div>

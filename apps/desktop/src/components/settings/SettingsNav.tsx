@@ -33,6 +33,7 @@ import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
 import { edition } from '@gugu/edition/renderer'
+import { PhoneSpaceRows } from '../me/PhoneSpaceRows'
 
 interface NavItem {
   key: ActiveSection
@@ -272,6 +273,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                     />
                   )
                 })}
+                {mobile && group.id === 'account' && <PhoneSpaceRows />}
                 </div>
               </div>
             )

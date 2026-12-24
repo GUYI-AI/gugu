@@ -244,14 +244,20 @@ export interface AppPlatform {
    * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
    */
   commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
-  /** Accounts in their own processes: every account signed in on this computer, the one shown included. */
+  /** Accounts kept signed in (accounts in their own processes; the phone): every one on this device, the one shown included. */
   listPageSignIns?: () => Promise<import('../../shared/account-process-mode').ListedPageSignIn[]>
-  /** Accounts in their own processes: the page says what the account it shows is (the switcher's row for it). */
+  /** Accounts kept signed in: the page says what the account it shows is (the switcher's row for it). */
   describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
-  /** Accounts in their own processes: the sign-in the window keeps for that account, for a switch to it; null when it has none. */
+  /** Accounts kept signed in: the sign-in kept for that account, for a switch to it; null when there is none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-  /** Accounts in their own processes: a fresh sign-in for that account's page, granted by its process (it no longer renews the kept one). */
+  /** Accounts kept signed in: a fresh sign-in for one whose kept one no longer renews, granted by its process; a phone has none and rejects. */
   renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+  /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
+  keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
+  /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
+  forgetPageSignIn?: (accountId: string) => Promise<void>
+  /** The phone: the account shown is about to be left for another and stays signed in. */
+  leavePageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

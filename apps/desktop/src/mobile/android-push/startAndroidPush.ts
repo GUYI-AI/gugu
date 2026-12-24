@@ -2,7 +2,7 @@ import { capabilityOffered, hasCapability } from '@gugu/core/cloud/optionalServi
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { platform } from '@/platform'
-import { androidPushSignOutEntry } from '@/platform/mobileRuntimeRegistry'
+import { androidPushReleaseEntry, androidPushSignOutEntry } from '@/platform/mobileRuntimeRegistry'
 import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { authBoundedFetch } from '@/lib/authBoundedFetch'
@@ -102,7 +102,7 @@ const runtime = new AndroidPushSync({
         || data.evidence === 'session_absent' && data.fence_id === null)) throw new Error('Android push cleanup was not confirmed')
     localStorage.removeItem(receiptKey(scope, endpoint))
   },
-  revokeNative: scope => native.revoke({ ...nativeInput(scope), localOnly: !hasCapability('mobile_push') }),
+  revokeNative: (scope, keepToken) => native.revoke({ ...nativeInput(scope), localOnly: keepToken || !hasCapability('mobile_push') }),
   authority: setAndroidPushConfirmed,
 })
 
@@ -115,6 +115,10 @@ export async function prepareAndroidPushSignOut(expectedOwner?: string): Promise
 }
 // The platform's account-closure bridge reaches it without importing this module.
 androidPushSignOutEntry.register(prepareAndroidPushSignOut)
+androidPushReleaseEntry.register(async () => {
+  const scope = available() ? scopeNow() : null
+  if (scope) await runtime.release(scope)
+})
 export function startAndroidPush(): () => void {
   if (!available()) return () => {}
   let active = true
