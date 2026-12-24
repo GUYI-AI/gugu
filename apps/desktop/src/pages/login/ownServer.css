@@ -98,5 +98,8 @@
 .gugu-auth-page[data-mobile] .gg-own-why { line-height: calc(16px * var(--text-scale, 1)); }
 .gugu-auth-page[data-mobile] .gg-own-entry { justify-content: flex-start; margin-top: 0; }
 .gugu-auth-page[data-mobile] .gg-own-entry > button { padding-inline: 0; border-inline-width: 0; font-size: var(--font-caption); }
+/* A tap leaves :hover on whatever now sits under the finger; without side padding that wash hugs the words. */
+.gugu-auth-page[data-mobile] .gg-own-entry > button:is(:hover, :active) { background: transparent; }
+.gugu-auth-page[data-mobile] .gg-own-entry > button:active { opacity: .6; }
 .gugu-auth-page[data-mobile] .gg-own-gap .gugu-auth-label { margin-top: 16px; }
 .gugu-auth-page[data-mobile] .gugu-auth-form[data-own][data-step='otp'] .gugu-auth-instructions { margin-top: 16px; }
