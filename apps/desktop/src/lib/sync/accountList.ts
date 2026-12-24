@@ -26,6 +26,7 @@ import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
 import { announceMessageArrivals } from '../messageArrivals'
 import { announceMessageGone } from '../messageGone'
+import { announceLiveCalls, whisperCallsOf } from '../messages/liveCalls'
 import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messagePreviewLines } from '../messagePreviews'
 import { isAppActive, isChatOnScreen } from '../onScreenChat'
@@ -258,6 +259,7 @@ export function createAccountList(at: {
     view.flush()
     // An App package is read once per message; a banner's claim is the alerts' (a message said again may now be due).
     announceMessageArrivals(viewerId, messages.filter(({ first }) => first).flatMap(arrivalOf))
+    announceLiveCalls(whisperCallsOf(messages))
     const rows = new Map(view.rows().map(row => [row.id, row]))
     for (const message of messages.flatMap(arrivalOf)) {
       if (message.calls) missed.heard(message.chat_id, message.seq)
