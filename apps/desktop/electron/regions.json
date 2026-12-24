@@ -1,0 +1,15 @@
+{
+  "cn": {
+    "productName": "",
+    "appId": "",
+    "macAppId": "",
+    "artifactPrefix": "",
+    "dbHost": "",
+    "siteOrigin": "",
+    "feeds": {
+      "stable": "",
+      "market": "",
+      "serverDownload": ""
+    }
+  }
+}
