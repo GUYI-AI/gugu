@@ -2,7 +2,7 @@
 // Accounts in their own processes (design §1): a switch hands the page the sign-in the window keeps for the other account
 // (account-process/page-sign-ins.ts), taken as a sign-in is — no reload — and signs the account shown before out in no way:
 // no sign-out decided in main, no server revoke, no cleared mirror.
-import type { Session, User } from '@supabase/supabase-js'
+import { AuthApiError, AuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionCoordinator, type SessionCoordinatorDeps } from '../../../../apps/desktop/src/lib/sessionCoordinator'
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: vi.fn(async () => []) }))
@@ -12,6 +12,7 @@ afterEach(() => { stops.splice(0).forEach(stop => stop()); followRendererSession
 const session = (id: string): Session => ({ access_token: `access-${id}`, refresh_token: `refresh-${id}`, token_type: 'bearer', expires_in: 3600,
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.test`, user_metadata: {}, app_metadata: {}, created_at: '2026-01-01' } } as Session)
 const a = session('account-a'), b = session('account-b')
+const dead = () => new AuthApiError('Invalid Refresh Token: Already Used', 400, 'refresh_token_already_used')
 
 function harness(over: Partial<SessionCoordinatorDeps> = {}) {
   const sequence: string[] = []
@@ -53,7 +54,7 @@ it('shows the other account with the sign-in the window keeps for it, signing th
 it('takes a fresh sign-in from the account\'s process when the kept one no longer renews, asking no one to sign in', async () => {
   const h = harness()
   await h.login(); h.sequence.length = 0
-  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid Refresh Token: Already Used') })
+  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: dead() })
   vi.mocked(h.deps.pageSignIns!.renew).mockResolvedValueOnce({ access_token: b.access_token, refresh_token: 'fresh-refresh-b' })
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
   expect(h.deps.pageSignIns!.renew).toHaveBeenCalledExactlyOnceWith('account-b')
@@ -66,12 +67,22 @@ it('answers needs-sign-in, staying on the account shown, only when the account\'
   // Nothing kept and no process to grant one.
   await expect(h.coordinator.switchAccount('account-c')).resolves.toBe('needs-sign-in')
   // The kept one no longer renews and the process cannot sign in.
-  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid Refresh Token: Already Used') })
+  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: dead() })
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('needs-sign-in')
   // A sign-in of another account is never taken.
   vi.mocked(h.deps.pageSignIns!.open).mockResolvedValueOnce({ access_token: b.access_token, refresh_token: b.refresh_token })
   await expect(h.coordinator.switchAccount('account-x')).resolves.toBe('needs-sign-in')
   expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
+})
+
+it('rejects, keeping the sign-in for a later try, when the server cannot be asked whether it still holds', async () => {
+  const h = harness()
+  await h.login()
+  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
+  await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('Failed to fetch')
+  expect(h.deps.pageSignIns!.renew).not.toHaveBeenCalled()
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
+  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
 })
 
 it('refuses where only one account is signed in at a time: there is nothing to switch to', async () => {

@@ -16,7 +16,7 @@ const native = registerPlugin<{
   configure(input: { expectedBinding: IOSOwnerBinding; chatEnabled: boolean; taskEnabled: boolean; chatSoundEnabled: boolean; taskSoundEnabled: boolean }): Promise<void>
   status(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
   register(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
-  revoke(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
+  leave(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
   addListener(event: 'reconcile' | 'tokenChanged' | 'registrationReady', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguPushNotifications')
 const log = rendererLogger('ios/push')
@@ -31,11 +31,12 @@ function taskPushFlags(settings: IOSHostRuntimeSnapshot['settings']) {
 }
 
 // Another account is taken over the one shown (@@@phone-sign-ins): its registration goes, its login stays. The native
-// client also refuses the next account's registration while it remembers this one.
+// client refuses the next account's registration while it remembers this one; `leave` forgets it even when the server
+// could not be told, which `revoke` does not.
 iosPushReleaseEntry.register(async () => {
   if (Capacitor.getPlatform() !== 'ios' || !Capacitor.isPluginAvailable('GuguPushNotifications')) return
   const owner = getIOSOwnerPublicationSnapshot()
-  if (owner.status === 'ready' && owner.binding) await native.revoke({ expectedBinding: owner.binding })
+  if (owner.status === 'ready' && owner.binding) await native.leave({ expectedBinding: owner.binding })
 })
 
 export function startIOSPush(): () => void {

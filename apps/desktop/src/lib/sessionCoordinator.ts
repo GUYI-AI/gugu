@@ -278,7 +278,8 @@ export class SessionCoordinator {
    * account shown before stays signed in: its sign-in stays kept (on the desktop its process runs on). ❌ logout(): that
    * signs it out. When the kept sign-in no longer renews (it was not renewed while another account was shown), the
    * account's desktop process, signed in on its own, grants a fresh one (design §2): the person signs in again
-   * ('needs-sign-in') only when there is none or it cannot sign in either.
+   * ('needs-sign-in') only when there is none or it cannot sign in either. Any other failure to take the kept sign-in
+   * (offline, a server error) rejects: nothing is wrong with it.
    */
   async switchAccount(accountId: string): Promise<'switched' | 'needs-sign-in'> {
     const pageSignIns = this.deps.pageSignIns
@@ -287,6 +288,8 @@ export class SessionCoordinator {
     const taken = async (tokens: { access_token: string; refresh_token: string } | null) => {
       if (!tokens) return null
       const { data, error } = await this.deps.restoreSession(tokens)
+      // Only a sign-in the server refuses needs the person again: one it could not be asked about is kept and still good.
+      if (error && !isPermanentAuthError(error)) throw errorOf(error, 'Account switch failed')
       return !error && data.session?.user.id === accountId ? data.session : null
     }
     const session = await taken(await pageSignIns.open(accountId))
