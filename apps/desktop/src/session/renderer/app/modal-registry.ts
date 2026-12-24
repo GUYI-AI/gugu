@@ -42,6 +42,6 @@ export const modalRegistry = {
   directorySignInModal: createModal(DirectorySignInModal, { size: 'sm' }),
   agentSignInModal: createModal(AgentSignInModal, { size: 'md' }),
   addRemoteModal: createModal(AddRemoteModal),
-  harnessLoginRequiredModal: createModal(HarnessLoginRequiredModal, { size: 'sm' }),
+  harnessLoginRequiredModal: createModal(HarnessLoginRequiredModal, { size: 'xs' }),
   keyboardShortcutsModal: createModal(KeyboardShortcutsCheatSheet, { size: 'lg' }),
 } satisfies Record<string, ModalRegistryEntry<any, any>>

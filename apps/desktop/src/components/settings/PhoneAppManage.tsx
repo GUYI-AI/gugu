@@ -1,5 +1,5 @@
 import type { Device } from '@gugu/core/shared/types/chat'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '@/lib/log'
 import { redactAll } from '@gugu/session-shared/logger'
@@ -21,6 +21,7 @@ import { localizedManifestText } from '@/session/shared/extensions/catalog'
 import { PHONE_CAPABILITIES, phoneApps } from '../appSlot/phoneApps'
 import { Button } from '../ui/Button'
 import { refreshFailure, retryOf } from '@/lib/replica'
+import { AskSheet, AskText } from '../ui/Ask'
 import { Sheet } from '../ui/Sheet'
 import { SettingsNote } from './SettingsPrimitives'
 import { phoneProductApi } from './phoneMarketPage'
@@ -54,7 +55,6 @@ function useManagedAppInventory(hostKey: string, appId: string, onClose: () => v
 export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onViewInMarket, updateVersion }: PhoneAppManageProps) {
   const { translate, locale } = useSessionMessages()
   const { theme } = useTheme()
-  const titleId = useId()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ title: string; cause: string } | null>(null)
@@ -137,20 +137,17 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     ? ref => void run(translate('apps.installFailed'), () => phoneApps.installFromMarket({ ref })) : undefined
 
   const closeConfirmation = () => setAsking(false)
-  const renderPhoneAppUninstallConfirmation = () => <Sheet
-    onClose={closeConfirmation} testId="settings-apps-uninstall-sheet" titleId={titleId}>
-    <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
-      <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{translate('apps.uninstallConfirmTitle', { name })}</div>
-      <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{translate('apps.uninstallConfirmDescription', { name })}</div>
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={closeConfirmation}>{translate('common.cancel')}</Button>
-        <Button data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall().then((done) => {
-          closeConfirmation()
-          if (done) onClose()
-        })}>{translate('apps.uninstallAction')}</Button>
-      </div>
-    </div>
-  </Sheet>
+  const renderPhoneAppUninstallConfirmation = () => <AskSheet
+    onClose={closeConfirmation} testId="settings-apps-uninstall-sheet" title={translate('apps.uninstallConfirmTitle', { name })}
+    actions={<>
+      <Button onClick={closeConfirmation}>{translate('common.cancel')}</Button>
+      <Button variant="danger" data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall().then((done) => {
+        closeConfirmation()
+        if (done) onClose()
+      })}>{translate('apps.uninstallAction')}</Button>
+    </>}>
+    <AskText>{translate('apps.uninstallConfirmDescription', { name })}</AskText>
+  </AskSheet>
 
   const phoneAppPagePresentation = () => <AppManagePage
     manifest={remote ? installed : grantableBy(installed, PHONE_CAPABILITIES)}

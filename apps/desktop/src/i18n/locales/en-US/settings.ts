@@ -1371,7 +1371,7 @@ export default {
     "codeLabel": "Verification code {{digits}}",
     "newRecoveryCode": "New recovery code",
     "recoveryKeep": "Write down or print the recovery code and keep it where only you can reach it. If you lose all your devices, sign in on a new device and enter the recovery code to restore your passwords.",
-    "recoveryPrevious": "The previous recovery code no longer works.",
+    "recoveryPrevious": " The previous recovery code no longer works.",
     "recoveryWarning": "Do not store it in email or cloud storage: anyone with both the recovery code and access to your email can read all your passwords. It cannot be shown again after you close this.",
     "copied": "Copied",
     "copy": "Copy",
