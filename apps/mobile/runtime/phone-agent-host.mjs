@@ -245,7 +245,7 @@ function createPhoneHostTimelines(host) {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)
-    await host.authorizeReply([...new Set([...proof.groups, ...(current?.usedGroups ?? []), ...inputs.flatMap((input) => input.groups)])], { sessionId: agent.sessionId, permissionRequirements: uniqueProofs(proof.permissionRequirements, current?.permissionRequirements, ...inputs.map((input) => input.permissionRequirements)) })
+    await host.authorizeReply([...new Set([...proof.groups, ...(current?.usedGroups ?? []), ...inputs.flatMap((input) => input.groups)])], { sessionId: agent.sessionId, reading: true, permissionRequirements: uniqueProofs(proof.permissionRequirements, current?.permissionRequirements, ...inputs.map((input) => input.permissionRequirements)) })
   } })
 }
 
@@ -517,7 +517,9 @@ async function authorizePhoneReply(host, groups, message) {
   const { store } = host
   if (host.stopped || host.signingOut) throw Object.assign(new Error('The phone host has stopped; task data was not delivered'), { code: 'host_not_ready' })
   const currentAgent = store.state.agents[host.activeJob?.agentUserId]
-  const currentTurn = host.activeJob && (!message?.sessionId || message.sessionId === currentAgent?.sessionId)
+  // Stopping a turn stops what it would send, not the owner reading their own record: a page whose read is refused here
+  // is no longer pushed anything, and shows the turn running for as long as it stays open.
+  const currentTurn = !message?.reading && host.activeJob && (!message?.sessionId || message.sessionId === currentAgent?.sessionId)
   if (currentTurn && host.activeJob.cancelRequested) throw Object.assign(new Error('任务已取消'), { cancelled: true, code: 'cancelled' })
   if (!groups.length) return
   if (groups.some((group) => !host.config.grants?.[group])) throw Object.assign(new Error('Phone data permission was revoked; the result was not delivered'), { code: 'revoked' })

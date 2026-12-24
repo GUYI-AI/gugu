@@ -700,6 +700,23 @@ test('remote session_stop waits for Pi to end and returns its final state with q
   } finally { releaseTurn(); await stopping?.catch(() => undefined); await fx.close() }
 })
 
+test('a turn being stopped can still be read, so a page following it learns how it ended', async () => {
+  let release, started = false
+  const gate = new Promise((resolve) => { release = resolve })
+  // Stopped, and not yet over: the engine takes a moment to let go of its model request.
+  const fx = await fixture(async () => { started = true; await gate; return { status: 'cancelled', text: '' } })
+  try {
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'long task' }], randomUUID())
+    await until(() => started, fx.events)
+    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId }], randomUUID())
+    assert.equal(fx.host.state().execution.phase, 'stopping')
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns.length, 1)
+    release()
+    await until(() => fx.host.state().execution === null, fx.events)
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns[0].outcome.kind, 'cancelled')
+  } finally { release(); await fx.close() }
+})
+
 test("a stop by the person holds their waiting follow-up until they send it now; nothing starts it on its own", async () => {
   let releaseTurn
   const turnGate = new Promise(resolve => { releaseTurn = resolve })
