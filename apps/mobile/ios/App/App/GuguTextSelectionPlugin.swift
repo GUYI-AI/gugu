@@ -19,6 +19,7 @@ public final class GuguTextSelectionPlugin: CAPPlugin, CAPBridgedPlugin {
               let width = appearance["width"] as? Double, width > 0,
               let height = appearance["height"] as? Double, height > 0,
               let viewportWidth = appearance["viewportWidth"] as? Double, viewportWidth > 0,
+              let bubble = appearance["bubble"] as? [String: Any],
               let runs = call.getArray("runs") as? [[String: Any]],
               let paragraphs = call.getArray("paragraphs") as? [[String: Any]],
               let blocks = call.getArray("blocks") as? [[String: Any]],
@@ -144,15 +145,19 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         view.addSubview(body)
     }
 
+    /** A web rectangle (CSS pixels) in this page's coordinates. */
+    private func pageFrame(_ rect: [String: Any]) -> CGRect {
+        let scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
+        return CGRect(x: (rect["x"] as? Double ?? 0) * scale,
+                      y: view.safeAreaInsets.top + (rect["y"] as? Double ?? 0) * scale,
+                      width: (rect["width"] as? Double ?? view.bounds.width) * scale,
+                      height: max(1, (rect["height"] as? Double ?? view.bounds.height) * scale))
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
-        richLayout.scale = scale
-        let width = (appearance["width"] as? Double ?? view.bounds.width) * scale
-        let height = max(1, (appearance["height"] as? Double ?? view.bounds.height) * scale)
-        body.frame = CGRect(x: (appearance["x"] as? Double ?? 0) * scale,
-                            y: view.safeAreaInsets.top + (appearance["y"] as? Double ?? 0) * scale,
-                            width: width, height: height)
+        richLayout.scale = view.bounds.width / (appearance["viewportWidth"] as? Double ?? view.bounds.width)
+        body.frame = pageFrame(appearance)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -196,9 +201,11 @@ private final class NativeTextSelectionController: UIViewController, UIGestureRe
         _ = closePage()
     }
 
+    /** Only a tap outside the message's bubble closes the page: the bubble around the text still shows through. */
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let target = touch.view else { return true }
-        return !target.isDescendant(of: body)
+        if let target = touch.view, target.isDescendant(of: body) { return false }
+        guard let bubble = appearance["bubble"] as? [String: Any] else { return true }
+        return !pageFrame(bubble).contains(touch.location(in: view))
     }
 
     @objc private func closePage() -> Bool {
