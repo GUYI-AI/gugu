@@ -4,6 +4,7 @@ import { compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import { Avatar } from '@/components/Avatar';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs';
 import { useAgentDisplayStatuses } from '@/hooks/useAgentDisplayStatus';
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
@@ -15,17 +16,16 @@ import { ownedAgents } from '@/lib/ownedAgents';
 import { useReplica, valueOf } from '@/lib/replica';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { useSkillLibrary } from '@renderer/features/apps/installed/use-skill-library';
+import { skillFace } from '@renderer/features/apps/skill-market/skill-market';
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket';
 import { Button } from '@renderer/lib/ui/button';
-import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { forgePrompt } from './expert-forge-prompt';
 import './expert-forge.css';
 import { GlassBeads, MAX_BEADS, type Bead } from './glass-beads';
 import { useFitInScroller } from './use-fit-in-scroller';
 
-const SHELVES = ['agents', 'skills', 'experts'] as const;
-type Shelf = (typeof SHELVES)[number];
+type Shelf = 'agents' | 'skills' | 'experts';
 /** What is being forged. The page above keeps it, so a trip to the skill market and back loses nothing. */
 export type Forging = { shelf: Shelf; picked: readonly string[]; goal: string };
 export const newForging = (start?: Expert): Forging => ({ shelf: 'agents', picked: start ? [`expert:${start.id}`] : [], goal: '' });
@@ -95,7 +95,8 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
         // One from the market keeps the face it has there.
         icon: skill.source.kind === 'market' ? <SkillFace skill={{ name: skill.name, source: skill.source.repo }} />
           : <span className="mk-forge-skill" style={{ background: paletteOf(skill.name)[0] }}><BookOpen className="size-4" aria-hidden /></span>,
-        face: <BookOpen className="mk-forge-skill-mark" aria-hidden />,
+        face: skill.source.kind === 'market' ? <img src={skillFace(skill.source.repo)} alt="" draggable={false} className="size-full" />
+          : <BookOpen className="mk-forge-skill-mark" aria-hidden />,
       })),
     },
     {
@@ -137,12 +138,10 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
     <div className="mk-browse-pair pb-14" data-browsing="" data-forging="" data-testid="expert-forge">
       <div className="min-w-0">
         {!words && (
-          <ToggleGroup className="mb-3" aria-label={translate('forge.open')} value={[shelf]}
-            onValueChange={([value]) => { const next = SHELVES.find((other) => other === value); if (next) onForge({ ...forging, shelf: next }); }}>
-            {sections.map((section) => (
-              <ToggleGroupItem key={section.shelf} value={section.shelf} className="px-3" data-testid={`expert-forge-shelf-${section.shelf}`}>{section.title}</ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <div className="mb-3">
+            <SegmentedTabs ariaLabel={translate('forge.open')} value={shelf} onChange={(next) => onForge({ ...forging, shelf: next })}
+              items={sections.map((section) => ({ value: section.shelf, label: section.title, testId: `expert-forge-shelf-${section.shelf}` }))} />
+          </div>
         )}
         {shown.map((section) => (
           <section key={section.shelf} className="mb-3">
@@ -167,6 +166,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
             </ul>
           </section>
         ))}
+        {!words && shelf === 'agents' && !agents.length && <div className="mk-forge-more">{translate('forge.noAgents')}</div>}
         {!words && shelf === 'skills' && skillsRead && (
           <div className="mk-forge-more">
             {!shown[0]?.materials.length && <span>{translate('forge.noSkills')}</span>}
