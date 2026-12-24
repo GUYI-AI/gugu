@@ -590,6 +590,8 @@ export const toolbarRight = style([toolbarActions, {
  * 那一份管着全 app 9 个下拉,底排的形状不该外溢出去。
  */
 export const permissionModeTrigger = style({
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&&:hover': { color: vars.foreground } } } },
   selectors: {
     '&&': {
       height: '2rem',
@@ -600,7 +602,6 @@ export const permissionModeTrigger = style({
       color: vars.foregroundMuted,
       transition: `color ${durFast}, background-color ${durFast}`,
     },
-    '&&:hover': { color: vars.foreground },
     '&&[data-popup-open]': { color: vars.foreground },
   },
 });
@@ -705,11 +706,12 @@ export const agentTrigger = style({
   fontSize: tokenVars.textSm,
   outline: 'none',
   transition: `color ${durFast}, background-color ${durFast}`,
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&:hover:where(:not([data-popup-open]))': { backgroundColor: vars.surfaceHover, color: vars.foreground } } } },
   selectors: {
     // @@@state-ladder-mix 三态各归各档。以前 hover 与 popup-open 同取 surfaceBaseSelected(选中档),
     // 结果是:①悬浮直接跳到选中那一档,比同一排里的 `+`/用量圈(surfaceHover)深一倍;②菜单开着和
     // 单纯悬浮长得一模一样,开没开看不出来。
-    '&:hover': { backgroundColor: vars.surfaceHover, color: vars.foreground },
     '&[data-popup-open]': { backgroundColor: vars.surfaceSelected, color: vars.foreground },
     '&:active:not(:disabled)': {
       backgroundColor: `var(--em-surface-press, ${vars.surfaceSelected})`,
@@ -737,6 +739,8 @@ export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexS
  * 暗色下卡片自己就是深的,固定百分比会糊成一片。
  */
 export const sendButtonInk = style({
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&&:hover:where(:not(:disabled, [data-disabled]))': { backgroundColor: vars.foreground, opacity: 0.88 } } } },
   selectors: {
     '&&': {
       backgroundColor: vars.foreground,
@@ -745,7 +749,6 @@ export const sendButtonInk = style({
     },
     // @@@state-ladder-mix 实心圆走透明度阶梯 hover .88 → 按下 .78,与全产品的填充钮同一配方
     // (以前 hover 是 .9、且**没有按下态** —— 整排里唯一的落点按下去毫无反应)。
-    '&&:hover': { backgroundColor: vars.foreground, opacity: 0.88 },
     '&&:active:not(:disabled):not([data-disabled])': {
       backgroundColor: vars.foreground,
       opacity: 0.78,
