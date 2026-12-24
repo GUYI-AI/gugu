@@ -31,7 +31,7 @@ export function phoneMenuGrid<T>(top: readonly T[], more: readonly T[]): { cells
 
 const GAP = 8
 const PAD = 8
-/** 再长的消息也至少露出这么高,认得出是哪条。 */
+/** 再长的消息也至少露出这么高,认得出是哪条。比它还矮的消息按本身的高度:撑高了,气泡下面会多出一条带阴影的空框。 */
 const MIN_PREVIEW = 48
 /** 浮起时放大的倍数(CSS 经 --lift-scale 读这一份)。放大多出来的那圈也要算进缝里,❌ 压到回应条 / 列表上。 */
 export const LIFT_SCALE = 1.035
@@ -51,7 +51,7 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   const listRoom = viewport.height - 2 * PAD - reactions.height - 2 * (GAP + MIN_PREVIEW * grow) - MIN_PREVIEW
   const listHeight = Math.min(list.height, listRoom)
   const room = (viewport.height - 2 * PAD - reactions.height - listHeight - 2 * GAP) / (1 + 2 * grow)
-  const height = Math.max(MIN_PREVIEW, Math.min(bubble.height, room))
+  const height = Math.min(bubble.height, Math.max(MIN_PREVIEW, room))
   const gap = GAP + height * grow
   const clipTop = height < bubble.height ? clamp(touchY - bubble.top - height / 2, 0, bubble.height - height) : 0
   const top = clamp(bubble.top + clipTop, viewport.top + PAD + reactions.height + gap, viewport.top + viewport.height - PAD - listHeight - gap - height)
