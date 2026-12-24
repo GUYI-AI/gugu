@@ -103,8 +103,10 @@ const HOST_CATALOG = {
     },
     /** 安卓通知渠道名 —— 用户在系统「设置 → 应用 → 咕咕 → 通知」的类别列表里看到的名字(product spec)。 */
     notificationChannels: {
-      alerts: '提醒',
-      quiet: '静音提醒',
+      alerts: '消息',
+      quiet: '静音消息',
+      backgroundWatch: '后台运行',
+      phoneAgent: '手机智能体',
     },
     /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
     chatCard: {
@@ -321,8 +323,10 @@ const HOST_CATALOG = {
       cancel: 'Cancel',
     },
     notificationChannels: {
-      alerts: 'Alerts',
-      quiet: 'Silent alerts',
+      alerts: 'Messages',
+      quiet: 'Silent messages',
+      backgroundWatch: 'Background running',
+      phoneAgent: 'Phone agent',
     },
     chatCard: {
       messagesOne: '{count} new message',

@@ -199,6 +199,8 @@ export interface AppPlatform {
   androidNotificationSettings?: {
     read(silent: boolean): Promise<{ enabled: boolean; importance?: number }>
     open(silent: boolean, appWide: boolean): Promise<void>
+    /** Names the app's notification categories in its current language and removes the ones nothing posts to. */
+    tidy(): Promise<void>
   }
   /**
    * 手机「权限」页的三个动作(product spec),由 systemPermissions 能力位把门;
