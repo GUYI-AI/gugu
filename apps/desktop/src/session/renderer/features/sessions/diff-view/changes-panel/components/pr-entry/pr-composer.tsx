@@ -11,7 +11,7 @@ import { getGitRepositoryStore } from '@renderer/features/projects/stores/projec
 import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
 import type { PrComposerStore } from '@renderer/features/sessions/diff-view/stores/pr-composer-store';
 import { composerOwnTierAgentName } from '@renderer/features/sessions/session-config/use-composer-model-options';
-import { useSessionViewContext, useWorkspaceId } from '@renderer/features/sessions/session-view-context';
+import { useSessionViewContext, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
 import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { ProjectBranchSelector } from '@renderer/lib/components/project-branch-selector';
 import { RemoteSelectContent } from '@renderer/lib/components/remote-select-content';
@@ -141,6 +141,7 @@ export const PrComposer = observer(function PrComposer({
   const { translate } = useSessionMessages();
   const { projectId, sessionId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
+  const { diffView } = useWorkspaceSurface();
   const target = usePrTarget(composer, projectId, repositoryUrl, branchName);
   const { base } = target;
 
@@ -151,7 +152,12 @@ export const PrComposer = observer(function PrComposer({
 
   useEffect(() => composer.follow(branchName), [composer, branchName]);
 
-  const draft = () => (base ? composer.draft({ projectId, workspaceId, sessionId, base }) : Promise.resolve(null));
+  const draft = () => {
+    if (!base) return Promise.resolve(null);
+    // A written description is tall: sections with nothing in them fold, so the note and "Create" stay in view.
+    diffView?.changesView.showPrComposer();
+    return composer.draft({ projectId, workspaceId, sessionId, base });
+  };
 
   const requested = composer.draftRequested && Boolean(base) && !sameBase;
   useEffect(() => {
