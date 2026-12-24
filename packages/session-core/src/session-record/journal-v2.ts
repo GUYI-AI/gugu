@@ -3,7 +3,7 @@ import type { TranscriptSessionNotice } from '../acp/models/turns/session-notice
 import type { ToolApproval } from '../acp/models/turns/tool-calls';
 import { ownMessageId } from '../acp/native-prompt';
 import { recordCallId } from './runtime-turn';
-import { parseJson } from './sources/shared';
+import { parseJson, REASONING_MESSAGE_ID } from './sources/shared';
 
 /**
  * @@@journal-v2 - gugu's journal holds only what gugu alone knows, and refers to the agent's transcript for the rest
@@ -454,12 +454,17 @@ class RecordIndex {
       if (call) this.calls.set(`tool:${call}`, item);
       if (item.kind === 'compaction' && item.compactionId) this.calls.set(`compaction:${item.compactionId}`, item);
       const own = ownMessageId(item);
-      if (own) {
-        const key = `message:${own}/${item.kind === 'thinking' ? 'thinking' : 'text'}`;
-        const list = this.words.get(key);
-        if (list) list.push(item); else this.words.set(key, [item]);
-      }
+      if (!own) continue;
+      this.keep(`message:${own}/${item.kind === 'thinking' ? 'thinking' : 'text'}`, item);
+      // Reasoning a record numbers by part is also looked up by its message: some agents stream it under that.
+      const message = item.kind === 'thinking' ? item._meta?.[REASONING_MESSAGE_ID] : undefined;
+      if (typeof message === 'string' && message !== own) this.keep(`message:${message}/thinking`, item);
     }
+  }
+
+  private keep(key: string, item: TranscriptItem): void {
+    const list = this.words.get(key);
+    if (list) list.push(item); else this.words.set(key, [item]);
   }
 
   item(ref: JournalRef): TranscriptItem | undefined {

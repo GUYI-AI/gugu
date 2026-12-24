@@ -59,6 +59,9 @@ export type JournalSegment = { src: number; from: number | null; until: number |
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
 
+/** `_meta` of a record's thinking item: the message it belongs to, where the record numbers it by something else. */
+export const REASONING_MESSAGE_ID = 'guguReasoningMessageId';
+
 /** How often a source polls its record (`pollIntervalMs`); 0 when the host drives the tail. */
 export function pollInterval(options: SessionRecordSourceOptions | undefined): number {
   if (options?.tailDriver === 'external') return 0;
