@@ -82,10 +82,11 @@ export function conversationCanCollapse(item: ChatMessage, ctx: Pick<MeasureCtx,
  * The inline lane can contain hover actions or a collapse control (a quote sits in the bubble or the header).
  * A reply with trailing artifacts draws its controls in the separate last row.
  */
-export function conversationTailLane(item: ChatMessage, canCollapse: boolean): 'none' | 'blank' | 'ink' {
+export function conversationTailLane(item: ChatMessage, canCollapse: boolean): 'none' | 'blank' | 'ink' | 'held' {
   if (item.conversationActionsMoved) return 'none';
   if (canCollapse) return 'ink';
-  return hasConversationActions(item) ? 'blank' : 'none';
+  if (hasConversationActions(item)) return 'blank';
+  return item.conversationTailHeld && hasConversationBody(item) ? 'held' : 'none';
 }
 
 /** 对话布局里这条有没有要画的正文或附件:只有过程、一个字没回的那一轮没有气泡,也不留时间那一行。 */

@@ -61,11 +61,11 @@ function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, p
 }
 
 const PLUS_PX = 34;
-const ACTION_ROW_END_INSET_PX = 8;
+const ACTION_ROW_END_INSET_PX = 4;
 
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
   const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
-  row.style.paddingInline = railLayout ? `${railInset}px` : `12px ${ACTION_ROW_END_INSET_PX}px`;
+  row.style.paddingInline = railLayout ? `${railInset}px` : `var(--sidebar-line) ${ACTION_ROW_END_INSET_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
   const actions = plus?.previousElementSibling as HTMLElement | null;
   rideOntoRail(plus, actions, progress, railLayout, () => ({
@@ -162,15 +162,7 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
   );
 }
 
-const LIST_GUTTER_OPEN_PX = 14;
 export const ONE_LIST_ROW_SIZE_PX = 52;
-const LIST_GUTTER_RAIL_PX = (SIDEBAR_RAIL_PX - ONE_LIST_ROW_SIZE_PX) / 2;
-
-/** Horizontal motion of the rows before the rail layout takes over. */
-export function followListOffset(element: HTMLElement, progress: number, railLayout: boolean) {
-  const shift = railLayout ? 0 : (LIST_GUTTER_RAIL_PX - LIST_GUTTER_OPEN_PX) * (1 - progress);
-  element.style.transform = shift ? `translateX(${shift}px)` : '';
-}
 
 /**
  * C9, the two tips (sidebar-intro). Whether each is still owed is stored in the app settings (`interface`, the store the
@@ -273,8 +265,8 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
 });
 
 /**
- * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 36 face + 4 around it, open and on the rail. Its centre
- * is 12 + 4 + 18 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
+ * My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 40 face + 2 around it, open and on the rail. Its centre
+ * is 12 + 2 + 20 = 34 from the sidebar's left and from its bottom in both layouts, the rail's avatar axis, so it does not
  * move or resize where the layout flips; ❌ a size per layout (it jumped there).
  */
 const ME_TRIGGER_PX = 44;
@@ -323,7 +315,7 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   return (
     <div
       ref={footRef}
-      className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1')}
+      className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1 [&>[data-notification-slot]]:-mr-[6px]')}
       data-sidebar-foot=""
     >
       <MeSlot rail={railLayout} />

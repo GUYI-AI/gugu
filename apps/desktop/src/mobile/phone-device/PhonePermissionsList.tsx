@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import '@/i18n/registerMobileWorkspaceCatalog'
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { ChevronRight } from '@/lib/icons'
@@ -67,7 +66,7 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
     if (unsupported(group, os) || !requirementGranted(requirement, os) || (group === 'location' && !os.special.location_enabled)) return t('phonePermissions.off')
     return settings.enabled && settings.groups[group] ? t('phonePermissions.on') : t('phonePermissions.off')
   }
-  const feedback = [error, (PHONE_AGENT_HOSTING && readFailed) || system.failed ? t('phonePermissions.partialReadFailed') : null].filter(Boolean).join('；')
+  const feedback = [error, readFailed || system.failed ? t('phonePermissions.partialReadFailed') : null].filter(Boolean).join('；')
   const trailing = (text: string) => <><span className="gg-settings-row-value">{text}</span><ChevronRight className="size-4" aria-hidden="true" /></>
   return <div className="gg-phone-capabilities" data-testid="phone-permissions-list"><SettingsGroup title="咕咕" presentation="navigation">
     {systemRows.map(({ permission, labelKey }) => {
@@ -78,7 +77,7 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
           if (!(await changeSystemPermission(permission, state ?? 'unreadable'))) throw new Error(t('phonePermissions.openSettingsFailed'))
         })} />
     })}
-    </SettingsGroup>{PHONE_AGENT_HOSTING && <SettingsGroup title={t('phonePermissions.agentGroup')} presentation="navigation">
+    </SettingsGroup><SettingsGroup title={t('phonePermissions.agentGroup')} presentation="navigation">
     {PHONE_PERMISSION_ROWS.map(row => {
       const title = t(`phonePermissions.rows.${row.id}.title`)
       const label = status(row)
@@ -87,5 +86,5 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
         aria-label={t('phonePermissions.rowLabel', { title, status: label })} aria-disabled={disabled} control={trailing(label)}
         onClick={() => { if (!disabled) void (os ? act(row.id, () => choose(row, os)) : refresh()) }} />
     })}
-  </SettingsGroup>}{feedback && <SettingsNote role="alert" tone="danger">{feedback}</SettingsNote>}</div>
+  </SettingsGroup>{feedback && <SettingsNote role="alert" tone="danger">{feedback}</SettingsNote>}</div>
 }

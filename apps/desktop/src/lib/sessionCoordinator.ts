@@ -2,7 +2,7 @@ import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
-import { accountKindFromMetadata } from '@/features/team/accountKind'
+import { edition } from '@gugu/edition/shared'
 import { setAccessTokenOwner } from './authBoundedFetch'
 import { createClock, READ_STEPS_MS, requests } from './connection/clock'
 import { link } from './connection/link'
@@ -124,7 +124,7 @@ function isPermanentAuthError(value: unknown): boolean {
 }
 function userFromSession(session: Session): AuthUser {
   const user = session.user
-  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: accountKindFromMetadata(user.app_metadata) }
+  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
 }
 /** The same person in the same identity generation and account kind: who they are, as read, carries over. */
 function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {

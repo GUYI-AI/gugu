@@ -19,7 +19,7 @@ import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
 import { SettingsPageHead } from './groupSettingsUi'
-import { settingsDangerRowStyle } from './groupSettingsStyles'
+import { settingsDangerRowStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { AgentDmWebhookPages } from './AgentDmWebhookPages'
@@ -98,6 +98,8 @@ function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenU
   </SettingsPanelFrame>
 }
 
+const PHONE_FIRST_HEADING = { ...settingsSectionLabelStyle, marginTop: 12 }
+
 interface ChatRightPanelBodyProps {
   activeChat: ChatItem
   /** Where it opens (the members' button: their list); nothing goes back past it. */
@@ -164,29 +166,29 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
         />
       ) : (
         <>
-          <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>
-          <div className={mobile ? 'gg-room-faces' : undefined} style={mobile ? undefined : { display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 4px 16px' }}>
+          {mobile ? <div className="gg-room-section-heading" style={PHONE_FIRST_HEADING}>{t('chatArea.settings.members')}</div> : <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>}
+          <div className="gg-room-faces">
             {shownMembers.map((m, index) => (
-              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: mobile ? '4px' : '3px' }}>
+              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: mobile ? 'flex-start' : 'center', gap: 4 }}>
                 <MemberProfileAvatarButton
                   member={m}
                   testId={AUTOMATION_TEST_IDS.chatDrawerProfileButton}
                   avatarSize="sm"
-                  buttonSize={mobile ? 32 : 38}
+                  buttonSize={32}
                   profile={{ handle: profileCard, payload: { member: m, preferredSide: 'left' } }}
                 />
-                <span style={{ fontSize: mobile ? '.75rem' : '10px', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: mobile ? '76px' : '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 'var(--font-caption)', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {names[index]}
                 </span>
               </div>
             ))}
             {overflow > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: mobile ? '4px' : '3px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: mobile ? 'flex-start' : 'center', gap: 4 }}>
                 <div
                   style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: 'var(--radius-document)',
+                    width: 32,
+                    height: 32,
+                    borderRadius: 'var(--radius-circle)',
                     background: 'var(--card)',
                     display: 'flex',
                     alignItems: 'center',
@@ -200,7 +202,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
               </div>
             )}
           </div>
-          <div className="px-1"><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
+          <div className="mb-4"><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
         </>
       )}
       <MemberProfileRoot handle={profileCard}>

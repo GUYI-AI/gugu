@@ -45,23 +45,22 @@
   [data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after { animation: none; transform: translateY(5px); }
 }
 
-.gg-phone-target-caption { display: flex; gap: 6px; align-items: center; min-width: 0; }
-/* The place trigger (the desktop's) keeps a touch target's height; a folder whose name collides wraps, so its telling
-   parent stays readable. */
-.gg-phone-target-caption > button { min-width: 0; max-width: calc(50% - 3px); min-height: var(--control-h-touch); }
+/* A new Agent's place and, under it, its agent and model: a row of words each, a touch target high. A folder whose name
+   collides wraps, so its telling parent stays readable. */
+.gg-phone-target-caption { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.gg-phone-target-caption > button { max-width: 100%; min-height: var(--control-h-touch); font-size: var(--font-body); color: var(--fg); }
+.gg-phone-target-caption > button > svg { width: 12px; height: 12px; flex: none; }
 .gg-phone-target-caption > button[data-collision-path] > .truncate { white-space: normal; overflow-wrap: anywhere; }
+/* The folder's name keeps its room first: its computer is cut short before it. */
+.gg-phone-target-device { flex-shrink: 100; min-width: 8ch; color: var(--muted-fg); }
 /* The desktop's failed-read retry (MemoryReadFailed, one component) keeps a touch target's height on the phone. */
 .gg-phone-place-read-failed > [data-testid="place-read-failed"] { min-height: var(--control-h-touch); }
-/* The place and the model's words take at most half the row each (owner 12-18). The words take the room the place
-   leaves, so their arriving or changing never resizes the place trigger. They are a button (the Agent key's sheet). */
-.gg-phone-target-caption > .gg-phone-target-model {
-  flex: 1 1 0; min-width: 0; max-width: calc(50% - 3px); margin-inline-start: auto; text-align: end;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); color: var(--muted-fg);
-}
 
 .gg-phone-composer-shade { position: fixed; z-index: var(--z-modal); background: var(--bg-overlay-soft); left: var(--phone-control-left, 0px); top: var(--phone-control-top, 0px); width: var(--phone-control-width, 100dvw); height: var(--phone-control-height, 100dvh); }
 .gg-phone-composer-sheet { position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; border: 0; border-radius: 20px; background: var(--muted); color: var(--fg); box-shadow: var(--shadow-menu); outline: none; animation: gg-phone-composer-sheet-in 180ms ease-out; left: var(--phone-control-left, 12px); top: var(--phone-control-top, calc(100dvh - 8px)); width: var(--phone-control-width, calc(100dvw - 24px)); max-height: var(--phone-control-max-height, 500px); transform: translateY(-100%); }
-.gg-phone-composer-sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 8px; padding: 0 12px 0 16px; }
+.gg-phone-composer-sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 60px; gap: 8px; padding: 0 12px 0 16px; }
+/* The round back key stands 8px from the panel's top and side. */
+.gg-phone-composer-sheet-head[data-drilled] { padding-left: 8px; }
 .gg-phone-composer-sheet-head > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: 500; color: var(--text-secondary); }
 .gg-phone-composer-sheet-count { margin-inline-start: 6px; font-weight: 400; color: var(--text-secondary); }
 .gg-phone-composer-sheet-back { flex: 0 0 auto; }
@@ -74,6 +73,18 @@
 .gg-phone-composer-sheet-footer { flex: 0 0 auto; border-top: 1px solid var(--border-color); padding: 8px 12px; }
 .gg-phone-composer-choice { display: flex; align-items: center; width: 100%; min-width: 0; min-height: 44px; padding: 8px; gap: 10px; text-align: left; white-space: normal; font-size: var(--font-body); border-radius: 10px; }
 .gg-phone-composer-choice[data-selected] { background: var(--hover); }
+/* A session's panel and a new Agent's: what can be picked reads as text, what is only shown stays muted; every row's edges are the panel's 16px. */
+:is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) .gg-phone-composer-choice { border: 0; font-weight: 400; }
+:is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) .gg-phone-composer-choice:not(.gg-phone-existing-readonly) { color: var(--fg); }
+:is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) .gg-phone-composer-summary-value { font-size: var(--font-caption); }
+/* The › is a mark, not a word. */
+:is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) [data-testid="agent-watch-create-options-drill"] > svg { color: var(--faint-fg); }
+/* A value ends where the values before a chevron end (its 20px and the row's gap). */
+.gg-phone-existing-readonly > .gg-phone-composer-summary-value { margin-right: 30px; }
+/* What a permission or an effort does is a sentence: all of it, on its own line. */
+.gg-phone-composer-choice:is([data-dimension="permission"], [data-dimension="effort"]) .gg-phone-composer-choice-body { flex-direction: column; align-items: stretch; gap: 0; }
+.gg-phone-composer-choice:is([data-dimension="permission"], [data-dimension="effort"]) .gg-phone-composer-choice-name { max-width: 100%; }
+.gg-phone-composer-choice:is([data-dimension="permission"], [data-dimension="effort"]) .gg-phone-composer-choice-description { white-space: normal; line-height: 1.5; }
 .gg-phone-composer-choice > svg { width: 20px; height: 20px; flex: 0 0 auto; }
 .gg-phone-composer-choice-body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .gg-phone-composer-choice-name { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,9 +117,12 @@
 .gg-phone-task-picker .gg-phone-composer-sheet-list { padding-inline: 12px; }
 .gg-phone-task-picker:not(.gg-phone-place-browse) .gg-phone-composer-choice { min-height: 48px; }
 .gg-phone-task-picker .gg-phone-composer-sheet-footer { border-top: 0; padding-inline: 12px; }
+.gg-phone-place-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+/* The name is what is picked, in the page's ink, as the agent panel's rows; its computer stays muted. */
+.gg-phone-place-words > :first-child { color: var(--fg); font-weight: 400; }
 .gg-phone-place-detail {
-  display: inline-flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; max-width: 42%;
-  min-width: 0; color: var(--muted-fg); text-align: end;
+  display: flex; flex-wrap: wrap; column-gap: 4px; min-width: 0;
+  color: var(--muted-fg); font-size: var(--font-body);
 }
 .gg-phone-place-detail > * { min-width: 0; }
 .gg-phone-place-parent { overflow-wrap: anywhere; }
@@ -116,8 +130,8 @@
 .gg-phone-place-sheet .gg-phone-composer-choice > svg:last-child:not(:first-child) {
   width: 16px; height: 16px; color: var(--muted-fg);
 }
-/* Folder menu: a name and its computer in the height one line used to take; every edge on the rows' 16px. */
-.gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }
+/* Folder menu: a folder's name, its computer on the line under it; every edge on the rows' 16px. */
+.gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 8px; }
 .gg-phone-place-sheet .gg-phone-composer-search { padding-inline: 8px; }
 .gg-phone-place-browse { height: var(--phone-control-max-height, 500px); }
 .gg-phone-place-browse .gg-phone-composer-sheet-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 8px; }

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -38,7 +38,6 @@ type Gate =
 /** One listed site: the file, a piece of its line, and how many lines of that file carry it. */
 type Entry = { file: string; text: string; count?: number; gate: Gate }
 
-const TEAM_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError("
 // The iOS broker's one gate: platformModels is offered("platform_models"); model access and lease issue ask it first.
 const IOS_PLATFORM_MODELS = { capability: 'platform_models', in: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift',
   check: 'func platformModels(completion: @escaping (Result<Void, Error>) -> Void) {\n        offered("platform_models")' }
@@ -53,29 +52,6 @@ const SITES: Entry[] = [
     gate: { capability: 'platform_models', check: "await capabilityOffered('platform_models')", within: 2 } },
   { file: 'apps/desktop/src/lib/voice/voice-access.ts', text: '/functions/v1/model-access`',
     gate: { capability: 'platform_models', check: "await capabilityOffered('platform_models')", within: 8 } },
-  { file: 'apps/desktop/edition-team/main/funding.ts', text: '/functions/v1/team-billing?action=context`',
-    gate: { capability: 'team_org', check: "await capabilityOffered('team_org')", within: 2 } },
-  { file: 'apps/desktop/electron/mcp/gugu-team-tools.ts', text: "endpoint !== 'team-billing'", gate: { notCall: 'refuses every other endpoint' } },
-  { file: 'apps/desktop/electron/mcp/gugu-team-tools.ts', text: '/functions/v1/team-billing?',
-    gate: { capability: 'team_org', check: "await capabilityOffered('team_org')", within: 12 } },
-  { file: 'apps/desktop/src/features/team/runtime.ts', text: 'dataClient.functions.invoke(name',
-    gate: { capability: 'team_org', check: TEAM_CHECK, within: 12 } },
-  { file: 'apps/desktop/src/features/team/runtime.ts', text: "throw new TeamApiError(endpoint === 'team-billing'", gate: { notCall: 'the check itself' } },
-  { file: 'apps/desktop/src/features/team/runtime.ts', text: '/functions/v1/team-accounts`',
-    gate: { capability: 'team_org', check: TEAM_CHECK, in: 'apps/desktop/src/features/team/runtime.ts',
-      why: 'publicTeamAccounts is reached only from teamHttpTransport, after the check' } },
-  { file: 'apps/desktop/src/features/team/runtime.ts', text: "if (endpoint === 'team-accounts' && PUBLIC_ACTIONS.has(action))", gate: { notCall: 'routes after the check' } },
-  { file: 'apps/desktop/src/session/shared/team/api.ts', text: "endpoint: 'team-accounts' | 'team-billing'", gate: { notCall: 'the transport type' } },
-  { file: 'apps/desktop/src/session/shared/team/api.ts', text: "call({ endpoint: 'team-accounts'", count: 4,
-    gate: { capability: 'team_org', check: TEAM_CHECK, in: 'apps/desktop/src/features/team/runtime.ts',
-      why: 'goes out through the app TeamTransport (the agent read tools refuse every endpoint but team-billing)' } },
-  { file: 'apps/desktop/src/session/shared/team/api.ts', text: "call({ endpoint: 'team-billing'",
-    gate: { capability: 'team_org', check: TEAM_CHECK, in: 'apps/desktop/src/features/team/runtime.ts',
-      why: 'goes out through a TeamTransport: the app transport (checked there) or the agent read tools (gugu-team-tools.ts, listed above)' } },
-  { file: 'apps/desktop/edition-team/main/payment-checkout.ts', text: '/functions/v1/pay-create`',
-    gate: { capability: 'billing', check: "await capabilityOffered('billing')", within: 5 } },
-  { file: 'apps/desktop/src/features/team/accountMigration.ts', text: "functions.invoke('account-migration'",
-    gate: { capability: 'team_org', check: "await capabilityOffered('team_org')", within: 2 } },
   { file: 'packages/core/src/cloud/cloudComputer.ts', text: '/functions/v1/cloud-computer`',
     gate: { capability: 'cloud_computer', check: 'if (!input.enabled) return null', within: 5 } },
   { file: 'packages/core/src/shared/serverClock.ts', text: "'/functions/v1/'", gate: { notCall: 'paths whose answers sample the server clock' } },
@@ -124,8 +100,6 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
 // which refuses before selecting; every billing request goes through it (@@@billing-transport-gate).
 // Beyond these rules: a profile name assembled at run time ('bil' + 'ling') or held in a variable first, and a selection
 // split across lines (`.schema(` on one line, `'billing'` on the next): sites are matched line by line. Review catches those.
-// The RPC callback's own check, joined to the call it guards: the transport's check above it must not satisfy it.
-const TEAM_RPC_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n  const { data, error } = await dataClient.schema(TEAM_RPC_SCHEMA).rpc(name, args)"
 const BILLING = `['"\`]billing['"\`]`
 const DATA_RULES = [/\brpc\(\s*['"`]team_/, /rest\/v1\/rpc\/team_/, /mobile_push_(register|revoke|close_installation)/,
   /\.from\(\s*['"`]feedback['"`]\s*\)/, /feedback-screenshots/,
@@ -142,13 +116,6 @@ const FEEDBACK = { capability: 'feedback', check: "if (!await capabilityOffered(
 const DATA_SITES: Entry[] = [
   { file: 'packages/core/src/cloud/billingSchema.ts', text: "return client.schema('billing')",
     gate: { capability: 'billing', check: "if (!await capabilityOffered('billing')) throw new BillingNotOfferedError()", within: 1 } },
-  { file: 'apps/desktop/src/session/shared/team/organization.ts', text: "await rpc('team_", count: 9,
-    gate: { capability: 'team_org', check: TEAM_RPC_CHECK, in: 'apps/desktop/src/features/team/runtime.ts', why: 'the organization API calls the app RPC, which checks first' } },
-  { file: 'apps/desktop/electron/mcp/gugu-team-tools.ts', text: '/rest/v1/rpc/team_', count: 3,
-    gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) return null", in: 'apps/desktop/electron/mcp/gugu-team-tools.ts',
-      why: 'the agent read tools are built only after that check' } },
-  { file: 'apps/desktop/edition-team/wire/team-realtime.ts', text: '/rest/v1/rpc/team_publish_realtime`',
-    gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) throw refused('team_unavailable')", within: 2 } },
   { file: 'apps/desktop/src/mobile/android-push/startAndroidPush.ts', text: ".rpc('mobile_push_register'",
     gate: { capability: 'mobile_push', check: "useCapability('mobile_push')", in: 'apps/desktop/src/App.tsx', why: 'Android push starts only when App sees mobile_push' } },
   { file: 'apps/desktop/src/mobile/android-push/startAndroidPush.ts', text: ".rpc('mobile_push_revoke'",
@@ -165,6 +132,20 @@ const DATA_SITES: Entry[] = [
 ]
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
+
+// The edition mounted in this build lists its own call sites beside its code, paths relative to its directory.
+async function editionGates(): Promise<{ sites: Entry[]; dataSites: Entry[] }> {
+  const dir = process.env.GUGU_EDITION_DIR
+  const list = dir ? join(root, dir, 'tests/serviceGates.ts') : ''
+  if (!list || !existsSync(list)) return { sites: [], dataSites: [] }
+  const { serviceGates } = await import(/* @vite-ignore */ list) as { serviceGates: { sites: Entry[]; dataSites: Entry[] } }
+  const at = ({ gate, ...entry }: Entry): Entry => ({ ...entry, file: `${dir}/${entry.file}`,
+    gate: 'in' in gate && gate.in ? { ...gate, in: `${dir}/${gate.in}` } : gate })
+  return { sites: serviceGates.sites.map(at), dataSites: serviceGates.dataSites.map(at) }
+}
+const mounted = await editionGates()
+SITES.push(...mounted.sites)
+DATA_SITES.push(...mounted.dataSites)
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -335,8 +316,6 @@ describe('official-only RPCs and tables', () => {
       { file: 'apps/desktop/src/probe.ts', text: "await rpc('team_org_tree', {})" },
       { file: 'apps/desktop/src/probe.ts', text: "await client.schema('identity').rpc('mobile_push_register', {})" },
       { file: 'apps/desktop/src/probe.ts', text: "await identityDb.from('feedback').insert({})" },
-      { file: 'apps/desktop/src/features/team/runtime.ts', text: read('apps/desktop/src/features/team/runtime.ts')
-        .replace("  if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n", '') },
     ]
     for (const probe of probes) {
       const files = [...clientFiles().filter(file => file.file !== probe.file), probe]

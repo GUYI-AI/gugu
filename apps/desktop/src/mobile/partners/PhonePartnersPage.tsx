@@ -14,8 +14,7 @@ import { ModalBack } from '@/components/ui/ModalClose'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useReadContacts } from '@/hooks/useReadContacts'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
-import { useTeamColleagues } from '@/features/team/colleagues'
-import { ColleaguesFailed } from '@/features/team/ColleaguesFailed'
+import { edition } from '@gugu/edition/renderer'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
 import { Button } from '@/components/ui/Button'
@@ -151,7 +150,7 @@ export function PhonePartnersPage({
   const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
   const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
-  const colleagues = useTeamColleagues()
+  const members = edition.directory.useMembers()
   const requestAgent = useCallback(async (agent: ContactUser) => {
     if (requestingAgentId) return
     setRequestingAgentId(agent.id)
@@ -179,7 +178,7 @@ export function PhonePartnersPage({
       case 'add':
         return <AddFriendSearch seed={top.seed} autoFocus showHeader phoneDirectory onBack={pop} />
       case 'friend': {
-        const contact = contacts.find((item) => item.id === top.contactId) ?? [...sharedGroupAgents, ...colleagues.people].find((item) => item.id === top.contactId) ?? null
+        const contact = contacts.find((item) => item.id === top.contactId) ?? [...sharedGroupAgents, ...members.people].find((item) => item.id === top.contactId) ?? null
         return (
           <ContactDetail
             contact={contact}
@@ -235,9 +234,9 @@ export function PhonePartnersPage({
               {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
               {devices.length ? <SectionLabel>{ct('panel.devicesHeading')}</SectionLabel> : null}
               {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} trailing={pushMark} />)}
-              <ColleaguesFailed reading={colleagues.reading} />
-              {colleagues.people.length ? <SectionLabel>{sectionTitle(ct('panel.teamSectionTitle'), colleagues.people.length)}</SectionLabel> : null}
-              {colleagues.people.map((person) => <PersonRow key={person.id} person={person} testId="phone-partners-teammate" open={(id) => push({ kind: 'friend', contactId: id })} />)}
+              {members.notice}
+              {members.section && members.people.length ? <SectionLabel>{sectionTitle(members.section.title, members.people.length)}</SectionLabel> : null}
+              {members.people.map((person) => <PersonRow key={person.id} person={person} testId="phone-partners-member" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {friends.length ? <SectionLabel>{sectionTitle(ct('common.person'), friends.length)}</SectionLabel> : null}
               {friends.map((friend) => <PersonRow key={friend.id} person={friend} testId="phone-partners-friend" open={(id) => push({ kind: 'friend', contactId: id })} />)}
               {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}

@@ -25,9 +25,7 @@ import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { useTeamAccount, useTeamSession } from '@/features/team/context'
-import { TeamPanelHost } from '@/features/team/TeamPanel'
-import { useTeamNavigation } from '@/features/team/navigation'
+import { edition } from '@gugu/edition/renderer'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
 import { useAppShowSession } from '@/mobile/agent-watch/useAppShowSession'
@@ -1161,7 +1159,7 @@ function renderMainShell(view: ShellView) {
 
       {renderShellBody(view)}
 
-      {!mobile && <TeamPanelHost />}
+      {!mobile && <edition.shell.LayoutPages />}
       <ResourceMonitorHost />
       <CustomModelRouteRepairHost />
       {renderDirectChatPicker(view)}
@@ -1302,7 +1300,7 @@ function backFromShellPhoneChat(phoneChatPage: RefObject<PhoneChatPageHandle | n
 }
 
 function usePersonalUsageSync(user: AuthUser, effectsActive: boolean): void {
-  useBackgroundUsageSync(useTeamAccount() ? null : user?.id ?? null, effectsActive)
+  useBackgroundUsageSync(edition.account.useManaged() ? null : user?.id ?? null, effectsActive)
 }
 
 function usePhoneChatMirroring(mobile: boolean, activeChatId: string | null): void {
@@ -1425,7 +1423,6 @@ function InnerLayout({
   })
   // 手机底栏的格子:「消息 / 伙伴 / 我的」;桌面壳不变。
   // 引用要稳:分页器按它定位(useLayoutEffect 依赖 tabs),每次渲染换一个新数组就会在滑动 / 吸附途中被未读数一类的更新拽回当前页。
-  const team = useTeamSession()
   const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab)
   const phoneChatPage = useRef<PhoneChatPageHandle>(null)
   const exitPhoneLayer = useCallback(() => navigateMobile(() => setActiveTab(phoneRootTab), 'pop'), [setActiveTab, phoneRootTab])
@@ -1463,9 +1460,7 @@ function InnerLayout({
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
-  useTeamNavigation(useCallback((section) => {
-    if (mobile && team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
-  }, [mobile, team.status, openSettingsSection]))
+  edition.shell.useNavigation({ mobile, openSettings: openSettingsSection })
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({

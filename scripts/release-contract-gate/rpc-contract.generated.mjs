@@ -30,14 +30,16 @@ function clientDataSourceRoots(rootDirs, repoRoot2) {
   return [...rootDirs, join(repoRoot2, "apps/desktop/electron/desktopFileAccess.ts")];
 }
 
-// client-rpc-contract.mjs
-import { readFileSync as readFileSync2 } from "node:fs";
-import { relative as relative4 } from "node:path";
-import ts5 from "typescript";
-
 // literal-flow.mjs
-import { join as join2, relative } from "node:path";
+import { join as join2, relative, resolve } from "node:path";
 import ts from "typescript";
+function editionRoot(repoRoot2, env = process.env) {
+  return [env.GUGU_EDITION_DIR, "apps/desktop/edition-private", "apps/desktop/edition-team"].filter(Boolean).map((dir) => resolve(repoRoot2, dir)).find((dir) => ts.sys.directoryExists(dir));
+}
+function withShippedEdition(options, repoRoot2) {
+  const root = editionRoot(repoRoot2);
+  return root ? { ...options, paths: { ...options.paths, "@gugu/edition/*": [`${root}/*`] } } : options;
+}
 function clientProgram(repoRoot2, files) {
   let options = { target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, noLib: true, types: [] };
   const configPath = join2(repoRoot2, "tsconfig.json");
@@ -46,7 +48,7 @@ function clientProgram(repoRoot2, files) {
     if (config.error) throw new Error(`release-contract-gate cannot read tsconfig.json: ${ts.flattenDiagnosticMessageText(config.error.messageText, "\n")}`);
     options = ts.parseJsonConfigFileContent(config.config, ts.sys, repoRoot2).options;
   }
-  const program = ts.createProgram(files, { ...options, noEmit: true, skipLibCheck: true });
+  const program = ts.createProgram(files, { ...withShippedEdition(options, repoRoot2), noEmit: true, skipLibCheck: true });
   program.getTypeChecker();
   return program;
 }
@@ -107,6 +109,11 @@ function stringsOf(checker, expression, depth = 0) {
 function calleeParameter(checker, call, position) {
   return functionOf(resolved(checker, checker.getSymbolAtLocation(call.expression))?.valueDeclaration)?.parameters[position];
 }
+
+// client-rpc-contract.mjs
+import { readFileSync as readFileSync2 } from "node:fs";
+import { relative as relative4 } from "node:path";
+import ts5 from "typescript";
 
 // rpc-flow.mjs
 import { relative as relative2 } from "node:path";
@@ -313,7 +320,7 @@ function rawHttpRpcParts(call) {
 
 // unread-rpc.mjs
 import { readFileSync } from "node:fs";
-import { relative as relative3, resolve } from "node:path";
+import { relative as relative3, resolve as resolve2 } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts4 from "typescript";
 var UNREAD_RPC = [
@@ -398,14 +405,14 @@ function rpcCallsIn(file, text) {
   visit(source);
   return calls;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve2(process.argv[1])).href) {
   const [repo, site] = process.argv.slice(2);
   if (!repo || !site) {
     console.error("usage: node unread-rpc.mjs <repo root> <file>:<line>");
     process.exit(2);
   }
   const [file, line] = [site.slice(0, site.lastIndexOf(":")), Number(site.slice(site.lastIndexOf(":") + 1))];
-  const path = resolve(repo, file);
+  const path = resolve2(repo, file);
   const calls = rpcCallsIn(path, readFileSync(path, "utf8")).filter((call) => call.line === line);
   if (!calls.length) {
     console.error(`no .rpc( call at ${site}`);
@@ -708,14 +715,14 @@ A call that is not PostgREST or whose name an installed App supplies goes in unr
 
 // product-reachability.mjs
 import { readFileSync as readFileSync4 } from "node:fs";
-import { dirname as dirname2, resolve as resolve3 } from "node:path";
+import { dirname as dirname2, resolve as resolve4 } from "node:path";
 import { fileURLToPath, pathToFileURL as pathToFileURL2 } from "node:url";
 import { emdashAliasEntries } from "../../apps/desktop/electron/sessionpage/emdash-aliases.mjs";
 import { sourceScript } from "../source-script.cjs";
 
 // reachable-sites.mjs
 import { globSync, readFileSync as readFileSync3, realpathSync } from "node:fs";
-import { dirname, extname, isAbsolute, relative as relative5, resolve as resolve2, sep } from "node:path";
+import { dirname, extname, isAbsolute, relative as relative5, resolve as resolve3, sep } from "node:path";
 import { build } from "esbuild";
 import ts6 from "typescript";
 var MARKER = "__gugu_release_contract_site__";
@@ -764,7 +771,7 @@ function expandGlob(node, file, aliases, ordinal) {
       const input = negative ? part.text.slice(1) : part.text;
       if (input.startsWith("/")) throw new Error(`release reachability: unsupported root-relative glob in ${file}`);
       const pattern = replaceAlias(input, aliases);
-      for (const match of globSync(resolve2(dirname(file), pattern))) {
+      for (const match of globSync(resolve3(dirname(file), pattern))) {
         if (negative) matches.delete(match);
         else matches.add(match);
       }
@@ -795,7 +802,7 @@ async function analyseReachableSites({ repoRoot: repoRoot2, entryPoints, sourceR
   const result = await build({
     absWorkingDir: repoRoot2,
     entryPoints: [...entryPoints, "gugu-contract-control"],
-    outdir: resolve2(repoRoot2, ".release-contract-analysis"),
+    outdir: resolve3(repoRoot2, ".release-contract-analysis"),
     bundle: true,
     write: false,
     format: "esm",
@@ -925,13 +932,13 @@ function htmlModules(htmlFile) {
     if (!/\btype\s*=\s*['"]module['"]/i.test(tag)) continue;
     const src = /\bsrc\s*=\s*['"]([^'"]+)['"]/i.exec(tag)?.[1];
     if (!src || /^[a-z]+:/i.test(src)) throw new Error(`release reachability: unsupported module script in ${htmlFile}`);
-    entries.push(resolve3(dirname2(htmlFile), src.replace(/^\//, "")));
+    entries.push(resolve4(dirname2(htmlFile), src.replace(/^\//, "")));
   }
   if (entries.length === 0) throw new Error(`release reachability: no module entry in ${htmlFile}`);
   return entries;
 }
 function analyseProductReachability(sourceRoots, { trackCallers = true } = {}) {
-  const desktopRoot = resolve3(repoRoot, "apps/desktop");
+  const desktopRoot = resolve4(repoRoot, "apps/desktop");
   return analyseReachableSites({
     repoRoot,
     sourceRoots,
@@ -940,22 +947,24 @@ function analyseProductReachability(sourceRoots, { trackCallers = true } = {}) {
     // disappear merely because this gate happens to run on a Mac. No environment defines prune it.
     entryPoints: [.../* @__PURE__ */ new Set([
       ...Object.values(rendererHtmlEntries).flatMap(htmlModules),
-      ...Object.values(desktopMainEntries).map((entry) => resolve3(desktopRoot, entry)),
-      ...Object.values(webHostEntries).map((entry) => resolve3(desktopRoot, entry)),
-      resolve3(desktopRoot, desktopPreloadEntry),
-      resolve3(desktopRoot, extensionPreloadEntry)
+      ...Object.values(desktopMainEntries).map((entry) => resolve4(desktopRoot, entry)),
+      ...Object.values(webHostEntries).map((entry) => resolve4(desktopRoot, entry)),
+      resolve4(desktopRoot, desktopPreloadEntry),
+      resolve4(desktopRoot, extensionPreloadEntry)
     ])],
     aliases: {
       ...Object.fromEntries(emdashAliasEntries),
-      "@gugu/core": resolve3(repoRoot, "packages/core/src"),
-      "@": resolve3(desktopRoot, "src")
+      "@gugu/core": resolve4(repoRoot, "packages/core/src"),
+      // Without this the bundler follows tsconfig paths and never enters a copied team edition.
+      ...editionRoot(repoRoot) && { "@gugu/edition": editionRoot(repoRoot) },
+      "@": resolve4(desktopRoot, "src")
     }
   });
 }
 
 // source-rpc-contract.mjs
 function clientRpcRoots(repoRoot2) {
-  return [join3(repoRoot2, "apps/desktop/src"), join3(repoRoot2, "packages/core/src")];
+  return [join3(repoRoot2, "apps/desktop/src"), join3(repoRoot2, "packages/core/src"), ...[editionRoot(repoRoot2)].filter(Boolean)];
 }
 async function readReleaseRpcContract(repoRoot2, reachability) {
   const roots = clientRpcRoots(repoRoot2);

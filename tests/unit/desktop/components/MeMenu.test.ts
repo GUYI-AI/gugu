@@ -4,22 +4,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MeHost } from '../../../../apps/desktop/src/components/me/MeMenu'
 import { ME_SLOT_PREFIX } from '../../../../apps/desktop/src/components/me/MeSlot'
-import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { act } from 'react'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
-const teamMenu = vi.hoisted(() => ({ current: null as null | { label: string; balance: string; note: null } }))
-vi.mock('../../../../apps/desktop/src/features/team/menuCredits', () => ({ useTeamMenuCredits: () => teamMenu.current }))
-import '../../../../apps/desktop/src/features/team/catalog'
 const dock = vi.hoisted(() => ({ apps: [] as { extensionId: string; name: string; kind: string; iconDataUrl: null }[] }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async original => ({
   ...await original<object>(),
   useInstalledApps: () => ({ state: 'value', value: { dockedApps: dock.apps, manifestFor: () => null, isEnabled: () => false, quit: [], allTabContributions: [] } }),
 }))
-beforeEach(() => { teamMenu.current = null; dock.apps = [] })
+beforeEach(() => { dock.apps = [] })
 
 installShellSlots()
 const auth = { id: 'u1', email: 'u@e.com', nickname: 'Yang' }
@@ -131,33 +127,12 @@ describe('剩余积分 in my menu', () => {
 })
 
 
-describe('the independent team destination', () => {
+describe('the personal edition\'s menu', () => {
   it('offers no team entry to a personal account', async () => {
     const { harness } = await renderMe()
     try {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       expect([...document.querySelectorAll('.gg-me-row')].some(row => row.textContent === '团队')).toBe(false)
     } finally { harness.cleanup() }
-  })
-  it('opens the organization chart from Team and My usage from View usage, not the removed Settings team page', async () => {
-    teamMenu.current = { label: '团队积分', balance: '1,236', note: null }
-    const events: unknown[] = [], settings = vi.fn(), onTeam = (event: Event) => events.push((event as CustomEvent).detail)
-    window.addEventListener('gugu:open-team', onTeam)
-    window.addEventListener(UI_EVENTS.openSettings, settings)
-    const { harness } = await renderMe()
-    try {
-      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
-      const teamRow = [...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '团队')!
-      const contacts = byTestId(AUTOMATION_TEST_IDS.sidebarContactsNav)!
-      expect(teamRow.querySelector('svg')?.innerHTML).toBeTruthy()
-      expect(teamRow.querySelector('svg')?.innerHTML).not.toBe(contacts.querySelector('svg')?.innerHTML)
-      await clickElement(teamRow)
-      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
-      await clickElement(byTestId('sidebar-usage')!)
-      expect(events).toEqual([{ section: 'organization' }, { section: 'usage' }])
-      expect(settings).not.toHaveBeenCalled()
-    } finally {
-      harness.cleanup(); window.removeEventListener('gugu:open-team', onTeam); window.removeEventListener(UI_EVENTS.openSettings, settings)
-    }
   })
 })
