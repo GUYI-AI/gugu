@@ -24,7 +24,9 @@ export function Confirm({ title, label = title, body, action, busy, onConfirm, o
 }
 /** Shown once, right after the code is made. Where to keep it is said here, the only place it matters. */
 export function RecoveryCodeSheet({ code, fresh, onClose }: { code: string; fresh?: boolean; onClose(): void }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
+  // Two sentences in one line: a space goes between them in English, none in Chinese.
+  const previous = fresh ? `${i18n.language.startsWith('zh') ? '' : ' '}${t('passwords.recoveryPrevious')}` : ''
   const [copied, setCopied] = useState(false)
   return <AskSheet onClose={onClose} title={t(fresh ? 'passwords.newRecoveryCode' : 'passwords.recoveryCode')} ariaLabel={t('passwords.recoveryCode')} testId="password-recovery-code" zIndex="var(--z-settings-modal)"
     actions={<>
@@ -32,7 +34,7 @@ export function RecoveryCodeSheet({ code, fresh, onClose }: { code: string; fres
       <Button variant="primary" onClick={onClose}>{t('passwords.savedIt')}</Button>
     </>}>
     <div className="shrink-0 select-text rounded-[var(--radius-control)] bg-[var(--muted)] px-3 py-3 text-center font-mono text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold tracking-[0.04em] text-[var(--fg)]">{code}</div>
-    <AskText>{t('passwords.recoveryKeep')}{fresh ? t('passwords.recoveryPrevious') : ''}</AskText>
+    <AskText>{t('passwords.recoveryKeep')}{previous}</AskText>
     <AskText>{t('passwords.recoveryWarning')}</AskText>
   </AskSheet>
 }
