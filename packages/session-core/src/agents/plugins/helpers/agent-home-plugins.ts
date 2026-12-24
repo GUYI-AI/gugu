@@ -79,14 +79,17 @@ function members(registry: unknown, field?: string): [string, unknown][] {
 }
 
 /**
- * Whether the harness would load a plugin that holds these parts: its last enablement record, in declaration order
- * (a later file overrides an earlier one), is there and does not say off.
+ * The switch a plugin's parts carry: its last enablement record, in declaration order (a later file overrides an
+ * earlier one), says on or off (`false` or `enabled: false`). Undefined: no enablement record names it.
  */
-export function switchedOn(declarations: readonly PluginDeclaration[], parts: readonly PluginPart[]): boolean {
+export function switchState(declarations: readonly PluginDeclaration[], parts: readonly PluginPart[]): boolean | undefined {
   const keys = new Set(declarations.filter(({ spec }) => spec.enablement).map(partKey));
   const last = parts.filter((part) => part.kind === 'record' && keys.has(part.key)).at(-1) as Record_ | undefined;
-  return !!last && last.value !== false && !(object(last.value) && last.value.enabled === false);
+  return last && last.value !== false && !(object(last.value) && last.value.enabled === false);
 }
+/** Whether the harness would load a plugin that holds these parts. */
+export const switchedOn = (declarations: readonly PluginDeclaration[], parts: readonly PluginPart[]) =>
+  switchState(declarations, parts) === true;
 
 async function statOrNull(path: string): Promise<Stats | null> {
   try { return await disk.lstat(path); }
