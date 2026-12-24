@@ -1,7 +1,6 @@
 import type { ModelProtocol } from '@gugu/session-core/models/custom-model';
 import type { ResolvedCustomModel } from '@main/core/agents/custom-models';
 import { log } from '@main/lib/logger';
-import { contentText } from '../../../../../session-title-namer';
 import type { PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
 
 /** Anthropic requires a limit; the other protocols keep the connection's own. */
@@ -27,7 +26,15 @@ function request(protocol: ModelProtocol, model: string, apiKey: string, prompt:
         text: (payload) => texts((payload as { content?: unknown })?.content, 'text'),
       };
     case 'openai-chat-completions':
-      return { path: '/chat/completions', headers: bearer, body: { model, messages }, text: (payload) => contentText(payload) ?? '' };
+      return {
+        path: '/chat/completions',
+        headers: bearer,
+        body: { model, messages },
+        text: (payload) => {
+          const content = (payload as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
+          return typeof content === 'string' ? content : texts(content);
+        },
+      };
     case 'openai-responses':
       return {
         path: '/responses',
