@@ -46,18 +46,15 @@ async function complete(access: IssuedModelAccess, prompt: string, signal: Abort
   const code = payload?.error?.code
   const refused = response.status === 402 || response.status === 403 || (typeof code === 'string' && GATEWAY_REFUSAL_CODES.has(code))
   const said = typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
-  log.warn({ model: access.model, status: response.status, code }, 'pr draft: the model request was not answered')
-  return { ok: false, error: { type: refused ? 'platform_refused' : 'platform_failed', message: said } }
+  log.warn({ model: access.model, status: response.status, code, said }, 'pr draft: the model request was not answered')
+  return { ok: false, error: { type: refused ? 'platform_refused' : 'platform_failed' } }
 }
 
-/** Why the ticket or the request failed, as the person is told it. */
+/** Which way the ticket or the request failed. */
 function failure(error: unknown): PlatformDraftAnswer {
   const reason = modelAccessFailureReason(error)
   if (reason === 'signed-out') return { ok: false, error: { type: 'platform_signed_out' } }
-  return { ok: false, error: {
-    type: QUIET_TICKET_REASONS.has(reason) ? 'platform_refused' : 'platform_failed',
-    message: error instanceof Error ? error.message : String(error),
-  } }
+  return { ok: false, error: { type: QUIET_TICKET_REASONS.has(reason) ? 'platform_refused' : 'platform_failed' } }
 }
 
 /**
@@ -79,7 +76,8 @@ export function createPlatformDraftText(authProvider: () => Auth | null) {
         authProvider: auth, agentUserId, engineId: DRAFT_ENGINE_ID, modelId: model, protocol: PROTOCOL, sessionId,
       })
       if (access.membershipLocked.includes(model) || access.membershipLocked.includes(access.model)) {
-        return { ok: false, error: { type: 'platform_refused', message: model } }
+        log.warn({ sessionId, model }, 'pr draft: the model is locked behind a membership')
+        return { ok: false, error: { type: 'platform_refused' } }
       }
       signal.throwIfAborted()
       return await complete(access, prompt, signal)

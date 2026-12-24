@@ -425,5 +425,5 @@ function draftedBy(
 
 function draftErrorText(error: PullRequestDraftError, translate: Translate): string {
   if (error.type === 'cancelled') return '';
-  return translate(`pr.draft.${error.type}`, { detail: error.message ?? '' });
+  return translate(`pr.draft.${error.type}`);
 }

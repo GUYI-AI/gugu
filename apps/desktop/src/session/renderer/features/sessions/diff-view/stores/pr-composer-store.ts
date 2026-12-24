@@ -1,6 +1,7 @@
 import type { GitBranchRef } from '@gugu/session-core/git';
 import { makeAutoObservable, observable, runInAction } from 'mobx';
 import { rpc } from '@renderer/lib/ipc';
+import { log } from '@renderer/utils/logger';
 import type { PullRequestDraft, PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
 
 type DraftTarget = { projectId: string; workspaceId: string; sessionId: string; base: GitBranchRef };
@@ -127,7 +128,8 @@ export class PrComposerStore {
       });
       answer = result.success ? result.data : result.error;
     } catch (error) {
-      answer = { type: 'harness_failed', message: error instanceof Error ? error.message : String(error) };
+      log.warn('pr draft: the request failed', error);
+      answer = { type: 'harness_failed' };
     }
     if (this.requestId !== requestId) return null;
     runInAction(() => {

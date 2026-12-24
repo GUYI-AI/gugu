@@ -25,10 +25,7 @@ export type PullRequestDraftFailure =
   | 'cancelled'
   | 'unusable';
 
-export type PullRequestDraftError = {
-  type: PullRequestDraftFailure;
-  /** What git, the harness or the gateway said, shown with the reason. */
-  message?: string;
-};
+/** Which step failed. What git, the harness or the gateway said goes to the log, not to the person. */
+export type PullRequestDraftError = { type: PullRequestDraftFailure };
 
 export type DraftPullRequestParams = { sessionId: string; base: GitObjectRef; requestId: string };

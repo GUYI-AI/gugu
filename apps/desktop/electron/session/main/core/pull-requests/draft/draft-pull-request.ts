@@ -1,5 +1,5 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
-import { gitErrorMessage, type GitBranchChanges } from '@gugu/session-core/git';
+import type { GitBranchChanges } from '@gugu/session-core/git';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { err, ok, type Result } from '@gugu/session-shared';
 import { worktreeOf } from '@main/core/git/worktree/mutations';
@@ -42,7 +42,7 @@ export async function draftPullRequest(
       changes = await worktree.getBranchChanges(base);
     } catch (error) {
       log.warn('pr draft: reading the branch changes failed', { projectId, workspaceId, error });
-      return err({ type: 'git', message: gitErrorMessage(error) });
+      return err({ type: 'git' });
     }
     if (!changes.commits.trim()) return err({ type: 'no_changes' });
     signal.throwIfAborted();
@@ -79,7 +79,7 @@ export async function draftPullRequest(
     if (cancel.signal.aborted) return err({ type: 'cancelled' });
     if (timeout.aborted) return err({ type: 'timeout' });
     log.error('pr draft failed', { projectId, sessionId, error });
-    return err({ type: 'harness_failed', message: error instanceof Error ? error.message : String(error) });
+    return err({ type: 'harness_failed' });
   } finally {
     running.delete(requestId);
   }

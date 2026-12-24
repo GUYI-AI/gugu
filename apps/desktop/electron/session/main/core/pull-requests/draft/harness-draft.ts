@@ -75,9 +75,8 @@ export async function draftWithHarness(input: {
     // The caller reads its own signal for a timeout or a cancel.
     if (signal.aborted) throw error;
     log.warn('pr draft: the harness gave no answer', { providerId, sessionId, error });
-    const message = error instanceof Error ? error.message : String(error);
     // Anything thrown before the run is the harness not starting: not installed, a broken copy, no usable account.
-    return { ok: false, error: { type: error instanceof AcpTextRunError ? FAILURES[error.reason] : 'harness_start', message } };
+    return { ok: false, error: { type: error instanceof AcpTextRunError ? FAILURES[error.reason] : 'harness_start' } };
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch((error: unknown) => {
       log.warn('pr draft: scratch directory not removed', { cwd, error });
