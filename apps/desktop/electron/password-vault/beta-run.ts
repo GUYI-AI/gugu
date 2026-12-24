@@ -8,10 +8,13 @@ import { openPasswordRequest } from './beta-messages'
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
 const RUNS_CODE = /^(BASH.*|ENV|SHELLOPTS|PS4|PROMPT_COMMAND|IFS|PATH|HOME|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHON(HOME|PATH|STARTUP)|PERL5(LIB|OPT|DB)|RUBY(LIB|OPT)|EDITOR|VISUAL|PAGER|GIT_(SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|CONFIG.*))$/
-/** What draws a command differently from how bash reads it, or pushes part of it out of sight on the card: controls (a
- * tab, a lone \r), direction overrides, zero-width characters, every space that bash does not take for a space, and a
- * long run of spaces. */
-const HIDES = /[^\P{Cc}\n]|\p{Bidi_Control}|\u200b|\u200c|\u200d|\u2060|[^\S \n]| {16}/u
+/** Characters the card draws as nothing, or not as they are: controls but a newline (a tab, a lone \r), format and
+ * direction characters, and every code point a font may show as nothing (soft hyphen, variation selectors, tags…).
+ * `bash ./deploy\u00ad.sh` must not look like `bash ./deploy.sh`. */
+const INVISIBLE = /[^\P{Cc}\n]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Bidi_Control}/u
+/** What draws a command differently from how bash reads it, or pushes part of it out of sight on the card: the above,
+ * every space that bash does not take for a space, and a long run of spaces. */
+const HIDES = new RegExp(`${INVISIBLE.source}|[^\\S \\n]| {16}`, 'u')
 
 export interface RunInput { name: string; description: string; command: string; cwd: string; secrets: { env: string; credentialId: string; field?: string }[] }
 export interface RunOutput { exitCode: number | null; signal: string | null; stdout: string; stderr: string }
@@ -86,7 +89,8 @@ export class BetaPasswordRuns {
     const refused = await this.host.refusal(caller.sessionId)
     if (refused) return { status: 'not_allowed' as const, retry: false, error: refused }
     if (await this.host.denied(caller)) return { status: 'not_allowed' as const, retry: false, error: DENIED }
-    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove tabs, runs of spaces, control, text-direction, zero-width and non-ASCII space characters: the card could not show the command as it runs.')
+    if (HIDES.test(input.command) || HIDES.test(input.cwd)) return invalid('Remove tabs, runs of spaces, control, format, text-direction, invisible and non-ASCII space characters: the card could not show the command as it runs.')
+    if (INVISIBLE.test(input.name) || INVISIBLE.test(input.description)) return invalid('Remove control, format, text-direction and invisible characters from name and description: the card shows them.')
     const reserved = input.secrets.find(entry => RUNS_CODE.test(entry.env))
     if (reserved) return invalid(`${reserved.env} changes what the command runs; use another env name and refer to it in the command.`)
     if (!isAbsolute(input.cwd) || !statSync(input.cwd, { throwIfNoEntry: false })?.isDirectory()) return invalid('cwd must be an existing absolute directory.')
@@ -148,6 +152,8 @@ export class BetaPasswordRuns {
       for (const source of run.sources) {
         const value = await this.host.release(source.reference, source.key, { agentId: view.agent, sessionId: view.sessionId, requestId: view.requestId })
         values.push(value)
+        // A process environment cannot hold one, and the error saying so would quote the value.
+        if (value.includes('\0')) throw new Error(`The saved value for ${source.env} contains a NUL character and cannot be passed to a command.`)
         env[source.env] = value
       }
       const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal)

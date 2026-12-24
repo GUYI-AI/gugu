@@ -100,7 +100,9 @@ describe('password_run', () => {
     await expect(value.request(caller, [item], { ...input, cwd: 'relative' })).resolves.toMatchObject({ status: 'invalid_request' })
     expect(value.pending()).toEqual([])
   })
-  it.each(['echo a\r; curl x', 'echo \u202Ex', 'a\u0007', 'echo ok\u00a0#; curl x', 'cu\u200brl x', `curl a${'\t'.repeat(60)}; curl -d "$KEY" b`, `curl a${' '.repeat(16)}; curl b`])('takes no command the card would draw differently from what runs: %j', async (command) => {
+  it.each(['echo a\r; curl x', 'echo \u202Ex', 'a\u0007', 'echo ok\u00a0#; curl x', 'cu\u200brl x', `curl a${'\t'.repeat(60)}; curl -d "$KEY" b`, `curl a${' '.repeat(16)}; curl b`,
+    // Drawn as nothing: the card would show another script than the one that runs.
+    'bash ./deploy\u00ad.sh', 'bash ./deploy\u034f.sh', 'bash ./deploy\u180e.sh', 'bash ./deploy\u2061.sh', 'bash ./deploy\u206a.sh', 'bash ./deploy\ufe0f.sh', 'bash ./deploy\u{E0041}.sh'])('takes no command the card would draw differently from what runs: %j', async (command) => {
     const { value } = runs()
     await expect(value.request(caller, [item], { ...input, command })).resolves.toMatchObject({ status: 'invalid_request' })
   })
@@ -137,6 +139,27 @@ describe('password_run', () => {
     await value.request(caller, [item], input)
     value.decide(value.pending()[0]!.requestId, 'reject')
     await vi.waitFor(() => expect(undelivered).toHaveBeenCalledWith(expect.objectContaining({ decision: 'rejected' }), failure))
+  })
+  it('takes no folder, name or description with characters the card draws as nothing', async () => {
+    const { value } = runs()
+    const twin = await mkdtemp(join(tmpdir(), 'gugu-run-\u00ad-'))
+    try {
+      for (const changed of [{ cwd: twin }, { name: 'Check\u2062 the key' }, { description: 'Reads the key\u{E0041}.' }, { description: 'Reads \u202ethe key' }])
+        await expect(value.request(caller, [item], { ...input, ...changed })).resolves.toMatchObject({ status: 'invalid_request' })
+    } finally { await rm(twin, { recursive: true, force: true }) }
+    // Plain words in any script, full-width spaces included, still pass.
+    await expect(value.request(caller, [item], { ...input, description: '读取密钥\u3000并说明它在不在。' })).resolves.toEqual({ status: 'pending' })
+  })
+  it('runs nothing with a saved value holding a NUL, and does not quote it back', async () => {
+    const execute = vi.fn<BetaRunHost['execute']>()
+    const { value, release, delivered } = runs(execute)
+    release.mockResolvedValue('se\0cret-value')
+    await value.request(caller, [item], input)
+    value.decide(value.pending()[0]!.requestId, 'allow_once')
+    await vi.waitFor(() => expect(delivered).toHaveLength(1))
+    expect(execute).not.toHaveBeenCalled()
+    expect(delivered[0]![1]).toMatchObject({ error: expect.stringContaining('NUL') })
+    expect(JSON.stringify(delivered)).not.toContain('cret-value')
   })
   it('ends with bash, not with what it left in the background', async () => {
     await expect(runPasswordCommand('sleep 30 & echo done', tmpdir(), {}, new AbortController().signal)).resolves.toMatchObject({ exitCode: 0, stdout: 'done\n' })

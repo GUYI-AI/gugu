@@ -30,6 +30,9 @@ it('grows by the wrapped command only when it is shown, up to ten lines of it an
   expect(height(long, true, 300)).toBeGreaterThan(height(long, true));
   expect(height('x\n'.repeat(40), true)).toBe(height('x\n'.repeat(9) + 'x', true) + 18);
   expect(height('x\n'.repeat(40), true)).toBe(height('x\n'.repeat(80), true));
+  // Which value a variable takes is never cut short: a long name wraps onto more lines.
+  const env = (name: string, width: number) => passwordCardHeight({ ...result.request, secrets: [{ env: name, credential: 'Example', credentialId: 'c', field: 'API Key' }] }, width, undefined, true);
+  expect(env('A'.repeat(47), 360)).toBeGreaterThan(env('KEY', 360));
 });
 
 it.each([true, false])('draws how a password_run ended as its card (conversation layout: %s)', (agentConversation) => {
@@ -54,5 +57,9 @@ it('shows the whole command: wrapped, never cut off sideways, with its line coun
   expect(host.textContent).toContain('15 lines: scroll the box to read them all');
   // Which value the variable takes, not only which entry.
   expect(host.textContent).toContain('$KEY is the Password of “Example”');
+  const row = [...host.querySelectorAll('div')].find(div => div.textContent === '$KEY is the Password of “Example”')!;
+  expect(row.style.whiteSpace).toBe('pre-wrap');
+  expect(row.style.textOverflow).not.toBe('ellipsis');
+  expect(code.style.unicodeBidi).toBe('bidi-override');
   dispose(); host.remove();
 });

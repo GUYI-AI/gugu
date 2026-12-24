@@ -24,6 +24,13 @@ function wrapped(value: string, width: number, font: string) {
   const { softWrapOffsets, visualLineCount } = measureSoftWrap(value, width, font)
   return { value: applySoftWraps(value, softWrapOffsets), lines: visualLineCount }
 }
+/** Which entry, and which of its values, a variable takes: whole on the card, however long, so it wraps. */
+function secretText(secret: PasswordRunShown['secrets'][number], t: ChatTranslator) {
+  const env = `$${secret.env}`
+  if (!secret.field) return t('transcript.password.runSecret', { env, credential: secret.credential })
+  const field = secret.field === 'password' ? t('transcript.password.password') : secret.field === 'account' ? t('transcript.password.account') : secret.field
+  return t('transcript.password.runSecretField', { env, credential: secret.credential, field })
+}
 function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) {
   const inner = width - PAD * 2 - 2
   const title = wrapped(request.name, inner - TILE - GAP, TITLE_FONT)
@@ -33,13 +40,15 @@ function runLayout(request: PasswordRunShown, width: number, t: ChatTranslator, 
   let height = 2 + PAD * 2 + head + GAP + say.lines * LINE + GAP + LINE + GAP + FOOT
   if (!open) return { title, say, head, more: null, height }
   const where = wrapped(t('transcript.password.runCwd', { cwd: request.cwd }), inner - BOX * 2, FACT_FONT)
+  const secrets = request.secrets.map(secret => wrapped(secretText(secret, t), inner - BOX * 2, FACT_FONT))
   // 8: the scrollbar a long command gets, and slack for measured against drawn widths.
   const code = wrapped(request.command, inner - BOX * 2 - 8, CODE_FONT)
   const codeHeight = Math.min(code.lines, CODE_LINES) * LINE
   const long = code.lines > CODE_LINES
-  const boxHeight = BOX * 2 + (request.secrets.length + where.lines + (long ? 1 : 0)) * FACT_LINE + BOX_GAP + codeHeight
+  const factLines = secrets.reduce((sum, secret) => sum + secret.lines, 0) + where.lines + (long ? 1 : 0)
+  const boxHeight = BOX * 2 + factLines * FACT_LINE + BOX_GAP + codeHeight
   height += GAP + boxHeight
-  return { title, say, head, more: { where, code, codeHeight, boxHeight, long }, height }
+  return { title, say, head, more: { secrets, where, code, codeHeight, boxHeight, long }, height }
 }
 export const passwordRunCardHeight = (request: PasswordRunShown, width: number, t: ChatTranslator, open: boolean) => runLayout(request, width, t, open).height
 
@@ -110,7 +119,6 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     setBusy(false)
   }
   const agent = () => props.request.agentName || t('transcript.password.thisAgent')
-  const fieldName = (field: string) => field === 'password' ? t('transcript.password.password') : field === 'account' ? t('transcript.password.account') : field
   const status = () => {
     const ended = props.result
     if (ended) {
@@ -141,13 +149,12 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     </div>
     <Show when={layout().more}>{more => <div style={{ height: `${more().boxHeight}px`, padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0, overflow: 'hidden' }}>
       <div style={{ color: 'var(--muted-fg)', font: FACT_FONT, 'line-height': `${FACT_LINE}px` }}>
-        <For each={props.request.secrets}>{secret => <div style={{ ...line, height: `${FACT_LINE}px` }}>
-          {secret.field ? t('transcript.password.runSecretField', { env: `$${secret.env}`, credential: secret.credential, field: fieldName(secret.field) })
-            : t('transcript.password.runSecret', { env: `$${secret.env}`, credential: secret.credential })}</div>}</For>
+        <For each={more().secrets}>{secret => <div style={{ ...wraps, height: `${secret.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{secret.value}</div>}</For>
         <div style={{ ...wraps, height: `${more().where.lines * FACT_LINE}px`, 'overflow-y': 'auto' }}>{more().where.value}</div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
-      <pre style={{ ...wraps, margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>{more().code.value}</pre>
+      {/* Drawn in the order bash reads it: right-to-left letters cannot reorder what is shown. */}
+      <pre style={{ ...wraps, direction: 'ltr', 'unicode-bidi': 'bidi-override', margin: `${BOX_GAP}px 0 0`, height: `${more().codeHeight}px`, 'overflow-y': 'auto', font: CODE_FONT, 'line-height': `${LINE}px` }}>{more().code.value}</pre>
     </div>}</Show>
     <div class="gg-ask-foot" style={{ height: `${FOOT}px`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>
