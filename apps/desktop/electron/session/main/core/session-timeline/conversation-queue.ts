@@ -46,7 +46,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
   if (action.kind === 'delete') return requireSuccess(client.deleteQueuedPrompt(target));
   if (sessionLife().takesMidReply(sessionId)) return requireSuccess(client.steerQueuedPrompt(target));
   await requireSuccess(client.changeQueuePromptOrder({ sessionId, ids: [prompt.id, ...prompts.filter(item => item.id !== prompt.id).map(item => item.id)] }));
-  if (state.isGenerating && state.activeTurnId) await requireSuccess(client.cancelTurn({ sessionId, turnId: state.activeTurnId }));
+  if (state.isGenerating && state.activeTurnId) await requireSuccess(client.cancelTurn({ sessionId, turnId: state.activeTurnId, forMessage: true }));
 }
 
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
@@ -79,7 +79,7 @@ export async function sendNowEndingTurn(sessionId: string, messageId: string, re
   const turn = await runningTurn(sessionId);
   if (!turn || sessionLife().busyTurn(sessionId) !== refusedTurn) return;
   if (sessionLife().read(sessionId).pending.items.some(item => item.messageId === messageId && item.state === 'queued')) {
-    await cancelTurn(sessionId, turn, true);
+    await cancelTurn(sessionId, turn);
   }
 }
 
@@ -102,7 +102,7 @@ async function cancelForQueuedInsert(sessionId: string, messageId: string, turnI
   if (!finish) return;
   let refused = false;
   try {
-    const result = await client.cancelTurn({ sessionId, turnId });
+    const result = await client.cancelTurn({ sessionId, turnId, forMessage: true });
     if (result.success) return;
     const failure = result.error;
     // Only protocol-level refusals of the request itself are definitive. Internal/provider errors,
@@ -121,10 +121,10 @@ async function runningTurn(sessionId: string): Promise<string | null> {
   return state?.isGenerating ? state.activeTurnId : null;
 }
 
-/** Stops that turn only: a cancel that arrives after it ended stops nothing. */
-async function cancelTurn(sessionId: string, turnId: string | null, forMessage?: true): Promise<void> {
+/** Stops that turn only, so a message can go: a cancel that arrives after it ended stops nothing. */
+async function cancelTurn(sessionId: string, turnId: string | null): Promise<void> {
   if (turnId === null) return;
-  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId, turnId, ...(forMessage && { forMessage }) });
+  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId, turnId, forMessage: true });
   if (!result.success) throw new Error(typeof result.error === 'string' ? result.error : JSON.stringify(result.error));
 }
 

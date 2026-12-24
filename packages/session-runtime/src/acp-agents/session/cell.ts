@@ -1068,12 +1068,15 @@ export class SessionCell {
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
   async cancel(turnId?: string, personStop?: true, forMessage?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
+    // The first stop says why: a message sent while the person's stop is still landing leaves it theirs.
+    const stopping = this.machine.phase.kind === 'cancelling';
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
     this.nativeAdmissionGeneration += 1;
-    this.stoppedForMessageTurn = forMessage && !personStop ? this.transcript.activeTurn?.id : undefined;
+    if (personStop) this.stoppedForMessageTurn = undefined;
+    else if (forMessage && !stopping) this.stoppedForMessageTurn = this.transcript.activeTurn?.id;
     if (personStop) {
       this.nativePersonStopGeneration = this.nativeAdmissionGeneration;
       this.pendingNativeSteers = [];

@@ -1531,6 +1531,24 @@ describe('SessionCell prompts', () => {
     }
   });
 
+  it.each([
+    { order: 'person, then message', stops: ['person', 'message'], reason: 'cancelled' },
+    { order: 'message, then person', stops: ['message', 'person'], reason: 'cancelled' },
+    { order: 'message, then message', stops: ['message', 'message'], reason: 'interrupted_for_message' },
+  ])('names a turn stopped twice before it ends by $order', async ({ stops, reason }) => {
+    const { cell, agent } = makeCell();
+    let resolve!: (value: { stopReason: string }) => void;
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const sent = cell.prompt({ text: 'turn' });
+    await new Promise((done) => setTimeout(done, 0));
+    for (const stop of stops) {
+      await (stop === 'person' ? cell.cancel(undefined, true) : cell.cancel(undefined, undefined, true));
+    }
+    resolve({ stopReason: 'cancelled' });
+    await sent;
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason });
+  });
+
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
     const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
     agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });

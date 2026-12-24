@@ -41,7 +41,7 @@ it('moves the prompt first and then cancels the running turn on an agent that ta
   mocks.life.takesMidReply.mockReturnValue(false);
   await changeConversationQueue('s', { kind: 'send-now', id: 'b' });
   expect(mocks.client.changeQueuePromptOrder).toHaveBeenCalledWith({ sessionId: 's', ids: ['b', 'a', 'hidden'] });
-  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1', forMessage: true });
 });
 
 it('refuses stale, duplicate, hidden and malformed writes', async () => {
@@ -88,7 +88,7 @@ describe('messages waiting in the host queue', () => {
     mocks.life.insertWaitsBehindTurn.mockReturnValue(true);
     await changeConversationQueue('s', { kind: 'send-now', id: 'h1' });
     expect(mocks.life.insertWaitsBehindTurn).toHaveBeenLastCalledWith('s', 'h1');
-    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1', forMessage: true });
   });
 
   it('does not insert the same host row twice while it is still waiting for delivery', async () => {
@@ -127,7 +127,7 @@ describe('messages waiting in the host queue', () => {
     expect(retry).toBe('t1');
     await Promise.all([changeConversationQueue('s', action), changeConversationQueue('s', action)]);
     expect(mocks.life.reviseQueued).toHaveBeenCalledTimes(1);
-    expect(mocks.client.cancelTurn.mock.calls).toEqual([[{ sessionId: 's', turnId: 't1' }], [{ sessionId: 's', turnId: 't1' }]]);
+    expect(mocks.client.cancelTurn.mock.calls).toEqual([[{ sessionId: 's', turnId: 't1', forMessage: true }], [{ sessionId: 's', turnId: 't1', forMessage: true }]]);
   });
 
   it.each(['transport', 'wrapped-timeout', 'provider-internal', 'turn-ended', 'new-turn', 'dispatched'] as const)(
@@ -154,7 +154,7 @@ describe('messages waiting in the host queue', () => {
       expect(complete).toHaveBeenCalledExactlyOnceWith(outcome === 'dispatched');
       // The real SessionLife finish also checks queued custody, covered by its SQLite-backed test.
       await changeConversationQueue('s', action).catch(() => {});
-      expect(mocks.client.cancelTurn).toHaveBeenCalledExactlyOnceWith({ sessionId: 's', turnId: 't1' });
+      expect(mocks.client.cancelTurn).toHaveBeenCalledExactlyOnceWith({ sessionId: 's', turnId: 't1', forMessage: true });
     });
 
   it('a turn that ended while the message was being inserted is not stopped: the turn the message opened goes on', async () => {
@@ -168,7 +168,7 @@ describe('messages waiting in the host queue', () => {
     // The row goes as it moves; the runtime then reports the turn it opened.
     mocks.life.reviseQueued.mockImplementation(() => { mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't2', queuedPrompts: [] }); return true; });
     await changeConversationQueue('s', { kind: 'send-now', id: 'h1' });
-    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1', forMessage: true });
   });
 
   it('refuses a message that already went, and an order mixing host rows with runtime entries', async () => {
