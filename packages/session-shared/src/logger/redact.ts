@@ -29,6 +29,9 @@ const ENV_KEY_NAMES = '(?:[A-Z0-9]+_)+KEY';
  */
 const NAME_START = '(^|\\\\[nrt]|[^A-Za-z0-9_])';
 
+/** A quote with JSON structure right after it closes a string that ends in `name=`; it does not open a value. */
+const NOT_A_CLOSING_QUOTE = '(?!\\s*(?:,\\s*\\\\*["{\\[]|[}\\]]\\s*(?:[,}\\]]|$)))';
+
 /** JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\" */
 function jsonPattern(names: string, flags: string): [RegExp, RedactionReplacement] {
   return [
@@ -43,12 +46,13 @@ function assignmentPatterns(names: string, flags: string): Array<[RegExp, Redact
     jsonPattern(names, flags),
     // Quoted value, as .env and TOML files write it: key = "value"
     [
-      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(\\\\*["'])[^\\r\\n]*?\\4`, flags),
+      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(\\\\*["'])${NOT_A_CLOSING_QUOTE}[^\\r\\n]*?\\4`, flags),
       '$1$2$3$4[REDACTED]$4',
     ],
-    // Unquoted: key=value or key: bearer value
+    // Unquoted: key=value or key: bearer value. A backslash before a quote is the quoted form inside a
+    // JSON line, handled above; taking it as the value would leave the line unparsable.
     [
-      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, flags),
+      new RegExp(`${NAME_START}(${names})(\\s*[:=]\\s*)(?:bearer\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, flags),
       '$1$2$3[REDACTED]',
     ],
   ];

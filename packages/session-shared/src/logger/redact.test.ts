@@ -43,6 +43,32 @@ describe('redactSecrets', () => {
   });
 });
 
+describe('redactSecrets on a JSON line', () => {
+  it.each([
+    { note: 'token=', next: 'kept' },
+    { note: 'password: ' },
+    { list: ['DB_PASSWORD='], count: 1 },
+    { nested: JSON.stringify({ note: 'secret=', next: 'kept' }) },
+  ])('leaves a string ending in a name as it is: %j', (entry) => {
+    const line = JSON.stringify(entry);
+    expect(redactSecrets(line)).toBe(line);
+  });
+
+  it.each([
+    'A=1\nNOTION_TOKEN = "Zq9x1Lm4"',
+    'password="Zq9x1Lm4" next',
+    'token="Zq9x1Lm4"',
+  ])('still parses after removing a quoted value from %j', (output) => {
+    const out = redactSecrets(JSON.stringify({ output }));
+    expect(out).not.toContain('Zq9x1Lm4');
+    expect((JSON.parse(out) as { output: string }).output).toContain('"[REDACTED]"');
+  });
+
+  it('still removes a quoted value that begins with a bracket', () => {
+    expect(redactSecrets('password = "}Zq9x1Lm4"')).toBe('password = "[REDACTED]"');
+  });
+});
+
 describe('redactSecrets on a long line', () => {
   // Unbounded repeats took seconds here: one pass of the line per hyphen.
   it.each(['a-', 'ab-cd_'])('stays fast on 64 KB of %s', (unit) => {
