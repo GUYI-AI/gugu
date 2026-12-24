@@ -297,36 +297,48 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
 
 const waiting = (id: string, calls: number, extra?: Partial<Row>) => chat({ id, kind: 'dm', name: id, calls, ...extra })
 
-it.each(['group', 'dm'] as const)('shows what waits in the other conversations beside the %s back button', async kind => {
-  const line = kind === 'dm' ? 'dm' : 'group'
-  await mount(kind, 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [
+const backArrow = (back: Element) => back.querySelector('svg')!.getBoundingClientRect().x
+
+it.each(['group', 'dm'] as const)('grows the %s back button around what waits in the other conversations', async kind => {
+  const others = [
     waiting('other', 3),
     waiting('other-topic', 4, { kind: 'topic', source_chat_id: 'other' }),
     waiting('muted', 50, { is_muted: true }),
-    waiting('own-topic', 60, { kind: 'topic', source_chat_id: line }),
-  ])
+    waiting('own-topic', 60, { kind: 'topic', source_chat_id: kind === 'dm' ? 'dm' : 'group' }),
+  ]
+  await mount(kind, 'empty')
+  const arrowAlone = backArrow(page.getByRole('button', { name: 'Back to chats', exact: true }).element())
+  harness.cleanup()
+  await mount(kind, 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, others)
   const back = page.getByRole('button', { name: 'Back to chats, 7 unread elsewhere' })
   await expect.element(back).toBeVisible()
   const count = back.element().querySelector<HTMLElement>('.gg-phone-back-count')!
   expect(count.textContent).toBe('7')
-  // The button keeps its own 44px face; the count stands against its side.
+  // One capsule: the button keeps its height and the arrow its place, and a single digit is a circle inside the glass.
   const box = back.element().getBoundingClientRect()
-  expect([box.width, box.height, count.getBoundingClientRect().left]).toEqual([44, 44, box.right])
+  const mark = count.getBoundingClientRect()
+  expect([box.height, mark.width, mark.height]).toEqual([44, 24, 24])
+  expect([mark.top - box.top, box.bottom - mark.bottom, box.right - mark.right]).toEqual([10, 10, 10])
+  expect(backArrow(back.element())).toBe(arrowAlone)
 })
 
 it('shows the arrow alone when nothing waits elsewhere', async () => {
   const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('muted', 5, { is_muted: true })])
-  await expect.element(page.getByRole('button', { name: 'Back to chats', exact: true })).toBeVisible()
+  const back = page.getByRole('button', { name: 'Back to chats', exact: true })
+  await expect.element(back).toBeVisible()
+  expect([back.element().getBoundingClientRect().width, back.element().getBoundingClientRect().height]).toEqual([44, 44])
   expect(host.querySelector('.gg-phone-back-count')).toBeNull()
 })
 
-it('keeps a long title clear of 99+ beside the back button at 347px', async () => {
+it('keeps a long title clear of 99+ in the back button at 347px', async () => {
   f18.title = 'A group whose name is far too long for the head of a narrow phone'
   const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('other', 120)])
   await page.viewport(347, 754)
   const count = host.querySelector<HTMLElement>('.gg-phone-back-count')!
   expect(count.textContent).toBe('99+')
-  expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
+  const back = count.closest('button')!.getBoundingClientRect()
+  expect(count.getBoundingClientRect().right).toBeLessThan(back.right)
+  expect(back.right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
 })
 
 it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls for %s', async kind => {

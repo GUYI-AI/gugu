@@ -11,13 +11,8 @@
   border: 0;
   border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
-  grid-template-columns: minmax(var(--room-leading, var(--phone-header-hit-size)), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
-/* Unread elsewhere stands beside the back button, whose own face stays as it is; the column keeps room for 「99+」. */
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-phone-back-count) {
-  --room-leading: calc(var(--phone-header-hit-size) + 32px);
-}
-.gg-phone-back-count { position: absolute; inset-inline-start: 100%; inset-block-start: 50%; translate: 0 -50%; }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
   --room-trailing: calc(2 * var(--phone-header-hit-size));
   --room-chip-gap: 4px;

@@ -1,31 +1,15 @@
 import { useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { badgeOf } from '@gugu/core/shared/chat-list/attention'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { PhoneChatChevronLeft, X } from '@/lib/icons'
+import { X } from '@/lib/icons'
 import { PhoneConversationHeading } from '@/mobile/chat/PhoneConversationHeading'
 import { PhoneTopicHeadDragContext } from '@/mobile/chat/phoneTopicHeadDrag'
-import { useChatStore, useChatStoreSelect } from '@/store/chatContext'
-import { Chip } from '../ui/Chip'
+import { useChatStore } from '@/store/chatContext'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
+import { PhoneBackButton } from './PhoneBackButton'
 import '@/mobile/chat/room-composer-catalog'
 import '@/mobile/chat/phone-topic-drawer.css'
-
-/** The way back to the list, with what waits in the other conversations beside it, counted as the app icon counts it. */
-function PhoneBackButton({ chat, onBack }: { chat: ChatItem; onBack: () => void }) {
-  const { t } = useTranslation('messaging')
-  // This conversation and its topics are already on screen.
-  const line = chat.kind === 'topic' ? chat.source_chat_id : chat.id
-  const elsewhere = useChatStoreSelect(({ chats }) =>
-    badgeOf(chats.filter((other) => (other.kind === 'topic' ? other.source_chat_id : other.id) !== line)))
-  return (
-    <IconButton size="lg" aria-label={elsewhere > 0 ? t('chatArea.backToListUnread', { count: elsewhere }) : t('chatArea.backToList')} title={t('common.back')} onClick={onBack}>
-      <PhoneChatChevronLeft />
-      {elsewhere > 0 ? <Chip shape="count" className="gg-phone-back-count">{elsewhere > 99 ? '99+' : elsewhere}</Chip> : null}
-    </IconButton>
-  )
-}
 
 /**
  * The head of a conversation that is a page of its own (a phone's, a window's); in a block, ChatBlockHead puts the same
@@ -73,7 +57,7 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
       // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
       overflow: 'hidden',
     }}
-    leading={mobile && onBack ? <PhoneBackButton chat={chat} onBack={onBack} /> : null}
+    leading={mobile && onBack ? <PhoneBackButton conversationId={(chat.kind === 'topic' ? chat.source_chat_id : chat.id) ?? null} label={t('chatArea.backToList')} onBack={onBack} /> : null}
     title={heading}
     subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
     actions={actions}

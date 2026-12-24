@@ -244,6 +244,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   } : null
   const canManage = reachable && !hostSilent
   const appItems = centeredHeader && appNavigation ? <SessionAppMenuItems {...appNavigation} /> : undefined
+  // From the session's browser, Back goes to this conversation, not out of it: nothing waits "elsewhere" there.
+  const backFrom = mobile && appKind === null ? { conversationId: session.chatId ?? null } : undefined
   // The centered phone header puts App navigation in the same overflow as session actions.
   const headerActions = (
     <>
@@ -275,6 +277,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
+      backFrom={backFrom}
       testId="agent-watch-timeline-page"
       actions={headerActions}
       phoneHeaderRow="session"
