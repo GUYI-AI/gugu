@@ -196,6 +196,10 @@ function listed(): InstalledAppsList {
   // Each installed App read with the desktop's one check, as the desktop reads its folders: one this build no longer runs
   // (installed under an older apiVersion, say) is not opened — listed as invalid with its refusal as it is, still removable.
   const checked = installed.map((record) => ({ record, parsed: safeParseExtensionManifest(record.manifest) }))
+  const withheld = Object.fromEntries(installed.flatMap((record) => {
+    const refusal = withheldHere(record.manifest.id)
+    return refusal ? [[record.manifest.id, refusal]] : []
+  }))
   return {
     extensions: [...shipped, ...checked.flatMap(({ parsed }) => (parsed.ok ? [parsed.manifest] : []))],
     invalid: checked.flatMap(({ record, parsed }) => (parsed.ok ? [] : [{ dirName: record.manifest.id, reason: parsed.issues.join('; ') }])),
@@ -206,10 +210,7 @@ function listed(): InstalledAppsList {
     dock: [],
     hiddenTabs: {},
     disabled: index.disabled ?? [],
-    withheld: Object.fromEntries(installed.flatMap((record) => {
-      const withheld = withheldHere(record.manifest.id)
-      return withheld ? [[record.manifest.id, withheld]] : []
-    })),
+    ...(Object.keys(withheld).length ? { withheld } : {}),
     autoUpdateOff: index.autoUpdateOff ?? [],
     // Quit from the rail (#7050): the phone has no rail, and no background to stop.
     quit: [],

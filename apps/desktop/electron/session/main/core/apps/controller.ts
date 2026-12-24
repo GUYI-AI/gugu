@@ -171,6 +171,11 @@ export const appsController = createRPCController({
           }
         }
       }
+      // Off because the account may not use them, whatever their switch says: the row says which in the account's words.
+      const withheld = Object.fromEntries(apps.flatMap(({ manifest }) => {
+        const refusal = appsService().withheld(manifest.id);
+        return refusal ? [[manifest.id, refusal]] : [];
+      }));
       return {
         success: true,
         data: {
@@ -180,11 +185,7 @@ export const appsController = createRPCController({
           appIcons,
           ...(Object.keys(variants).length ? { variants } : {}),
           disabled: appsService().disabledIds(),
-          // Off because the account may not use them, whatever their switch says: the row says which in the account's words.
-          withheld: Object.fromEntries(apps.flatMap(({ manifest }) => {
-            const withheld = appsService().withheld(manifest.id);
-            return withheld ? [[manifest.id, withheld]] : [];
-          })),
+          ...(Object.keys(withheld).length ? { withheld } : {}),
           // The market Apps not updated by themselves (owner 10-19): their 「自动更新」 is off.
           autoUpdateOff: appsService().autoUpdateOffIds(),
           // 「退出了、还没再打开」的(#7050):启用着,后台却没在跑。
