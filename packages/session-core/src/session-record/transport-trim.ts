@@ -96,10 +96,11 @@ function allowsStepLine(node: ToolNode): boolean {
 /**
  * Whether a call is only ever its step line to the conversation view. Not a sub-agent's own call (the roster lists
  * each with its title and whole detail), a call that left a background task (the task list names the task by its
- * title), nor the notice that such a task ended (its line is its title).
+ * title), the notice that such a task ended (its line is its title), nor a call a person approved or refused (its
+ * answered card stands outside the fold and reads the call).
  */
 function stepLineOnly(node: ToolNode): boolean {
-  return allowsStepLine(node) && !('parentToolCallId' in node && node.parentToolCallId);
+  return allowsStepLine(node) && !('parentToolCallId' in node && node.parentToolCallId) && !('approval' in node && node.approval);
 }
 
 /**

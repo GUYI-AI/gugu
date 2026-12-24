@@ -751,4 +751,8 @@ export type ChatItem =
   | ChatExecute
   | ChatDiff
   | ChatResourceLink
-  | ChatPlan;
+  | ChatPlan
+  | ChatApprovalReceipt;
+
+/** The answered approval card of a call, standing on its own ahead of the work it allowed or refused. */
+export type ChatApprovalReceipt = { kind: 'approval-receipt'; id: string; call: ToolNode };

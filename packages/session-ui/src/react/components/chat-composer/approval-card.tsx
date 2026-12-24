@@ -15,6 +15,7 @@
  */
 
 import * as React from 'react';
+import { pathPieces } from '@gugu/session-shared/ask-card';
 import '@gugu/session-shared/ask-card.css';
 import { AppWindow, ChevronDown, ChevronRight, KeyRound, ListChecks, Monitor, Pencil, SquareTerminal } from '../../../icons';
 import { DropdownMenu } from '@session-ui/react/primitives/dropdown-menu';
@@ -145,7 +146,9 @@ export function ApprovalCard({
       {request.description && <p className="gg-ask-say">{request.description}</p>}
       {request.diff?.length
         ? <Changes files={request.detail} lines={request.diff} />
-        : request.detail && <CommandBlock slot="approval-detail" text={request.detail} />}
+        : request.detail && (request.about === 'edit'
+          ? <code className="gg-ask-path" data-slot="approval-detail"><Paths text={request.detail} /></code>
+          : <CommandBlock slot="approval-detail" text={request.detail} />)}
       <div className="gg-ask-foot">
         {writable
           ? <textarea ref={noteRef} rows={1} className="gg-ask-word" value={note} disabled={busy} aria-label={notePlaceholder()}
@@ -203,6 +206,11 @@ function Answers({ choices: { refusal, primary, shown, more }, busy, noting, wor
   );
 }
 
+/** File paths, wrapping only after a slash (`ask-card.css`). */
+function Paths({ text }: { text: string }) {
+  return pathPieces(text).map((piece, index) => (piece.trim() ? <span key={index}>{piece}</span> : piece));
+}
+
 /** A file change: the files on one row, their changed lines on request. */
 function Changes({ files, lines }: { files?: string; lines: readonly string[] }) {
   const { translate } = useMessages();
@@ -210,7 +218,7 @@ function Changes({ files, lines }: { files?: string; lines: readonly string[] })
   return (
     <details className="gg-ask-fold" data-slot="approval-detail" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        <code>{files}</code>
+        <code>{files && <Paths text={files} />}</code>
         <span>{translate(open ? 'composer.approvalShowLess' : 'composer.approvalSeeChanges')}<ChevronRight aria-hidden /></span>
       </summary>
       <pre>{lines.map((line, index) => (

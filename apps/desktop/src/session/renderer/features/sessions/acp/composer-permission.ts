@@ -1,7 +1,7 @@
 import type { ComposerPermissionRequest } from '@gugu/session-ui/react/components';
-import { projectToolContent } from '@gugu/session-core/acp/client';
+import { diffLines } from '@gugu/session-core/acp/client';
 import type { ApprovalFacts } from '@gugu/session-core/session-record/contract';
-import { approvalFacts, describeToolCall } from '@gugu/session-core/session-record/live-requests';
+import { approvalFacts, approvalHeadline, describeToolCall, namedTool } from '@gugu/session-core/session-record/live-requests';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { AcpChatStore } from './acp-chat-store';
 
@@ -51,7 +51,7 @@ export function toComposerPermission(
   const facts = req.toolCall ? approvalFacts(req.title, req.toolCall, req.subject) : req.about ? req : olderHostFacts(req.subject);
   const title = approvalHeading(req, facts, translate);
   const detail = shownDetail(req, title);
-  const diff = changeLines(req.toolCall);
+  const diff = req.toolCall?.kind === 'patch-tool-call' ? diffLines(req.toolCall.contentBlocks ?? []) : [];
   return {
     requestId: req.requestId,
     title,
@@ -92,33 +92,19 @@ function explanation(req: ApprovalSource, title: string, detail: string | undefi
 }
 
 /**
- * One line saying what will be done: a command by the agent's own sentence for it, a file change by its file, a call
- * the agent names (an MCP tool) as 「允许 X？」; anything else keeps the request's own title.
+ * The card's first line (`approvalHeadline`, which the answered card in the transcript reads too). A settlement's
+ * `tool` falls back to the title when the provider names no tool: not a name then.
  */
 function approvalHeading(req: ApprovalSource, facts: ApprovalFacts, translate: Translate): string {
-  if (facts.about === 'command') return facts.purpose ?? translate('composer.approvalRunCommand');
-  if (facts.about === 'edit') {
-    const files = facts.files ?? [];
-    if (files.length === 1) return translate('composer.approvalEditFile', { file: files[0]!.split(/[/\\]/).pop()! });
-    return files.length ? translate('composer.approvalEditFiles', { count: files.length }) : translate('composer.approvalApplyChanges');
+  const named = req.toolCall ? namedTool(req.title, req.toolCall) : req.tool !== req.title ? req.tool : undefined;
+  const line = approvalHeadline(facts, named, req.title);
+  switch (line.kind) {
+    case 'said': return line.text;
+    case 'runCommand': return translate('composer.approvalRunCommand');
+    case 'editFile': return translate('composer.approvalEditFile', { file: line.file });
+    case 'editFiles': return translate('composer.approvalEditFiles', { count: line.count });
+    case 'changeFiles': return translate('composer.approvalApplyChanges');
+    case 'allowTool': return translate('composer.approvalAllowTool', { tool: line.tool });
+    case 'requested': return translate('composer.approvalRequested');
   }
-  const call = req.toolCall;
-  // A settlement's `tool` falls back to the title when the provider names no tool: not a name then.
-  const named = call ? (call.kind === 'mcp-tool-call' ? req.title : call.toolName) : req.tool !== req.title ? req.tool : undefined;
-  return named ? translate('composer.approvalAllowTool', { tool: named }) : req.title || translate('composer.approvalRequested');
-}
-
-/** The lines of a file change's hunks, each led by `+`, `-` or a space. */
-function changeLines(call: ApprovalSource['toolCall']): string[] {
-  if (call?.kind !== 'patch-tool-call') return [];
-  return projectToolContent(call.contentBlocks ?? []).diffs.flatMap(({ patch }) => {
-    if (patch?.format !== 'git_patch') return [];
-    let inHunk = false;
-    return patch.text.split('\n').filter((line) => {
-      if (line.startsWith('@@')) inHunk = true;
-      else if (line.startsWith('diff --git ')) inHunk = false;
-      else return inHunk && /^[ +-]/.test(line);
-      return false;
-    });
-  });
 }

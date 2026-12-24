@@ -1,7 +1,7 @@
 import { changedFilePaths } from '../acp/models/file-patch';
-import { projectToolContent } from '../acp/models/tool-payload';
+import { diffLines, projectToolContent } from '../acp/models/tool-payload';
 import { permissionTitle, permissionDescription, type AcpPermissionRequest } from '../acp/models/permissions';
-import { toolCallName, type ToolCallItem } from '../acp/models/turns/tool-calls';
+import { toolCallName, type ToolApproval, type ToolCallItem } from '../acp/models/turns/tool-calls';
 import type { ApprovalFacts, PendingRequest, SettlementOption } from './contract';
 import type { PermissionSubject } from '../acp/models/permissions';
 
@@ -82,6 +82,47 @@ export function approvalFacts(title: string, toolCall: ToolCallItem | undefined,
   const named = !!command && !!title && !title.includes(command) && !UNSAID_COMMAND_TITLES.has(title) && title !== call?.toolName;
   const purpose = inputText(toolCall?.rawInput, 'description') ?? (named ? title : undefined);
   return { about: 'command', ...(purpose ? { purpose } : {}) };
+}
+
+/** The tool an agent named on a request that is neither a command nor a file change. */
+export function namedTool(title: string, toolCall: ToolCallItem | undefined): string | undefined {
+  return toolCall?.kind === 'mcp-tool-call' ? title : toolCall?.toolName;
+}
+
+/** The line that heads an approval card; each renderer says it from its own catalogue. */
+export type ApprovalHeadline =
+  /** The agent's own sentence for a command, else the request's title. */
+  | { kind: 'said'; text: string }
+  | { kind: 'runCommand' | 'changeFiles' | 'requested' }
+  | { kind: 'editFile'; file: string }
+  | { kind: 'editFiles'; count: number }
+  | { kind: 'allowTool'; tool: string };
+
+export function approvalHeadline(facts: ApprovalFacts, named: string | undefined, title: string | undefined): ApprovalHeadline {
+  if (facts.about === 'command') return facts.purpose ? { kind: 'said', text: facts.purpose } : { kind: 'runCommand' };
+  if (facts.about === 'edit') {
+    const files = facts.files ?? [];
+    if (files.length === 1) return { kind: 'editFile', file: files[0]!.split(/[/\\]/).pop()! };
+    return files.length ? { kind: 'editFiles', count: files.length } : { kind: 'changeFiles' };
+  }
+  if (named) return { kind: 'allowTool', tool: named };
+  return title ? { kind: 'said', text: title } : { kind: 'requested' };
+}
+
+/** The most lines of a refused change an answered card keeps in the journal. */
+const APPROVAL_DIFF_LINES = 200;
+
+/** What the answered card keeps of a request (`ToolApproval`); nothing when the option is not one it offered. */
+export function toolApproval(request: AcpPermissionRequest, optionId: string, note?: string): ToolApproval | undefined {
+  const answer = request.options.find((option) => option.optionId === optionId)?.kind;
+  if (!answer) return undefined;
+  const title = permissionTitle(request);
+  const facts = approvalFacts(title, request.toolCall, request.subject);
+  const named = facts.about ? undefined : namedTool(title, request.toolCall);
+  const refused = answer.startsWith('reject') && request.toolCall?.kind === 'patch-tool-call' ? request.toolCall : undefined;
+  const lines = refused ? diffLines(refused.contentBlocks ?? []) : [];
+  const diff = lines.length > APPROVAL_DIFF_LINES ? [...lines.slice(0, APPROVAL_DIFF_LINES), '…'] : lines;
+  return { title, ...facts, ...(named ? { named } : {}), answer, ...(note ? { note } : {}), ...(diff.length ? { diff } : {}) };
 }
 
 export function permissionToPendingRequest(request: AcpPermissionRequest): PendingRequest {
