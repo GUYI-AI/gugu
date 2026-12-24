@@ -12,8 +12,11 @@ const base = { chat: 'group', type: 'binary', contentType: 'text/csv', size: 105
 const entries = [
   { ...base, id: 'one', name: 'orders.csv', displayName: 'orders.csv' },
   { ...base, id: 'two', name: 'members.csv', displayName: 'members.csv' },
+  ...Array.from({ length: 8 }, (_, i) => ({ ...base, id: `more-${i}`, name: `orders-${i}.csv`, displayName: `orders-${i}.csv` })),
 ];
 const style = document.createElement('style');
+// The host's Back (the phone's back key), as the App holds it.
+let back: (() => void) | null = null;
 const phone = (css: string) => css.replaceAll('(hover: none) and (pointer: coarse)', '(min-width: 0px)');
 
 beforeAll(async () => {
@@ -26,6 +29,8 @@ beforeAll(async () => {
     getContext: async () => ({ locale: 'zh-CN', themeMode: 'light', chat: { id: 'group', name: 'group', kind: 'group', groupId: 'group' }, capabilities: ['files:read', 'files:write'] }),
     onContextChanged: () => () => {}, onLink: () => () => {}, setTabTitle: async () => {},
     linkTo: async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`,
+    navigation: { onBack: async (step: () => void) => { back = step; return async () => { back = null; }; } },
+    showContextMenu: async ({ items }: { items: { id: string; label: string }[] }) => items.find((item) => item.label === '详情')?.id,
     files: { viewPreferences: async () => ({ showAppData: false }), list: async () => entries, onChanged: () => () => {}, openWith: async () => {}, canDelete: async (list: unknown[]) => list.map(() => true) },
   } });
   // Selection mode stays on with nothing picked only where the pointer is a finger.
@@ -34,7 +39,7 @@ beforeAll(async () => {
   await import('@/session/app-runtime/ui/ui-entry');
   // @ts-expect-error The preinstalled App is an unbundled ES module.
   await import('../../../../../preinstalled-apps/workspace/app.js');
-  await until('the real Files App draws both files', () => document.querySelectorAll('li.file[data-id]').length === 2);
+  await until('the real Files App draws the files', () => document.querySelectorAll('li.file[data-id]').length === entries.length);
 });
 afterAll(() => { style.remove(); });
 
@@ -43,18 +48,36 @@ const place = (id: string) => { const box = row(id).getBoundingClientRect(); ret
 
 it('picking the first file leaves the list where it was', async () => {
   await page.elementLocator(document.getElementById('select-files')!).click();
-  const before = [place('one'), place('two')];
+  // A pane the rows only just fit: the bar that a pick brings must not squeeze them.
+  const list = document.getElementById('file-list')!;
+  await page.viewport(390, Math.ceil(list.getBoundingClientRect().top + list.scrollHeight) + 10);
+  const places = () => [...list.querySelectorAll('li.file')].map((li) => {
+    const box = li.getBoundingClientRect();
+    return [Math.round(box.left), Math.round(box.top), Math.round(box.height)];
+  });
+  const before = places();
   await page.elementLocator(row('one').querySelector('.file-open')!).click();
   await until('one file is picked', () => document.querySelector('aside.files')!.classList.contains('has-picks'));
-  expect([place('one'), place('two')]).toEqual(before);
+  expect(places()).toEqual(before);
   await page.elementLocator(document.getElementById('select-files')!).click();
   await until('selection is over', () => !document.querySelector('aside.files')!.classList.contains('has-picks'));
+  await page.viewport(390, 700);
 });
 
 it('the row being renamed keeps its file mark', async () => {
   row('two').dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
   await until('the name is a field', () => !!row('two').querySelector('.rename-input'));
   expect(row('two').querySelector('.file-mark')).not.toBeNull();
+});
+
+it('the back key closes a file\'s details and nothing else', async () => {
+  expect(back).toBeNull();
+  row('one').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const details = document.getElementById('details')!;
+  await until('the details are open', () => !details.hidden && !!back);
+  back!();
+  expect(details.hidden).toBe(true);
+  await until('the key is the host\'s again', () => !back);
 });
 
 it.each([900, 600])('reading and editing a document start their words on one line at %spx', async (width) => {

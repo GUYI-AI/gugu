@@ -10,6 +10,8 @@ body:not(.show-doc):not(.no-list) .doc { display: none; }
 .files { display: flex; flex-direction: column; min-height: 0; }
 .select-files { display: none; }
 .file-list { margin: 0; padding: var(--em-spacing-sm) var(--em-spacing-sm) calc(var(--em-spacing-sm) + var(--notice-room, 0px)); gap: 0; overflow: auto; flex: 1; min-height: 0; }
+/* The list scrolls; its rows are never squeezed to make room (the phone's bar for picked files takes some). */
+.file-list > * { flex-shrink: 0; }
 .file { position: relative; min-height: 30px; padding: 0 var(--em-spacing-sm); border-radius: 6px; }
 .file[data-opening] { cursor: progress; }
 .file-cell[data-opening] { font-size: 0; }

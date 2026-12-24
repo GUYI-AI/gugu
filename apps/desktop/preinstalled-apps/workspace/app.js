@@ -1833,11 +1833,11 @@ function goUp() {
   enterFolder(state.entries.find((e) => e.id === state.folder)?.parentId ?? null)
 }
 
-// In a folder, or with this page's own menu open, the host's Back (the phone's back key) is a step here rather than leaving
-// the App (gugu.navigation.onBack): the menu closes first, then a folder up; at the top it is the host's again. One claim or release at a time; `state.releaseBack` is set only once a claim has
+// With a file's details up, or in a folder, the host's Back (the phone's back key) is a step here rather than leaving
+// the App (gugu.navigation.onBack): the details close first, then a folder up; at the top it is the host's again. One claim or release at a time; `state.releaseBack` is set only once a claim has
 // succeeded, so a failed claim is tried again on the next change.
-const backStepWanted = () => (!!state.folder || (inWorkspace() && choosesFolder() && !!copyOf())) && !state.ctx?.file
-const stepBack = () => goUp()
+const backStepWanted = () => !!state.details || ((!!state.folder || (inWorkspace() && choosesFolder() && !!copyOf())) && !state.ctx?.file)
+const stepBack = () => state.details ? closeDetails() : goUp()
 let backStep = Promise.resolve()
 function holdBack(want) {
   if (typeof gugu.navigation?.onBack !== 'function') return
@@ -5091,6 +5091,7 @@ function showDetails(entry) {
   const t = state.t
   const same = state.details?.id === entry.id
   state.details = entry
+  holdBack(backStepWanted())
   const panel = $('details')
   const head = document.createElement('div')
   head.className = 'details-head'
@@ -5158,6 +5159,7 @@ function showDetails(entry) {
 
 function closeDetails() {
   state.details = null
+  holdBack(backStepWanted())
   $('details').hidden = true
   $('details').replaceChildren()
   document.body.classList.remove('has-details')
