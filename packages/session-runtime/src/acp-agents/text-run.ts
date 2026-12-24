@@ -83,7 +83,9 @@ async function enterMode(
 /**
  * Puts the run on the session's model, the way a session start does (`set_config_option`; a harness that takes the id
  * without listing models declares its `configId`). If that cannot be done nothing is asked: the harness's default may
- * be another provider, and the prompt must not go there.
+ * be another provider, and the prompt must not go there. A harness that lists its models must end up on one of them:
+ * the one asked for, or, for a spelling it does not list, the one it resolves that to (Claude: `claude-sonnet-5-6` ⇒
+ * `sonnet`). An unlisted id handed straight back is a harness taking anything (CodeBuddy), not a model it has.
  */
 async function chooseModel(
   agent: AcpAgentApi,
@@ -93,17 +95,20 @@ async function chooseModel(
   declaredConfigId: string | undefined,
 ): Promise<string | undefined> {
   const option = options.find((item) => item.category === 'model');
-  const named = (value: string | null) => option?.options.find((item) => item.value === value)?.name ?? value ?? undefined;
+  const named = (value: string | null, from = option) => from?.options.find((item) => item.value === value)?.name ?? value ?? undefined;
   if (!wanted || wanted === option?.currentValue) return named(option?.currentValue ?? null);
   const refused = (why: string) => new AcpTextRunError('model', `the agent cannot run the model '${wanted}': ${why}`);
   const configId = option?.id ?? declaredConfigId;
   if (!configId || !agent.setSessionConfigOption) throw refused('it has no model setting');
-  if (option && !option.options.some((item) => item.value === wanted)) throw refused('it does not offer it');
   const response = await agent.setSessionConfigOption({ sessionId, configId, value: wanted })
     .catch((error: unknown) => { throw refused(error instanceof Error ? error.message : String(error)); });
-  const running = selectOptions(response?.configOptions, undefined).find((item) => item.id === configId)?.currentValue;
-  if (option && running && running !== wanted) throw refused(`it stayed on '${running}'`);
-  return named(wanted);
+  if (!option) return wanted;
+  const after = selectOptions(response?.configOptions, undefined).find((item) => item.id === configId);
+  const listed = (value: string) => option.options.some((item) => item.value === value);
+  const running = after?.currentValue ?? (listed(wanted) ? wanted : null);
+  const onIt = running !== null && listed(running) && (running === wanted || !listed(wanted));
+  if (!onIt) throw refused(running === null || running === wanted ? 'it does not offer it' : `it stayed on '${running}'`);
+  return named(running);
 }
 
 /**

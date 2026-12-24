@@ -114,6 +114,30 @@ describe('runAcpTextPrompt', () => {
     expect(handles[0]!.stop.mock.calls).toHaveLength(1);
   });
 
+  const reading = (currentValue: string) => ({ configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select',
+    currentValue, options: [{ value: 'house', name: 'House' }, { value: 'mine', name: 'Mine' }] }] });
+
+  it('takes the listed model the agent resolves an unlisted spelling to', async () => {
+    const { agent, run } = setup((self) => {
+      say(self, 'ok');
+      return { stopReason: 'end_turn' };
+    });
+    offering(agent);
+    agent.setSessionConfigOption.mockResolvedValue(reading('mine'));
+    await expect(run({}, undefined, 'vendor-mine-5')).resolves.toEqual({ text: 'ok', model: 'Mine' });
+  });
+
+  it.each([
+    ['hands an unlisted id straight back', 'vendor-mine-5', 'vendor-mine-5'],
+    ['stays on another model than the listed one asked for', 'mine', 'house'],
+  ])('sends nothing when the agent %s', async (_, wanted, answered) => {
+    const { agent, run } = setup(() => ({ stopReason: 'end_turn' }));
+    offering(agent);
+    agent.setSessionConfigOption.mockResolvedValue(reading(answered));
+    await expect(run({}, undefined, wanted)).rejects.toMatchObject({ reason: 'model' });
+    expect(agent.prompt).not.toHaveBeenCalled();
+  });
+
   it('sends nothing to an agent with no model setting when a model was asked for', async () => {
     const { agent, run } = setup(() => ({ stopReason: 'end_turn' }));
     await expect(run({}, undefined, 'mine')).rejects.toMatchObject({ reason: 'model' });

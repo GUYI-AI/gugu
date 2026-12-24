@@ -407,7 +407,7 @@ export const provider = registerPluginBehavior(plugin, {
     // 10-17 mac1 实测(隔离 HOME,echo 账本):不带它起了 3 台、带它 0 台,`session/new` 照样回模型清单。
     catalogProbeSessionMeta: { claudeCode: { options: { strictMcpConfig: true } } },
     // No built-in tool, no MCP server, and nothing written to Claude's history (same SDK passthrough as above).
-    textOnly: { sessionMeta: { claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } } },
+    textOnly: { modeId: 'default', sessionMeta: { claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } } },
     // Signed out, the adapter still opens the probe session and lists Claude's models; none of them can run.
     catalogNeedsSignIn: true,
     // 咕咕维护的构建 @gugu-acp/claude-agent-acp,按别名装在 @agentclientprotocol/claude-agent-acp 下;
