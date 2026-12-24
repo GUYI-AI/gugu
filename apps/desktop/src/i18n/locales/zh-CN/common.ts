@@ -1,3 +1,5 @@
+import { CN_BUILD } from '@gugu/core/shared/region'
+
 export default {
   "startup": {
     "slogan": "别自己做，让 AI 来。"
@@ -22,8 +24,8 @@ export default {
   },
   "cloudComputer": {
     "reason": {
-      "plan_required": "你的咕咕需要 Plus 及以上套餐。",
-      "membership_expired": "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
+      "plan_required": CN_BUILD ? '当前账号不能使用云电脑。' : "你的咕咕需要 Plus 及以上套餐。",
+      "membership_expired": CN_BUILD ? '云端资源已停用。可以将其迁移到你自己的电脑。' : "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
       "timeout": "两分钟内未能建立连接。",
       "network": "无法连接咕咕服务，请检查网络后重试。",
       "signed_out": "登录已失效，请重新登录后重试。",
