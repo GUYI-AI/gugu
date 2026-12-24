@@ -158,8 +158,7 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     pending = (async () => {
       // The carry does not wait on the import: a deferred or failed import must not leave Gugu's chats behind.
       let importFailure: unknown;
-      // China build: the person's terminal configuration names their own accounts and endpoints; it stays out.
-      if (!CN_BUILD && providers?.has(providerId) && !await readAgentHomeMarker(home)) {
+      if (providers?.has(providerId) && !await readAgentHomeMarker(home)) {
         migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
         await admitAutomaticImports(providers)
           .then(() => importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true))
@@ -369,6 +368,8 @@ function bringDeclaredSignIn(home: AgentHome) {
  * Claude keep their account connections, which reference or carry the sign-in themselves.
  */
 async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
+  // China build: configuration is carried over, a sign-in of the person's own is not.
+  if (CN_BUILD) return;
   if (home.signIn) {
     const upgradeSignIn = await bringDeclaredSignIn(home);
     return upgradeSignIn ? { upgradeSignIn } : undefined;

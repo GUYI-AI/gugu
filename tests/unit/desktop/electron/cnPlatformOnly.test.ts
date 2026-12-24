@@ -121,6 +121,19 @@ describe('China build launch', () => {
     expect(env).toMatchObject({ ANTHROPIC_BASE_URL: 'https://relay.test', CLAUDE_CODE_USE_BEDROCK: '', CLAUDE_CODE_USE_VERTEX: '', CLAUDE_CODE_USE_GATEWAY: '' })
   })
 
+  it('runs only the copy Gugu installed, not one of the person’s own that was chosen or is on PATH', async () => {
+    const { resolveAgentExecutable } = await import('../../../../apps/desktop/electron/session/main/core/sessions/impl/resolve-agent-executable')
+    const { LocalExecutionContext } = await import('../../../../apps/desktop/electron/session/main/core/execution-context/local-execution-context')
+    const node = process.execPath
+    const copy = (ours: boolean) => ({ id: node, realpath: node, status: 'available', provenance: { ours } })
+    const resolve = (ours: boolean) => resolveAgentExecutable({
+      providerId: 'claude', binaryName: 'claude', ctx: new LocalExecutionContext(), installations: [copy(ours)] as never,
+      hostDependencyStore: { getSelection: async () => ({ kind: 'pinned', realpath: node }) } as never,
+    })
+    await expect(resolve(false)).rejects.toThrow(/has not installed/)
+    await expect(resolve(true)).resolves.toBe(node)
+  })
+
   it('lists no custom interface and keeps to the baked backend', async () => {
     await expect(listCustomModels()).resolves.toEqual([])
     // The test setup loads the backend address before this file's region mock exists.

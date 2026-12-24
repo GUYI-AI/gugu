@@ -13,7 +13,8 @@ import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 // @@@region — in the China build Claude Code and Codex are shells around platform models: none of the person's own
 // engines, credentials, endpoints, arguments or connections reach a launch.
 const CN_ENGINES: readonly string[] = ['claude', 'codex'];
-const CN_UNSET_ENV = [...new Set([...CLAUDE_CONNECTION_UNSET_ENV, ...CODEX_CONNECTION_UNSET_ENV, 'ANTHROPIC_MODEL'])];
+const CN_UNSET_ENV = [...new Set([...CLAUDE_CONNECTION_UNSET_ENV, ...CODEX_CONNECTION_UNSET_ENV, 'ANTHROPIC_MODEL',
+  'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_CUSTOM_HEADERS'])];
 
 type ResolveLocalAgentRunOptions = {
   startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
