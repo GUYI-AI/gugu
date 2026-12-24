@@ -1,5 +1,7 @@
 // 单聊和群聊共用一行运行条，状态词供读屏，放不下的头像进 +N。
 // @@@1696 Owner 11-24 replaced visible “running” text with a glyph; keep the state in accessible labels. Owner 10-30 chose one row, with +N for overflow.
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -96,6 +98,7 @@ function RunningTokenItem({
   const identity = useAvatarIdentity(token.id)
   const previewName = resolveAgentRunningDisplayName(token.name)
   const displayName = useShownAgentName({ name: previewName, createdAt: identity?.created_at ?? undefined })
+  const labelName = shownAs(displayName, useContactAliases()[token.id])
   const stateWord = t(`runtime.stateWord.${token.stateKey}`)
   const key = overflow ? `more:${token.id}` : token.id
   const mobile = useMobileShell()
@@ -130,18 +133,18 @@ function RunningTokenItem({
         data-animation-off={foldedData}
         data-clickable={onTokenClick ? 'true' : 'false'}
         data-message-preview-trigger={token.id}
-        aria-label={t('runtime.viewDetails', { name: displayName, status: stateWord })}
+        aria-label={t('runtime.viewDetails', { name: labelName, status: stateWord })}
         {...pressHandlers}
         onClick={() => onTokenClick?.(token.id)}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">
-          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={pillStyle.avatar} isAgent />
-          <span className="rtb-nm">{displayName}</span>
+          <Avatar name={labelName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={pillStyle.avatar} isAgent />
+          <span className="rtb-nm">{labelName}</span>
           <span className="rtb-state"><CLISpinner className="rtb-glyph" /></span>
         </Chip>
       </ButtonPrimitive>
       {open && previewChatId ? (
-        <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={pillStyle.align} label={displayName}>
+        <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={pillStyle.align} label={labelName}>
           <MessagePreviewCard chatId={previewChatId} token={token} displayName={previewName} open onOpenSession={openSession} />
         </RowHoverCard>
       ) : null}
