@@ -1,3 +1,4 @@
+import { OwnServerButton } from '@/pages/login/OwnServer';
 import { Archive, Clock, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -228,9 +229,11 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
       <SidebarSpace
         ref={headRef}
         controls={0}
-        className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
+        className="relative mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
         data-sidebar-head=""
-      />
+      >
+        {!railLayout && <div className="gg-own-lane"><OwnServerButton /></div>}
+      </SidebarSpace>
       {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
           so it takes no focus. The collapse tip points to the draggable edge and the history tip opens above its button. */}
       {tip && card && (
@@ -313,6 +316,9 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const historyLabel = translate('sidebar.sessionHistory');
   const historyShown = isCurrentView(currentView, 'session-history');
   return (
+    <>
+    {/* @@@own-server - the rail has no room at the head's end, so the mark sits above the bell. */}
+    {railLayout && <div className="gg-own-rail"><OwnServerButton size="md" /></div>}
     <div
       ref={footRef}
       className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1 [&>[data-notification-slot]]:-mr-[6px]')}
@@ -354,5 +360,6 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
       )}
       <NotificationSlot part="toggle" tone="strong" />
     </div>
+    </>
   );
 });

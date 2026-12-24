@@ -1,0 +1,15 @@
+/* @@@selection-bar — the bar over what is picked: one look for the conversation list's and the messages'. */
+.gg-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--popover);
+  box-shadow: var(--shadow-lift);
+  color: var(--text-secondary);
+  font-size: var(--font-body);
+  white-space: nowrap;
+}
+.gg-selection-divider { width: 1px; height: 16px; margin-inline: 4px; background: var(--border); }

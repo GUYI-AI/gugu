@@ -658,9 +658,18 @@
   /* @@@selected-neutral-7333 — 选中 = 前景 7.5% 的中性层(用户裁决);live 蓝只留给运行/连接/链接这类真实语义。 */
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent);
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
-  --capsule-bg: color-mix(in oklab, var(--fg) 10%, transparent); /* 第 16 版:浮动胶囊;深色下取中性的抬升色 */
-  --capsule-hover: color-mix(in oklab, var(--fg) 14%, transparent);
-  --capsule-shadow: 0 0 0 .5px var(--border-strong);
+  /* The conversation capsule, a raised button (index.css .conversation-capsule-layer): a shadow barely shows on dark, so the
+     face is lighter and lit along its top edge. ❌ A shadow reaching further than 11px below (y + blur): the tab strip's
+     overflow cuts it there. The halo's colours are the light that now and then runs round it (capsule-halo.css). */
+  --capsule-bg: linear-gradient(180deg, color-mix(in oklab, var(--fg) 18%, var(--card)), color-mix(in oklab, var(--fg) 12%, var(--card)));
+  --capsule-hover: linear-gradient(180deg, color-mix(in oklab, var(--fg) 23%, var(--card)), color-mix(in oklab, var(--fg) 17%, var(--card)));
+  --capsule-active: color-mix(in oklab, var(--fg) 8%, var(--card));
+  --capsule-shadow: 0 0 0 .5px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .16), 0 1px 2px rgb(0 0 0 / .7), 0 3px 8px rgb(0 0 0 / .6);
+  --capsule-shadow-hover: var(--capsule-shadow);
+  --capsule-shadow-active: 0 0 0 .5px rgb(255 255 255 / .14), inset 0 1px 4px rgb(0 0 0 / .55);
+  --halo-tail: rgb(68 147 248 / .55);
+  --halo-body: #6cb6ff;
+  --halo-core: #d6ebff;
   --card-pop-shadow: var(--shadow-lift);
   --segment-on-shadow: none;
   --topic-mark-bg: var(--muted);
@@ -888,9 +897,15 @@
   /* Secondary text drawn straight on that ground (the sidebars' previews, counts, headers): ≥ 5.38:1 on every stop and
      ≥ 4.57:1 on a selected row (7.5% over the darkest stop), WCAG 1.4.3. The neutral --muted-fg is 4.45 / 3.78 there. */
   --shell-muted-fg: #605c55;
-  --capsule-bg: #efe7dc; /* 第 16 版:对话卡片顶上那颗浮动胶囊(设计稿 .capsule) */
-  --capsule-hover: #e8dfd2;
-  --capsule-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04); /* 设计稿 .capsule */
+  --capsule-bg: linear-gradient(180deg, var(--card), color-mix(in oklab, var(--fg) 3%, var(--card)));
+  --capsule-hover: var(--capsule-bg);
+  --capsule-active: color-mix(in oklab, var(--fg) 4%, var(--card));
+  --capsule-shadow: 0 0 0 .5px rgb(0 0 0 / .12), 0 1px 2px rgb(0 0 0 / .11), 0 3px 8px rgb(0 0 0 / .09), inset 0 1px 0 rgb(255 255 255);
+  --capsule-shadow-hover: 0 0 0 .5px rgb(0 0 0 / .15), 0 2px 3px rgb(0 0 0 / .13), 0 3px 8px rgb(0 0 0 / .15), inset 0 1px 0 rgb(255 255 255);
+  --capsule-shadow-active: 0 0 0 .5px rgb(0 0 0 / .18), inset 0 1px 3px rgb(0 0 0 / .12);
+  --halo-tail: rgb(9 105 218 / .45);
+  --halo-body: #0969da;
+  --halo-core: #6cb6ff;
   --card-pop-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 8px 28px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06); /* 设计稿 .pop:名片 */
   --segment-on-shadow: 0 1px 2px rgba(0,0,0,.08); /* 设计稿 .seg span.on */
   --topic-mark-bg: #f4ece4; /* 设计稿:话题的圆底消息图标 */
@@ -2061,6 +2076,10 @@ body.barcode-scanner-active #root {
    would be drawn over that conversation. */
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+/* The bar's veil over the rows (phone-look.css) is in neither capsule: unnamed, the page group covered it, and the rows
+   showed at both ends of the bar until the transition ended. It is painted before the capsules, so it stays under them. */
+:root[data-mobile-arrived] [data-phone-tabbar]:not([inert])::before { view-transition-name: phone-tabbar-veil; }
+::view-transition-group(phone-tabbar-veil), ::view-transition-new(phone-tabbar-veil) { animation: none; }
 ::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
   animation: none;
   border-radius: 999px;

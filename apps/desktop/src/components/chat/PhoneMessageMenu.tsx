@@ -5,10 +5,11 @@ import {
   PhoneMessageReply, PhoneMessageSelectText, PhoneMessageSticker, type IconComponent,
 } from '@/lib/icons'
 import { Menu, MenuItem } from '../ui/Menu'
-import { DeferredEmojiQuickPicker } from './messageActionModules'
+import { DeferredReactionCatalog, DeferredReactionStrip } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
 import { useBackLayer } from '../ui/sheetStack'
 import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
+import { usePhoneMenuSlide } from './phoneMenuSlide'
 import './phoneMessageMenu.css'
 
 /** A long press lifts the selected bubble and opens the shared message actions. */
@@ -35,10 +36,12 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, top, more, reacti
 
 function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onReact, onClose }: Omit<Parameters<typeof PhoneMessageMenu>[0], 'open'>) {
   const { t } = useTranslation('messaging')
-  const [expanded, setExpanded] = useState(false)
-  // 「更多」点开:格子换成它那几行(带返回),浮层不关。
-  const [showMore, setShowMore] = useState(false)
-  useBackLayer(() => setShowMore(false), showMore && !expanded) // Android Back = the 更多 list's own back row
+  // @@@phone-menu-panel — 气泡下面那块只换内容:一格格动作、「更多」那几行、全部表情。外框同宽同圆角,回应条和气泡留在原处;
+  // 放不下才一起往上让,让的时候滑过去(usePhoneMenuSlide),❌ 整块闪到新位置。
+  const [panel, setPanel] = useState<'actions' | 'more' | 'reactions'>('actions')
+  const switched = useRef(false)
+  const show = (next: typeof panel) => { switched.current = true; setPanel(next) }
+  useBackLayer(() => show('actions'), panel !== 'actions') // Android Back = back to the grid of actions
   const [layout, setLayout] = useState<PhoneMenuLayout & { from: number }>()
   const frameRef = useRef<HTMLDivElement>(null)
   const reactionsRef = useRef<HTMLDivElement>(null)
@@ -58,6 +61,8 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     for (const el of [copy, ...copy.querySelectorAll('[id], [data-testid]')]) { el.removeAttribute('id'); el.removeAttribute('data-testid') }
     copy.style.width = `${r.width}px`
     copy.style.maxWidth = 'none'
+    // The page's own font, ❌ the overlay's: a wider one wraps the time onto a line the preview cuts off.
+    copy.style.fontFamily = getComputedStyle(source).fontFamily
     copy.style.visibility = 'visible'
     copy.inert = true
     preview.replaceChildren(copy)
@@ -66,7 +71,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     return () => { source.style.visibility = '' }
   }, [bubble])
 
-  // Lazy reactions and the expanded picker can change size after the first layout.
+  // The strip and the catalog load lazily, and the panel's height follows what it shows.
   useLayoutEffect(() => {
     const measure = () => {
       const frame = frameRef.current
@@ -98,39 +103,41 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       visual?.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
-  }, [expanded, showMore, touchY, mine])
+  }, [panel, touchY, mine])
+  // The preview's copy moves inside it when a long message's clipping changes.
+  usePhoneMenuSlide(switched, () => [previewRef.current, previewRef.current?.firstElementChild, reactionsRef.current, listRef.current], layout)
   const grid = phoneMenuGrid(top, more)
   const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
   return <>
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
-    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose}
+    <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose} data-mine={mine || undefined} data-centred={layout?.centred || undefined}
       data-clipped-top={(layout?.clipTop ?? 0) > 0 || undefined} data-clipped-bottom={layout && origin.current && layout.clipTop + layout.preview.height < origin.current.rect.height || undefined}
       style={phoneMenuPreviewStyle(layout, origin.current)} />
     {!reactionsDisabled && (
-      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-expanded={expanded || undefined} data-mine={mine || undefined}
+      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-mine={mine || undefined}
         style={placePhoneMenuBox(layout?.reactions, { '--origin': mine ? '100% 100%' : '0 100%' } as CSSProperties)}>
-        <DeferredEmojiQuickPicker menu nativeQuickEmoji onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />
+        <DeferredReactionStrip menu onPick={onReact} onClose={onClose} expanded={panel === 'reactions'} onExpandedChange={(open) => show(open ? 'reactions' : 'actions')} />
       </div>
     )}
-    {!expanded && (
-      <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
-        style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
-        {showMore ? <>
-          <MenuItem icon={<PhoneChatChevronLeft size={22} strokeWidth={1.7} />} closeOnClick={false} className="gg-phone-menu-back"
-            onClick={() => setShowMore(false)} data-testid="message-action-more-back">{t('message.actions.more')}</MenuItem>
-          {renderPhoneMenuRows(grid.more, onClose)}
-        </> : (
-          // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
-          <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
-            {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
-            {grid.more.length > 0 && (
-              <MenuItem icon={<PhoneChatEllipsis size={22} strokeWidth={1.7} className="gg-phone-menu-ellipsis" />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
-                onClick={() => setShowMore(true)}><>{t('message.actions.more')}</></MenuItem>
-            )}
-          </div>
-        )}
-      </div>
-    )}
+    <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
+      style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
+      {panel === 'reactions' ? (
+        <div className="gg-phone-menu-catalog"><DeferredReactionCatalog menu onPick={onReact} onClose={onClose} /></div>
+      ) : panel === 'more' ? <>
+        <MenuItem icon={<PhoneChatChevronLeft size={22} strokeWidth={1.7} />} closeOnClick={false} className="gg-phone-menu-back"
+          onClick={() => show('actions')} data-testid="message-action-more-back">{t('message.actions.more')}</MenuItem>
+        {renderPhoneMenuRows(grid.more, onClose)}
+      </> : (
+        // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
+        <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
+          {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
+          {grid.more.length > 0 && (
+            <MenuItem icon={<PhoneChatEllipsis size={22} strokeWidth={1.7} className="gg-phone-menu-ellipsis" />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
+              onClick={() => show('more')}><>{t('message.actions.more')}</></MenuItem>
+          )}
+        </div>
+      )}
+    </div>
   </>
 }
 

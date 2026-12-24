@@ -50,9 +50,9 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
   if (!draft.items.length) return null;
   return (
     <div data-composer-annotations className="col-span-full flex min-w-0">
-      <div className="inline-flex items-center rounded-xl border border-border">
+      <div className="inline-flex items-center rounded-md bg-[var(--em-surface-base-selected)]">
         <Popover>
-          <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-l-xl rounded-r-none" />}>
+          <PopoverTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-l-md rounded-r-none" />}>
             {translate('annotations.count', { count: draft.items.length })}
           </PopoverTrigger>
           <PopoverContent side="top" align="start" className="max-h-[60vh] w-80 max-w-[calc(100vw-32px)] gap-0 overflow-y-auto p-0">
@@ -87,7 +87,7 @@ export const AnnotationTray = observer(function AnnotationTray({ conversation, o
             })}
           </PopoverContent>
         </Popover>
-        <Button type="button" size="icon" variant="ghost" className="size-7 rounded-l-none rounded-r-xl"
+        <Button type="button" size="icon" variant="ghost" className="size-7 rounded-l-none rounded-r-md"
           title={translate('annotations.deleteAll')} aria-label={translate('annotations.deleteAll')} onClick={draft.clear}>
           <X className="size-3.5" />
         </Button>

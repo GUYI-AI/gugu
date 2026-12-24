@@ -619,25 +619,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-community
       - name: Read public backend version
-        env:
-          BACKEND_DEPLOY_KEY: ${{ secrets.GUGU_SUPABASE_DEPLOY_KEY_RO }}
         run: |
-          if [ -n "$BACKEND_DEPLOY_KEY" ]; then echo "HAS_BACKEND_DEPLOY_KEY=true" >> "$GITHUB_ENV"; fi
           echo "BACKEND_REPOSITORY=$(node -p "require('./.github/community-backend.json').repository")" >> "$GITHUB_ENV"
           echo "BACKEND_REF=$(node -p "require('./.github/community-backend.json').ref")" >> "$GITHUB_ENV"
-      # While the backend repository is private, the default GITHUB_TOKEN cannot read it; a read-only
-      # deploy key on that repository is the only credential used here. Once it is public the secret
-      # can be deleted and the anonymous checkout below takes over unchanged.
-      - if: ${{ env.HAS_BACKEND_DEPLOY_KEY == 'true' }}
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.BACKEND_REPOSITORY }}
-          ref: ${{ env.BACKEND_REF }}
-          path: .gugu-supabase
-          ssh-key: ${{ secrets.GUGU_SUPABASE_DEPLOY_KEY_RO }}
-          persist-credentials: false
-      - if: ${{ env.HAS_BACKEND_DEPLOY_KEY != 'true' }}
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: ${{ env.BACKEND_REPOSITORY }}
           ref: ${{ env.BACKEND_REF }}

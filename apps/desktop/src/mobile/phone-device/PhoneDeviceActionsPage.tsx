@@ -16,7 +16,7 @@ export function PhoneDeviceActionsPage() {
     <SettingsPage className="gg-phone-device-page" data-testid="settings-phone-device-actions">
       <PhoneAgentHostControl key={`host:${userId}`} ownerId={userId} />
       <RecordingSyncControl key={userId} ownerId={userId} />
-      <SettingsGroup presentation="navigation"><SettingsRow title={t('settings.nav.permissions')} data-testid="phone-device-open-permissions" control={<ChevronRight className="size-4" aria-hidden="true" />} onClick={openPhonePermissions} /></SettingsGroup>
+      <SettingsGroup presentation="navigation"><SettingsRow title={t('settings.nav.permissions')} data-testid="phone-device-open-permissions" control={<ChevronRight className="size-4" aria-hidden="true" />} onClick={() => openPhonePermissions()} /></SettingsGroup>
     </SettingsPage>
   )
 }

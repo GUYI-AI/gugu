@@ -18,7 +18,7 @@ For example: you say one sentence in a group, and return entry, the R&D weekly a
 
 [![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20beta-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
 
-<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
 </div>
 
@@ -115,12 +115,12 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 ### Self-hosting and local development
 
-<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
+<a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
 | Repository | Contents |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
-| [GUYI-AI/gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | Accounts, messages, sync, device communication and permissions |
+| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, messages, sync, device communication and permissions |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
 
@@ -130,7 +130,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes; for now you build the client from source. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes; for now you build the client from source. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
@@ -172,4 +172,4 @@ First introduced on [LINUX DO](https://linux.do).
 
 [Modified Apache License 2.0](LICENSE) · [Third-party licenses](THIRD_PARTY_NOTICES.md)
 
-The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE).
+The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE).

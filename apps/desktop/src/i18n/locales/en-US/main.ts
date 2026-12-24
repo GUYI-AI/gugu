@@ -513,6 +513,30 @@ export default {
       "status": "{{name}}: {{status}}"
     }
   },
+  "ownServer": {
+    "connectYours": "Connect to your own Gugu",
+    "backToOfficial": "Back to official Gugu",
+    "connect": "Connect",
+    "address": "Server address",
+    "looking": "Looking for this server",
+    "useHttp": "Use http://",
+    "changeAddress": "{{address}}, change address",
+    "connected": "Self-hosted Gugu",
+    "signOut": "Sign out",
+    "fault": {
+      "incomplete": "The address is incomplete. It looks like gugu.example.com",
+      "offline": "You are offline",
+      "not-found": "Can't find this address. Check the spelling",
+      "refused": "Nothing answers on this port. Check the port",
+      "no-https": "This server has no https. Click https:// to use http://",
+      "silent": "This server does not answer. Check that it is running",
+      "cert-expired": "This server's certificate has expired. Ask its admin to renew it",
+      "cert": "This server's certificate is not trusted. Ask its admin to replace it",
+      "broken": "This server returned an error. Ask its admin to check it",
+      "old": "This server's Gugu is too old. Ask its admin to upgrade it",
+      "no-gugu": "There is no Gugu at this address. Check that it is right"
+    }
+  },
   "auth": {
     "phoneHostSignOutUnconfirmed": "The phone host did not confirm sign-out.",
     "google": {

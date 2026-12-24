@@ -30,6 +30,6 @@ function PersonalSignIn({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('main')
   return <div className="gg-me-sign-in-again" data-testid="me-personal-sign-in">
     <IconButton className="gg-me-sign-in-again-close" aria-label={t('shell.spaceSignInClose')} onClick={onClose}><X size={18} /></IconButton>
-    <LoginPage />
+    <LoginPage overWindow />
   </div>
 }

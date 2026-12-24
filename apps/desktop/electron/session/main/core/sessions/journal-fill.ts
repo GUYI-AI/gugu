@@ -59,10 +59,13 @@ export function startJournalFill<E extends Entry>({ acquire, release }: Timeline
       });
       watched.set(sessionId, { entry, stop });
       // What the fold read before this listened: what it holds as missing now, and copies of turns it no longer holds
-      // (stored already, or reverted out, by a host that ended before letting them go).
+      // (stored already, or reverted out, by a host that ended before letting them go). A copy is written after its line,
+      // so the fold, read up to now, has read the line of every copy here: one it does not hold is not one unread.
+      const held = await heldTurnKeys(sessionId);
+      await timeline.catchUp();
       const missing = timeline.journalMissing();
       const told = new Set(missing.map(({ line }) => line));
-      const stored = (await heldTurnKeys(sessionId)).filter((line) => !told.has(line) && !timeline.journalHolds!(line));
+      const stored = held.filter((line) => !told.has(line) && !timeline.journalHolds!(line));
       await settle(sessionId, { missing, stored });
     } finally {
       opening.delete(sessionId);

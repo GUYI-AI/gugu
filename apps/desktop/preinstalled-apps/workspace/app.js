@@ -145,6 +145,8 @@ const STRINGS = {
     openingLong: '正在打开 {name}（{size}）…',
     openingProgress: '正在打开 {name}：{done} / {total}',
     retry: '重试',
+    // The editor's own words (its find box), by the English it asks for.
+    codePhrases: { Find: '查找', Replace: '替换为', next: '下一处', previous: '上一处', all: '全部选中', 'match case': '区分大小写', regexp: '正则', 'by word': '整词', replace: '替换', 'replace all': '全部替换', close: '关闭', 'Go to line': '跳到行', go: '跳转' },
     overHardMax: '这个文件有 {size}，超过了这里能打开的上限（100 MB），可以下载或用别的程序打开。',
     edit: '编辑',
     split: '对照',
@@ -416,6 +418,8 @@ const STRINGS = {
     openingLong: 'Opening {name} ({size})…',
     openingProgress: 'Opening {name}: {done} of {total}',
     retry: 'Retry',
+    // The editor's own words (its find box), by the English it asks for.
+    codePhrases: { Find: 'Find', Replace: 'Replace with', next: 'Next', previous: 'Previous', all: 'Select all', 'match case': 'Match case', regexp: 'Regex', 'by word': 'Word', replace: 'Replace', 'replace all': 'Replace all', close: 'Close', 'Go to line': 'Go to line', go: 'Go' },
     overHardMax: 'This file is {size}, over the 100 MB that can be opened here. Download it, or open it in another program.',
     edit: 'Edit',
     split: 'Side by side',
@@ -3513,7 +3517,7 @@ async function showWhole(current) {
         lineNumberSelection(cm),
         cm.commands.history(),
         cm.keymap.of(cm.commands.historyKeymap),
-        cm.code.editing({ language, dark: state.ctx.themeMode === 'dark', editable: !file.readOnly }),
+        cm.code.editing({ language, dark: state.ctx.themeMode === 'dark', editable: !file.readOnly, phrases: state.t.codePhrases }),
         selectionWatch(cm),
       ],
     })
@@ -4368,7 +4372,9 @@ function tickTask(event) {
 // The source reads like writing (owner 10-30, folder-docs): the body font, headings by their level, the marks (#, **, >,
 // a link's address, front matter) faded, no underlines; in the theme's own colours, so dark reads as well as light (the
 // default style's active line and links were light-theme colours on a dark page). Line numbers: style.css (编辑 hides them).
+// With them, the editor's own words (basicSetup's find box) in the reader's language.
 function editorTheme(cm, prose = true) {
+  const words = cm.EditorState.phrases.of(state.t.codePhrases)
   const look = cm.EditorView.theme({
     '&': { height: '100%', color: 'var(--em-foreground)', backgroundColor: 'transparent' },
     '.cm-scroller': prose ? { fontFamily: 'var(--em-font-sans)', fontSize: '15px', lineHeight: '1.7' } : { fontFamily: 'var(--em-font-mono)', fontSize: '13px', lineHeight: '20px' },
@@ -4378,7 +4384,7 @@ function editorTheme(cm, prose = true) {
     '.cm-selectionMatch': { backgroundColor: 'var(--em-hover)' },
     '&.cm-focused': { outline: 'none' },
   })
-  if (!prose) return [look, cm.code.highlighting]
+  if (!prose) return [words, look, cm.code.highlighting]
   const { tags: t } = cm.lezerHighlight
   const writing = cm.language.HighlightStyle.define([
     { tag: t.heading1, fontSize: '1.5em', fontWeight: '600' },
@@ -4392,7 +4398,7 @@ function editorTheme(cm, prose = true) {
     { tag: t.link, color: 'var(--em-foreground-info)' },
     { tag: t.monospace, fontFamily: 'var(--em-font-mono)', fontSize: '0.875em' },
   ])
-  return [look, cm.language.syntaxHighlighting(writing)]
+  return [words, look, cm.language.syntaxHighlighting(writing)]
 }
 
 // JSON files are live objects in the open file (a Y.Map), not text: they are shown as indented text,

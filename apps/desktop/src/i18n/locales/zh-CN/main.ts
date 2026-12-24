@@ -496,6 +496,30 @@ export default {
       "status": "{{name}} {{status}}"
     }
   },
+  "ownServer": {
+    "connectYours": "连接到你自己部署的咕咕",
+    "backToOfficial": "返回咕咕官方",
+    "connect": "连接",
+    "address": "服务器地址",
+    "looking": "正在找这台服务器",
+    "useHttp": "换成 http://",
+    "changeAddress": "{{address}}，改地址",
+    "connected": "已连接到自部署的咕咕",
+    "signOut": "退出登录",
+    "fault": {
+      "incomplete": "地址还不完整，像这样：gugu.example.com",
+      "offline": "现在没有网络",
+      "not-found": "找不到这个地址，看看有没有拼错",
+      "refused": "这个端口连不上，看看端口对不对",
+      "no-https": "这台没有开 https，点一下 https:// 换成 http://",
+      "silent": "这台没有回应，看看它开着没有",
+      "cert-expired": "这台的安全证书过期了，请管理员换一张",
+      "cert": "这台的安全证书不可信，请管理员换一张",
+      "broken": "这台服务器出错了，请管理员看看",
+      "old": "这台的咕咕太旧了，请管理员升级",
+      "no-gugu": "这个地址上没有咕咕，看看是不是填错了"
+    }
+  },
   "auth": {
     "phoneHostSignOutUnconfirmed": "手机宿主未确认退出登录",
     "google": {

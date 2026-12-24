@@ -135,6 +135,18 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(tier(title)).toEqual([15, 20, '600']);
   });
 
+  it('the phone Me page stands on two left edges, those of the message list', async () => {
+    await page.viewport(390, 844);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const at = (selector: string) => [...harness.container.querySelectorAll<HTMLElement>(selector)].map(e => Math.round(e.getBoundingClientRect().left));
+    const edges = (selector: string) => [...new Set(at(selector))];
+    expect(edges('.gg-settings-identity-avatar, .gg-settings-nav-caption')).toEqual([16]);
+    expect(edges('.gg-settings-identity-name, .gg-settings-nav-item .gg-list-row-title')).toEqual([68]);
+    const row = harness.container.querySelector<HTMLElement>('.gg-settings-nav-item')!.getBoundingClientRect();
+    expect([row.left, row.right]).toEqual([0, 390]);
+  });
+
   it('the last Me row scrolls fully above the floating tab bar at 348×694', async () => {
     await page.viewport(348, 694);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';

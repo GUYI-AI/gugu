@@ -1,0 +1,75 @@
+// @@@own-server - what the sign-in screen and the desktop host share: how typed text becomes an address, and why a
+// server could not be used.
+import type { OwnServer } from '@gugu/core/cloud/ownServer'
+
+export type OwnServerScheme = 'https://' | 'http://'
+export type OwnServerFault =
+  | 'offline' | 'not-found' | 'refused' | 'no-https' | 'silent' | 'cert-expired' | 'cert' | 'broken' | 'old' | 'no-gugu'
+export type OwnServerProbe = { ok: true; server: OwnServer } | { ok: false; fault: OwnServerFault }
+
+export interface OwnServerHost {
+  probe(url: string): Promise<OwnServerProbe>
+  /** Saves the server and relaunches into it. Answers only when the server could not be used. */
+  connect(url: string): Promise<OwnServerProbe>
+  /** Forgets the server and relaunches into the built-in one. */
+  leave(): Promise<void>
+}
+
+export const OWN_SERVER_PROBE_CHANNEL = 'own-server:probe'
+export const OWN_SERVER_CONNECT_CHANNEL = 'own-server:connect'
+export const OWN_SERVER_LEAVE_CHANNEL = 'own-server:leave'
+export const OWN_SERVER_CURRENT_CHANNEL = 'own-server:current'
+
+/** Something worth asking: a domain, an IPv4 address or localhost, with an optional port. */
+export const OWN_SERVER_ADDRESS = /^(localhost|\d{1,3}(\.\d{1,3}){3}|([\p{L}\d-]+\.)+\p{L}{2,})(:\d{1,5})?$/u
+
+export interface TypedAddress {
+  address: string
+  scheme: OwnServerScheme
+  /** The person wrote the scheme themselves. */
+  own: boolean
+  /** A pasted path or query, which is not part of the server's address. */
+  tail: string
+}
+
+/**
+ * One edit of the address box. Punctuation a Chinese input method produces becomes URL punctuation, and the scheme
+ * and any path are taken out of the text. `replaced` means the whole box was overwritten.
+ */
+export function typedAddress(raw: string, before: Pick<TypedAddress, 'scheme' | 'own'>, replaced = false): TypedAddress {
+  let value = raw.normalize('NFKC').replace(/[。｡]/g, '.').replace(/、/g, '/').replace(/\s+/g, '')
+  let scheme: OwnServerScheme = replaced ? 'https://' : before.scheme
+  let own = replaced ? false : before.own
+  let tail = ''
+  const written = /^(https?):\/\//i.exec(value)
+  if (written) {
+    scheme = `${written[1]!.toLowerCase()}://` as OwnServerScheme
+    own = true
+    value = value.slice(written[0].length)
+  }
+  // Half a scheme ("https:/") is still being typed, not a path.
+  const cut = /^https?:\/?(?!\/)/i.test(value) ? -1 : value.search(/[/?#]/)
+  if (cut > 0) {
+    tail = value.slice(cut)
+    value = value.slice(0, cut)
+  }
+  if (!value && !written) {
+    scheme = 'https://'
+    own = false
+  }
+  return { address: value, scheme, own, tail }
+}
+
+/**
+ * Why a request got no HTTP answer. The reason names either Chromium's error (net::ERR_…) or Node's code, depending
+ * on which network backend the egress uses in this process.
+ */
+export function faultOfNetworkError(reason: string, url: string): OwnServerFault {
+  if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ENETUNREACH|ENETDOWN/.test(reason)) return 'offline'
+  if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND|EAI_AGAIN/.test(reason)) return 'not-found'
+  if (/ERR_CONNECTION_REFUSED|ERR_UNSAFE_PORT|ECONNREFUSED/.test(reason)) return 'refused'
+  if (/ERR_CERT_DATE_INVALID|CERT_HAS_EXPIRED/.test(reason)) return 'cert-expired'
+  if (/ERR_CERT_|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS_CERT/.test(reason)) return 'cert'
+  if (/ERR_SSL_|EPROTO|wrong version number|packet length too long/i.test(reason) && url.startsWith('https:')) return 'no-https'
+  return 'silent'
+}

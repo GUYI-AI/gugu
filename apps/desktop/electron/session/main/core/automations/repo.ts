@@ -812,6 +812,22 @@ export async function listQueuedRuns(limit = 100, attemptedRuns: readonly string
   });
 }
 
+/** Whether a run of this schedule was already handed to its session and is still waiting to be taken in. */
+export async function hasRunAwaitingAdmission(automationId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .where(
+      and(
+        eq(automationRuns.automationId, automationId),
+        eq(automationRuns.status, 'queued'),
+        isNotNull(automationRuns.startedAt)
+      )
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
 export async function startCreatingSession(
   id: string,
   now = Date.now()

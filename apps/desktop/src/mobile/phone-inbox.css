@@ -190,6 +190,8 @@
   font-weight: 400;
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-avatar-unread .gg-chip[data-shape='count'] {
+  /* One digit stays round when the text grows: as wide as the chip is high. */
+  min-width: max(18px, var(--lh-caption));
   font-size: var(--phone-meta);
   line-height: var(--phone-meta-line);
 }
@@ -240,6 +242,8 @@
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+/* The heading of a group starts where its choices do. */
+:root[data-phone-root] .gg-phone-filter-menu [data-slot='dropdown-menu-label'] { padding-inline: var(--spacing-lg); }
 :root[data-phone-root] .gg-phone-plus-menu {
   min-width: min(252px, calc(100vw - 16px));
 }
