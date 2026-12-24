@@ -1,5 +1,6 @@
 import { LOCALE_CHANGED_EVENT, isSupportedLocale, preferHostLanguages, resolveLocale, type LocaleSnapshot } from '../../../shared/locale'
 import { STORED_PREFERENCES, firstDevicePreferences } from '../../../shared/device-preferences'
+import { brand } from '../brand'
 import enUS from '../../i18n/locales/en-US/common'
 import zhCN from '../../i18n/locales/zh-CN/common'
 
@@ -18,7 +19,7 @@ export function mountStartupSlogan(host: HTMLElement): () => void {
     const locale = isSupportedLocale(detail?.resolvedLocale) ? detail.resolvedLocale
       : resolveLocale(firstDevicePreferences(window).locale, languages)
     slogan.lang = locale
-    slogan.textContent = { 'zh-CN': zhCN, 'en-US': enUS }[locale].startup.slogan
+    slogan.textContent = brand()?.slogan.trim() || { 'zh-CN': zhCN, 'en-US': enUS }[locale].startup.slogan
   }
   const onStorage = (event: StorageEvent) => { if (event.key === STORED_PREFERENCES.locale.key || event.key === null) update() }
   update()
