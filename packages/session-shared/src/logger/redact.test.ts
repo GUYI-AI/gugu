@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactSecrets } from './redact';
+import { redactContentSecrets, redactSecrets } from './redact';
 
 const VALUE = 'Zq9x1Lm4Tr7v';
 
@@ -40,5 +40,26 @@ describe('redactSecrets', () => {
     'press any key: Enter',
   ])('leaves %s as it is', (line) => {
     expect(redactSecrets(line)).toBe(line);
+  });
+});
+
+describe('redactSecrets on a long line', () => {
+  // Unbounded repeats took seconds here: one pass of the line per hyphen.
+  it.each(['a-', 'ab-cd_'])('stays fast on 64 KB of %s', (unit) => {
+    const line = unit.repeat(65536 / unit.length);
+    const started = performance.now();
+    expect(redactSecrets(line)).toBe(line);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('redactContentSecrets', () => {
+  it('keeps code that only names a secret as written', () => {
+    const code = 'DB_PASSWORD = os.environ["DB_PASSWORD"]\nCACHE_KEY = "user"\nnext_page_token: str = None';
+    expect(redactContentSecrets(code)).toBe(code);
+  });
+
+  it.each([`password=${VALUE}`, `{"api_key":"${VALUE}"}`, `Authorization: Bearer ${VALUE}`])('removes the value from %s', (line) => {
+    expect(redactContentSecrets(line)).not.toContain(VALUE);
   });
 });
