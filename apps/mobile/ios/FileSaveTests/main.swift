@@ -13,6 +13,25 @@ func staged() throws -> String {
     try store.append(id: id, data: bytes); try store.commit(id: id); return id
 }
 try rejected { _ = try store.begin(name: "../escape.pdf", size: 0, sha256: sha, mime: "application/pdf") }
+func footprint() throws -> Int64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let status = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    try require(status == KERN_SUCCESS, "memory reading")
+    return Int64(info.phys_footprint)
+}
+let frame = Data(count: 524_288), frames = 512
+var frameHash = SHA256()
+for _ in 0..<frames { frameHash.update(data: frame) }
+let large = try store.begin(name: "large.bin", size: Int64(frame.count * frames), sha256: frameHash.finalize().map { String(format: "%02x", $0) }.joined(), mime: "application/octet-stream")
+for _ in 0..<frames { try store.append(id: large, data: frame) }
+let before = try footprint()
+try store.commit(id: large)
+let grown = try footprint() - before
+try require(grown < 64 * 1024 * 1024, "verifying 256 MB grew memory by \(grown) bytes")
+try store.remove(id: large)
 let bad = try store.begin(name: "bad.pdf", size: Int64(bytes.count), sha256: String(repeating: "0", count: 64), mime: "application/pdf")
 try store.append(id: bad, data: bytes); try rejected { try store.commit(id: bad) }
 try require(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty, "bad digest cleaned")

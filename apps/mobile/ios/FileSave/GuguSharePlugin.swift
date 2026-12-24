@@ -13,6 +13,9 @@ final class GuguSharePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelega
     private var store: GuguSaveFileStore?
     private var setupError: Error?
     private var active: (CAPPluginCall, GuguSaveFileStore.Entry)?
+    private var waiting: [(CAPPluginCall, GuguSaveFileStore.Entry)] = []
+    /// The export screen the active save put up: an answer from an earlier one is not this save's.
+    private weak var picker: UIDocumentPickerViewController?
     override func load() {
         // Plugin load precedes all staging; this directory never contains user originals.
         do { store = try GuguSaveFileStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("GuguSaveFiles", isDirectory: true)) }
@@ -96,8 +99,14 @@ final class GuguSharePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelega
             do { try remove() } catch { CAPLog.print("GuguShare: staged share copy not removed: \(error.localizedDescription)") }
         }
     }
+    /// One save at a time, in the order they were ready: the next waits for the one on screen instead of failing.
     private func presentSave(_ call: CAPPluginCall, _ entry: GuguSaveFileStore.Entry) {
-        guard active == nil, UIApplication.shared.applicationState == .active else { finish(call, entry, saved: false, error: GuguSaveFileStore.failure()); return }
+        waiting.append((call, entry))
+        presentNext()
+    }
+    private func presentNext() {
+        guard active == nil, !waiting.isEmpty else { return }
+        let (call, entry) = waiting.removeFirst()
         active = (call, entry)
         let kind = GuguSaveFileStore.kind(mime: entry.mime, name: entry.url.lastPathComponent)
         guard kind != .file else { exportFile(entry); return }
@@ -121,18 +130,33 @@ final class GuguSharePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelega
         }
     }
     private func exportFile(_ entry: GuguSaveFileStore.Entry) {
+        // The last screen is still leaving when its answer arrives, and the app may be in the background: wait for both.
         guard let controller = bridge?.viewController, controller.viewIfLoaded?.window != nil,
-              controller.presentedViewController == nil, UIApplication.shared.applicationState == .active else { complete(saved: false, error: GuguSaveFileStore.failure()); return }
+              controller.presentedViewController == nil, UIApplication.shared.applicationState == .active else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.exportFile(entry) }
+            return
+        }
         let picker = UIDocumentPickerViewController(forExporting: [entry.url], asCopy: true)
         picker.delegate = self
+        self.picker = picker
         controller.present(picker, animated: true) { picker.presentationController?.delegate = self }
     }
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { complete(saved: !urls.isEmpty, error: urls.isEmpty ? GuguSaveFileStore.failure() : nil) }
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { complete(saved: false, error: nil) }
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { complete(saved: false, error: nil) }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard controller === picker else { return }
+        complete(saved: !urls.isEmpty, error: urls.isEmpty ? GuguSaveFileStore.failure() : nil)
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard controller === picker else { return }
+        complete(saved: false, error: nil)
+    }
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard presentationController.presentedViewController === picker else { return }
+        complete(saved: false, error: nil)
+    }
     private func complete(saved: Bool, error: Error?) {
-        guard let (call, entry) = active else { return }; active = nil
+        guard let (call, entry) = active else { return }; active = nil; picker = nil
         finish(call, entry, saved: saved, error: error)
+        presentNext()
     }
     private func finish(_ call: CAPPluginCall, _ entry: GuguSaveFileStore.Entry, saved: Bool, error: Error?) {
         io.async {

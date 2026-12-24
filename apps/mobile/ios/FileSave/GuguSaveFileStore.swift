@@ -65,7 +65,12 @@ final class GuguSaveFileStore {
     private func verify(_ entry: Entry) throws {
         let handle = try FileHandle(forReadingFrom: entry.url); defer { try? handle.close() }
         var hash = SHA256(), count: Int64 = 0
-        while let data = try handle.read(upToCount: 524_288), !data.isEmpty { hash.update(data: data); count += Int64(data.count) }
+        // Each read is an autoreleased buffer: without a pool per read a large file stays in memory whole.
+        while try autoreleasepool(invoking: {
+            guard let data = try handle.read(upToCount: 524_288), !data.isEmpty else { return false }
+            hash.update(data: data); count += Int64(data.count)
+            return true
+        }) {}
         guard count == entry.size, hash.finalize().map({ String(format: "%02x", $0) }).joined() == entry.sha256 else { throw Self.failure() }
     }
     func take(id: String) throws -> Entry {

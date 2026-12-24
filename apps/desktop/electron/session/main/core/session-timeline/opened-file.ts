@@ -39,8 +39,14 @@ export async function readOpenedFileChunk(path: string, offset: number, length: 
     const start = Math.max(0, Math.min(Math.floor(offset), info.size));
     const want = Math.max(0, Math.min(Math.floor(length), REMOTE_WORKSPACE_CHUNK_BYTES, info.size - start));
     const buffer = Buffer.alloc(want);
-    const { bytesRead } = await handle.read(buffer, 0, want, start);
-    return { size: info.size, etag: `${info.mtimeMs}-${info.size}`, data: buffer.subarray(0, bytesRead).toString('base64') };
+    // One read may give less than asked for (network and cloud-synced disks do); only the end of the file makes a part short.
+    let read = 0;
+    while (read < want) {
+      const { bytesRead } = await handle.read(buffer, read, want - read, start + read);
+      if (bytesRead === 0) break;
+      read += bytesRead;
+    }
+    return { size: info.size, etag: `${info.mtimeMs}-${info.size}`, data: buffer.subarray(0, read).toString('base64') };
   } finally {
     await handle.close();
   }

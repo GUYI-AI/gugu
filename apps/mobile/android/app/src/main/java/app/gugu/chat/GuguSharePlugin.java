@@ -13,9 +13,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Parcelable;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.util.Log;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
@@ -80,6 +82,7 @@ public class GuguSharePlugin extends Plugin {
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Map<String, PrivateFileSink> stages = new HashMap<>();
+    private final PickerQueue<PluginCall> savePickers = new PickerQueue<>(this::openSavePicker);
 
     /** 有意拒收(不是读坏了):code 给界面挑一句用户看得懂的话,message 只进日志。 */
     private static final class Rejected extends IOException {
@@ -272,7 +275,6 @@ public class GuguSharePlugin extends Plugin {
     private void saveStaged(PluginCall call) {
         String id = call.getString("id", "");
         String name = safeName(call.getString("name"), "file");
-        String declared = call.getString("mimeType", "");
         String album = albumType(call);
         boolean toAlbum = album != null
                 && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || getPermissionState("album") == PermissionState.GRANTED);
@@ -291,24 +293,29 @@ public class GuguSharePlugin extends Plugin {
                     return;
                 }
                 call.getData().put("staged", staged.getAbsolutePath());
-                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                create.addCategory(Intent.CATEGORY_OPENABLE);
-                create.setType(declared == null || declared.isEmpty() ? guessType(name) : declared);
-                create.putExtra(Intent.EXTRA_TITLE, name);
-                getActivity().runOnUiThread(() -> {
-                    try {
-                        startActivityForResult(call, create, "saveTargetPicked");
-                    } catch (RuntimeException error) {
-                        // 没有能接 CREATE_DOCUMENT 的组件(ActivityNotFoundException)等:如实报回页面,❌ 崩在主线程。
-                        deleteTree(batch);
-                        call.reject("Could not open the save dialog: " + error, error);
-                    }
-                });
+                getActivity().runOnUiThread(() -> savePickers.ask(call));
             } catch (Exception error) {
                 deleteTree(batch);
                 call.reject(describe(error), error);
             }
         });
+    }
+
+    private void openSavePicker(PluginCall call) {
+        String name = safeName(call.getString("name"), "file");
+        String declared = call.getString("mimeType", "");
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType(declared == null || declared.isEmpty() ? guessType(name) : declared);
+        create.putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(call, create, "saveTargetPicked");
+        } catch (RuntimeException error) {
+            // 没有能接 CREATE_DOCUMENT 的组件(ActivityNotFoundException)等:如实报回页面,❌ 崩在主线程。
+            deleteTree(new File(call.getString("staged", "")).getParentFile());
+            call.reject("Could not open the save dialog: " + error, error);
+            savePickers.closed();
+        }
     }
 
     /** Pictures/Gugu or Movies/Gugu, the folders gallery apps list. A failed write leaves nothing behind. */
@@ -368,6 +375,8 @@ public class GuguSharePlugin extends Plugin {
 
     @ActivityCallback
     private void saveTargetPicked(PluginCall call, ActivityResult result) {
+        // Posted: the next screen is launched after this result has been delivered.
+        getActivity().getWindow().getDecorView().post(savePickers::closed);
         File staged = new File(call.getString("staged", ""));
         Uri target = result.getData() == null ? null : result.getData().getData();
         if (result.getResultCode() != android.app.Activity.RESULT_OK || target == null) {
@@ -377,10 +386,25 @@ public class GuguSharePlugin extends Plugin {
             call.resolve(cancelled);
             return;
         }
+        ContentResolver resolver = getContext().getContentResolver();
         io.execute(() -> {
-            try (OutputStream out = getContext().getContentResolver().openOutputStream(target, "w")) {
-                if (out == null) throw new IOException("No output stream for " + target);
-                copy(staged, out);
+            try {
+                SaveTarget.write(staged, new SaveTarget() {
+                    @Override
+                    public OutputStream open() throws IOException {
+                        return resolver.openOutputStream(target, "w");
+                    }
+
+                    @Override
+                    public void discard() {
+                        try {
+                            DocumentsContract.deleteDocument(resolver, target);
+                        } catch (Exception error) {
+                            // The write's own failure is what the page is told; this one only reaches the log.
+                            Log.w("GuguShare", "Could not delete the partly saved file " + target, error);
+                        }
+                    }
+                });
                 JSObject saved = new JSObject();
                 saved.put("saved", true);
                 call.resolve(saved);
