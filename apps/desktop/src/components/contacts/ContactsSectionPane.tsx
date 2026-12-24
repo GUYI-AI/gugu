@@ -13,8 +13,7 @@ import { sessionSkinClassName } from '../sessionpage/sessionSkin'
 import { ContactsAgentSectionState, ContactsGroupSectionState, ContactsPersonSectionState } from './ContactsSectionState'
 import { ContactsCreateAgentButton } from './ContactsCreateAgentButton'
 import { ContactsPageFrame } from './ContactsPageFrame'
-import { useTeamColleagues } from '@/features/team/colleagues'
-import { ColleaguesFailed } from '@/features/team/ColleaguesFailed'
+import { edition } from '@gugu/edition/renderer'
 
 // 右边整块是这一组的总览,全部排在同一套列轨上(ContactsGrid):agent 按派生关系成家族、一个家族一格(AgentFamilies),
 // 人和群一行一格。点一行,详情在 ContactsPageFrame 右边那一列抽屉里打开,总览不换页。
@@ -65,8 +64,8 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
             {section.groups.length > 0 ? <ContactsGrid>{section.groups.map(render.renderGroup)}</ContactsGrid> : null}
             {section.primary ? <ContactsAgentSectionState isEmpty={empty} onCreateAgent={onCreateAgent} page /> : null}
           </>
-        ) : section.kind === 'team' ? (
-          <TeamGrid people={section.people} renderTeammate={render.renderTeammate} />
+        ) : section.kind === 'organization' ? (
+          <MemberGrid people={section.people} renderMember={render.renderMember} />
         ) : section.kind === 'people' ? (
           <ContactsGrid className="!mt-4">
             {section.people.map(render.renderPerson)}
@@ -83,10 +82,10 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
   )
 }
 
-function TeamGrid({ people, renderTeammate }: { people: ContactsSection['people']; renderTeammate: (contact: ContactsSection['people'][number]) => ReactNode }) {
-  const { reading } = useTeamColleagues()
+function MemberGrid({ people, renderMember }: { people: ContactsSection['people']; renderMember: (contact: ContactsSection['people'][number]) => ReactNode }) {
+  const { notice } = edition.directory.useMembers()
   return <>
-    <ColleaguesFailed reading={reading} />
-    <ContactsGrid className="!mt-4">{people.map(renderTeammate)}</ContactsGrid>
+    {notice}
+    <ContactsGrid className="!mt-4">{people.map(renderMember)}</ContactsGrid>
   </>
 }

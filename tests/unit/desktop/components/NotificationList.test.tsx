@@ -392,7 +392,8 @@ it('opening and closing the phone bell does not re-render the conversation list'
 
 // The bell is ordered by time alone, read and unread mixed: marking everything read moves no row (owner 12-17).
 it.each([false, true])('mark all read keeps every row where it was, 60 rows of read and unread mixed (phone=%s)', async mobile => {
-  const base = Date.UTC(2026, 11, 17, 3)
+  // Relative to now: the bell keeps seven days, so a fixed date ages out of it.
+  const base = Date.now() - 60 * 60_000
   // A failure already seen on its host is born read (the journal's unseen bit): every third one here.
   // Five minutes apart, so no two fall in one same-moment error group (bellGroups).
   state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 5 * 60_000).toISOString() }))
@@ -408,9 +409,10 @@ it.each([false, true])('mark all read keeps every row where it was, 60 rows of r
 
 // shuxue 12-18 (plan A): agents failing at about the same time are one line; opening it lists them and reads them all.
 it.each([false, true])('errors at the same moment are one line that opens in place and reads the group (phone=%s)', async mobile => {
+  const failedAt = Date.now() - 60 * 60_000
   state.sessions = [
-    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 4, 27) - i * 10_000).toISOString() })),
-    { ...sessionRow('approval'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 3)).toISOString() },
+    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(failedAt - i * 10_000).toISOString() })),
+    { ...sessionRow('approval'), lastInteractedAt: hoursAgo(3) },
   ]
   await mount(mobile); await open()
   const group = () => document.querySelector<HTMLElement>('[data-notification-group]')

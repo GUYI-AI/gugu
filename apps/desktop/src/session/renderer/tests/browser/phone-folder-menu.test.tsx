@@ -75,10 +75,10 @@ async function open(devices: object[], { mounts = [], last, width = 360, height 
     <CreateSessionPage agentCardGroup={group} onCreated={() => {}} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
   redraw()
-  await until('the folder control', () => !!part('agent-watch-create-folder'))
+  await until('the folder control', () => !!part('phone-task-target-place'))
 }
 async function openMenu() {
-  await page.getByTestId('agent-watch-create-folder').click()
+  await page.getByTestId('phone-task-target-place').click()
   await until('the menu stands still', () => !!part('phone-task-folder-card') && !sheet().getAnimations().length)
 }
 
@@ -104,7 +104,7 @@ it.each([8, 20])('with no folder used yet and %i computers, the first screen is 
   await until('inside it', () => treeRows().length === 2)
   expect(inside(use(), sheet())).toBe(true)
   await page.elementLocator(use()).click()
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveAccessibleName(/desk-left · work$/)
+  await expect.element(page.getByTestId('phone-task-target-place')).toHaveAccessibleName(/desk-left · work$/)
 })
 
 it('when the computer used last is offline, opens on one that is online and lists the offline one last, disabled', async () => {
@@ -128,7 +128,7 @@ it('with one computer there is no computer to change: its folders, and no line f
 it('with no computer online the menu does not open and the page says why', async () => {
   await open([computer('laptop (work)', false)])
   await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('No computers are online')
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toBeDisabled()
+  await expect.element(page.getByTestId('phone-task-target-place')).toBeDisabled()
 })
 
 it('a chosen computer that goes offline leaves no model words and no loading slot', async () => {
@@ -170,7 +170,7 @@ it('folders used before come first, each with its computer; another folder is on
   await until('the chosen folder\'s computer', () => fixture.listed.includes('build-host-east-1 ~') && treeRows().length === 8)
   await page.getByTestId('phone-task-folder-card-back').click()
   await page.getByTestId('phone-task-folder').nth(3).click()
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveAccessibleName(/mini · work · ~$/)
+  await expect.element(page.getByTestId('phone-task-target-place')).toHaveAccessibleName(/mini · work · ~$/)
   expect(part('phone-task-folder-card')).toBeNull()
 })
 
@@ -223,8 +223,8 @@ it.each(collisionCases)('$kind: shows the work location and keeps each exact cho
   await openMenu()
   const byPath = (path: string) => rows('phone-task-folder').find(row => row.dataset.optionId?.endsWith(path))!
   await page.elementLocator(byPath('/home/me/unrelated')).click()
-  const control = page.getByTestId('agent-watch-create-folder')
-  await expect.element(control).toHaveAccessibleName('工作位置 mini · unrelated')
+  const control = page.getByTestId('phone-task-target-place')
+  await expect.element(control).toHaveAccessibleName('mini · unrelated')
   expect(part('phone-task-target-caption')?.querySelector('[data-collision-path]')).toBeNull()
   await openMenu()
   for (const { path, parent, glyph } of folders) {
@@ -237,10 +237,10 @@ it.each(collisionCases)('$kind: shows the work location and keeps each exact cho
   for (const { path, parent, glyph } of folders) {
     await page.elementLocator(byPath(path)).click()
     const label = `mini · notes · ${parent}`
-    await expect.element(control).toHaveAccessibleName(`工作位置 ${label}`)
+    await expect.element(control).toHaveAccessibleName(label)
     const caption = part('phone-task-target-caption')!
     const place = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-place"][data-collision-path] > .truncate')!
-    expect(place.textContent).toBe(label)
+    expect(place.textContent).toBe(`notes · ${parent}`)
     expectVisiblePathGlyph(place, parent, glyph, caption)
     await openMenu()
     expect(rows('phone-task-folder').filter(row => row.getAttribute('aria-checked') === 'true')
@@ -280,7 +280,7 @@ it('the keyboard leaves the path field, the folders and the one action in view',
 
 it('with large system text the row still reads the computer and the folder', async () => {
   await open([computer('east-host-3')], { mounts: [folder('east-host-3', '/home/me/work')], width: 406, height: 880, scale: 1.4 })
-  const value = part('agent-watch-create-folder')!
+  const value = part('phone-task-target-place')!
   expect(value.getAttribute('aria-label')).toContain('east-host-3 · work')
   expect(whole(value)).toBe(true)
 })

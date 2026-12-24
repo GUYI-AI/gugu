@@ -4,7 +4,7 @@ import { Cron } from 'croner';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
-import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
+import { randomSessionName } from '@shared/core/sessions/random-session-name';
 import { db } from '@main/db/client';
 import { inChunks } from '@main/db/in-chunks';
 import {
@@ -742,7 +742,7 @@ export async function scheduleAutomationRun(input: {
   triggerKind: AutomationRunTriggerKind;
 }): Promise<AutomationRun | null> {
   const runId = randomUUID();
-  const generatedSessionName = generateRandom();
+  const generatedSessionName = randomSessionName();
   const triggerSnap = JSON.stringify(input.triggerConfigSnapshot);
   const convSnap = JSON.stringify(input.agentConfigSnapshot);
   const sessionSnap = input.sessionConfigSnapshot ? JSON.stringify(input.sessionConfigSnapshot) : null;
@@ -894,7 +894,7 @@ export async function insertRun(input: {
       launchedAt: input.launchedAt ?? null,
       finishedAt: input.finishedAt ?? null,
       status: input.status,
-      generatedSessionName: input.generatedSessionName ?? generateRandom(),
+      generatedSessionName: input.generatedSessionName ?? randomSessionName(),
       error: input.error ? JSON.stringify(input.error) : null,
       triggerKind: input.triggerKind,
       triggerConfigSnapshot: JSON.stringify(input.triggerConfigSnapshot),

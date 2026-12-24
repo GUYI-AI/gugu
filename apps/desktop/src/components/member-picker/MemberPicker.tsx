@@ -31,11 +31,10 @@ import { IconButton } from '../ui/IconButton'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { pickerModel, pickerSourceLabel, projectsOf, withColleagues, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { pickerModel, pickerSourceLabel, projectsOf, withMembers, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { myBotList } from '../chat/useGroupBots'
 import { useReplica, valueOf } from '../../lib/replica'
-import { useTeamColleagues } from '@/features/team/colleagues'
-import { ColleaguesFailed } from '@/features/team/ColleaguesFailed'
+import { edition } from '@gugu/edition/renderer'
 import { Chip } from '../ui/Chip'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
@@ -93,10 +92,10 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   useReadContacts()
   const { contacts: addressBook, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
-  const colleagues = useTeamColleagues()
-  const contacts = useMemo(() => withColleagues(addressBook, colleagues.people), [addressBook, colleagues.people])
-  // A teammate is marked wherever they are listed, one of my friends included.
-  const teammates = useMemo(() => new Set(colleagues.people.map((person) => person.id)), [colleagues.people])
+  const members = edition.directory.useMembers()
+  const contacts = useMemo(() => withMembers(addressBook, members.people), [addressBook, members.people])
+  // Someone from my organization is marked wherever they are listed, one of my friends included.
+  const inOrganization = useMemo(() => new Set(members.people.map((person) => person.id)), [members.people])
   const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
@@ -257,7 +256,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const id = row.entry.contact.id
         return (
           <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
-            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} teammate={teammates.has(id)} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
+            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />
@@ -313,7 +312,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
           }} /> : null}
         </div>
       </div>
-      <ColleaguesFailed reading={colleagues.reading} />
+      {members.notice}
       {!loadingContacts && contactsStatus === 'ready' && selectionUnavailable ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('memberPicker.selectionUnavailable')}</p> : null}
       </>
   )
@@ -358,7 +357,7 @@ function pickerOptionLines(mobile: boolean, bot: boolean, marks: ReactNode, fain
 }
 
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
-function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, teammate, bot, onToggle, onKeyDown }: {
+function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, tag, bot, onToggle, onKeyDown }: {
   row: Row
   index: number
   mobile: boolean
@@ -368,8 +367,8 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
   locked: boolean
   where: string | null
   note?: ReactNode
-  /** Listed in my team's directory. */
-  teammate: boolean
+  /** The organization's name for its section, when they are listed in its directory. */
+  tag: string | null
   /** A group bot coming back (外部接入): 「name · where it runs」 and its 机器人 tag. */
   bot: { origin: string | null } | null
   onToggle: () => void
@@ -394,7 +393,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
       <AgentHarnessIcon agentId={contact.id} size={14} />
       <AgentContactStatusMark tone={tone} />
     </span>
-  ) : teammate ? <Chip appearance="filled" className="shrink-0" data-team-tag="">{t('panel.teamSectionTitle')}</Chip> : null
+  ) : tag ? <Chip appearance="filled" className="shrink-0" data-organization-tag="">{tag}</Chip> : null
   const lines = pickerOptionLines(mobile, !!bot, marks, faint, where)
   return (
     <ListRow

@@ -33,7 +33,7 @@ vi.mock('@renderer/lib/providers/github-context-provider', async importOriginal 
   cancelGithubConnect: vi.fn(),
 }));
 
-it('Enter on Cancel does not also open the device page', async () => {
+it('opens the device page only on request, and Enter on Cancel is not one', async () => {
   const harness = createReactHarness();
   const close = vi.fn();
   vi.spyOn(platform, 'writeClipboardText').mockResolvedValue();
@@ -46,7 +46,10 @@ it('Enter on Cancel does not also open the device page', async () => {
       fixture.listeners.get(githubAuthDeviceCodeChannel)!({ userCode: 'fixture', verificationUri: 'https://example.invalid/', expiresIn: 120 });
     });
     const cancel = document.querySelector<HTMLButtonElement>('[data-slot="dialog-footer"] button')!;
-    await act(async () => { vi.advanceTimersByTime(3000); });
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(fixture.open).not.toHaveBeenCalled();
+    const open = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button')].at(-1)!;
+    await act(async () => { open.click(); });
     expect(fixture.open).toHaveBeenCalledExactlyOnceWith('https://example.invalid/');
     fixture.open.mockClear();
     for (const init of [{ isComposing: true }, { keyCode: 229 }]) {

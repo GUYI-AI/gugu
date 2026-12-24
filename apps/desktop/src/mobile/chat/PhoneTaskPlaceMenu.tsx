@@ -113,12 +113,14 @@ function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, d
   return <Button variant="ghost" className="gg-phone-composer-choice" data-testid={testId} data-option-id={id}
     {...(drill ? {} : { role: 'radio', 'aria-checked': !!selected })} data-selected={selected || undefined} disabled={off} onClick={onClick}>
     {icon}
-    <span className="flex min-w-0 flex-1"><NameEnds>{name}</NameEnds></span>
-    {(detail || off) && <span className="gg-phone-place-detail">
-      {detail && <NameEnds>{detail}</NameEnds>}
-      {where && <span className="gg-phone-place-parent"> · {where}</span>}
-      {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
-    </span>}
+    <span className="gg-phone-place-words">
+      <span className="flex min-w-0"><NameEnds>{name}</NameEnds></span>
+      {(detail || off) && <span className="gg-phone-place-detail">
+        {detail && <NameEnds>{detail}</NameEnds>}
+        {where && <span className="gg-phone-place-parent"> · {where}</span>}
+        {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
+      </span>}
+    </span>
     {drill ? <ChevronRight /> : !off && selected && <Check />}
   </Button>
 }

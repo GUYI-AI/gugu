@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { suppressBrowserLaunch } from '@gugu/session-core/agents/browser-launch';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -41,7 +42,7 @@ function failureOf(server: LibraryMcpServer, stdio: OwnedStdioTransport | null, 
  * 然后关掉(stdio 连进程树一起)。读的就是开任务时送给各家的那条记录 —— 同一个命令、参数、env、URL;
  * 不同的只有 cwd(这里是主目录,任务里是任务目录)和起进程的是咕咕而不是那一家。
  */
-export async function checkLibraryMcp(server: LibraryMcpServer): Promise<LibraryMcpCheck> {
+export async function checkLibraryMcp(server: LibraryMcpServer, fetchWith?: typeof globalThis.fetch): Promise<LibraryMcpCheck> {
   const at = new Date().toISOString();
   const client = new Client({ name: 'gugu', version: '1.0.0' });
   const stdio = server.transport === 'stdio'
@@ -49,11 +50,13 @@ export async function checkLibraryMcp(server: LibraryMcpServer): Promise<Library
         command: server.command ?? '',
         args: server.args ?? [],
         cwd: server.cwd ?? homedir(),
-        env: server.env ?? {},
+        // A check is not a sign-in: a server that opens a web page when it starts finds no browser to open it with.
+        env: suppressBrowserLaunch(server.env ?? {}),
       }))
     : null;
   const transport: Transport = stdio ?? new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
     requestInit: { headers: server.headers ?? {} },
+    ...(fetchWith ? { fetch: fetchWith } : {}),
   });
   try {
     const tools = await within((async () => {

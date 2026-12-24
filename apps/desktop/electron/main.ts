@@ -1,8 +1,6 @@
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
-import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
-import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
@@ -117,7 +115,7 @@ import {
   setCoreLoggerFactory
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
-import { registerTeamPaymentHost } from './team-payment-host'
+import { edition as windowEdition } from '@gugu/edition/window'
 import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
@@ -327,6 +325,7 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
@@ -689,6 +688,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setPrimaryGuguMcpHost: (host) => { state.primaryGuguMcpHost = host },
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
+  signedInMcpServerFor: integrationMcp.signedInServerFor,
   integrationMcpLogger,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
@@ -763,11 +763,7 @@ registerAppServicesIpcHandlers({
   installUpdate: () => updateHost.installUpdate(),
   updaterLogger: () => updaterLogger,
 })
-const teamPaymentCheckout = registerTeamPaymentHost({
-  auth: readAuth,
-  getWindow: () => state.mainWindow,
-  title: () => hostCopy().teamPaymentTitle,
-})
+const editionHost = windowEdition.register({ auth: readAuth, getWindow: () => state.mainWindow })
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
@@ -905,7 +901,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
-    teamPaymentCheckout.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
+    editionHost.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
@@ -1000,6 +996,7 @@ const reportShutdownPhase = (event: ShutdownPhaseEvent): void => {
   shutdownLogger.info(event, `[shutdown] phase=${event.phase} state=${event.state} elapsedMs=${event.elapsedMs}${error}`)
 }
 
+app.on('before-quit', () => shutdownLogger.info({ from: quitCaller(new Error().stack) }, 'quit asked'))
 // 正常退出:留一句,下次开机收残据此说「重启打断了这一轮」,❌ 说成没正常退出。
 app.on('before-quit', () => noteExitReason(app.getPath('userData'), 'restart'))
 app.on('before-quit', createRuntimeBeforeQuitHandler({

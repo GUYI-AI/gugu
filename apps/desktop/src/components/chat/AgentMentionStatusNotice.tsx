@@ -32,7 +32,7 @@ export function AgentMentionOptionLabel({
         <span className="truncate">{member.name}</span>
         {bot ? <Chip appearance="filled" className="shrink-0" data-mention-bot-tag="true">{t('message.botTag')}</Chip> : null}
         {member.type === 'agent' && member.ownerDisplayName ? (
-          <span data-mention-owner className="min-w-[1em] flex-1 truncate text-right text-[length:var(--font-caption)] text-[var(--text-secondary)]">
+          <span data-mention-owner className="min-w-[1em] flex-1 truncate text-right text-[length:var(--font-caption)] text-[var(--menu-icon)]">
             {t('message.agentOwner', { owner: member.ownerDisplayName })}
           </span>
         ) : null}

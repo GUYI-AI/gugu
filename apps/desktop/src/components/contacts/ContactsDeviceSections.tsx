@@ -14,7 +14,7 @@ import { cn } from '@/lib/cn'
 
 const REQUESTS = 'new-requests'
 const iconOf = (section: ContactsSection) =>
-  section.kind === 'people' || section.kind === 'team' ? User : section.kind === 'groups' ? Users
+  section.kind === 'people' || section.kind === 'organization' ? User : section.kind === 'groups' ? Users
     : section.scope === 'local' ? Monitor : section.scope === 'external' ? Plug : Server
 const navIcon = (Icon: IconComponent) => <span className="grid h-[var(--avatar-sm)] w-[var(--avatar-sm)] shrink-0 place-items-center text-[var(--muted-fg)]"><Icon size={18} /></span>
 

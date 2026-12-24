@@ -9,8 +9,6 @@ const push = vi.hoisted(() => ({
   status: vi.fn(async () => ({ visibleAlertsAllowed: true })),
   register: vi.fn(async () => {}),
 }))
-// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
-vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { getPlatform: () => 'ios', isPluginAvailable: () => true },
   registerPlugin: () => push,

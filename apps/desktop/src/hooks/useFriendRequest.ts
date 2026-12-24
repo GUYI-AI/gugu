@@ -3,17 +3,17 @@ import { useTranslation } from 'react-i18next'
 import { friendIds } from '@/lib/contactsReplicas'
 import { useReplica, useReplicaFetching } from '@/lib/replica'
 import { useContactsStore } from '@/store/contactsContext'
-import { useTeamAccount } from '@/features/team/context'
+import { edition } from '@gugu/edition/renderer'
 import { useToast } from '@/components/toastContext'
 
 /** Whether a friend request can be offered for this person, and sending it. Friends not read, or a read that failed,
- * prove nothing; a team account's peer may be a colleague, who needs no request (a refused send still says why). */
+ * prove nothing; a managed account's peer may be a member of its organization, who needs no request (a refused send still says why). */
 export function useFriendRequest(peerId: string | null, currentUserId: string | null) {
   const { t } = useTranslation('contacts')
   const { toast } = useToast()
   const { sendRequest, sentRequests } = useContactsStore()
-  const team = useTeamAccount()
-  const asks = !team && !!currentUserId && !!peerId && peerId !== currentUserId
+  const managed = edition.account.useManaged()
+  const asks = !managed && !!currentUserId && !!peerId && peerId !== currentUserId
   const friends = useReplica(friendIds, asks ? [] : null)
   const reading = useReplicaFetching(friendIds, [])
   // The send in progress is kept with whom it is for: another person on the same card is not "sending".

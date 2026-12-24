@@ -9,7 +9,9 @@ import { useReplica } from '../../lib/replica'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { Avatar } from '../Avatar'
+import { Button } from '../ui/Button'
 import { useChatStore } from '../../store/chatContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
@@ -29,9 +31,10 @@ export function AnnouncementDrawer({
   chatId: string
   isAdmin: boolean
   /** 页头归宿主画(群设置栈 / ⋯ 菜单开的右栏),这里只给标题。 */
-  head: (title: ReactNode) => ReactNode
+  head: (title: ReactNode, action?: ReactNode) => ReactNode
 }): JSX.Element {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   const { identitiesById } = useChatStore('identitiesById')
   // One reading per group: unknown draws the loading line (❌「暂无公告」first), and an action re-reads behind the list.
   const reading = useReplica(groupAnnouncements, [chatId])
@@ -126,37 +129,12 @@ export function AnnouncementDrawer({
             <span style={countStyle}> {announcements.length}</span>
           ) : null}
         </>,
+        isAdmin && !composerOpen ? <Button variant="primary" size="sm" data-testid={AUTOMATION_TEST_IDS.groupAnnouncementPostButton}
+          onClick={() => { setComposerOpen(true); setDraft(''); setPostError(null) }}>{t('announcement.post')}</Button> : undefined,
       )}
 
       {/* Body (.d-body) */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl)' }}>
-
-        {/* 发布公告 button — admin only */}
-        {isAdmin ? (
-          <button
-            type="button"
-            data-testid={AUTOMATION_TEST_IDS.groupAnnouncementPostButton}
-            onClick={() => { setComposerOpen(true); setDraft(''); setPostError(null) }}
-            style={{
-              width: '100%',
-              background: 'var(--primary)',
-              color: 'var(--primary-fg)',
-              border: 'none',
-              borderRadius: 'var(--radius-surface)',
-              padding: 11,
-              fontSize: 'var(--font-body)',
-              fontWeight: 600,
-              cursor: 'pointer',
-              marginBottom: 16,
-            }}
-            // @@@state-ladder-mix 反馈交给 CSS(.gg-fill 就是实色填充钮的那份配方:
-            // hover .88 / 按下 .78 / 禁用 .4)。以前用 onMouseEnter 直接改 DOM 的 style.opacity ——
-            // 那样既没有按下态,也绕开了统一的时长与曲线,而且触屏上根本不触发。
-            className="gg-fill"
-          >
-            {t('announcement.post')}
-          </button>
-        ) : null}
+      <div style={{ flex: 1, overflowY: 'auto', padding: mobile ? '8px 20px max(32px, env(safe-area-inset-bottom))' : '8px 26px 26px' }}>
 
         {/* Inline composer */}
         {composerOpen && isAdmin ? (
@@ -164,7 +142,7 @@ export function AnnouncementDrawer({
             style={{
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-surface)',
-              padding: 13,
+              padding: 12,
               marginBottom: 16,
               background: 'var(--card)',
             }}
@@ -191,41 +169,9 @@ export function AnnouncementDrawer({
             {postError ? (
               <div style={{ ...styleInlineError, marginTop: 4 }}>{postError}</div>
             ) : null}
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => { setComposerOpen(false); setDraft(''); setPostError(null) }}
-                style={{
-                  height: 30,
-                  padding: '0 12px',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-document)',
-                  background: 'var(--bg)',
-                  color: 'var(--text-secondary)',
-                  fontSize: 'var(--font-body)',
-                  cursor: 'pointer',
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={posting || !draft.trim()}
-                onClick={() => void handlePost()}
-                style={{
-                  height: 30,
-                  padding: '0 14px',
-                  border: 'none',
-                  borderRadius: 'var(--radius-document)',
-                  background: posting || !draft.trim() ? 'var(--card)' : 'var(--primary)',
-                  color: posting || !draft.trim() ? 'var(--faint-fg)' : 'var(--primary-fg)',
-                  fontSize: 'var(--font-body)',
-                  fontWeight: 600,
-                  cursor: posting || !draft.trim() ? 'default' : 'pointer',
-                }}
-              >
-                {posting ? t('announcement.posting') : t('announcement.post')}
-              </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
+              <Button variant="secondary" size="sm" onClick={() => { setComposerOpen(false); setDraft(''); setPostError(null) }}>{t('common.cancel')}</Button>
+              <Button variant="primary" size="sm" disabled={posting || !draft.trim()} onClick={() => void handlePost()}>{posting ? t('announcement.posting') : t('announcement.post')}</Button>
             </div>
           </div>
         ) : null}
@@ -278,7 +224,6 @@ function AnnouncementCard({
   onEdit: (content: string) => Promise<void>
 }) {
   const { t } = useTranslation('messaging')
-  const [hovered, setHovered] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editDraft, setEditDraft] = useState(announcement.content)
   const [savingEdit, setSavingEdit] = useState(false)
@@ -309,17 +254,15 @@ function AnnouncementCard({
     <div
       data-testid={AUTOMATION_TEST_IDS.groupAnnouncementCard}
       data-announcement-id={announcement.id}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       style={{
         border: '1px solid var(--border-subtle)',
         borderRadius: 'var(--radius-surface)',
-        padding: 13,
+        padding: 12,
         marginBottom: 12,
       }}
     >
       {/* Card header (.ac-h): avatar + author name */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 7 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
         {/* Avatar (.ac-av): 24px circle */}
         <div
           style={{
@@ -331,13 +274,13 @@ function AnnouncementCard({
           }}
         >
           {/* @@@2470 seed 用稳定的 authorId：默认脸才和消息面/通讯录的同一个人对得上（改名不变脸）。 */}
-          <Avatar name={displayName} avatarUrl={displayAvatar} seed={authorId} size="sm" />
+          <Avatar name={displayName} avatarUrl={displayAvatar} seed={authorId} size={24} />
         </div>
         {/* Author name (.ac-name) */}
         <span
           style={{
             fontSize: 'var(--font-body)',
-            fontWeight: 600,
+            fontWeight: 500,
             color: 'var(--fg)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -349,7 +292,7 @@ function AnnouncementCard({
           {displayName}
         </span>
         {announcement.pinned ? (
-          <span style={{ fontSize: 10, color: 'var(--primary)', fontWeight: 600, flexShrink: 0 }}>
+          <span style={{ fontSize: 'var(--font-caption)', color: 'var(--muted-fg)', flexShrink: 0 }}>
             {t('announcement.pinned')}
           </span>
         ) : null}
@@ -382,24 +325,9 @@ function AnnouncementCard({
           {editError ? (
             <div style={styleInlineError}>{editError}</div>
           ) : null}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-            <button
-              type="button"
-              onClick={() => { setEditing(false) }}
-              disabled={savingEdit}
-              style={{ height: 26, padding: '0 12px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-document)', background: 'transparent', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', cursor: 'pointer' }}
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              data-testid="announcement-edit-save"
-              onClick={() => void saveEdit()}
-              disabled={savingEdit || !editDraft.trim()}
-              style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: savingEdit || !editDraft.trim() ? 'var(--card)' : 'var(--primary)', color: savingEdit || !editDraft.trim() ? 'var(--faint-fg)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: savingEdit || !editDraft.trim() ? 'default' : 'pointer' }}
-            >
-              {savingEdit ? t('common.saving') : t('common.save')}
-            </button>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button variant="secondary" size="sm" disabled={savingEdit} onClick={() => { setEditing(false) }}>{t('common.cancel')}</Button>
+            <Button variant="primary" size="sm" data-testid="announcement-edit-save" disabled={savingEdit || !editDraft.trim()} onClick={() => void saveEdit()}>{savingEdit ? t('common.saving') : t('common.save')}</Button>
           </div>
         </div>
       ) : (
@@ -409,6 +337,7 @@ function AnnouncementCard({
             lineHeight: 1.65,
             color: 'var(--fg)',
             wordBreak: 'break-word',
+            whiteSpace: 'pre-wrap',
           }}
         >
           {announcement.content}
@@ -429,18 +358,19 @@ function AnnouncementCard({
           {formatCalendarDay(announcement.createdAt)}
         </span>
 
-        {/* Action buttons (.ac-acts) — appear on hover */}
+        {/* Action buttons (.ac-acts): always drawn — a touch screen has no hover, and the like count is read here. */}
         <div
+          className="gg-room-announcement-actions"
           style={{
             display: 'flex',
             gap: 4,
-            opacity: hovered ? 1 : 0,
-            transition: 'opacity var(--transition-fast)',
+            marginInlineEnd: -6,
           }}
         >
           {/* Like — wired to chat.group_announcement_likes (#1115); all members can like. */}
           <button
             type="button"
+            className="gg-room-announcement-action"
             data-testid="announcement-like"
             aria-label={announcement.likedByMe ? t('announcement.unlike') : t('announcement.like')}
             aria-pressed={announcement.likedByMe}
@@ -496,13 +426,12 @@ function AnnouncementCard({
             </ActionIcon>
           ) : null}
 
-          {/* Delete — admin only, red */}
+          {/* Delete — admin only */}
           {isAdmin ? (
             <ActionIcon
               aria-label={t('announcement.delete')}
               title={t('announcement.deleteTitle')}
               onClick={onDelete}
-              style={{ color: 'var(--danger-fg)' }}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24">
                 <path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M3 6h18m-2 0l-1 14H6L5 6m5 0V4h4v2" />
@@ -531,6 +460,7 @@ function ActionIcon({
   return (
     <button
       type="button"
+      className="gg-room-announcement-action"
       {...rest}
       style={{
         width: 26,

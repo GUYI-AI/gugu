@@ -136,7 +136,6 @@ const CATALOGS: readonly CatalogFile[] = [
     translation: /^zhCN/,
   },
   { file: /^packages\/session-chat-ui\/src\/localization\.tsx$/, english: /^fallbackMessages$/ },
-  { file: /^apps\/desktop\/src\/features\/team\/catalog\.ts$/, english: /^en$/, translation: /^zh$/ },
   { file: /^apps\/desktop\/shared\/locale-subtables\.ts$/, english: /^enUS/, translation: /^zhCN/ },
 ]
 

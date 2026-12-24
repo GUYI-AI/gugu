@@ -25,9 +25,7 @@ import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
 import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettings'
 
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
-import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
-import { AccountIdentityMigration } from '@/features/team/AccountIdentityMigration'
-import { useTeamAccount } from '@/features/team/context'
+import { edition } from '@gugu/edition/renderer'
 import { isImeComposing } from '@/lib/ime'
 
 const log = rendererLogger('settings/account')
@@ -57,11 +55,9 @@ function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
 
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
   const billing = useCapability('billing')
-  const teamOrg = useCapability('team_org')
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
-  const { t: tTeam } = useTranslation('team')
-  const teamAccount = useTeamAccount()
+  const managed = edition.account.useManaged()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
@@ -82,7 +78,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const [logoutError, setLogoutError] = useState('')
 
   // Occupation uses the same private settings row as onboarding. A failed read cannot open the editor.
-  const settingsRow = useReplica(ownSettings, user?.id && !teamAccount ? ['user'] : null)
+  const settingsRow = useReplica(ownSettings, user?.id && !managed ? ['user'] : null)
   const occupationReading = settingsRow.state === 'value' ? { ...settingsRow, value: parseOccupation(settingsRow.value) } : settingsRow
   const updateDraft = (patch: AccountEdit) => { setEdit(patch); setSaved(false) }
   const savedOccupation = occupationReading.state === 'value' ? JSON.stringify(occupationReading.value) : null
@@ -100,7 +96,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (occupationReading.state === 'error') return { kind: 'error' as const, message: t('account.occupationReadFailed') }
     return { kind: 'unknown' as const }
   })()
-  const occupationDirty = !teamAccount && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
+  const occupationDirty = !managed && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
   const occupationInvalid = occupationDirty && !occupationComplete(occupation.draft)
 
   const dirty = nickname.trim() !== savedName || bio !== savedBio || occupationDirty
@@ -241,7 +237,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
   </SettingsGroup>
   const page = () => <SettingsPage data-testid="settings-account">
-    {teamAccount && <TeamAccountMembership />}
+    <edition.account.Membership />
     <SettingsNote>{t('account.intro')}</SettingsNote>
 
     {/* Identity summary and labelled editors retain the original save/upload paths. */}
@@ -262,7 +258,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           />
         )}
       />
-      {!teamAccount && occupationField()}
+      {!managed && occupationField()}
       <SettingsRow
         stack
         layout="field"
@@ -281,15 +277,15 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       </div>
     </SettingsGroup>
 
-    {teamAccount ? <TeamAccountMethods /> : <>
+    {managed ? <edition.account.SignInMethods /> : <>
       {user && <AccountLoginMethods key={user.id} userId={user.id} mobile={mobile} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
     </>}
 
-    {mobile && !teamAccount && billing && <GuguSubscriptionRow />}
+    {mobile && !managed && billing && <GuguSubscriptionRow />}
 
-    {user && teamOrg && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
+    {user && <edition.account.Migration user={user} />}
 
     {/* Account-wide action stays below the editor and its save feedback. */}
     <SettingsGroup
@@ -306,8 +302,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           </Button>
         )}
       />
-      <SettingsRow title={tTeam('accountSwitch')} description={tTeam('accountSwitchNote')}
-        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{tTeam('accountSwitch')}</Button>} />
+      <SettingsRow title={t('account.switch')} description={t('account.switchNote')}
+        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{t('account.switch')}</Button>} />
       {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
     </SettingsGroup>
   </SettingsPage>
