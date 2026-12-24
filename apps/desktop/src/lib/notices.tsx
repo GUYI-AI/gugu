@@ -44,6 +44,8 @@ interface NoticeBase {
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
   action?: { label: NoticeText; onClick: () => void }
+  /** The web page the action leads to: the card's bell row still opens it once the card is gone (after a restart). */
+  link?: string
   icon?: ReactNode
   /** 转瞬的:带一次性动作(撤销)的要留够点它的时间;不给就是档位的停留。 */
   duration?: number
@@ -335,7 +337,7 @@ function putInBell(key: string, read: boolean): void {
   const entryKey = `card:${key}@${at}.${++cardSeq}`
   const { bell } = notice
   addEntry({ key: entryKey, kind: 'card', at, read, title: bell?.name ?? noticeText(notice.title) ?? '',
-    detail: bell?.what, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
+    detail: bell?.what, link: notice.link, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
   setOffDeck(key, entryKey)
   refresh()
 }

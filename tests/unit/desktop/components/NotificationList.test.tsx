@@ -25,6 +25,8 @@ vi.mock('@/lib/sidebarChatsBridge', async original => {
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }
 })
 const followLink = vi.hoisted(() => vi.fn())
+const openWeb = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/lib/open-web-link', async original => ({ ...await original<object>(), openExternalLinkInBrowser: openWeb }))
 // The session's timeline as the bell's opened line follows it (useTimelineSession).
 const asked = vi.hoisted(() => ({ settlements: {} as Record<string, unknown>, respond: vi.fn() }))
 vi.mock('@/components/session-watch/use-timeline-session', async original => ({ ...await original<object>(),
@@ -575,4 +577,15 @@ it('a program update is started from its line, which says where it got to', asyn
   } finally {
     dismissNotice(key)
   }
+})
+
+it('a card that is gone (as after a restart) still opens its web page from its row', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'link-card', title: 'If you like Gugu', ongoing: true, link: 'https://example.test/repo', action: { label: 'Star on GitHub', onClick() {} } })
+  persistentNotices.defer('link-card')
+  dismissNotice('link-card')
+  await mount(); await open()
+  await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:link-card@"]')!.click())
+  expect(openWeb).toHaveBeenCalledWith('https://example.test/repo')
 })

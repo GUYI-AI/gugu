@@ -13,7 +13,7 @@ export function showGithubStarCard(onOpen: () => void): void {
   // The card stays up: its words are read when it is drawn, so a language switch redraws them.
   notify({
     key: STAR_NOTICE, tier: 'info', ongoing: true, icon: <Star size={16} />,
-    title: () => t('star.title'), description: () => t('star.body'),
+    title: () => t('star.title'), description: () => t('star.body'), link: GUGU_REPO_URL,
     action: {
       label: () => t('star.action'),
       onClick: () => { openExternalLinkInBrowser(GUGU_REPO_URL); onOpen(); dismissNotice(STAR_NOTICE) },

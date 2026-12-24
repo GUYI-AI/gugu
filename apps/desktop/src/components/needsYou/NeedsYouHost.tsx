@@ -6,6 +6,7 @@ import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
+import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
 import { addEntry, batchEntries, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, subscribeEntries, unreadCount, type NotificationEntry } from '@/lib/notification-center'
@@ -142,6 +143,17 @@ function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }
   return <NotificationRow {...line} trailing={cell} onOpen={onOpen} />
 }
 
+/** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
+ *  Cancel): its row puts the card back in front of the person. A card that is gone still opens its web page. */
+function openCardRow(entry: NotificationEntry): void {
+  const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
+  const notice = persistentNotices.read().find(card => card.key === noticeKey)
+  markEntryRead(entry.key)
+  if (notice?.action) notice.action.onClick()
+  else if (!notice && entry.link) openExternalLinkInBrowser(entry.link)
+  else persistentNotices.reopen(noticeKey)
+}
+
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
 export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
   const { t } = useTranslation()
@@ -211,15 +223,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       if (device) return openPasswordDevicePrompt(device.deviceId)
       return
     }
-    if (entry.kind === 'card') {
-      const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
-      const notice = persistentNotices.read().find(card => card.key === noticeKey)
-      markEntryRead(entry.key)
-      // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
-      // Cancel): its row puts the card back in front of the person.
-      if (notice?.action) notice.action.onClick()
-      else persistentNotices.reopen(noticeKey)
-    }
+    if (entry.kind === 'card') openCardRow(entry)
   }
   // What one line holds is read as one (@@@bell-lines, and a group's, @@@bell-error-groups): opening it reads all of it,
   // here and on the hosts, as Mark all read does.
