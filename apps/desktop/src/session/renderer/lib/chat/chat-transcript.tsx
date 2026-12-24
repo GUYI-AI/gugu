@@ -56,12 +56,12 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { platform } from '@/platform';
-import { withAiNote } from '@/lib/aiNote';
+import { aiCopyText } from '@/lib/aiNote';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
 const writeClipboardText = (text: string) => platform.writeClipboardText(text);
-const agentCopyText = (text: string) => withAiNote(text, true, translateSessionMessage('transcript.aiNote'));
+const agentCopyText = (text: string) => aiCopyText(text, true, translateSessionMessage('transcript.aiNote'));
 
 export type ChatTranscriptProps = Pick<
   ChatViewOptions,

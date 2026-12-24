@@ -1,6 +1,6 @@
 import { EyeOff } from '@/lib/icons'
 import { notifyCopied } from '@/lib/copyFeedback'
-import { withAiNote, writtenByAgent } from '@/lib/aiNote'
+import { aiCopyText, writtenByAgent } from '@/lib/aiNote'
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -183,7 +183,7 @@ export const MessageBubble = memo(function MessageBubble({
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
       ...(about === 'selection' && target.kind === 'selection' ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
-      onCopy: about === 'image' || about === 'image-only' ? copyAttachment : (content = words || copyText) => { void handleCopyText(withAiNote(content, writtenByAgent(msg, memberProfile?.type, isAgent), t('message.aiNote'))); close() },
+      onCopy: about === 'image' || about === 'image-only' ? copyAttachment : (content = words || copyText) => { void handleCopyText(aiCopyText(content, writtenByAgent(msg, memberProfile?.type, isAgent), t('message.aiNote'), target.kind === 'selection' ? target.at : undefined)); close() },
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
       ...messageLinkActions(target.kind === 'link' ? target.link : null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),
       onForward: () => { onForward(msg); close() },
