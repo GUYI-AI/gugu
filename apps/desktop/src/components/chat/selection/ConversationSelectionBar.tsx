@@ -8,7 +8,7 @@ import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { menuTableIcon } from '../../menuTablePresentation'
 import { BatchModelMenu } from './BatchModelMenu'
 import { partialCount } from './batchActions'
-import type { BatchConversationActions } from './useBatchConversationActions'
+import { useBatchConversationActions, type BatchConversationActions } from './useBatchConversationActions'
 import './conversation-selection.css'
 
 type BarAction = { id: string; label: string; icon: ReactNode; count?: number; disabled: boolean; run?: () => void }
@@ -86,13 +86,14 @@ function useBarPlacement(listRef: RefObject<HTMLElement | null>) {
 }
 
 /** The desktop bar: the count, 全选, the actions and ✕, floating above the composer. */
-export function ConversationSelectionBar({ batch, listRef, onSelectAll, onExit }: {
-  batch: BatchConversationActions
+export function ConversationSelectionBar({ selectedIds, listRef, onSelectAll, onExit }: {
+  selectedIds: readonly string[]
   listRef: RefObject<HTMLElement | null>
   onSelectAll: () => void
   onExit: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const batch = useBatchConversationActions(selectedIds)
   const actions = useBarActions(batch, 14)
   const frameRef = useBarPlacement(listRef)
   const container = useUiPortalContainer()
@@ -119,8 +120,9 @@ export function ConversationSelectionBar({ batch, listRef, onSelectAll, onExit }
 }
 
 /** The phone's actions: six in a grid where the tab bar was. */
-export function PhoneConversationSelectionActions({ batch }: { batch: BatchConversationActions }) {
+export function PhoneConversationSelectionActions({ selectedIds }: { selectedIds: readonly string[] }) {
   const { t } = useTranslation('messaging')
+  const batch = useBatchConversationActions(selectedIds)
   const actions = useBarActions(batch, 20)
   const container = useUiPortalContainer()
   return createPortal(

@@ -6,7 +6,7 @@ import { useToast } from '../../toastContext'
 import { useMarkChatsRead } from '../../../hooks/useMarkChatsRead'
 import { markChatUnread } from '../../../lib/messages/unreadReminder'
 import { chatsInReadScope, conversationCanHide, hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
-import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../../session/renderer/lib/remote-sessions/session-directory'
+import { directoryRows, useDeviceSessions, useDirectoryDevices } from '../../../session/renderer/lib/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../../lib/nativeUnreadTargets'
 import { isOwnedAgentPeer } from '../../../lib/agents/ownedAgentConversation'
 import { confirmOwnedAgentsArchive, shortNameList } from '../../../lib/archiveOwnedAgent'
@@ -16,12 +16,20 @@ import { batchActions, type SelectedConversation } from './batchActions'
 
 const log = rendererLogger('chat/batch')
 
-/** The selected conversations as the batch bar sees them, and what each of its buttons does. */
+/**
+ * The selected conversations as the batch bar sees them, and what each of its buttons does. Only the bar calls this: it
+ * is mounted while selecting, so the list itself does not follow the contacts and session stores read here.
+ */
 export function useBatchConversationActions(selectedIds: readonly string[]) {
   const { chats, identitiesById, profilesById, pinChat, setChatNotificationLevel, hideConversation } =
     useChatStore('chats', 'identitiesById', 'profilesById', 'pinChat', 'setChatNotificationLevel', 'hideConversation')
   const { removeOwnedAgent } = useContactsStore()
-  const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
+  const devices = useDirectoryDevices()
+  // A running session republishes its row with every streamed chunk: follow only which selected rows are unread.
+  const nativeUnread = useDeviceSessions((live) => {
+    const nativeRows = directoryRows(devices, live)
+    return selectedIds.filter((id) => nativeUnreadTargets(nativeRows, chatsInReadScope(chats, id), false).length > 0)
+  })
   const markRead = useMarkChatsRead()
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
@@ -41,7 +49,7 @@ export function useBatchConversationActions(selectedIds: readonly string[]) {
       const scope = chatsInReadScope(chats, id)
       rows.push({
         id,
-        unread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0,
+        unread: hasUnreadInRows(scope) || nativeUnread.includes(id),
         pinned: !!chat.is_pinned,
         muted: chat.notification_level === 'none',
         canHide: conversationCanHide(chat.kind),

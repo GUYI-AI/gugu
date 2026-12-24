@@ -77,9 +77,15 @@ function BatchModelList({ menu, onPick }: { menu: BatchModelMenuData; onPick: (t
     {search ? <MenuSearch {...search} /> : null}
     {menu.groups.map((group) => {
       const choices = shown.filter((row) => row.group === group)
-      if (choices.length === 0) return null
+      // Nothing to pick in this group at all (not merely filtered out by the search): say why, never an empty menu.
+      const none = group.choices.length === 0
+      if (choices.length === 0 && !none) return null
       return (
         <DropdownMenuGroup key={group.agentType} label={`${engineLabel(group.agentType)} · ${names(group.agents)}`}>
+          {none ? <DropdownMenuItem disabled><span className="block max-w-64 whitespace-normal">{
+            group.signedOut.length > 0 ? t('chatList.modelSignedOut', { names: names(group.signedOut) })
+              : t(group.agents.length > 1 ? 'chatList.modelNoneShared' : 'chatList.modelNone')
+          }</span></DropdownMenuItem> : null}
           {choices.map(({ choice }) => (
             <DropdownMenuItem key={choice.id} onClick={() => onPick(group.agents, choice)}>
               {choice.name}

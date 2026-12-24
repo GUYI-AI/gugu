@@ -56,7 +56,6 @@ import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { useConversationSelection } from './chat/selection/useConversationSelection'
-import { useBatchConversationActions } from './chat/selection/useBatchConversationActions'
 import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
 import { PhoneSelectionHeader } from './chat/selection/PhoneSelectionHeader'
 
@@ -284,7 +283,6 @@ export function ChatListPanel({
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
   const selection = useConversationSelection(visibleChatIds)
-  const batch = useBatchConversationActions(selection.selected)
   const exitSelection = selection.exit
   // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
   const listAway = hidden || (mobile && !chatsShown)
@@ -637,8 +635,8 @@ export function ChatListPanel({
     </div>
   )
   const selectionActions = !selection.active || listAway ? null : mobile
-    ? <PhoneConversationSelectionActions batch={batch} />
-    : <ConversationSelectionBar batch={batch} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
+    ? <PhoneConversationSelectionActions selectedIds={selection.selected} />
+    : <ConversationSelectionBar selectedIds={selection.selected} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
   const dialogs = (
     <>
       {selectionActions}
@@ -655,7 +653,7 @@ export function ChatListPanel({
   const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
-      {mobile && selection.active ? <PhoneSelectionHeader count={batch.selected} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
+      {mobile && selection.active ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
         title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
