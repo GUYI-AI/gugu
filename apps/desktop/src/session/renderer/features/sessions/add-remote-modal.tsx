@@ -8,6 +8,7 @@ import {
 import { useGitHubRepositoryOwnerSelect } from '@renderer/lib/hooks/useGithubRepositoryOwners';
 import { rpc } from '@renderer/lib/ipc';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
+import { Button } from '@renderer/lib/ui/button';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import {
   DialogContentArea,
@@ -48,6 +49,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
   workspaceId,
   branchName,
   onSuccess,
+  onClose,
 }: Props) {
   const { translate } = useSessionMessages();
   const [tab, setTab] = useState<Tab>('create');
@@ -91,7 +93,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
           return;
         }
         if (!owner) {
-          setError('No repository owner available');
+          setError(translate('remote.noOwner'));
           return;
         }
 
@@ -103,12 +105,12 @@ export const AddRemoteModal = observer(function AddRemoteModal({
         });
 
         if (!result.success) {
-          setError(result.error ?? 'Failed to create repository');
+          setError(result.error ?? translate('remote.createFailed'));
           return;
         }
 
         if (!result.repoUrl) {
-          setError('Created repository did not include a remote URL');
+          setError(translate('remote.noRepositoryUrl'));
           return;
         }
 
@@ -119,7 +121,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
         );
 
         if (!addRemoteResult.success) {
-          setError(toErrorMessage(addRemoteResult.error, 'Failed to add remote'));
+          setError(toErrorMessage(addRemoteResult.error, translate('remote.addFailed')));
           return;
         }
       } else {
@@ -130,14 +132,14 @@ export const AddRemoteModal = observer(function AddRemoteModal({
         );
 
         if (!addRemoteResult.success) {
-          setError(toErrorMessage(addRemoteResult.error, 'Failed to add remote'));
+          setError(toErrorMessage(addRemoteResult.error, translate('remote.addFailed')));
           return;
         }
       }
 
       const fetchResult = await rpc.gitRepository.fetch(projectId);
       if (!fetchResult.success) {
-        setError(toErrorMessage(fetchResult.error, 'Failed to fetch remote'));
+        setError(toErrorMessage(fetchResult.error, translate('remote.fetchFailed')));
         return;
       }
 
@@ -152,12 +154,10 @@ export const AddRemoteModal = observer(function AddRemoteModal({
           const repositoryStore = getGitRepositoryStore(projectId);
           repositoryStore?.refreshLocal();
           repositoryStore?.refreshRemote();
-          setError(
-            'Remote already has commits. Linking succeeded, but integrating histories must be resolved manually.'
-          );
+          setError(translate('remote.hasCommits'));
           return;
         }
-        setError(toErrorMessage(publishResult.error, 'Failed to publish branch'));
+        setError(toErrorMessage(publishResult.error, translate('remote.publishFailed')));
         return;
       }
 
@@ -166,7 +166,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
       repositoryStore?.refreshRemote();
       onSuccess();
     } catch (e) {
-      setError(toErrorMessage(e, 'An error occurred'));
+      setError(toErrorMessage(e, translate('remote.failed')));
     } finally {
       setIsSubmitting(false);
     }
@@ -181,6 +181,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
       }
       footer={
         <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{translate('common.cancel')}</Button>
           <ConfirmButton onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting}>
             {translate(
               isSubmitting
@@ -239,10 +240,10 @@ export const AddRemoteModal = observer(function AddRemoteModal({
                   }}
                 />
               ) : githubAccountId !== null && owners.state === 'unknown' ? (
-                <Unknown className="h-9 w-full" />
+                <Unknown className="h-8 w-full [:root[data-phone-root]_&]:h-11" />
               ) : (
                 // No account to list owners of, or they could not be read: the field is there, nothing to choose.
-                <div className="h-9 w-full rounded-md border border-border opacity-50" aria-disabled="true" />
+                <div className="h-8 w-full rounded-md border border-border opacity-50 [:root[data-phone-root]_&]:h-11" aria-disabled="true" />
               )}
               {githubAccountId === null && !settingsLoading && !settingsError && (
                 <p className="text-foreground-muted text-xs">
@@ -289,7 +290,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
           </FieldGroup>
         )}
 
-        {error && <p className="text-foreground-destructive text-sm">{error}</p>}
+        {error && <p role="alert" className="text-foreground-destructive">{error}</p>}
       </DialogContentArea>
     </ModalLayout>
   );
