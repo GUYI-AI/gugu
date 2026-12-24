@@ -55,14 +55,11 @@ export function PullToRefresh() {
     const read = async () => {
       busy = true
       snap('reading', ARMED)
-      const late = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('timeout')), PATIENCE_MS) })
       try {
-        await Promise.race([refreshShown(), late])
-        window.clearTimeout(timer)
+        await refreshShown(PATIENCE_MS)
         settle()
       } catch {
         // The readings say their own failure where they are; the pull only says it did not get anything new.
-        window.clearTimeout(timer)
         show('failed', ARMED)
         timer = window.setTimeout(settle, FAILED_MS)
       }
