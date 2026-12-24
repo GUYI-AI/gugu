@@ -3,7 +3,7 @@ import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as toml from 'smol-toml';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLUGIN_CAPABILITIES, type ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { antigravitySessionBundleDescriptor } from './antigravity/session-bundle';
@@ -11,6 +11,9 @@ import { claudeSessionBundleDescriptor } from './claude/session-bundle';
 import { codexSessionBundleDescriptor } from './codex/session-bundle';
 import { kimiSessionBundleDescriptor } from './kimi/session-bundle';
 import { qwenSessionBundleDescriptor } from './qwen/session-bundle';
+
+// The expectations include the person's settings being copied, which the China build leaves out.
+vi.mock('@gugu/core/shared/region', () => ({ CN_BUILD: false }));
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
