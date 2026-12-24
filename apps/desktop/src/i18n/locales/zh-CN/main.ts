@@ -582,6 +582,12 @@ export default {
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
     "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnConsent": {
+      "title": "服务条款与隐私政策",
+      "agree": "同意并继续",
+      "signOut": "退出登录",
+      "failed": "没保存成功，请重试。"
+    },
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
