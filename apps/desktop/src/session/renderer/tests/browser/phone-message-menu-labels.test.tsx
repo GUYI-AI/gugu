@@ -3,7 +3,7 @@
  * 更多, every label whole (wrapped, never cut), the panel within the screen. Before, they were a column of
  * 44px rows that took most of the screen from the message.
  */
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi, onTestFinished } from 'vitest'
 import { page } from 'vitest/browser'
 import { createRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -162,6 +162,9 @@ it('＋ near the bottom of the screen slides the group up', async () => {
   document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
+  // A build writes the token's 200ms as .2s.
+  document.documentElement.style.setProperty('--dur-med', '.2s')
+  onTestFinished(() => { document.documentElement.style.removeProperty('--dur-med') })
   const bubble = createRef<HTMLDivElement>()
   await renderWithAppProviders(harness, <>
     <div ref={bubble} style={{ position: 'fixed', left: 8, top: 660, width: 200, height: 40 }}>Short.</div>
@@ -173,8 +176,10 @@ it('＋ near the bottom of the screen slides the group up', async () => {
   const before = strip()!.offsetTop
   strip()!.querySelectorAll('button')[6]!.click()
   await until('the group moved up', () => strip()!.offsetTop < before)
-  const slides = strip()!.getAnimations().flatMap(animation => (animation.effect as KeyframeEffect).getKeyframes())
-  expect(slides.map(frame => frame.translate), 'from where it stood').toContain(`0px ${before - strip()!.offsetTop}px`)
+  const slide = strip()!.getAnimations().map(animation => animation.effect as KeyframeEffect)
+    .find(effect => effect.getKeyframes().some(frame => frame.translate !== undefined))!
+  expect(slide.getKeyframes()[0]!.translate, 'from where it stood').toBe(`0px ${before - strip()!.offsetTop}px`)
+  expect(slide.getTiming().duration, 'over the token’s time, however the build spells it').toBe(200)
 })
 
 const noop = () => {}

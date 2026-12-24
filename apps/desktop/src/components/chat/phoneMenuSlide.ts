@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { milliseconds } from '@/mobile/keyboardFollow'
 
 /** Room left around a growing box so that its shadow is not cut while it opens. */
 const SHADOW = 40
@@ -26,7 +27,7 @@ export function usePhoneMenuSlide(changed: RefObject<boolean>, boxes: () => (Ele
         from.clipPath = `inset(-${SHADOW}px -${SHADOW}px ${grown}px -${SHADOW}px round ${style.borderRadius})`
         to.clipPath = `inset(-${SHADOW}px round ${style.borderRadius})`
       }
-      box.animate?.([from, to], { duration: parseFloat(style.getPropertyValue('--dur-med')) || 0, easing: style.getPropertyValue('--ease').trim() || 'ease' })
+      box.animate?.([from, to], { duration: milliseconds(style.getPropertyValue('--dur-med')) || 0, easing: style.getPropertyValue('--ease').trim() || 'ease' })
     }
   }, [layout]) // eslint-disable-line react-hooks/exhaustive-deps -- the boxes are read where the new layout put them
 }
