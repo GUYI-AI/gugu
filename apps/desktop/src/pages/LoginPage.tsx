@@ -6,6 +6,7 @@ import { authService } from '../lib/auth'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
+import { useBackLayer } from '@/components/ui/sheetStack'
 import loginIllustration from '@/assets/illustrations/buddy-48.svg'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
@@ -136,6 +137,9 @@ export function LoginPage() {
   }
 
   const resetCode = () => { otpSend.reset(); setStep('email'); setOtpCode('') }
+  const toggleRegistering = () => { otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('') }
+  // Android Back = the 返回登录 button under the card, only while it is drawn (the consent page registers its own).
+  useBackLayer(toggleRegistering, mobile && registering && step === 'email' && !other.pane && !showConsent)
   const resendBlocked = () => otpBlocked || otpSend.phase === 'sending' || otpSend.countdown > 0
   const handleResendOtp = () => {
     if (resendBlocked()) return
@@ -197,9 +201,7 @@ export function LoginPage() {
     </header>
     <AnimatePresence initial={false}>{form()}</AnimatePresence>
     {step === 'email' && (registering || needsConsent) && <div className="gugu-signup-consent-entry">
-      <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={() => {
-        otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('')
-      }}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={toggleRegistering}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
     {step === 'email' && <HelpImproveCheck />}
     {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{

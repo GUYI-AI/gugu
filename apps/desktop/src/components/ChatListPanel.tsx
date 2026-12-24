@@ -15,6 +15,8 @@ import { ContactsSectionState } from './contacts/ContactsSectionState'
 import { SearchField } from './ui/SearchField'
 import { Pane, PaneHeader } from './ui/Pane'
 import { IconButton } from './ui/IconButton'
+import { useBackLayer } from './ui/sheetStack'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
@@ -31,7 +33,7 @@ import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-
 import { phoneRunningRows } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
-import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -744,6 +746,9 @@ export function ChatListPanel({
  */
 function NotificationListSwap({ active, children }: { active: boolean; children: ReactNode }) {
   const open = useSidebarNotificationsOpen()
+  // The phone's list is a page of its own here, so Android Back leaves it as its own back pill does. `active` is off while a
+  // conversation covers it: Back then belongs to that conversation.
+  useBackLayer(() => setSidebarNotificationsOpen(false), useMobileShell() && open && active)
   return <>
     <div data-notification-original-list="" className="flex min-h-0 flex-1 flex-col" style={open ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
       {children}

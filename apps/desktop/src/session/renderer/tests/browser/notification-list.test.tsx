@@ -14,6 +14,7 @@ import { addEntry, entryOf, setRequestNotifications } from '@/lib/notification-c
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { pressSystemBack } from '../../../../../../../tests/support/systemBack'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
@@ -110,6 +111,32 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   await until('the original list has its viewport again', () => getComputedStyle(original).contentVisibility !== 'hidden')
   expect(scroller.clientHeight).toBe(height)
   expect(scroller.scrollTop).toBe(87)
+})
+
+it('Android Back leaves the phone\'s notification list, and not while a conversation covers it', async () => {
+  state.mobile = true
+  await page.viewport(360, 844)
+  harness.container.style.cssText = 'width:360px;height:700px;display:flex'
+  harness.container.setAttribute('data-phone-shell', '')
+  let cover!: (hidden: boolean) => void
+  function Shell() {
+    const [hidden, setHidden] = useState(false)
+    cover = setHidden
+    return <><ChatListPanel mobile hidden={hidden} /><NeedsYouHost /></>
+  }
+  await renderWithAppProviders(harness, <Shell />, { chat: { chats: [chat({ id: 'c', kind: 'group', name: 'Group' })] } })
+  const list = () => harness.container.querySelector('[data-testid="notification-list"]')
+  const bell = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-toggle"]')!
+  await until('the bell is up', () => !!bell())
+  expect(await pressSystemBack(), 'nothing open on the root page: the app exits').toBe(false)
+  await userEvent.click(bell())
+  await until('the list is open', () => !!list())
+  await act(async () => cover(true))
+  expect(await pressSystemBack(), 'a conversation over the list: the key is its own').toBe(false)
+  await act(async () => cover(false))
+  await until('the list is back', () => !!list())
+  expect(await pressSystemBack()).toBe(true)
+  await until('the list closed', () => !list() && bell().getAttribute('aria-pressed') === 'false')
 })
 
 // textContent reads 「99+」 even when the chip draws 「9…」: a count is whole when nothing in it is cut.

@@ -48,6 +48,7 @@ import {
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { IconButton } from '../ui/IconButton'
+import { useBackLayer } from '../ui/sheetStack'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow, Toggle } from './SettingsPrimitives'
 import { useDeviceActionGroupText } from './deviceActionGroupText'
 import { devicesModel } from '../../store/devicesCache'
@@ -155,6 +156,7 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
 }
 
 function PageHeader({ title, subtitle, backLabel, onBack, trailing, testId, panelNavigation = false }: { panelNavigation?: boolean; title: ReactNode; subtitle?: ReactNode; backLabel: string; onBack?: () => void; trailing?: ReactNode; testId?: string }) {
+  useBackLayer(panelNavigation ? undefined : onBack, useMobileShell()) // only while the back button below is drawn
   if (panelNavigation) return <div className="flex flex-col gap-1"><div className="flex items-center gap-2"><h1 className="ta-page-title min-w-0 flex-1">{title}</h1>{trailing}</div>{subtitle ? <SettingsNote>{subtitle}</SettingsNote> : null}</div>
   return (
     <div className="flex flex-col gap-1">

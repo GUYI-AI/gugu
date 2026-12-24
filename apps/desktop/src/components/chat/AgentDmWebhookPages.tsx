@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft } from '@/lib/icons'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { Button } from '../ui/Button'
+import { useBackLayer } from '../ui/sheetStack'
 import { GroupWebhookDetail, GroupWebhookList } from './GroupWebhookPages'
 import { useGroupWebhooks } from './useGroupWebhooks'
 
@@ -15,6 +17,7 @@ export function AgentDmWebhookPages({ chatId, agentName, onBack }: { chatId: str
   const webhooks = useGroupWebhooks(chatId)
   const [selected, setSelected] = useState<string | null>(null)
   const back = selected ? () => setSelected(null) : onBack
+  useBackLayer(back, useMobileShell())
   const head = (title: ReactNode) => (
     <div className="mb-4 flex items-center gap-2">
       {back && <Button variant="ghost" size="sm" aria-label={t('settings.back')} onClick={back} data-testid="dm-webhooks-back"><ChevronLeft size={16} /></Button>}
