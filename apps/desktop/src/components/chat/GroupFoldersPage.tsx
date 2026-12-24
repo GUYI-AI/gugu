@@ -19,7 +19,7 @@ import { homeDirectory } from '@renderer/lib/machine-paths'
 import { findRemoteHostsBridge, hostAcceptsWork, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
+import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, menuRowStateClassName, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { Unknown } from '../ui/Unknown'
@@ -182,8 +182,8 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
         </MenuItem>
         {shown.map(device => (
           <MenuItem key={device.id} data-testid="group-folder-device" disabled={!hostAcceptsWork(device)}
-            icon={<Monitor size={14} />} onClick={() => onPick(device.id)}>
-            <MenuRowName title={device.label} state={<span className="text-[length:var(--font-caption)] text-[var(--menu-icon)]">
+            icon={<Monitor size={14} />} title={device.label} onClick={() => onPick(device.id)}>
+            <MenuRowName state={<span className={menuRowStateClassName}>
               {hostAcceptsWork(device) ? t('group.folders.online') : t('group.folders.offline')}
             </span>}>{device.label}</MenuRowName>
           </MenuItem>

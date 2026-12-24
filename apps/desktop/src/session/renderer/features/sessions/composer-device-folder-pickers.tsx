@@ -3,7 +3,7 @@ import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
 import { observer } from 'mobx-react-lite';
 import { Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuRowName, MenuSearch, MenuSeparator, MenuSubmenu, menuRowStateClassName, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
@@ -75,11 +75,11 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
           key={id ?? 'local'}
           className={status ? 'text-(--em-foreground-muted)' : undefined}
           icon={<Monitor size={14} />}
-          shortcut={status}
+          title={status && `${labelOf(id)} · ${status}`}
           disabled={unavailable(id)}
           onClick={() => onPick(id)}
         >
-          {labelOf(id)}
+          {status ? <MenuRowName state={<span className={menuRowStateClassName}>{status}</span>}>{labelOf(id)}</MenuRowName> : labelOf(id)}
         </MenuItem>
         );
       })}
@@ -154,6 +154,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
         <div role="presentation" data-slot="folder-menu-list" className="min-h-0 overflow-x-hidden overflow-y-auto">
           {visible.map((folder) => {
             const offline = !available(folder);
+            const lastUsedHere = sameFolder(lastUsed, folder) ? lastUsedLabel : undefined;
             return (
               <MenuItem
                 key={JSON.stringify([folder.deviceId, folder.path])}
@@ -163,14 +164,21 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
                 tooltip={<><div>{folder.path}</div><div>{labelOf(folder.deviceId)}</div></>}
                 checked={sameFolder(choice, folder)}
                 disabled={offline}
-                shortcut={offline ? translate('session.deviceOffline') : undefined}
                 onClick={() => onPick(folder)}
               >
                 <span className="block truncate">{folderName(folder.path)}</span>
-                <span className={cn('block truncate text-[length:var(--font-caption)]', !offline && 'text-(--em-foreground-muted)')}>
-                  {labelOf(folder.deviceId)}
-                  {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
-                </span>
+                {offline ? (
+                  <span className="block text-[length:var(--font-caption)]">
+                    <MenuRowName state={[translate('session.deviceOffline'), lastUsedHere].filter(Boolean).join(' · ')}>
+                      {labelOf(folder.deviceId)}
+                    </MenuRowName>
+                  </span>
+                ) : (
+                  <span className="block truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
+                    {labelOf(folder.deviceId)}
+                    {lastUsedHere ? <> · {lastUsedHere}</> : null}
+                  </span>
+                )}
               </MenuItem>
             );
           })}
