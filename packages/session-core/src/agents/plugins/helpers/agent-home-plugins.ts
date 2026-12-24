@@ -11,7 +11,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
 import type { ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentHomePluginDirectories } from '../capabilities/session-bundle';
-import { disk, linkType, makeDirectory, missing, noLinks, object, parseDocument, snapshot, sorted, stable } from './agent-home-files';
+import { disk, linkType, makeDirectory, missing, object, parseDocument, snapshot, sorted, stable } from './agent-home-files';
 import { streamImportFile } from './agent-home-migration';
 
 /** A registry (`entries`) or the directories that together say what plugins there are. */
@@ -21,7 +21,7 @@ export type PluginDeclaration = {
 };
 type TreeEntry = { path: string; hash: string; linkTarget?: string };
 type Record_ = {
-  kind: 'record'; key: string; value: unknown; header: Record<string, unknown>;
+  kind: 'record'; key: string; path: string; value: unknown; header: Record<string, unknown>;
   document: Record<string, unknown>; bytes: Buffer;
 };
 type Files = { kind: 'files'; key: string; root: string; entries: TreeEntry[] };
@@ -30,6 +30,8 @@ export type PluginPart = Record_ | Files;
 /** One configuration root being read: the person's, or Gugu's. */
 export type PluginRoot = {
   root: string;
+  /** Where a declared path under this root is read from; null when nothing is there. */
+  real: (path: string) => Promise<string | null>;
   /** What a link found under it is to point to in the copy. */
   link: (path: string) => Promise<string>;
   /** Directories the import brings, as `[in the person's root, in Gugu's]`: a record pointing into one is repointed. */
@@ -100,6 +102,21 @@ export type PluginReading = {
   failures: { path: string; registry: boolean; error: unknown }[];
 };
 
+/** What one registry records, by the name it is keyed by. */
+async function readRecords(
+  source: PluginRoot, declaration: PluginDeclaration, options: { name?: string; signal?: AbortSignal },
+): Promise<[string, Record_][]> {
+  const { path, spec } = declaration;
+  const at = await source.real(resolve(source.root, path));
+  const bytes = at && await snapshot(dirname(at), at, undefined, options.signal);
+  if (!bytes) return [];
+  const document = parseDocument(bytes, path), map = spec.entries ? document[spec.entries] : document;
+  if (!object(map)) return [];
+  const header = Object.fromEntries((spec.header ?? []).filter((key) => key in document).map((key) => [key, document[key]]));
+  return Object.entries(map).filter(([name]) => options.name === undefined || name === options.name)
+    .map(([name, value]) => [name, { kind: 'record', key: partKey(declaration), path, value: repoint(value, source.moves), header, document, bytes }]);
+}
+
 /** The plugins recorded under a root; with `name`, what that root holds of that one, recorded or not. */
 export async function readPlugins(
   source: PluginRoot, declarations: readonly PluginDeclaration[], options: { name?: string; signal?: AbortSignal } = {},
@@ -107,22 +124,15 @@ export async function readPlugins(
   const plugins = new Map<string, PluginPart[]>(), failures: PluginReading['failures'] = [];
   const add = (name: string, part: PluginPart) => plugins.set(name, [...(plugins.get(name) ?? []), part]);
   for (const declaration of declarations.filter(({ spec }) => spec.entries !== undefined)) {
-    const { path, spec } = declaration;
     try {
-      const bytes = await snapshot(source.root, resolve(source.root, path), undefined, options.signal);
-      if (!bytes) continue;
-      const document = parseDocument(bytes, path), map = spec.entries ? document[spec.entries] : document;
-      if (!object(map)) continue;
-      const header = Object.fromEntries((spec.header ?? []).filter((key) => key in document).map((key) => [key, document[key]]));
-      for (const [name, value] of Object.entries(map)) {
-        if (options.name !== undefined && name !== options.name) continue;
-        add(name, { kind: 'record', key: partKey(declaration), value: repoint(value, source.moves), header, document, bytes });
-      }
+      for (const [name, record] of await readRecords(source, declaration, options)) add(name, record);
     } catch (error) {
       options.signal?.throwIfAborted();
-      if (!missing(error)) failures.push({ path, registry: true, error });
+      if (!missing(error)) failures.push({ path: declaration.path, registry: true, error });
     }
   }
+  // An unread registry leaves every plugin's records unknown: a plugin read without them would be one in part.
+  if (failures.length) return { plugins: new Map(), failures };
   for (const name of options.name === undefined ? [...plugins.keys()] : [options.name]) {
     for (const declaration of declarations) {
       const rules = declaration.spec.directories, parts = rules && segments(name, rules.depth);
@@ -130,7 +140,7 @@ export async function readPlugins(
       const directory = join(source.root, declaration.path, ...parts);
       try {
         if (!await statOrNull(directory)) continue;
-        await noLinks(source.root, dirname(directory));
+        await source.real(dirname(directory));
         add(name, { kind: 'files', key: partKey(declaration), root: directory, entries: await readTree(source, directory, rules, options.signal) });
       } catch (error) {
         options.signal?.throwIfAborted();

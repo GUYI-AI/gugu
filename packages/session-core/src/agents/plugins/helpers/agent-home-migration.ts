@@ -133,6 +133,22 @@ export async function resolveAgentHomeImportLink(home: ResolvedAgentHome, source
   return { raw, target, resolved }
 }
 
+/**
+ * Where a declared path really is. Links along it (a dotfiles repository, a plugins directory kept elsewhere) are
+ * followed, never into a credential store. Null when one leads nowhere.
+ */
+export async function followAgentHomeImportPath(home: ResolvedAgentHome, path: string, sourceRoot: string): Promise<string | null> {
+  let current = sourceRoot
+  for (const part of relative(sourceRoot, path).split(sep)) {
+    current = join(current, part)
+    if (!(await disk.lstat(current)).isSymbolicLink()) continue
+    const { resolved } = await resolveAgentHomeImportLink(home, current, sourceRoot)
+    if (resolved === null) return null
+    current = resolved
+  }
+  return current
+}
+
 /** Copy the link, never the target. Relative links to unimported locations keep their original target. */
 export async function importedLinkTarget(
   home: ResolvedAgentHome,
@@ -146,7 +162,8 @@ export async function importedLinkTarget(
   const copied =
     inside(sourceRoot, source) && inside(sourceRoot, target) &&
     included.some((item) => item === '.' || rel === item || rel.startsWith(item.replace(/\/$/, '') + '/'))
-  return copied ? raw : target
+  // A relative link leaves from where its directory really is, which a linked parent makes another place.
+  return copied ? raw : resolve(await disk.realpath(dirname(source)), raw)
 }
 /** Bounded reads, including for large skill assets; compare the opened inode and content again when copying. */
 export async function streamImportFile(
