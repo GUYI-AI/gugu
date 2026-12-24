@@ -24,7 +24,7 @@ it('offers no session of another app, though this computer can read them', () =>
 });
 
 it('refuses to import a session before reading it', async () => {
-  await expect(importLocalSession({ engine: 'claude', filePath: '/record.jsonl' })).rejects.toThrow('does not import');
+  await expect(importLocalSession({ engine: 'claude-code', filePath: '/record.jsonl', providerSessionId: 'one', title: 'One', cwd: '/project' })).rejects.toThrow('does not import');
   expect(mocks.preview).not.toHaveBeenCalled();
   expect(mocks.bind).not.toHaveBeenCalled();
 });
