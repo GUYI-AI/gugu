@@ -289,6 +289,92 @@ describe('ignored files', () => {
     expect(await readFile(path.join(root, 'cache', 'kept'), 'utf8')).toBe('mine\n');
   });
 
+  it('keeps an ignored file that main stopped tracking and the branch still changed', async () => {
+    const repo = await folder();
+    const { git, write, commit, root } = repo;
+    await commit('local.cfg', 'shared\n');
+    await git('branch', 'feature');
+    await git('rm', '-q', '--cached', 'local.cfg');
+    await write('.gitignore', 'local.cfg\n');
+    await git('add', '.gitignore');
+    await git('commit', '-qm', 'stop tracking it');
+    await git('switch', '-q', 'feature');
+    await commit('local.cfg', 'from the branch\n');
+    // The file is mine only on main, where nothing tracks it.
+    await git('switch', '-q', 'main');
+    await write('local.cfg', 'mine\n');
+    const work = path.join(await temp(), 'work');
+    await git('worktree', 'add', '-q', work, 'feature');
+
+    const result = await runBranchAction(createGitExec({ cwd: work }), { kind: 'merge', base: 'main', deleteBranch: true });
+
+    expect(blocking(result)).toEqual(['local.cfg']);
+    expect(await readFile(path.join(root, 'local.cfg'), 'utf8')).toBe('mine\n');
+  });
+
+  it('keeps an ignored file where a folder rename on main would move what the branch added', async () => {
+    const repo = await folder();
+    const { git, write, commit, root } = repo;
+    await mkdir(path.join(root, 'old'));
+    await commit('old/one.txt', 'one\ntwo\nthree\n');
+    await git('switch', '-qc', 'feature');
+    await commit('old/local.cfg', 'from the branch\n');
+    await git('switch', '-q', 'main');
+    await git('mv', 'old', 'new');
+    await write('.gitignore', 'local.cfg\n');
+    await git('add', '-A');
+    await git('commit', '-qm', 'rename the folder');
+    await write('new/local.cfg', 'mine\n');
+
+    // From a second checkout, so main's folder (with my file) is the one merged into.
+    const work = path.join(await temp(), 'work');
+    await git('worktree', 'add', '-q', work, 'feature');
+    const result = await runBranchAction(createGitExec({ cwd: work }), { kind: 'merge', base: 'main', deleteBranch: true });
+
+    expect(blocking(result)).toEqual(['new/local.cfg']);
+    expect(await readFile(path.join(root, 'new', 'local.cfg'), 'utf8')).toBe('mine\n');
+  });
+
+  it('keeps an ignored file whose name differs only in case, where the folder does not tell them apart', async () => {
+    const repo = await folder();
+    const { git, write, commit, root } = repo;
+    await git('config', 'core.ignorecase', 'true');
+    await commit('.gitignore', 'local.cfg\n');
+    await git('switch', '-qc', 'feature');
+    await write('Local.cfg', 'from the branch\n');
+    await git('add', '-f', 'Local.cfg');
+    await git('commit', '-qm', 'same name, other case');
+    await git('switch', '-q', 'main');
+    await commit('b.txt', 'main moved on\n');
+    await write('local.cfg', 'mine\n');
+    const work = path.join(await temp(), 'work');
+    await git('worktree', 'add', '-q', work, 'feature');
+
+    const result = await runBranchAction(createGitExec({ cwd: work }), { kind: 'merge', base: 'main', deleteBranch: true });
+
+    expect(blocking(result)).toEqual(['local.cfg']);
+    expect(await readFile(path.join(root, 'local.cfg'), 'utf8')).toBe('mine\n');
+  });
+
+  it('merges a branch that adds a submodule whose folder is already there', async () => {
+    const other = await folder();
+    const repo = await folder();
+    const { exec, git, write } = repo;
+    await git('switch', '-qc', 'feature');
+    await git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', other.root, 'sub');
+    await git('commit', '-qm', 'add a submodule');
+    // git leaves the submodule's folder behind on a branch that does not have it.
+    await git('switch', '-q', 'main');
+    // Not `commit`: its `add -A` would put the folder left behind into main.
+    await write('b.txt', 'main moved on\n');
+    await git('add', 'b.txt');
+    await git('commit', '-qm', 'main moved on');
+    await git('switch', '-q', 'feature');
+
+    expect(await runBranchAction(exec, { kind: 'merge', base: 'main', deleteBranch: true })).toMatchObject({ ok: true, value: { switchedTo: 'main' } });
+    expect(await git('ls-tree', '--name-only', 'main', 'sub')).toBe('sub');
+  });
+
   it('going back to base leaves alone an ignored file the pulled commits add', async () => {
     const origin = await temp();
     const { exec, git, commit, write, root } = await folder();

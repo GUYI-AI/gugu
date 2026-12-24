@@ -109,45 +109,73 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
   return done(base, !(await succeeds(exec, ['branch', '-d', branch])));
 }
 
-/** Null when merged; a failed merge is aborted before answering. `root`: the checkout of `base`. */
+/**
+ * Null when merged; a failed merge is aborted before answering. `root`: the checkout of `base`. The result is worked out
+ * first, and a merge that would not settle by itself is never started: a conflicted merge writes its files (over ignored
+ * ones too, whatever `--no-overwrite-ignore` says) and aborting it then deletes them.
+ */
 async function merge(exec: BoundExec, root: string, base: string, branch: string): Promise<BranchActionError | null> {
   const at = ['-C', root];
-  const blocking = await inTheWay(exec, root, `refs/heads/${branch}`);
+  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`);
+  const blocking = await inTheWay(exec, root, result.tree);
   if (blocking.length) return { type: 'overwrites', files: blocking };
+  if (result.conflicts) return { type: 'conflicts', base, files: result.conflicts };
   try {
     await exec.exec([...at, 'merge', '--ff', '--no-edit', '--no-overwrite-ignore', `refs/heads/${branch}`]);
     return null;
   } catch (error) {
-    const { stdout } = await exec.exec([...at, 'diff', '--name-only', '--diff-filter=U', '-z']);
-    const unmerged = stdout.split('\0').filter(Boolean).length;
     await succeeds(exec, [...at, 'merge', '--abort']);
-    if (unmerged) return { type: 'conflicts', base, files: unmerged };
     const message = gitErrorMessage(error);
     const files = overwrittenFiles(message);
     return files.length ? { type: 'overwrites', files } : { type: 'git_error', message };
   }
 }
 
+/** What merging `theirs` into `ours` would leave in the folder, and how many files it cannot settle. Touches nothing. */
+async function previewMerge(exec: BoundExec, at: string[], ours: string, theirs: string): Promise<{ tree: string; conflicts: number }> {
+  let stdout: string;
+  try {
+    ({ stdout } = await exec.exec([...at, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs]));
+  } catch (error) {
+    // Exit 1 = conflicts, listed after the tree id.
+    if (!(error instanceof ExecError) || error.exitCode !== 1) throw error;
+    stdout = error.stdout;
+  }
+  const [tree, ...conflicted] = stdout.split('\0').filter(Boolean);
+  return { tree: tree!, conflicts: conflicted.length };
+}
+
 /**
- * The files no commit holds where `incoming` adds something. `--no-overwrite-ignore` guards a switch and a
- * fast-forward, but git ignores it when it makes a merge commit, so a merge looks first.
+ * The files no commit holds where `tree` (the folder after the merge) has something HEAD has not: where a branch adds,
+ * where a folder rename moves what it added, where a deleted file it changed comes back. `--no-overwrite-ignore` guards a
+ * switch and a fast-forward, but git ignores it when it makes a merge commit, so a merge looks first.
  */
-async function inTheWay(exec: BoundExec, root: string, incoming: string): Promise<string[]> {
-  const list = async (args: string[]) => (await exec.exec(args)).stdout.split('\0').filter(Boolean);
-  const added = new Set(await list(['-C', root, 'diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', `HEAD...${incoming}`]));
+async function inTheWay(exec: BoundExec, root: string, tree: string): Promise<string[]> {
+  const list = async (args: string[]) => (await exec.exec(['-C', root, ...args])).stdout.split('\0').filter(Boolean);
+  // macOS and Windows folders hold one file for two spellings that differ only in case.
+  const anyCase = await list(['config', '--type=bool', '-z', '--get', 'core.ignorecase']).then(([value]) => value === 'true', () => false);
+  const spelled = (file: string) => (anyCase ? file.toLowerCase() : file);
+  // `:<old mode> <new mode> <old id> <new id> A`, then the path.
+  const raw = await list(['diff-tree', '-r', '--raw', '--no-renames', '--diff-filter=A', '-z', 'HEAD', tree]);
+  const paths = raw.filter((_, at) => at % 2);
+  const added = new Set(paths.map(spelled));
+  // A submodule is only a pointer: the folder standing at its path is where it goes, and nothing is written into it.
+  const submodules = new Set(paths.filter((_, at) => raw[at * 2]!.split(' ')[1] === '160000').map(spelled));
   const above = (file: string) => file.split('/').slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join('/'));
   // A file standing where a folder has to go is in the way too.
   const folders = new Set([...added].flatMap(above));
-  const asked = [...new Set([...added, ...folders])];
+  const asked = [...new Set([...paths, ...paths.flatMap(above)])].map((file) => `:(literal${anyCase ? ',icase' : ''})${file}`);
   const found = new Set<string>();
   // A few at a time: a big branch would overrun the command line.
   for (let from = 0; from < asked.length; from += 100) {
     // Without an exclude rule `--others` lists ignored files as well. `--directory` keeps a whole ignored folder to one line.
-    const others = await list(['--literal-pathspecs', '-C', root, 'ls-files', '--others', '--directory', '--no-empty-directory', '-z', '--', ...asked.slice(from, from + 100)]);
+    const others = await list(['ls-files', '--others', '--directory', '--no-empty-directory', '-z', '--', ...asked.slice(from, from + 100)]);
     for (const entry of others) {
       const folder = entry.endsWith('/');
       const file = folder ? entry.slice(0, -1) : entry;
-      if (added.has(file) || (!folder && folders.has(file)) || above(file).some((parent) => added.has(parent))) found.add(file);
+      const here = spelled(file);
+      if (folder && submodules.has(here)) continue;
+      if (added.has(here) || (!folder && folders.has(here)) || above(here).some((parent) => added.has(parent))) found.add(file);
     }
   }
   return [...found];
@@ -240,14 +268,8 @@ async function worktreeHolding(exec: BoundExec, branch: string): Promise<string 
 }
 
 async function conflictCount(exec: BoundExec, base: string): Promise<number> {
-  try {
-    await exec.exec(['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', `refs/heads/${base}`, 'HEAD']);
-    return 0;
-  } catch (error) {
-    // Exit 1 = conflicts, listed after the tree id. Anything else (an old git): the merge itself will refuse.
-    if (!(error instanceof ExecError) || error.exitCode !== 1) return 0;
-    return error.stdout.split('\0').filter(Boolean).length - 1;
-  }
+  // An old git that cannot say: the merge itself will refuse.
+  return previewMerge(exec, [], `refs/heads/${base}`, 'HEAD').then((result) => result.conflicts, () => 0);
 }
 
 /** The tab-indented list under git's "would be overwritten by checkout / merge", or "would lose untracked files". */
