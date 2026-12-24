@@ -24,7 +24,7 @@ import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-pro
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from '@main/core/acp/controller'
-import { initializeAgentConfigRuntimeProcess } from '@main/core/agent-config/controller'
+import { initializeAgentConfigRuntimeProcess, readCurrentCodexUsage } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import { setConnectionConfigRootResolver, setSessionStatusFeed } from '@main/core/session-timeline/service'
 import { connectionConfigRoot } from '@main/core/agents/harness-connections'
@@ -111,6 +111,7 @@ export function connectSessionHostServices({
   initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
+  readCurrentCodexUsage()
   acpAgentStatusBridge.initialize({ initialize: initializeAcpRuntimeProcess, onSpawned: onAcpRuntimeSpawned })
   installPlatformCheckpointFeed()
   // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与
