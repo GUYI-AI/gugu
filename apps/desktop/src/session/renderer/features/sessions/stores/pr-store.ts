@@ -1,3 +1,4 @@
+import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
 import type { GitChange } from '@gugu/session-core/git';
 import { makeAutoObservable } from 'mobx';
 import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-repository-store';
@@ -7,7 +8,6 @@ import { gitRepoUpdateChannel, gitWorktreeUpdateChannel } from '@shared/core/git
 import { commitRef, mergeBaseRange } from '@shared/core/git/utils';
 import {
   isForkPr,
-  pullRequestErrorMessage,
   selectCurrentPr,
   type PullRequest,
   type PullRequestMergeOptions,
@@ -112,7 +112,7 @@ export class PrStore {
       return { success: true };
     }
 
-    return { success: false, error: pullRequestErrorMessage(result.error) };
+    return { success: false, error: prErrorText(result.error) };
   }
 
   async markReadyForReview(id: string): Promise<void> {

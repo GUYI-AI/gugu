@@ -4,6 +4,7 @@ import {
   classifyGitHubApiError,
   type GitHubApiOperationError,
 } from '@main/core/github/services/github-api-errors';
+import type { PrSyncProgress } from '@shared/core/pull-requests/pull-requests';
 import type { RepositoryRefParseError } from '@shared/repository-ref';
 
 type PrSyncHostUnreachableError = {
@@ -54,4 +55,15 @@ export function prSyncEngineErrorMessage(error: PrSyncEngineError): string {
     )
     .with({ type: 'host_unreachable' }, (e) => `Unable to reach ${e.host}: ${e.reason}`)
     .exhaustive();
+}
+
+/** What a failed sync reports. The two account failures are marked, so the window can say them in the reader's language. */
+export function prSyncErrorFields(
+  error: PrSyncEngineError
+): Pick<PrSyncProgress, 'error' | 'signedOutLogin' | 'accountRemoved'> {
+  return {
+    error: prSyncEngineErrorMessage(error),
+    ...(error.type === 'token_missing' && { signedOutLogin: error.login }),
+    ...(error.type === 'account_not_found' && { accountRemoved: true }),
+  };
 }
