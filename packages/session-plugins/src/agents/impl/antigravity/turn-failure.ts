@@ -11,10 +11,6 @@
  *  · 浏览器:`browser_subagent.py` 的 `Browser automation could not start …`
  *  · 断线:`_send_connection_lost_message` 的 `Agent connection was lost and could not be re-established: …`
  *
- * Go 版 `agy acp` 1.6.4 的写法又不同:放弃一个回合时发一整块 `\n⚠ <错误原文>\n`,然后回 `end_turn`
- * (假端点实测 400 / 403 是这个形状;429 / 503 重试成功时不多发任何文字)。认原文首尾的换行,
- * 模型正文里只是以 ⚠ 开头的话不算。
- *
  * 更糟的一类连这句都没有:执行器在回合开头就失败(例:会话存档里的 id 与请求对不上),Python 那层只把
  * 执行器 stderr 记一行 `harness stderr: Agent run failed: …`,回合 `end_turn`、零输出(2026-09-24 实测)。
  */
@@ -26,11 +22,7 @@ const AGENT_MESSAGE_FAILURES = [
   /^Agent connection was lost and could not be re-established/,
 ];
 
-const WARNING_CHUNK = /^\n⚠ ([\s\S]+)\n$/;
-
 export function antigravityFailureFromAgentMessage(text: string): string | null {
-  const warning = WARNING_CHUNK.exec(text);
-  if (warning) return warning[1]!.trim();
   const trimmed = text.trim();
   return AGENT_MESSAGE_FAILURES.some((pattern) => pattern.test(trimmed)) ? trimmed : null;
 }

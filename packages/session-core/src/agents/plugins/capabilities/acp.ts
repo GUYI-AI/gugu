@@ -211,6 +211,8 @@ export type AcpSpawnResult = {
   args: string[];
   env?: Record<string, string>;
   executable?: string;
+  /** The file `buildSpawn` told this process to log to; handed back to `connect`, which may read it. */
+  harnessLog?: string;
   /** What `buildSpawn` set up for this one process, undone once the process has exited (or was never started). */
   release?: () => void;
 };
@@ -322,6 +324,9 @@ export interface AcpStorageForkContext {
 /** The host's launch-time Auto mode verdict for one connection (see the claude adapter's ClaudeReviewVerdict). */
 export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolean; autoReviewUnavailable?: boolean; autoReviewByHaiku?: boolean;
   autoReviewer?: { label: string; kind: 'platform' | 'connection' }; autoReviewReason?: string };
+
+/** What the host knows about the one process `connect` talks to. */
+export type AcpConnectContext = AcpReviewContext & Pick<AcpSpawnResult, 'harnessLog'>;
 
 /** A failure explained in the person's language: a session-catalog key and its parameters. */
 export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
@@ -514,7 +519,7 @@ export interface IAcpBehavior {
    * The plugin owns adapter/SDK wiring; the app owns the process lifecycle.
    */
   filterPermissionConfig?(options: readonly SessionConfigOption[], context: AcpReviewContext): SessionConfigOption[];
-  connect(io: AcpProcessIo, toClient: AcpClientFactory, context?: AcpReviewContext): AcpAgentApi;
+  connect(io: AcpProcessIo, toClient: AcpClientFactory, context?: AcpConnectContext): AcpAgentApi;
 
 }
 
