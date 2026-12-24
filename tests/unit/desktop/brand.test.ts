@@ -20,6 +20,17 @@ describe('organization brand', () => {
     stop()
   })
 
+  it('keeps the app own colours when a colour is not #rrggbb', () => {
+    const good = { fill: '#0f766e', ink: '#ffffff' }
+    setBrand({ ...own, accent: { light: good, dark: good } })
+    expect(brand()!.accent).toEqual({ light: good, dark: good })
+    for (const fill of ['#fff', 'teal', 'rgb(0, 0, 0)', '#0f766e; } body { display: none']) {
+      setBrand({ ...own, accent: { light: good, dark: { fill, ink: '#ffffff' } } })
+      expect(brand()!.accent, fill).toBeNull()
+      expect(JSON.parse(localStorage.getItem(BRAND_KEY)!).accent, fill).toBeNull()
+    }
+  })
+
   it('takes the other theme mark when only one was uploaded', () => {
     document.documentElement.dataset.theme = 'dark'
     expect(brandLogo(own)).toBe('data:light')

@@ -1,6 +1,7 @@
 // What an organization put in place of the app own look. No React here: the startup entry reads it too.
 // The edition layer writes it with setBrand(); the first frame reads the stored copy before any module runs.
 
+/** Both #rrggbb: they are written into a stylesheet, and the share poster adds two alpha digits to the fill. */
 export interface BrandColors { fill: string; ink: string }
 
 /** An empty string or null keeps the app own. */
@@ -37,7 +38,12 @@ export function brand(): Brand | null {
   return current
 }
 
-export function setBrand(next: Brand | null): void {
+const HEX = /^#[0-9a-f]{6}$/i
+const usable = (colors: BrandColors): boolean => HEX.test(colors.fill) && HEX.test(colors.ink)
+
+export function setBrand(given: Brand | null): void {
+  // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
+  const next = given?.accent && !(usable(given.accent.light) && usable(given.accent.dark)) ? { ...given, accent: null } : given
   current = next
   if (next) localStorage.setItem(BRAND_KEY, JSON.stringify(next))
   else {
