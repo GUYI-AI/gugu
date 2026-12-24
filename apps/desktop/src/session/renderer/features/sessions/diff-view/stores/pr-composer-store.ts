@@ -46,6 +46,7 @@ export class PrComposerStore {
   /** Asked from outside the composer (commit and create PR): it drafts as soon as it can. */
   draftRequested = false;
   creating = false;
+  private attempt: object | null = null;
   createError: string | null = null;
   /** The pull request just created, until the synced one takes the composer's place. */
   created: { url: string; number: number } | null = null;
@@ -73,6 +74,8 @@ export class PrComposerStore {
     this.draftError = null;
     this.draftStopped = false;
     this.draftRequested = false;
+    this.creating = false;
+    this.attempt = null;
     this.createError = null;
     this.created = null;
   }
@@ -111,12 +114,21 @@ export class PrComposerStore {
     this.asDraft = asDraft;
   }
 
-  startCreating(): void {
+  /**
+   * Returns where this attempt's outcome goes. After another branch took over the fields it goes nowhere, so one
+   * branch's pull request never lands in another's composer.
+   */
+  startCreating(): (outcome: { error: string } | { created: { url: string; number: number } } | null) => void {
+    const attempt = {};
+    this.attempt = attempt;
     this.creating = true;
     this.createError = null;
+    return (outcome) => this.finishCreating(attempt, outcome);
   }
 
-  finishCreating(outcome: { error: string } | { created: { url: string; number: number } } | null): void {
+  private finishCreating(attempt: object, outcome: { error: string } | { created: { url: string; number: number } } | null): void {
+    if (this.attempt !== attempt) return;
+    this.attempt = null;
     this.creating = false;
     if (!outcome) return;
     if ('error' in outcome) this.createError = outcome.error;

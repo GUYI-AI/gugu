@@ -78,6 +78,8 @@ function usePrTarget(composer: PrComposerStore, projectId: string, repositoryUrl
   };
 }
 
+type CreateOutcome = Parameters<ReturnType<PrComposerStore['startCreating']>>[0];
+
 /** Pushes first when asked, then opens the pull request. */
 async function openPullRequest(input: {
   projectId: string;
@@ -91,7 +93,7 @@ async function openPullRequest(input: {
   body: string;
   draft: boolean;
   translate: Translate;
-}): Promise<Parameters<PrComposerStore['finishCreating']>[0]> {
+}): Promise<CreateOutcome> {
   const { projectId, workspaceId, pushRemote, branchName, translate } = input;
   if (input.push) {
     const pushed = await workspaceRpc(projectId).gitWorktree.push(projectId, workspaceId, pushRemote?.name ?? 'origin');
@@ -189,8 +191,8 @@ export const PrComposer = observer(function PrComposer({
     if (blocked || !base || !target.targetRepositoryUrl) return;
     const written = await content();
     if (!written) return;
-    composer.startCreating();
-    let outcome: Parameters<PrComposerStore['finishCreating']>[0] = null;
+    const finish = composer.startCreating();
+    let outcome: CreateOutcome = null;
     try {
       outcome = await openPullRequest({
         projectId,
@@ -206,7 +208,7 @@ export const PrComposer = observer(function PrComposer({
         translate,
       });
     } finally {
-      composer.finishCreating(outcome);
+      finish(outcome);
     }
   };
 
