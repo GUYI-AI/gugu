@@ -41,7 +41,7 @@ import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { saveAgentSticker, manageAgentStickers, prepareAgentStickerImage } from '../../../../packages/core/src/shared/ui/agentStickerWrites'
 import { fileBlob } from '../../../../packages/core/src/shared/fileResolver'
-import { searchAgentStickers, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
+import { searchAgentStickers, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
 import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -1688,7 +1688,8 @@ function agentStickerHost(deps) {
   }
 }
 
-async function handleMessage(args, deps) {
+async function handleMessage(given, deps) {
+  let args = given.action === 'send' ? withoutUnsetSendOptions(given) : given
   const requestedAction = args.action
   const writerToolName = requestedAction === 'contact-friend'
       ? 'contact_friend'
@@ -3651,8 +3652,8 @@ export const TOOL_DEFS = [
       reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>. The reply quotes it on the same timeline; to open a separate discussion on a message, use topic_open.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
-      reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
-      sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
+      reuse_sticker_from: z.string().max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
+      sticker_name: z.string().max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
       ...putFileArgs(),
       file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),

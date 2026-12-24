@@ -2,6 +2,7 @@ import { CommandPaletteModal } from '@renderer/features/command-palette/command-
 import { GlobalSearchModal } from '@renderer/features/global-search/global-search-modal'
 import { KeyboardShortcutsCheatSheet } from '@renderer/features/settings/components/keyboard-shortcuts-cheat-sheet'
 import { IntegrationSetupModal } from '@renderer/features/integrations/integration-setup-modal'
+import { DirectorySignInModal } from '@renderer/features/apps/panel/directory-sign-in-modal'
 import { PromptModal } from '@renderer/features/library/prompts/prompt-modal'
 import { ThemeImportModal } from '@renderer/features/library/themes/theme-import-modal'
 import { McpServerModal } from '@renderer/features/mcp/components/mcp-server-modal'
@@ -38,6 +39,7 @@ export const modalRegistry = {
   permanentDeleteSessionsModal: createModal(PermanentDeleteDialog, { size: 'xs' }),
   integrationSetupModal: createModal(IntegrationSetupModal, { size: 'md' }),
   githubConnectModal: createModal(GithubConnectModal, { size: 'md' }),
+  directorySignInModal: createModal(DirectorySignInModal, { size: 'sm' }),
   agentSignInModal: createModal(AgentSignInModal, { size: 'md' }),
   addRemoteModal: createModal(AddRemoteModal),
   harnessLoginRequiredModal: createModal(HarnessLoginRequiredModal, { size: 'sm' }),

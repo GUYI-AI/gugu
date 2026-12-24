@@ -244,13 +244,14 @@ describe('global search sender avatars', () => {
     expect(options()[1]!.querySelector('img')?.getAttribute('src')).toBe(photo)
   })
 
-  it('keeps the user side of a task unchanged even when that task has an agent binding', async () => {
+  it('wears my own face on my side of a task, not the agent bound to it', async () => {
     sessionAgentBindings.note('s1', 'agent')
     publishIdentityDirectory({ agent: displayIdentity('agent', { type: 'agent', avatar: photo }) }, ensureIdentity)
     remote.turns.mockResolvedValue([{ ...turn, role: 'user' }])
     await render('回滚')
-    expect(options()[1]!.firstElementChild?.textContent).toBe('g')
-    expect(options()[1]!.querySelector('img')).toBeNull()
+    expect(options()[1]!.textContent).toContain('globalSearch.you')
+    expect(options()[1]!.querySelector('img')?.getAttribute('alt')).toBe('globalSearch.you')
+    expect(options()[1]!.querySelector('img')?.getAttribute('src')).not.toBe(photo)
   })
 })
 
@@ -724,9 +725,9 @@ describe('global search panel', () => {
     expect(options().map((option) => option.dataset.id).filter((id) => id?.startsWith('m:'))).toEqual(['m:called-row', 'm:id-in-text-row'])
   })
 
-  it('without a conversation in scope the member and date filters are not offered', async () => {
+  it('without a conversation in scope offers who and where, not the member and date filters', async () => {
     await render('')
-    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['media', 'file', 'link', 'mention', 'starred'])
+    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['who', 'where', 'media', 'file', 'link', 'mention', 'starred'])
   })
 
   it('a date alone opens that day’s first message of the conversation', async () => {

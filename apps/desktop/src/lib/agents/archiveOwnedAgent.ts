@@ -2,7 +2,6 @@ import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -244,7 +243,7 @@ export async function confirmOwnedAgentsArchive(agents: ArchiveAgent[], archive:
  */
 export async function renameOwnedAgent(agentUserId: string, name: string): Promise<{ deviceId: string } | null> {
   const device = await agentHostDevice(agentUserId)
-  if (!device?.is_current_device || (isPhoneDevice(device) && !PHONE_AGENT_HOSTING)) return null
+  if (!device?.is_current_device) return null
   const session = await sessionOnDevice(device, agentUserId)
   if (!session) return null
   if (isPhoneDevice(device)) await invokePhoneHost<void>(device.device_id, 'sessions.renameSession', [session.sessionId, name])

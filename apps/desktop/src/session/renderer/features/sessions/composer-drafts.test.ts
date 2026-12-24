@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ComposerDraft } from './composer-drafts';
+import { ComposerDraft, composerDrafts } from './composer-drafts';
 
 describe('ComposerDraft', () => {
   it('keeps the picked view and folder across a failed send and drops them once the task exists', () => {
@@ -13,5 +13,17 @@ describe('ComposerDraft', () => {
     draft.completeHandoff();
     expect(draft.sessionView).toBeNull();
     expect(draft.folderSelection).toBeUndefined();
+  });
+});
+
+describe('composerDrafts', () => {
+  it('keeps nothing typed for the next account once the page’s account goes', () => {
+    composerDrafts.set('new-session', 'unsent words');
+    composerDrafts.set('project-new:one', 'more words');
+
+    composerDrafts.discardAll();
+
+    expect(composerDrafts.get('new-session')).toBe('');
+    expect(composerDrafts.get('project-new:one')).toBe('');
   });
 });

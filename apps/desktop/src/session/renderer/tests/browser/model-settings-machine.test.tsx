@@ -32,7 +32,6 @@ vi.mock('@/components/settings/FileStorageSection', () => ({ FileStorageSection:
 vi.mock('@/components/settings/GeneralSection', () => ({ GeneralSection: () => null }));
 vi.mock('@/components/usage/UsageSection', () => ({ UsageSection: () => null }));
 vi.mock('@/components/settings/PermissionsSection', () => ({ PermissionsSection: () => null }));
-vi.mock('../../../../../edition-team/ui/TeamPage', () => ({ TeamPage: () => null }));
 vi.mock('@/mobile/phone-device/PhoneDeviceActionsPage', () => ({ PhoneDeviceActionsPage: () => null }));
 
 const state = vi.hoisted(() => ({ calls: [] as { machine: string | null; action: string; input?: unknown }[],

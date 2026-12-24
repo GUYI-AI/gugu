@@ -736,7 +736,7 @@ export const stopIcon = style({
 export const usageRing = style({ color: vars.foregroundMuted });
 export const usageRingTrack = style({ stroke: vars.border });
 export const usageRingWarn = style({ color: vars.surfaceWarningForeground });
-export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' });
+export const usageHeader = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingInline: 12 });
 export const usageTitle = style({ color: vars.foregroundMuted, fontSize: tokenVars.textTiny });
 export const usageHeaderActions = style({ display: 'flex', alignItems: 'center', gap: '0.25rem', minWidth: 0 });
 export const usageHarness = style({
@@ -747,17 +747,18 @@ globalStyle(`${usageHarness} svg, ${usageHarness} img`, { width: 14, height: 14,
 export const usageClose = style({
   display: 'grid', placeItems: 'center', width: '1.5rem', height: '1.5rem',
   borderRadius: tokenVars.radiusMd, color: vars.foregroundMuted,
+  // Its × over the chevrons below it.
+  marginInlineEnd: -5,
   selectors: { '&:hover, &:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover } },
 });
 
 export const contextUsageFooter = style({
-  marginTop: '0.75rem', paddingTop: '0.375rem', borderTop: `1px solid ${vars.border}`,
+  margin: '12px -4px 0', padding: '4px 4px 0', borderTop: `1px solid ${vars.border}`,
   textAlign: 'center', color: vars.foregroundMuted, fontSize: tokenVars.textSm,
 });
 // A passive row uses the same horizontal inset as the acting rows, without their button behavior.
 export const modelDetailRow = style([menu.menuRow, {
-  justifyContent: 'space-between', minHeight: 'auto', paddingBlock: '0.375rem',
-  cursor: 'inherit', userSelect: 'text', color: vars.foreground, fontSize: tokenVars.textSm,
+  justifyContent: 'space-between', cursor: 'inherit', userSelect: 'text',
 }]);
 /**
  * The model card's rows that act (thinking ›, context ›, Fast) and the choices of the lists they open are menu rows
@@ -765,11 +766,8 @@ export const modelDetailRow = style([menu.menuRow, {
  */
 export const plainMenuRow = style([menu.menuRow, menu.menuButtonRow]);
 export const plainSubmenuRow = style([plainMenuRow, menu.menuSubmenuRow]);
-/** A rate in the card, its text aligned with the tip of the chevrons above and below it. */
-export const modelDetailRateValue = style({
-  display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: vars.foregroundMuted,
-  paddingInlineEnd: '0.375rem',
-});
+/** A rate in the card: a menu row's trailing note, ending where the notes before a chevron end. */
+export const modelDetailRateValue = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums', marginInlineEnd: 'var(--model-rate-inset, 0px)' }]);
 export const modelDetailFastSwitch = style({
   display: 'inline-flex', alignItems: 'center', flexShrink: 0, width: '1.5rem', height: '0.875rem',
   border: `1px solid ${vars.borderPrimary}`, borderRadius: tokenVars.radiusFull, backgroundColor: vars.background,
@@ -792,27 +790,30 @@ export const modelDetailFastThumb = style({
 export const detailSubmenu = style({ width: '11.5rem' });
 export const contextThresholdInput = style({
   width: '100%', minHeight: '2rem', borderRadius: tokenVars.radiusMd, background: 'transparent',
-  padding: '0.375rem 0.5rem', fontSize: tokenVars.textSm,
+  padding: '0.375rem 0.75rem', fontSize: tokenVars.textSm,
   selectors: { '&[aria-invalid="true"]': { color: vars.foregroundDestructive } },
 });
 export const contextThresholdError = style({
-  padding: '0.25rem 0.5rem', color: vars.foregroundDestructive, fontSize: tokenVars.textTiny,
+  padding: '0.25rem 0.75rem', color: vars.foregroundDestructive, fontSize: tokenVars.textTiny,
 });
 export const effortMenuLockedReason = style({
-  padding: '0.25rem 0.5rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,
+  padding: '0.25rem 0.75rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,
 });
 
 /** Provider-reported cost. Rendered only for an explicitly known BYOK route. */
 export const usageCostRow = style({
   marginTop: '0.625rem',
+  marginInline: 12,
   fontSize: tokenVars.textTiny,
   color: vars.foregroundMuted,
 });
 
-export const usagePopover = style({ width: '16rem', padding: '0.75rem', gap: '0.375rem' });
-export const usagePopoverBody = style({ minWidth: 0 });
+export const usagePopover = style({ width: '16rem', padding: '8px 4px 4px', gap: '4px', selectors: { '&&': { backgroundColor: 'var(--menu-bg)' } } });
+// Without the auto-compact row the last line is text, not a row: it keeps the surface's 12px.
+export const usagePopoverBody = style({ minWidth: 0, selectors: { [`&:not(:has(${contextUsageFooter}))`]: { paddingBottom: 8 } } });
 
 export const usageStatsRow = style({
+  marginInline: 12,
   display: 'flex',
   alignItems: 'baseline',
   gap: '0.5rem',
@@ -838,7 +839,7 @@ export const usageTokenCount = style({
 });
 
 export const usageBarTrack = style({
-  marginTop: '0.5rem',
+  margin: '8px 12px 0',
   height: '0.375rem',
   overflow: 'hidden',
   borderRadius: tokenVars.radiusFull,
@@ -864,6 +865,7 @@ export const modelPanelList = style({ minWidth: '11rem' });
 // A scrollbar that takes room (mac1: 4px) would sit on the right only and break the rows' left/right symmetry
 // (owner 11-25): the model list's scroll area reserves the same gutter on both edges. Overlay scrollbars take none.
 globalStyle(`.scroll-fade__viewport:has(> ${modelPanelList})`, { scrollbarGutter: 'stable both-edges' });
+const mouseHost = '(hover: hover) and (pointer: fine)';
 
 // ── Model trigger（底排右侧「5.6 Sol 轻度 ∨」）─────────────────────────────────
 
@@ -1015,6 +1017,10 @@ export const modelPanelContent = style({
   minWidth: 'min(19.5rem, var(--available-width))',
   maxWidth: 'var(--available-width)',
 });
+// The list's scrollbar gutter stands in for the surface's own 4px, not beside it: rows start on every menu's edge.
+// The setting notice keeps that 4 itself, handed down as a variable so `:has()` stays on the element it styles.
+globalStyle(`${modelPanelContent}:has(${modelPanelList})`, { '@media': { [mouseHost]: { paddingInline: 0, vars: { '--model-panel-inset': '4px' } } } });
+globalStyle(`${modelPanelContent} > ${modelSettingNotice}`, { marginInline: 'var(--model-panel-inset, 0px)' });
 
 /**
  * @@@composer-panel-row — The composer's lists (model / agent / permission) use the menu's row (@@@one-menu-look);
@@ -1041,7 +1047,10 @@ export const composerRowName = style({
  * scrolls in its own area below it). It reserves the same scrollbar gutter as the list, so the magnifier and the typed
  * text start where a row's icon and name start whatever the platform's scrollbar takes.
  */
-export const modelSearchField = style({ position: 'static', flexShrink: 0, overflow: 'hidden', scrollbarGutter: 'stable both-edges' });
+export const modelSearchField = style({
+  position: 'static', flexShrink: 0, overflow: 'hidden', scrollbarGutter: 'stable both-edges',
+  '@media': { [mouseHost]: { marginInline: 0, paddingInline: 12 } },
+});
 
 /** A model row; the one whose detail card is open stays highlighted (`menuSubmenuRow`). */
 export const modelRow = style([menu.menuSubmenuRow, {
@@ -1060,16 +1069,20 @@ export const modelPanelItemTrailing = style({ display: 'flex', alignItems: 'cent
 export const modelPanelItemRate = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums' }]);
 
 /** The card's inline padding: the list a card row opens sits this far out, beside the card rather than over it. */
-export const MODEL_DETAIL_PAD_X = 12;
+export const MODEL_DETAIL_PAD_X = 4;
+/** What a card or list beside a menu leaves between the two surfaces, whichever menu it is. */
+export const BESIDE_GAP = 4;
 
 /** 悬浮详情卡本体。宽度随内容、但夹在一个窄区间里:卡跟着鼠标换行时不该忽宽忽窄得太厉害。 */
 export const modelDetailCard = style({
   width: '16rem',
   maxWidth: 'var(--available-width)',
-  padding: `0.625rem ${MODEL_DETAIL_PAD_X}px`,
+  padding: MODEL_DETAIL_PAD_X,
+  // The menu's own ground (in the dark theme a step above a popover's): it stands beside one and holds its rows.
+  selectors: { '&&': { backgroundColor: 'var(--menu-bg)' } },
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.375rem',
+  gap: 0,
   color: vars.foreground,
 });
 
@@ -1086,9 +1099,13 @@ export const modelDetailHead = style({
   alignItems: 'flex-start',
   gap: '0.25rem',
   minWidth: 0,
-  paddingBottom: '0.375rem',
+  // Its text on the rows' text line, its rule across the surface like a menu's.
+  margin: `0 -${MODEL_DETAIL_PAD_X}px 4px`,
+  padding: '4px 16px 8px',
   borderBottom: `1px solid ${vars.border}`,
 });
+// 14px of chevron and the row's 8px gap.
+globalStyle(`${modelDetailBody}:has([data-slot="popover-trigger"])`, { vars: { '--model-rate-inset': '22px' } });
 
 export const modelDetailName = style({
   minWidth: 0,
@@ -1109,6 +1126,7 @@ export const modelDetailTier = style({
 
 export const modelDetailSummary = style({
   margin: 0,
+  padding: '4px 12px 8px',
   fontSize: tokenVars.textTiny,
   lineHeight: 1.45,
   color: vars.foreground,
@@ -1130,6 +1148,8 @@ export const modelPanelFooterAction = style({
     '&:hover, &:focus-visible:not([data-pointer-focus])': { backgroundColor: vars.surfaceHover, color: vars.foreground },
   },
 });
+
+globalStyle(`${modelDetailBody} > ${modelPanelFooterAction}`, { alignSelf: 'flex-start', marginInline: 6, marginBottom: 4 });
 
 /** 触发器上那枚,不需要 `mt` —— 触发器是单行、垂直居中。 */
 export const modelTriggerIcon = style({
@@ -1168,7 +1188,7 @@ globalStyle(`${composerRoot}[data-mobile] [data-slot="composer-toolbar"] button`
 export const permissionModeProvidedIcon = style({ display: 'inline-flex', flexShrink: 0 });
 globalStyle(`${permissionModeProvidedIcon} svg`, { width: '0.75rem', height: '0.75rem' });
 export const permissionModeDetail = style({
-  width: '18rem', padding: '0.75rem', fontSize: tokenVars.textSm, lineHeight: 1.5,
+  width: '18rem', padding: '0.75rem 1rem', borderRadius: 'inherit', backgroundColor: 'var(--menu-bg)', fontSize: tokenVars.textSm, lineHeight: 1.5,
 });
 export const permissionModeCost = style({
   marginTop: '0.375rem', color: vars.foregroundMuted, fontSize: tokenVars.textTiny,

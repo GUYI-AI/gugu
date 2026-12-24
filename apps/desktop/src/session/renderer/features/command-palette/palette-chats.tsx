@@ -43,11 +43,11 @@ export function useNamedItems(searching = false): { conversations: FoundItem[]; 
   }
   const person = (id?: string) => ({ agent: identities?.[id ?? '']?.type === 'agent', badge: id && <OtherDevice agentId={id} /> });
   return {
-    conversations: conversationItems([...summaries].filter(([, chat]) => !!(chat.alias || chat.name)), (id, chat, name) => () =>
-      <ChatFace chatId={id} name={name} topic={chat.kind === 'topic'} peerId={chat.kind === 'dm' ? chat.peerUserId : null} />)
+    conversations: conversationItems([...summaries].filter(([, chat]) => !!(chat.alias || chat.name)), (id, chat, name) => (size) =>
+      <ChatFace chatId={id} name={name} topic={chat.kind === 'topic'} peerId={chat.kind === 'dm' ? chat.peerUserId : null} size={size} />)
       // My agent's conversation is its task.
       .map((item) => ({ ...item, ...person(item.sameAs), open: (beside) => item.sameAs && agentConversationOf('dm', item.sameAs) ? openIdentity(item.sameAs, beside) : openConversation(item.id, beside) })),
-    people: [...named.values()].map(({ id, name }) => ({ id, name, recentAt: recent.get(id), sameAs: id, face: () => <PersonFace userId={id} name={name} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
+    people: [...named.values()].map(({ id, name }) => ({ id, name, recentAt: recent.get(id), sameAs: id, face: (size) => <PersonFace userId={id} name={name} size={size} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
   };
 }
 

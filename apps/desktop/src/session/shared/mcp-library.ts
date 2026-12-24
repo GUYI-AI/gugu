@@ -48,6 +48,10 @@ export const libraryMcpServerSchema = z
     url: z.string().optional(),
     /** 只认 `Authorization`:会话能力包送 http server 时只带这一个头(capability-bundle 的转换)。 */
     headers: z.record(z.string(), z.string()).optional(),
+    /**
+     * `oauth`:用网页登录连上的。令牌不在这条记录里(加密另存,过期自动续);检测和会话调用时现取。
+     */
+    auth: z.literal('oauth').optional(),
     /** 新建任务时默认勾上。 */
     enabledByDefault: z.boolean(),
     check: libraryMcpCheckSchema.optional(),
@@ -66,6 +70,11 @@ export const libraryMcpServerSchema = z
   });
 
 export const libraryMcpServersSchema = z.array(libraryMcpServerSchema);
+
+/** How one web sign-in ended. Only `ok` leaves anything behind; `error` is what the other side or the host said. */
+export type LibraryMcpSignIn =
+  | { status: 'ok' | 'denied' | 'timeout' | 'cancelled' }
+  | { status: 'failed'; error: string };
 
 export type LibraryMcpTool = z.infer<typeof libraryMcpToolSchema>;
 
