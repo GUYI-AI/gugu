@@ -35,10 +35,12 @@ type ChatRowContextMenuProps = {
   onOpenInWindow?: () => void
   onSetNotificationLevel: (level: NotificationLevel) => void
   onHide: () => void
+  /** Given only in a list that can select several conversations: the menu offers 多选. */
+  onSelect?: () => void
 }
 
 /** A chat-list row's menu (desktop right-click, phone long-press). Explicit hide callback prevents a personal menu from accidentally invoking group archival. */
-export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
+export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, onSelect, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById, profilesById } = useChatStore('chats', 'identitiesById', 'profilesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
@@ -63,6 +65,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     else if (action === 'open-window') onOpenInWindow!()
     else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
     else if (action === 'hide-chat') onHide()
+    else if (action === 'select') onSelect!()
     else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
       sessionId: '',
       currentTitle: ownedAgent.display_name,
@@ -86,7 +89,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     canHide: conversationCanHide(chat.kind), pinned: chat.is_pinned, pinnedToSidebar: onUnpinFromSidebar !== undefined,
     notificationsMuted: chat.notification_level === 'none', canRenameAgent: ownedAgent !== undefined, canArchive,
     hasUnread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0,
-    inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined,
+    inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined, canSelect: onSelect !== undefined,
   }
   const items = personalConversationMenu(state)
   const row = (item: typeof items[number]) => {

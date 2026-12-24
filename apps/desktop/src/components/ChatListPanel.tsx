@@ -55,6 +55,9 @@ import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { useConversationSelection } from './chat/selection/useConversationSelection'
+import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
+import { PhoneSelectionHeader } from './chat/selection/PhoneSelectionHeader'
 
 
 const chatListLog = rendererLogger('chat/list')
@@ -279,6 +282,11 @@ export function ChatListPanel({
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
+  const selection = useConversationSelection(visibleChatIds)
+  const exitSelection = selection.exit
+  // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
+  const listAway = hidden || (mobile && !chatsShown)
+  useEffect(() => { if (listAway) exitSelection() }, [listAway, exitSelection])
 
   useEffect(() => {
     if (!mobile || inSidebar) return
@@ -320,8 +328,8 @@ export function ChatListPanel({
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
   // Windows exist in the desktop sidebar only (the row's double-click; its first click already opened the row as usual).
   const windows = inSidebar && !mobile
-  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: windows ? openRowInWindow : undefined, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
-    [activate, windows, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, keyDown])
+  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: windows ? openRowInWindow : undefined, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, select: selection.enter, toggle: selection.toggle, focus: setFocusedChatId, keyDown }),
+    [activate, windows, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, selection.enter, selection.toggle, keyDown])
   const renderChatRow =(chat: ChatItem, join?: SidebarJoin) => {
     return (
       <ChatRow
@@ -340,6 +348,7 @@ export function ChatListPanel({
         actions={rowActions}
         pinnedHome={pinOf.get(chat.id)?.home?.name}
         pinnedSessionId={pinOf.get(chat.id)?.sessionId}
+        picked={selection.active ? selection.has(chat.id) : undefined}
       />
     )
   }
@@ -549,6 +558,7 @@ export function ChatListPanel({
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
+      if (selection.active) return selection.toggle(chat.id)
       activateChatRow(chat)
       return
     }
@@ -566,7 +576,7 @@ export function ChatListPanel({
     sessionPage.openChat(chatId, false)
   }
   const list = (
-    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
+    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined} data-selecting={mobile && selection.active ? '' : undefined} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {loadingChats && (
         <div style={LOADING_STATE_STYLE}>
@@ -574,7 +584,7 @@ export function ChatListPanel({
         </div>
       )}
 
-      {!hasSearchQuery && lead}
+      {!hasSearchQuery && !selection.active && lead}
 
       {listReadFailed && !hasSearchQuery && (
         <ContactsSectionState status="error" isEmpty align="center" onRetry={() => { void refreshChats() }} />
@@ -624,8 +634,12 @@ export function ChatListPanel({
 
     </div>
   )
+  const selectionActions = !selection.active || listAway ? null : mobile
+    ? <PhoneConversationSelectionActions selectedIds={selection.selected} />
+    : <ConversationSelectionBar selectedIds={selection.selected} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
   const dialogs = (
     <>
+      {selectionActions}
       <Sheet open={showAddFriendModal} onClose={() => setShowAddFriendModal(false)} desktopWidth="360px" desktopMaxHeight="480px" ariaLabel={t('chatList.addContact')}>
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
@@ -639,7 +653,7 @@ export function ChatListPanel({
   const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
-      <PaneHeader
+      {mobile && selection.active ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
         title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
@@ -698,11 +712,11 @@ export function ChatListPanel({
             </DropdownMenu.Root>
           </>
         }
-      />
+      />}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
-          {mobile && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
+          {mobile && !selection.active && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}

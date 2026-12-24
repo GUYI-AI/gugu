@@ -59,3 +59,19 @@ test('an admitted interruption stays before its running successor in the real in
   assert.equal(result.turns[0].outcome.phoneInterruption.jobId, older.context.jobId)
   assert.equal(result.turns[1].outcome, undefined)
 })
+
+test('a failed turn shows its reason in the private chat: the provider error, or the host stopping a looping turn', async () => {
+  const said = '429 Too Many Requests: rate limit exceeded'
+  const failed = job('failed'); failed.error = said
+  failed.events = [
+    { type: 'message_end', message: { role: 'user', content: failed.prompt, timestamp: 1 } },
+    { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage: said, timestamp: 2 } },
+  ]
+  const looped = job('failed'); looped.error = 'Stopped: message_send was refused 3 times with the same arguments'
+  looped.events = [
+    { type: 'message_end', message: { role: 'user', content: looped.prompt, timestamp: 3 } },
+    { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'aborted', errorMessage: 'This operation was aborted', timestamp: 4 } },
+  ]
+  const result = await readNativeTimeline({ ...input(), jobs: [failed, looped] })
+  assert.deepEqual(result.turns.map(turn => [turn.outcome.kind, turn.outcome.detail]), [['error', said], ['error', looped.error]])
+})
