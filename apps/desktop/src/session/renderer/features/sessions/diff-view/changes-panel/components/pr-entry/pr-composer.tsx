@@ -2,15 +2,14 @@
 // (stablyai/orca, MIT; rewritten with Gugu's components): inline fields, Draft / Stop beside the heading, one wide
 // primary button, and "Create" drafts first when nothing was written.
 import type { GitBranchRef } from '@gugu/session-core/git';
-import { useQuery } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { ChevronDown, GitBranch, GitPullRequest, Sparkles, Square, TriangleAlert } from '@/lib/icons';
-import { useReplica } from '@/lib/replica';
+import { useReplica, valueOf } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
 import { getGitRepositoryStore } from '@renderer/features/projects/stores/project-selectors';
 import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
-import type { PrComposerStore } from '@renderer/features/sessions/diff-view/stores/pr-composer-store';
+import { pullRequestDraftable, type PrComposerStore } from '@renderer/features/sessions/diff-view/stores/pr-composer-store';
 import { composerOwnTierAgentName } from '@renderer/features/sessions/session-config/use-composer-model-options';
 import { useSessionViewContext, useWorkspaceId, useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -155,13 +154,12 @@ export const PrComposer = observer(function PrComposer({
 
   useEffect(() => composer.follow(branchName), [composer, branchName]);
 
-  // Some harnesses cannot answer without tools; their sessions get no "Generate". The session's model decides, so a
-  // switch asks again.
+  // Some harnesses cannot answer without tools; their sessions get no "Generate".
   const session = getSessionPageStore(projectId, sessionId)?.data;
-  const draftable = useQuery({
-    queryKey: ['pr-draft-available', projectId, sessionId, session?.providerId, session?.model, session?.customModel?.connectionId],
-    queryFn: () => rpc.pullRequests.canDraftPullRequest(projectId, sessionId),
-  }).data === true;
+  const draftable = valueOf(useReplica(
+    pullRequestDraftable,
+    session ? [projectId, sessionId, session.providerId, session.model ?? '', session.customModel?.connectionId ?? ''] : null,
+  )) === true;
 
   const draft = () => {
     if (!base) return Promise.resolve(null);

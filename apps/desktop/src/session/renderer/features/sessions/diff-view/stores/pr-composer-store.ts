@@ -1,10 +1,24 @@
 import type { GitBranchRef } from '@gugu/session-core/git';
 import { makeAutoObservable, observable, runInAction } from 'mobx';
+import { replica } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { PullRequestDraft, PullRequestDraftError } from '@shared/core/pull-requests/pull-request-draft';
 
 type DraftTarget = { projectId: string; workspaceId: string; sessionId: string; base: GitBranchRef };
+
+/**
+ * Whether the session has a way to draft without tools. Its provider and model are part of the entry, so a switch asks
+ * again.
+ */
+export const pullRequestDraftable = replica({
+  name: 'pullRequestDraftable',
+  scope: 'account',
+  // The session's own machine answers, whatever the link to the backend says.
+  networkMode: 'always',
+  read: (_owner, projectId: string, sessionId: string, _providerId: string, _model: string, _connectionId: string) =>
+    rpc.pullRequests.canDraftPullRequest(projectId, sessionId),
+});
 
 /**
  * What the pull request composer holds. It outlives the composer: a folded section or another tab keeps the typed
