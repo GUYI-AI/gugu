@@ -109,11 +109,11 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   const status = () => {
     const ended = props.result
     if (ended) {
-      if (ended.decision === 'allowed') return [t('transcript.password.runAllowed'), ended.note].filter(Boolean).join('  ')
-      if (ended.decision === 'rejected') return [t('transcript.password.rejected'), ended.note].filter(Boolean).join('  ')
+      if (ended.decision === 'allowed') return ended.note ? t('transcript.password.runAllowedWith', { note: ended.note }) : t('transcript.approval.allowed')
+      if (ended.decision === 'rejected') return ended.note ? t('transcript.approval.refusedWith', { note: ended.note }) : t('transcript.approval.refused')
       return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
     }
-    if (running()) return t('transcript.password.runAllowed')
+    if (running()) return t('transcript.approval.allowed')
     if (elsewhere()) return t('transcript.password.runElsewhere')
     return read() ? t('transcript.password.ended') : ''
   }
@@ -145,12 +145,12 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     <div class="gg-ask-foot" style={{ height: `${FOOT}px`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>
         <textarea rows={1} class="gg-ask-word" disabled={busy()} value={note()}
-          placeholder={failed() ? t('transcript.password.actionFailed') : t('transcript.password.runNote', { agent: agent() })} aria-label={t('transcript.password.runNote', { agent: agent() })}
+          placeholder={failed() ? t('transcript.password.actionFailed') : t('composer.approvalNotePlaceholder', { agent: agent() })} aria-label={t('composer.approvalNotePlaceholder', { agent: agent() })}
           // One line: the card's height is laid out before it is drawn.
           style={{ 'max-height': `${FOOT}px`, 'overflow-y': 'hidden' }}
           onInput={event => setNote(event.currentTarget.value.replace(/\n/g, ' '))} />
         <div class="gg-ask-answers">
-          <button type="button" class="gg-ask-btn" disabled={busy()} onClick={() => void decide('reject')}>{t('transcript.password.reject')}</button>
+          <button type="button" class="gg-ask-btn" disabled={busy()} onClick={() => void decide('reject')}>{t('composer.rejectOnce')}</button>
           <span class="gg-ask-pill"><button type="button" class="gg-ask-btn" disabled={busy()} onClick={() => void decide('allow_once')}>{t('transcript.password.runAllow')}</button></span>
         </div>
       </Show>

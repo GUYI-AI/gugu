@@ -48,5 +48,5 @@ export function PasswordRequestDock({ request }: { request: PasswordRequestView 
   useEffect(() => host.current ? mountPasswordRequestCard(host.current, request, initSharedChatContext()) : undefined,
     []);
   // A run's card ends up in the transcript, whose scrollbar keeps 4px at the right where there is one (tokens.css).
-  return <div ref={host} data-testid="session-password-request" className={request.kind === 'run' ? '[@media(hover:hover)_and_(pointer:fine)]:pr-1' : undefined} />;
+  return <div ref={host} data-testid="session-password-request" />;
 }
