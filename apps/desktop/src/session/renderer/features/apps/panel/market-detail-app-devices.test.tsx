@@ -11,6 +11,7 @@ import type { MarketListItem } from '@shared/extensions/market';
 import { MarketDetailDialog } from './market-detail-dialog';
 import { MarketAppDevices } from './market-detail-app-devices';
 import { queryClient as replicaClient } from '@/lib/replica';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 
 const mocks = vi.hoisted(() => {
   const online = { id: 'studio', label: 'Studio', isOnline: true, directTerminal: false, lastSeenAt: null };
@@ -175,5 +176,25 @@ describe('actions for other devices in Marketplace details', () => {
     expect(checkbox.hasAttribute('data-disabled')).toBe(false);
     await click(checkbox);
     expect(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')?.disabled).toBe(false);
+  });
+
+  it('searches a long device list and keeps what was ticked before the search', async () => {
+    const hosts = remoteHostsStore.hosts as Map<string, { device: typeof mocks.offline }>;
+    const extra = Array.from({ length: 8 }, (_, index) => `spare-${index}`);
+    for (const id of extra) hosts.set(id, { device: { ...mocks.offline, id, label: `Spare ${id.slice('spare-'.length)}` } });
+    try {
+      await show();
+      await click(row('studio')!.querySelector<HTMLElement>('[role="checkbox"]')!);
+      const search = document.querySelector<HTMLInputElement>('[data-testid="market-detail-device-picker"] input:not([type="checkbox"])')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'spare 3');
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect([...document.querySelectorAll('[data-device-id]')].map((item) => item.getAttribute('data-device-id'))).toEqual(['spare-3']);
+      expect(document.querySelector('[data-testid="market-detail-device-picker"] [role="status"]')?.textContent)
+        .toBe(translateSessionMessage('marketDetail.selectedDevices', { count: 1 }));
+    } finally {
+      for (const id of extra) hosts.delete(id);
+    }
   });
 });
