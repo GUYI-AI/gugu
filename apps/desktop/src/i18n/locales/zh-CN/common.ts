@@ -6,6 +6,7 @@ export default {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
     "retry": "重试",
     "refreshing": "正在刷新",
+    "notLatest": "不是最新内容",
     "pullFailed": "刷新失败"
   },
   "menu": {

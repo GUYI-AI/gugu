@@ -29,6 +29,8 @@ export interface ReadFailedProps {
   /** Read again; the loading animation shows until what it returns has settled. */
   onRetry?: () => unknown
   className?: string
+  /** For tests: on the retry button. */
+  retryTestId?: string
 }
 
 /** A failed reading where its content would be. A computer shows it as one line (read-failed-line). */
@@ -39,7 +41,7 @@ export function ReadFailed(props: ReadFailedProps) {
   return <ReadFailedLine message={message} onRetry={onRetry && (() => void onRetry())} className={className} />
 }
 
-function PhoneReadFailed({ kind, message, reason, onRetry, className }: ReadFailedProps) {
+function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestId }: ReadFailedProps) {
   const { t } = useTranslation('common')
   const [reading, setReading] = useState(false)
 
@@ -55,6 +57,7 @@ function PhoneReadFailed({ kind, message, reason, onRetry, className }: ReadFail
   const button = onRetry ? (
     <Button
       variant="ghost"
+      data-testid={retryTestId}
       className={kind === 'page' ? 'gg-read-failed-pill' : 'gg-read-failed-round'}
       aria-label={kind === 'page' ? t('staleRead.retry') : `${message} ${t('staleRead.retry')}`}
       aria-busy={reading}

@@ -5,7 +5,9 @@ import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
+import { MessageLoadFailure } from '@/components/chat/MessageLoadFailure'
 import { ReadFailed } from '@/components/ui/ReadFailed'
+import '@/i18n/registerMessagingCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
@@ -60,6 +62,23 @@ it('on a phone each size says as much as is missing, and a tap shows the loading
   expect(retried).toEqual(['page'])
   await act(async () => { answer() })
   await until('the word is back', () => button('page').textContent === '重试')
+})
+
+it('a conversation that cannot be read says why when the network is the reason, and only that it is old when rows are shown', async () => {
+  await page.viewport(390, 780)
+  setLocalePreference('zh-CN')
+  let tries = 0
+  const again = async () => { tries += 1 }
+  await renderWithAppProviders(harness, (
+    <LocalizationProvider>
+      <MessageLoadFailure error={new TypeError('Failed to fetch')} inline={false} onRetry={again} />
+      <MessageLoadFailure error={new Error('column messages_view.x does not exist')} inline onRetry={again} />
+    </LocalizationProvider>
+  ))
+  expect(one('[data-read-failed="page"]').textContent).toBe('无法加载聊天记录网络连接失败，请检查网络后重试重试')
+  expect(one('[data-read-failed="stale"]').textContent).toBe('不是最新内容')
+  await userEvent.click(button('stale'))
+  await until('the read goes again', () => tries === 1)
 })
 
 it('on a computer it is one line', async () => {
