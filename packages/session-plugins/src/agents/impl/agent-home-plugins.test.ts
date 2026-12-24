@@ -779,7 +779,10 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     await reimportAgentHome(home, new Set(entries.map(({ id }) => id)), new Map(entries.map(({ id, revision }) => [id, revision])));
   }
   /** A record made before plugins were a group, with what its CLI left in Gugu. */
-  async function earlier(engine: Engine, ticked: ResolvedAgentHome['importGroups'][number]['id'][]) {
+  async function earlier(
+    engine: Engine, ticked: ResolvedAgentHome['importGroups'][number]['id'][],
+    plugins: Record<string, boolean> = { tool: true }, seed?: (user: string) => Promise<void>,
+  ) {
     const home = await agentHome(engine);
     const paths: Partial<Record<Engine, Record<string, ResolvedAgentHome['importGroups'][number]['paths']>>> = {
       claude: { settings: [{ path: 'settings.json', omitKeys: ['hooks'] }], agents: ['agents/', 'commands/', 'plugins/'] },
@@ -788,7 +791,8 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     };
     const released = { ...home, importGroups: home.importGroups.filter((group) => group.id !== 'plugins')
       .map((group) => ({ ...group, paths: paths[engine]?.[group.id] ?? group.paths })) };
-    await install(home, engine, { tool: true });
+    await install(home, engine, plugins);
+    await seed?.(home.userConfigRoot);
     await importAgentHome(released, { groups: new Set(ticked) });
     const record = await json(home.shadowHome, '.gugu-agent-home.json');
     delete record.offered;
@@ -812,13 +816,6 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     ['codex, Plugins ticked', 'codex', () => current('codex'), true],
     ['kimi, agents', 'kimi', () => earlier('kimi', ['agents']), true],
     ['kimi, Plugins ticked', 'kimi', () => current('kimi'), true],
-  ];
-  /** Records from before Plugins was an item, and what they can change in Gugu besides a plugin. */
-  const upgraded: [string, Engine, Parameters<typeof earlier>[1]][] = [
-    ['claude, Settings only', 'claude', ['settings']],
-    ['claude, Settings and agents', 'claude', ['settings', 'agents']],
-    ['codex, Settings', 'codex', ['settings']],
-    ['kimi, agents', 'kimi', ['settings', 'agents']],
   ];
   const settingsFile = { claude: 'settings.json', codex: 'config.toml', kimi: 'config.toml' };
   async function changeSetting(home: ResolvedAgentHome, engine: Engine) {
@@ -845,22 +842,57 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
       await put(gugu, 'plugins/installed.json', registry);
     }
   }
-  describe.each(upgraded)('an upgraded %s record changed in Gugu', (_name, engine, ticked) => {
-    const changes = { 'a setting': (home: ResolvedAgentHome) => changeSetting(home, engine),
-      'a plugin installed there': (home: ResolvedAgentHome) => switchInGugu(home, engine, 'own', true) };
-    describe.each(Object.keys(changes) as (keyof typeof changes)[])('by %s', (change) => {
-      it.each(['disabled', 'uninstalled'] as const)('keeps a plugin %s in the terminal, as dev did', async (edit) => {
+  // Only a record from before Plugins was an item waits for Gugu's copy to be as imported: one made since took Plugins.
+  describe.each(['claude', 'codex', 'kimi'] as const)('%s: a plugin disabled or uninstalled in the terminal', (engine) => {
+    it.each([
+      ['an upgraded', 'as imported', 'follows'],
+      ['an upgraded', 'changed', 'stays'],
+      ['a new', 'as imported', 'follows'],
+      ['a new', 'changed', 'follows'],
+    ] as const)('on %s record with Gugu %s, %s', async (record, gugu, result) => {
+      for (const edit of ['disabled', 'uninstalled'] as const) {
         for (const synced of [false, true]) {
-          const home = await earlier(engine, ticked);
+          const home = record === 'a new' ? await current(engine)
+            : await earlier(engine, engine === 'kimi' ? ['settings', 'agents'] : ['settings']);
           if (synced) await sync(home);
-          await changes[change](home);
+          if (gugu === 'changed') await changeSetting(home, engine);
           await install(home, engine, edit === 'disabled' ? { tool: false } : {});
           await sync(home);
           await sync(home);
-          expect(await loaded(home, engine), `synced first: ${synced}`).toContain('tool');
+          expect(await loaded(home, engine), `${edit}, synced first: ${synced}`)
+            .toEqual(result === 'follows' ? [] : ['tool']);
         }
-      });
+      }
     });
+  });
+
+  async function guguSettings(home: ResolvedAgentHome, edit: (plugins: Record<string, boolean>) => void) {
+    const settings = await json(home.configRoot, 'settings.json');
+    edit(settings.enabledPlugins);
+    await put(home.configRoot, 'settings.json', settings);
+  }
+  it.each<[string, 'follows' | 'stays', (home: ResolvedAgentHome) => Promise<unknown>]>([
+    ['nothing', 'follows', async () => {}],
+    ['an imported file edited', 'stays', (home) => put(home.configRoot, 'CLAUDE.md', 'mine')],
+    ['an imported file removed', 'stays', (home) => rm(join(home.configRoot, 'CLAUDE.md'))],
+    ['a setting changed', 'stays', (home) => changeSetting(home, 'claude')],
+    ['a settings file added', 'stays', (home) => put(home.configRoot, 'settings.local.json', { outputStyle: 'gugu' })],
+    ['another plugin switched', 'stays', (home) => guguSettings(home, (plugins) => { plugins['other@market'] = false; })],
+    ['a plugin installed', 'stays', (home) => guguSettings(home, (plugins) => { plugins['own@market'] = true; })],
+    ['a plugin removed', 'stays', (home) => guguSettings(home, (plugins) => { delete plugins['other@market']; })],
+    ['a rules file added', 'follows', (home) => put(home.configRoot, 'rules/own.md', 'mine')],
+    ['a skill added', 'follows', (home) => put(home.configRoot, 'skills/own/SKILL.md', 'mine')],
+  ])('counts %s in Gugu on an upgraded record: a terminal disable %s', async (_change, result, change) => {
+    for (const synced of [false, true]) {
+      const home = await earlier('claude', ['settings', 'rules', 'agents'], { tool: true, other: true },
+        (user) => put(user, 'CLAUDE.md', 'theirs'));
+      if (synced) await sync(home);
+      await change(home);
+      await install(home, 'claude', { tool: false, other: true });
+      await sync(home);
+      await sync(home);
+      expect((await loaded(home, 'claude')).includes('tool'), `synced first: ${synced}`).toBe(result === 'stays');
+    }
   });
 
   it.each(['claude', 'codex', 'kimi'] as const)('switches a %s plugin the terminal switched off and on again back on only where Plugins counts', async (engine) => {
