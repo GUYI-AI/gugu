@@ -44,6 +44,55 @@ export const TabContent = observer(function SessionDetailsTabContent({ host }: T
   return sessionId ? <SessionDetails key={sessionId} sessionId={sessionId} /> : null;
 });
 
+const tool = 'absolute top-1 rounded-lg p-2 text-[var(--muted-fg)] hover:bg-row-hover';
+
+function DetailsMenu({ commands, sessionId, projectId, pinned, isPinnedToSidebar, agentId, pause }: {
+  commands: ReturnType<typeof useSessionTabCommands>; sessionId: string; projectId: string; pinned: boolean;
+  isPinnedToSidebar?: boolean; agentId?: string; pause: PauseAction | null;
+}) {
+  const { translate } = useSessionMessages();
+  const { t } = useTranslation('agents');
+  const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}`);
+  const pin = rowPinOf(sessionId, {
+    pinned,
+    setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
+  });
+  const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar });
+  const action = (id: string) => {
+    const found = command(id);
+    return found ? <MenuItem data-testid={`session-details-session:${id}`} danger={id === 'archive'}
+      disabled={found.isEnabled ? !found.isEnabled() : false} onClick={() => void found.run()}>{found.label}</MenuItem> : null;
+  };
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger className={`${tool} right-0`} aria-label={translate('common.more')} data-testid="session-details-more"><Ellipsis size={20} /></DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end">
+        {command('pin') && <MenuItem onClick={() => pin.setPinned(!pin.pinned)}>{command('pin')?.label}</MenuItem>}
+        {sidebarPin && command('sidebar-pin') && <MenuItem onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')}>{command('sidebar-pin')?.label}</MenuItem>}
+        {agentId && pause && pause.agentId === agentId && <MenuItem disabled={pause.busy} onClick={pause.change} title={pause.paused ? undefined : t('settings.profile.pauseHint')}>
+          {t(pause.paused ? 'settings.profile.resume' : 'settings.profile.pause')}
+        </MenuItem>}
+        {action('reload')}{action('fork')}
+        {agentId && <MenuItem onClick={() => void copyTextWithFeedback(agentId)}>{translate('details.copyAgentId')}</MenuItem>}
+        {action('copy-id')}{action('archive')}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  );
+}
+
+function useDetailsHeader(agentId: string | undefined, ready: boolean, covered: boolean) {
+  const visible = ready && !covered;
+  const owned = agentId && isOwnedAgentPeer(agentId);
+  const header = useRef<HTMLDivElement>(null);
+  const [pause, setPause] = useState<PauseAction | null>(null);
+  useEffect(() => {
+    if (visible && owned && agentId && header.current) {
+      return mountAgentDetails({ agentId, header: header.current, setPause });
+    }
+  }, [agentId, owned, visible]);
+  return { owned, header, pause };
+}
+
 const SessionDetails = observer(function SessionDetails({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation('agents');
   const { translate } = useSessionMessages();
@@ -65,24 +114,10 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const folderChat = useAgentFolderChat(sessionId);
   const privateChat = useSessionConversation(sessionId);
   const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name });
-  const owned = agentId && isOwnedAgentPeer(agentId);
-  const header = useRef<HTMLDivElement>(null);
-  const [pause, setPause] = useState<PauseAction | null>(null);
-  const visible = !!store && !pages.over;
-  useEffect(() => {
-    if (visible && owned && agentId && header.current) {
-      return mountAgentDetails({ agentId, header: header.current, setPause });
-    }
-  }, [agentId, owned, visible]);
+  const { owned, header, pause } = useDetailsHeader(agentId, !!store, !!pages.over);
   const open = (tab: AgentSettingsTab) => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: agentId, tab } }));
   if (!store) return null;
   if (pages.over) return pages.over;
-  const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}`);
-  const pin = rowPinOf(sessionId, {
-    pinned: store.data.isPinned === true,
-    setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
-  });
-  const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: store.data.isPinnedToSidebar });
   const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
   const openChild = ([id, child]: (typeof children)[number]) => {
     const target = { projectId: child.data.projectId, sessionId: id };
@@ -91,30 +126,13 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   };
   const local = !machineRegistry.machineOf(projectId);
   const chat = agentId ? agentChatOf(agentId) : null;
-  const action = (id: string) => {
-    const found = command(id);
-    return found ? <MenuItem data-testid={`session-details-session:${id}`} danger={id === 'archive'}
-      disabled={found.isEnabled ? !found.isEnabled() : false} onClick={() => void found.run()}>{found.label}</MenuItem> : null;
-  };
   const avatar = <Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />;
-  const tool = 'absolute top-1 rounded-lg p-2 text-[var(--muted-fg)] hover:bg-row-hover';
   return (
     <DetailsPage testId="session-details">
       <div className="relative">
         {owned && <button className={`${tool} left-0`} aria-label={t('settings.nav.share')} title={t('settings.nav.share')} onClick={() => open('share-act')}><Share2 size={18} /></button>}
-        <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger className={`${tool} right-0`} aria-label={translate('common.more')} data-testid="session-details-more"><Ellipsis size={20} /></DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end">
-            {command('pin') && <MenuItem onClick={() => pin.setPinned(!pin.pinned)}>{command('pin')?.label}</MenuItem>}
-            {sidebarPin && command('sidebar-pin') && <MenuItem onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')}>{command('sidebar-pin')?.label}</MenuItem>}
-            {owned && pause && pause.agentId === agentId && <MenuItem disabled={pause.busy} onClick={pause.change} title={pause.paused ? undefined : t('settings.profile.pauseHint')}>
-              {t(pause.paused ? 'settings.profile.resume' : 'settings.profile.pause')}
-            </MenuItem>}
-            {action('reload')}{action('fork')}
-            {owned && agentId && <MenuItem onClick={() => void copyTextWithFeedback(agentId)}>{translate('details.copyAgentId')}</MenuItem>}
-            {action('copy-id')}{action('archive')}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <DetailsMenu commands={commands} sessionId={sessionId} projectId={projectId} pinned={store.data.isPinned === true}
+          isPinnedToSidebar={store.data.isPinnedToSidebar} agentId={owned ? agentId : undefined} pause={pause} />
       <DetailsHero
         avatar={owned ? <button aria-label={t('settings.nav.profile')} title={t('settings.nav.profile')} onClick={() => open('profile')}>{avatar}</button> : avatar}
         name={editing
