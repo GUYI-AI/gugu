@@ -40,8 +40,6 @@ export const AutomationRunRow = observer(function AutomationRunRow({
   const agentStatusDetail = sessionPageStore ? sessionAgentStatusDetail(sessionPageStore) : null;
 
   const displayTime = run.startedAt ?? run.finishedAt;
-  const missedDeadline = run.error?.code === 'deadline_exceeded';
-
   const displayName = deliveredTo !== undefined ? (deliveredToName ?? null) : (run.generatedSessionName ?? null);
 
   function handleOpenSession() {
@@ -77,12 +75,12 @@ export const AutomationRunRow = observer(function AutomationRunRow({
       }
       aria-disabled={!interactive}
     >
-      {sessionPageStore ? (
+      {/* Every run of an agent's own schedule goes to the one conversation: its name is above, not on each row. */}
+      {deliveredTo !== undefined ? null : sessionPageStore ? (
         <SessionDataLine
           session={sessionPageStore}
           agentStatus={agentStatus}
           agentStatusDetail={agentStatusDetail}
-          missedDeadline={missedDeadline}
         />
       ) : (
         <SessionPlaceholder name={displayName} />
@@ -94,7 +92,6 @@ export const AutomationRunRow = observer(function AutomationRunRow({
         error={run.error}
         delivery={deliveredTo !== undefined}
       />
-
     </div>
   );
 });
