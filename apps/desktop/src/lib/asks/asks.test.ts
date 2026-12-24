@@ -8,6 +8,7 @@ const io = vi.hoisted(() => ({
   account: 'owner' as string | null,
   platform: 'electron',
   support: null as { chatId: string } | null,
+  supportOffered: true,
   notify: vi.fn(),
   cards: [] as Array<{ deferred: boolean }>,
   troubleAt: 0,
@@ -21,7 +22,12 @@ vi.mock('../ownSettings', () => ({
   },
 }))
 vi.mock('../replica', () => ({ replicaAccount: () => ({ id: io.account }) }))
-vi.mock('@/features/support/supportApi', () => ({ support: { fetch: async () => io.support } }))
+vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: async (name: string) => name === 'support' && io.supportOffered }))
+// Without the service its schema is not there either: reading it fails.
+vi.mock('@/features/support/supportApi', () => ({ support: { fetch: async () => {
+  if (!io.supportOffered) throw new Error('The schema must be one of the following: public')
+  return io.support
+} } }))
 vi.mock('../../platform', () => ({ platform: { get kind() { return io.platform } } }))
 vi.mock('../account/identityDirectoryBridge', () => ({
   readIdentityDirectoryBridge: () => ({ getSnapshot: () => ({ bot: { type: 'agent' }, friend: { type: 'human' } }) }),
@@ -48,7 +54,7 @@ async function openOn(day: number, message = from('bot'), link?: string) {
 const days = () => (io.row.asks as { deliveryDays: string[] } | undefined)?.deliveryDays ?? []
 
 beforeEach(() => {
-  Object.assign(io, { row: {}, account: 'owner', platform: 'electron', support: null, cards: [], troubleAt: 0, entries: [] })
+  Object.assign(io, { row: {}, account: 'owner', platform: 'electron', support: null, supportOffered: true, cards: [], troubleAt: 0, entries: [] })
   io.notify.mockClear()
   vi.useFakeTimers()
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
@@ -63,9 +69,16 @@ it('asks once, on the third day of deliveries at least a week after the first', 
   expect(io.notify).not.toHaveBeenCalled()
   await openOn(7)
   expect(io.notify).toHaveBeenCalledOnce()
-  expect(io.notify.mock.calls[0]![0]).toMatchObject({ key: 'gugu.githubStar', ongoing: true })
+  expect(io.notify.mock.calls[0]![0]).toMatchObject({ key: 'gugu.githubStar:owner', ongoing: true })
   expect(io.row.githubStarPrompt).toEqual({ shownAt: expect.any(Number) })
   await openOn(30)
+  expect(io.notify).toHaveBeenCalledOnce()
+})
+
+it('counts and asks on an installation without the support service', async () => {
+  io.supportOffered = false
+  for (const day of [0, 1, 2, 9]) await openOn(day)
+  expect(days()).toHaveLength(3)
   expect(io.notify).toHaveBeenCalledOnce()
 })
 

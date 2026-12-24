@@ -1,4 +1,5 @@
 /** Counts the days a delivery was opened and, when it is due and the moment is quiet, asks. */
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { support } from '@/features/support/supportApi'
 import { rendererLogger } from '../log'
 import { replicaAccount } from '../replica'
@@ -16,8 +17,8 @@ let pending: ReturnType<typeof setTimeout> | undefined
 export async function countDelivery(chatId: string): Promise<void> {
   const userId = replicaAccount().id
   if (!userId) return
-  // The support chat is where something is wrong: nothing there counts.
-  if ((await support.fetch())?.chatId === chatId) return
+  // The support chat is where something is wrong: nothing there counts. An installation without that service has none.
+  if (await capabilityOffered('support') && (await support.fetch())?.chatId === chatId) return
   const today = localDay(Date.now())
   const record = await readRecord()
   if (record.star) return // Asked already: nothing left to count for.
@@ -39,7 +40,7 @@ async function offerStar(userId: string): Promise<void> {
   if (busy) { log.info({ busy }, 'not a good moment to ask'); return }
   // Recorded first: quitting with the card up still counts as its one showing.
   await saveStarShown(userId, Date.now())
-  showGithubStarCard(() => {
+  showGithubStarCard(userId, () => {
     void saveStarOpened(userId, Date.now()).catch((error: unknown) => log.error({ error: String(error) }, 'record the star click failed'))
   })
 }

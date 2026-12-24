@@ -412,7 +412,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(io.remember).not.toHaveBeenCalled()
       expect(firstCount).toContain('1 / 3')
       expect(io.notify).toHaveBeenCalledOnce()
-      expect(io.notify.mock.calls[0][0].key).toBe('group-tour-done')
+      expect(io.notify.mock.calls[0][0].key).toBe('group-tour-done:owner-1')
       expect(card()).toBeNull()
     } finally { h.cleanup() }
   })

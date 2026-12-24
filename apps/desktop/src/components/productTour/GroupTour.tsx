@@ -26,15 +26,17 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
     steps={[...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS]} start={chatId ? 'agent' : 'menu'}
     onDone={(status) => {
       setFinished(request)
-      if (status === 'done') showDoneNotice(chatId ?? view.focusedChatId)
+      if (status === 'done') showDoneNotice(userId, chatId ?? view.focusedChatId)
     }} />
 }
 
-function showDoneNotice(chatId: string | null | undefined) {
+function showDoneNotice(userId: string, chatId: string | null | undefined) {
   const t = i18n.getFixedT(null, 'productTour')
+  // A card put off stays off the deck on this computer, so its key says whose it is.
+  const key = `${GROUP_TOUR_DONE_NOTICE}:${userId}`
   notify({
-    key: GROUP_TOUR_DONE_NOTICE, tier: 'success', ongoing: true,
+    key, tier: 'success', ongoing: true,
     title: () => t('group.doneTitle'), description: () => t('group.doneBody'),
-    ...(chatId ? { action: { label: () => t('group.addMembers'), onClick: () => { openGroupMemberPicker(chatId); dismissNotice(GROUP_TOUR_DONE_NOTICE) } } } : {}),
+    ...(chatId ? { action: { label: () => t('group.addMembers'), onClick: () => { openGroupMemberPicker(chatId); dismissNotice(key) } } } : {}),
   })
 }
