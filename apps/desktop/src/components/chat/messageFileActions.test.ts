@@ -17,7 +17,7 @@ it('a picture is copied and downloaded from its own bytes; without a chat it has
   rows.copyAttachment!()
   expect(copy).toHaveBeenCalledTimes(1)
   rows.onDownload!()
-  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(bytes, 'photo.png'))
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(bytes, 'photo.png', expect.any(AbortSignal)))
 })
 
 it('a file has the file rows; a file with nothing to read offers no Download', () => {
