@@ -73,8 +73,8 @@
   translate: -50% 0;
   font-size: var(--font-caption);
   line-height: var(--lh-caption);
-  transition: opacity var(--dur-fast) var(--ease);
+  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast);
 }
 .mk-bead-label > button { flex: none; padding: 4px; color: var(--foreground-passive); }
 .mk-bead-label > button:hover { color: var(--foreground); }
-.mk-beads[data-melted] .mk-bead-label { opacity: 0; pointer-events: none; }
+.mk-beads[data-melted]:not([data-flat]) .mk-bead-label { visibility: hidden; opacity: 0; }

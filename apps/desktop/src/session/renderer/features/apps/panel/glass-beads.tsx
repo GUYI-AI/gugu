@@ -12,7 +12,7 @@ export const MAX_BEADS = 8;
  * @@@glass-beads - each material is a glass bead; `melted` runs them into one. The beads are one field's level surface
  * (metaballs), so they really join, and a point's colour is the nearest beads' mixed. The canvas draws the glass; faces
  * and names are ordinary elements moved with their beads. Frames are drawn only while something moves. Without WebGL the
- * beads are flat discs.
+ * beads are flat discs and stay apart.
  */
 export function GlassBeads({ beads, melted, onRemove }: { beads: readonly Bead[]; melted: boolean; onRemove: (key: string) => void }) {
   const { translate } = useSessionMessages();
@@ -36,7 +36,7 @@ export function GlassBeads({ beads, melted, onRemove }: { beads: readonly Bead[]
           <div className="mk-bead-face">{bead.face}</div>
           <div className="mk-bead-label">
             <span className="truncate">{bead.label}</span>
-            <button type="button" tabIndex={melted ? -1 : 0} aria-label={translate('forge.remove', { name: bead.label })} onClick={() => onRemove(bead.key)}>
+            <button type="button" aria-label={translate('forge.remove', { name: bead.label })} onClick={() => onRemove(bead.key)}>
               <X className="size-3" aria-hidden />
             </button>
           </div>
@@ -84,7 +84,8 @@ function animate(stage: HTMLElement, canvas: HTMLCanvasElement, current: () => {
     // A machine without a graphics card: draw fewer pixels, keep the motion.
     frameMs += (gap - frameMs) * 0.15;
     if (frameMs > 45 && sharpness > 0.5) { sharpness = Math.max(0.5, sharpness * 0.7); frameMs = 20; }
-    const { beads, melted, still } = current();
+    const { beads, still } = current();
+    const melted = !!paint && current().melted;
     const toward = (rate: number) => still ? 1 : 1 - Math.exp(-gap / 1000 * rate);
     melt = melted ? melt + (1 - melt) * toward(1.9) : 0;
     let moving = melted && melt < 0.999;
