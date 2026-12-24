@@ -25,7 +25,7 @@ export interface BetaRunHost {
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
   /** One saved value, for this approved run only. */
   release(reference: CredentialReference, key: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string>
-  /** Why the session may not run commands with saved secrets now (not in Full access, the engine's sandbox on), or null. */
+  /** Why the session may not run commands with saved secrets now (not in Full access, the engine's sandbox on or not readable), or null. */
   refusal(sessionId: string): Promise<string | null>
   execute(command: string, cwd: string, env: Record<string, string>, signal: AbortSignal): Promise<RunOutput>
   /** Tells the Agent how the request ended, with the masked output of a run; ends the request's Ask. */

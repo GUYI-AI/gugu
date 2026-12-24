@@ -20,6 +20,15 @@ describe('which sessions may use password_run', () => {
     state.row = row('codex', { permissionMode: 'full-access' })
     await expect(passwordRunRefusal('s')).resolves.toBeNull()
   })
+  it.each(['codex', 'opencode', 'kilocode', 'mimocode', 'dsh'])('admits a Full access %s session, whose sandbox state is known', async (provider) => {
+    state.row = row(provider, { permissionMode: 'full-access' })
+    await expect(passwordRunRefusal('s')).resolves.toBeNull()
+    expect(state.sandboxRead).toHaveLength(0)
+  })
+  it.each(['qwen', 'grok', 'copilot', 'gemini'])('refuses a Full access %s session, whose sandbox Gugu cannot read', async (provider) => {
+    state.row = row(provider, { permissionMode: 'full-access' })
+    await expect(passwordRunRefusal('s')).resolves.toContain(`not available in ${provider} sessions`)
+  })
   it.each(['read-only', 'edit', 'ai-review'])('refuses a session in %s', async (permissionMode) => {
     state.row = row('codex', { permissionMode })
     await expect(passwordRunRefusal('s')).resolves.toContain(`this one is in ${permissionMode}`)
