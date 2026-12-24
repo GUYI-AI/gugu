@@ -46,30 +46,38 @@ function ruleDays(dayOfMonth: string, dayOfWeek: string, locale: string, transla
   return translate('scheduleRule.weekDays', { days: listed(names, locale) });
 }
 
-/** The rules people and agents actually set, in a sentence that names the days; null = left to cronstrue. */
-function plainRuleText(expr: string, locale: string, translate: Translate): string | null {
-  const [minute, hour, dayOfMonth, month, dayOfWeek, ...rest] = expr.split(/\s+/);
-  if (dayOfWeek === undefined || month !== '*' || rest.length > 0) return null;
-  const days = ruleDays(dayOfMonth, dayOfWeek, locale, translate);
-  if (!days) return null;
-  const at = /^\d+$/.test(minute) ? Number(minute) : null;
-  if (at !== null && NUMBERS.test(hour)) {
-    return translate('scheduleRule.at', { days, time: listed(hour.split(',').map((h) => clock(Number(h), at)), locale) });
-  }
-
-  // How often: every n minutes (n divides the hour, so the gap is even), or once an hour on the hour.
+/** Minutes between runs when the gap is even: every n minutes with n dividing the hour, or once on the hour; null = neither. */
+function evenGap(minute: string): number | null {
+  if (/^\d+$/.test(minute)) return Number(minute) === 0 ? 60 : null;
   const step = minute === '*' ? 1 : Number(/^\*\/(\d+)$/.exec(minute)?.[1] ?? 0);
-  const minutes = step > 0 && 60 % step === 0 ? step : null;
-  if (at !== 0 && minutes === null) return null;
-  const every = at === 0 || minutes === 60 ? translate('scheduleRule.everyHour') : minutes === 1 ? translate('scheduleRule.everyMinute') : translate('scheduleRule.everyMinutes', { count: minutes! });
-  if (hour === '*' && dayOfMonth === '*' && dayOfWeek === '*') return every;
+  return step > 0 && 60 % step === 0 ? step : null;
+}
+
+/** A rule that repeats within a day: how often, on which days, over which hours. */
+function repeatText(minute: string, hour: string, days: string, everyDay: boolean, locale: string, translate: Translate): string | null {
+  const gap = evenGap(minute);
+  if (gap === null) return null;
+  const every = gap === 60 ? translate('scheduleRule.everyHour') : gap === 1 ? translate('scheduleRule.everyMinute') : translate('scheduleRule.everyMinutes', { count: gap });
+  if (hour === '*' && everyDay) return every;
   // Said after the days: no capital in the middle of an English sentence.
   const often = every.charAt(0).toLocaleLowerCase(locale) + every.slice(1);
   if (hour === '*') return translate('scheduleRule.often', { days, often });
   const hours = /^(\d+)-(\d+)$/.exec(hour);
   if (!hours || Number(hours[1]) >= Number(hours[2])) return null;
   // `*/30 9-21` last runs at 21:30, not at 21:59.
-  return translate('scheduleRule.between', { days, often, from: clock(Number(hours[1]), 0), to: clock(Number(hours[2]), at === 0 ? 0 : 60 - minutes!) });
+  return translate('scheduleRule.between', { days, often, from: clock(Number(hours[1]), 0), to: clock(Number(hours[2]), 60 - gap) });
+}
+
+/** The rules people and agents actually set, in a sentence that names the days; null = left to cronstrue. */
+function plainRuleText(expr: string, locale: string, translate: Translate): string | null {
+  const [minute, hour, dayOfMonth, month, dayOfWeek, ...rest] = expr.split(/\s+/);
+  if (dayOfWeek === undefined || month !== '*' || rest.length > 0) return null;
+  const days = ruleDays(dayOfMonth, dayOfWeek, locale, translate);
+  if (!days) return null;
+  if (/^\d+$/.test(minute) && NUMBERS.test(hour)) {
+    return translate('scheduleRule.at', { days, time: listed(hour.split(',').map((h) => clock(Number(h), Number(minute))), locale) });
+  }
+  return repeatText(minute, hour, days, dayOfMonth === '*' && dayOfWeek === '*', locale, translate);
 }
 
 /** 重复的那种怎么说(「每天 09:00」「工作日 09:00」),说不了的交给 cronstrue;一次性的 = null。读不懂的规则原样给出。 */
