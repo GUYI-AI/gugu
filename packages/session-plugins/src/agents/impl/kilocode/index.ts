@@ -16,7 +16,6 @@ import {
 } from '../../helpers/opencode-family-model-config';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { kilocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
-import { openCodeFamilyTextOnly } from '../../helpers/opencode-family-permission-config';
 import { kilocodeAuthStatus, kilocodeModelCredential, kilocodeVendorKeyAccount } from './auth';
 import { icon } from './icon';
 import { kilocodeMcpAdapter } from './mcp';
@@ -27,6 +26,7 @@ import {
   KILOCODE_GUGU_EVENT_MODULE_PATH,
   kilocodeSessionBundleDescriptor,
   materializeKilocodeSessionBundle,
+  KILO_TEXT_ONLY,
 } from './session-bundle';
 
 const validateProviderSessionId = (id: string) => id.startsWith('ses');
@@ -178,7 +178,7 @@ export const provider = registerPluginBehavior(plugin, {
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: kilocodeCatalogProbeOverlay,
-    textOnly: openCodeFamilyTextOnly('KILO_CONFIG_CONTENT'),
+    textOnly: KILO_TEXT_ONLY,
   },
   prompt: {
     buildCommand: (ctx) =>

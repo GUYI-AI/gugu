@@ -11,7 +11,7 @@ export function buildDraftPrompt(changes: GitBranchChanges): string {
   return [
     'Write the title and description of a pull request for the changes below.',
     'Answer with one JSON object and nothing else: {"title": "...", "body": "..."}.',
-    'Do not run commands or read files: everything you need is below.',
+    'You have no tools here: call none, not even to check something. Everything you need is below; answer straight away.',
     '- title: one concise line saying what changes, without a trailing period.',
     `- body: Markdown. ${layout} Mention testing only when the commits or the diff show it.`,
     '- Write in the language the commit messages are written in.',

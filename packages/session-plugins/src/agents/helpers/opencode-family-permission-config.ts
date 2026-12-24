@@ -157,10 +157,15 @@ export function openCodeFamilyModePermissionConfig(
 }
 
 /**
- * The family's `textOnly` run: every tool denied for every agent, and none offered to the model. It is the process's
- * own config document, so nothing of the user's is changed.
+ * The family's `textOnly` run: every tool asks first, for the agent that answers, and the runner refuses whatever is
+ * asked. It is the process's own config document, so nothing of the user's is changed.
+ *
+ * Not `deny` or `tools: false`: those take the tools out of the request, and OpenCode's free models refuse a request
+ * without them ("Free usage limit reached", which the ACP turn never reports). The vendor's keys are spelled out so
+ * that a user's own `bash: "allow"` is overwritten where it stands and cannot outrank `*`.
  */
-export function openCodeFamilyTextOnly(configEnvKey: string) {
-  const denied = { permission: { '*': 'deny' }, tools: { '*': false } };
-  return { env: { [configEnvKey]: JSON.stringify({ ...denied, default_agent: 'build', agent: { build: denied } }) } };
+export function openCodeFamilyTextOnly(configEnvKey: string, spec: OpenCodeFamilyPermissionSpec, agentId = 'build') {
+  const permission = Object.fromEntries(['*', ...spec.toolKeys].map((key) => [key, 'ask']));
+  const config = { permission, default_agent: agentId, agent: { [agentId]: { permission } } };
+  return { env: { [configEnvKey]: JSON.stringify(config) } };
 }
