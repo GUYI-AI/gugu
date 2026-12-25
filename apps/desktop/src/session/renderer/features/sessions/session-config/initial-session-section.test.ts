@@ -3376,6 +3376,28 @@ describe('the permission picked in the box is the one the agent starts with', ()
     expect([...shown]).toEqual(['read-only']);
   });
 
+  it('picked for the next one stays when a first message that did not go is sent again', async () => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    mocks.sendMessage.mockRejectedValueOnce(new Error('offline'));
+    const draft = composerDrafts.forKey('box');
+    const next = { deviceId: 'd', folder: null };
+    composerDrafts.set('box', 'the first');
+    await render({ projectId: 'project-1' });
+    await act(async () => draft.setPending([{ chip: { id: 'f', name: 'a.txt', kind: 'file', mimeType: 'text/plain' }, file: new File(['x'], 'a.txt') } as never]));
+    await send();
+    await act(async () => { draft.setPrompt('the second'); draft.setSessionView('code'); draft.setFolderSelection(next); });
+    await pickAsk();
+    await act(async () => created());
+    await vi.waitFor(() => expect(draft.pendingMessage).not.toBeNull());
+    await vi.waitFor(() => expect(draft.creating).toBe(false));
+    await send();
+    await vi.waitFor(() => expect(draft.pendingMessage).toBeNull());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(draft.prompt).toBe('the second');
+    expect(draft.picks).toEqual({ sessionView: 'code', permissionMode: 'read-only', folderSelection: next });
+  });
+
   it('is gone with the sent draft: a box nobody picked in starts from the last used one', async () => {
     composerDrafts.set('box', 'touch a file');
     await render({ projectId: 'project-1' });

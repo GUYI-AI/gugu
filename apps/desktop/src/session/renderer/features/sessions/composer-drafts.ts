@@ -16,6 +16,8 @@ export interface PendingCreationMessage {
   sessionId: string;
   prompt: string;
   text: string;
+  /** What its box had picked when it was first sent. */
+  picks?: DraftPicks;
 }
 
 /** What was picked in the box for the task being written. */

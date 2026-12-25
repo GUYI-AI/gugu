@@ -337,7 +337,7 @@ export function useCreateSessionCallback({
           finishSubmission(submission);
           setPendingMessage(null);
           input.setPrompt((current) => retainNewerInput(retry.prompt, current));
-          if (picks) draft?.completeHandoff(picks);
+          if (retry.picks) draft?.completeHandoff(retry.picks);
           onCreated?.({ projectId: retry.projectId, sessionId: retry.sessionId });
           navigate('session', { projectId: retry.projectId, sessionId: retry.sessionId });
           onClose();
@@ -420,6 +420,7 @@ export function useCreateSessionCallback({
             ...destination,
             prompt: submittedPrompt,
             text: filesAfterCreation ? firstWords : text,
+            picks,
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
