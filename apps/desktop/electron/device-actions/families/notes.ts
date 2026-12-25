@@ -253,7 +253,6 @@ export function createNotesFamily(): ActionFamily {
       platforms: ['darwin'],
       iconApp: '/System/Applications/Notes.app',
       settingsUrl: MAC_PRIVACY('Privacy_Automation'),
-      osPermission: '系统设置 → 隐私与安全性 → 自动化 → 咕咕 → 打开「备忘录」',
       async probe(ctx) {
         await launchHidden(ctx)
         // 第一次会弹「允许咕咕控制备忘录吗」:等人点。

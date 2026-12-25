@@ -1598,8 +1598,8 @@
    "provider": "gugu-server",
    "raw": "团队积分已用完，请联系管理员充值。",
    "evidence": "source",
-   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
-   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "source": "official service: the 409 body it answers a model credential request with when credits are refused",
+   "note": "A member's model credential is refused before any turn runs (409). Mid-turn the credential is withdrawn instead, so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed body of this kind reaches the engine.",
    "expect": {
     "reason": "team-credits-exhausted"
    },
@@ -1624,8 +1624,8 @@
    "provider": "gugu-server",
    "raw": "你本月的团队积分上限已满，请联系管理员调整上限，或下月再试。",
    "evidence": "source",
-   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
-   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "source": "official service: the 409 body it answers a model credential request with when credits are refused",
+   "note": "A member's model credential is refused before any turn runs (409). Mid-turn the credential is withdrawn instead, so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed body of this kind reaches the engine.",
    "expect": {
     "reason": "team-monthly-cap-reached"
    },

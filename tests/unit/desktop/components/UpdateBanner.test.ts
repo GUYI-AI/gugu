@@ -26,7 +26,7 @@ const floating = () => createElement(Fragment, null, createElement(NoticeHost), 
 let harness: ReturnType<typeof createReactHarness>
 const bannerId = `[data-testid="${AUTOMATION_TEST_IDS.updateBanner}"]`
 const banner = () => harness.container.querySelector(bannerId)?.closest('.gugu-notice-card') ?? null
-const content = () => banner()?.querySelector(bannerId) ?? null
+const content = () => harness.container.querySelector(bannerId)
 const downloadBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateDownloadButton}"]`) as HTMLButtonElement | null
 const installBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateInstallButton}"]`) as HTMLButtonElement | null
 const retryBtn = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.updateRetryButton}"]`) as HTMLButtonElement | null

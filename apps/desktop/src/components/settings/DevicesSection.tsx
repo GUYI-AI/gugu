@@ -77,7 +77,7 @@ const deviceListPresentation = (mobile: boolean) => DEVICE_LIST_PRESENTATION[mob
 export function DevicesSection({
   onUpgrade,
 }: {
-  /** #6264 添加机器碰到机器上限时句尾的「升级会员」:切到「设置 → 会员与额度」。 */
+  /** #6264 添加机器碰到机器上限时句尾的「升级会员」:切到「设置 → 订阅」。 */
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')

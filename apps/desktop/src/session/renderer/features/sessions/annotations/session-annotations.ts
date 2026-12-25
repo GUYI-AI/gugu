@@ -8,6 +8,7 @@ import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { placeTarget, type FileReference, type SelectionPlace } from '@shared/extensions/file-selection';
 import { placeLabel } from '@/components/preview/quote-preview-file';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 
 export type AnnotationRect = { x: number; y: number; width: number; height: number };
 export type BrowserAnnotationSelection = {
@@ -105,9 +106,9 @@ export class SessionAnnotations {
     return action(() => { this.removers = this.removers.filter(current => current !== remove); });
   }
 
-  /** Identity matters: an edit or addition made while Send waits is still a draft. */
+  /** Words changed or a comment added while Send waits is still a draft; one left with the words that went is sent. */
   submitted(snapshot: readonly SessionAnnotation[]): void {
-    this.items = this.items.filter(item => !snapshot.includes(item));
+    this.items = this.items.filter(item => !snapshot.some(sent => sent.id === item.id && sent.annotation === item.annotation));
     this.submissionVersion++;
     if (!this.items.length) this.nextNumber = 1;
   }
@@ -147,6 +148,11 @@ export function annotationPlace(item: AnnotationSelection): string {
     return where ? `${item.file.name} (${where})` : item.file.name;
   }
   return item.kind === 'browser' ? item.filePath ?? item.url : item.kind === 'message' ? item.authorName : item.path;
+}
+
+/** The chat folder file a comment is on (a computer's path is none). */
+export function annotationFileItemId(item: AnnotationSelection): string | undefined {
+  return item.kind === 'file' ? parseGroupFileLink(item.file.target)?.itemId : undefined;
 }
 
 type PromptKey = Extract<keyof typeof enUSAnnotationMessages, `annotations.prompt.${string}`>;
@@ -262,7 +268,9 @@ function promptAnnotation(item: SessionAnnotation, text: string | undefined, hid
     ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
   ].join('\n');
   const promptText = heading ? `${copy(heading)}\n\n${entry}` : entry;
-  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
+  const fileItemId = annotationFileItemId(item);
+  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}),
+    ...(fileItemId ? { fileItemId } : {}) };
 }
 
 /** One send's words and comments: the words are what the person typed, the comments travel beside them. */

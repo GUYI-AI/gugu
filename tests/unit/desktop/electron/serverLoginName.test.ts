@@ -119,6 +119,9 @@ async function loginWithAlias(row: { device_id: string; label: string; label_cus
   expect(devices.renameDevice).not.toHaveBeenCalled()
 }
 
+// These read the Chinese sentences; the language follows the shell (cli-text.ts).
+beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
+
 describe('#6264 gugu-server login --grant-stdin --name', () => {
   it('refuses an unmigrated layout before consuming the grant or requesting tokens', async () => {
     layout.checkLayout.mockImplementation(() => { throw new Error('Run gugu-server start to migrate one@example.test') })
@@ -269,6 +272,13 @@ describe('server login poll refusals', () => {
     expect(poll).toHaveBeenCalledOnce()
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(writeStoredServerSession).not.toHaveBeenCalled()
+  })
+
+  it('says it could not reach Gugu, with the code the desktop app recognises, instead of a stack', async () => {
+    const lines: string[] = []
+    const poll = vi.fn(async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }) })
+    expect(await login(['--grant-stdin'], lines, undefined, poll)).toBe(1)
+    expect(lines).toEqual([expect.stringMatching(/^连不上咕咕服务器:.+ \(ENOTFOUND\)。/)])
   })
 
   it.each([

@@ -4,7 +4,6 @@ export default {
     "reload": "Reload"
   },
   "firstInstallImport": {
-    "descriptionWithoutModels": "Import rules, skills, and MCP servers from this computer",
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
     "description": "Import rules, skills, MCP servers, and model configurations from this computer"
@@ -379,7 +378,7 @@ export default {
       "loadFailed": "Could not load agents",
       "actionFailed": "Action failed",
       "tasks": "Agents",
-      "agentSettings": "Agent settings",
+      "agentDetails": "Details",
       "menu": "More",
       "cancel": "Cancel",
       "stop": "Stop current agent",
@@ -576,22 +575,6 @@ export default {
       "consentRequired": "Update Gugu before creating an account.",
       "notRegistered": "This email is not registered yet. Choose Change email, then Create an account."
     },
-    "phone": {
-      "subtitle": "Sign in with your phone number. A new number gets an account.",
-      "label": "Phone number",
-      "placeholder": "Phone number",
-      "agreeFirst": "Tick the box to agree first",
-      "sendCode": "Send code",
-      "sentTo": "Code sent to +86 {{phone}}",
-      "change": "Change number",
-      "invalid": "Enter an 11-digit mainland China mobile number",
-      "codeRejected": "The code is wrong or has expired",
-      "tooSoon": "Too soon. Try again in {{seconds}} seconds",
-      "limitMinutes": "Too many codes. Try again in {{minutes}} minutes",
-      "limitHours": "Too many codes. Try again in {{hours}} hours",
-      "smsUnavailable": "We cannot send text messages right now. Try again later",
-      "banned": "This account is banned and cannot sign in"
-    },
     "otpLabel": "Verification code",
     "or": "or",
     "invalidEmail": "Enter a valid email address.",
@@ -599,13 +582,6 @@ export default {
     "emailNotAuthorized": "This server cannot send email to this address yet. Ask its administrator to set up email sending (SMTP).",
     "emailMissingAt": "An email address needs an @.",
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
-    "cnAgree": "I am 18 or older and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
-    "cnConsent": {
-      "title": "Terms and privacy",
-      "agree": "Agree and continue",
-      "signOut": "Sign out",
-      "failed": "Could not save. Try again."
-    },
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
@@ -1051,7 +1027,6 @@ export default {
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },
     "update": {
-      "availableDescription": "Choose Update to start downloading, or choose Later.",
       "availableTitle": "A new version is available",
       "availableVersion": "Version {{version}} is available",
       "download": "Update",
@@ -1066,11 +1041,9 @@ export default {
         "unknown": "Unknown error. Try again later."
       },
       "failedTitle": "Update failed",
-      "later": "Later",
       "manualDescription": "Drag Gugu into Applications to replace the old version, then reopen it to finish updating.",
       "manualTitle": "The installer is open",
       "preparing": "Preparing download…",
-      "readyDescription": "Choose Restart and update to install the new version.",
       "readyTitle": "The new version is ready",
       "restarting": "Restarting…",
       "restartNow": "Restart and update",

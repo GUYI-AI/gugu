@@ -1,11 +1,6 @@
-// The same rule as linkScheme.mjs tierSuffix, written out: the arm64 packaging container gets scripts/ without packages/.
-function nameSuffix(channel, region) {
-  return (region ? `-${region}` : '') + (channel === 'stable' ? '' : `-${channel}`)
-}
-
 /** Windows Task Scheduler handles supervised restarts. A foreground run follows the installed channel shim. */
-export function windowsLauncher(version, channel, region = '') {
-  const suffix = nameSuffix(channel, region)
+export function windowsLauncher(version, channel) {
+  const suffix = channel === 'stable' ? '' : `-${channel}`
   if (!/^[0-9][0-9A-Za-z.-]{0,63}$/.test(version) || !/^[a-z][a-z0-9-]*$/.test(channel)) throw new Error('Invalid package identity')
   return String.raw`@echo off
 setlocal DisableDelayedExpansion
@@ -29,8 +24,8 @@ rem Chain without CALL so the foreground window follows current without growing 
 }
 
 /** The run preloader is shipped verbatim and runs in the same PID before any application module. */
-export function serverLauncher(version, channel, region = '') {
-  const suffix = nameSuffix(channel, region)
+export function serverLauncher(version, channel) {
+  const suffix = channel === 'stable' ? '' : `-${channel}`
   return `#!/bin/sh
 set -e
 self="$0"

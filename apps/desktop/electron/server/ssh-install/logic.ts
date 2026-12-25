@@ -21,7 +21,6 @@ import type { DirectTerminalReason } from '../../../src/session/shared/direct-te
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { quoteShellArg } from '../../foundation/shell-escape'
 import { parseStatusJson } from '../server-status'
 import { remoteServerPaths } from '../server-names'
@@ -595,7 +594,9 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
 }
 
 /**
- * 与 electron/server-entry.ts 对不认识的命令打的那一句逐字相同(退出码 2):老版本据此明确说「我不认这条命令」。
+ * What a server released before EXIT_UNKNOWN_COMMAND (../server-exit.ts) prints for a command it does not know, always in
+ * Chinese and with exit code 2, which other usage errors share: the sentence is the only sign. Newer servers know
+ * `protocol` and `link`; for a command added later, read the exit code instead of this.
  */
 export function unknownCommandLine(command: string): string {
   return `不认识的命令:${command}`
@@ -677,7 +678,7 @@ export function installScriptUrl(base: string, channel: string): string {
  *    手动命令显式指定站点,不受远端环境影响。SSH 用正式站时省略。
  */
 function installEnv(backend: string, downloadBase: string | null | undefined): string {
-  return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}${CN_BUILD ? 'GUGU_SERVER_REGION=cn ' : ''}`
+  return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}`
 }
 
 /**

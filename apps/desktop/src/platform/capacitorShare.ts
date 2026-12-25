@@ -30,6 +30,7 @@ interface GuguSharePlugin {
   stage(options: Omit<FileStageCommand, 'bytes'> & { bytes?: string }): Promise<unknown>
   share(options: { text?: string; title?: string; files?: Array<{ id: string; name: string; mimeType?: string }> }): Promise<void>
   open(options: { id: string; name: string }): Promise<void>
+  copyImage(options: { id: string; name: string }): Promise<void>
   save(options: { id: string; name: string; mimeType: string; albumMessage: string }): Promise<{ saved: boolean; announced?: boolean }>
   release(options: { id: string }): Promise<void>
   addListener(event: 'shareReceived', listener: (share: NativeIncomingShare) => void): Promise<PluginListenerHandle>
@@ -70,6 +71,9 @@ async function* blobFrames(blob: Blob): AsyncIterable<Uint8Array> {
 const blobSource = (blob: Blob): SaveStream => ({ size: blob.size, contentType: blob.type, stream: () => blobFrames(blob) })
 const stageStream = (source: SaveStream, name: string) => stageFileSource(
   { revision: { size_bytes: source.size, content_type: source.contentType }, stream: source.stream, dispose: async () => {} }, name, sendStage)
+
+/** The picture to the Android clipboard: staged like any handover, then copied natively. */
+export const copyImage = async (png: Blob): Promise<void> => plugin.copyImage({ id: await stageBlob(png, 'image.png'), name: 'image.png' })
 
 /**
  * Bytes staged frame by frame as they arrive, then the native save: pictures and videos into the photo album, other files

@@ -264,11 +264,6 @@ export const electronPlatform: AppPlatform = {
     if (!api?.clearHumanAuthSession) throw unavailable('Local human auth session')
     await api.clearHumanAuthSession(reason)
   },
-  notifyScheduledTasksChanged() {
-    const api = electronApi()
-    if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')
-    api.notifyScheduledTasksChanged()
-  },
   getPathForFile(file) {
     return electronApi()?.getPathForFile(file) ?? ''
   },
