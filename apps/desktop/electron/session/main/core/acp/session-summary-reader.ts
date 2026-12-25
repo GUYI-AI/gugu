@@ -53,19 +53,19 @@ export async function endRunningReply(sessionId: string, cancelTurn: () => Promi
   const replica = new ReplicaState<SessionState>(handle.client.session.state({ sessionId }, 'state'), { schema: sessionStateSchema });
   try {
     await replica.ready;
-    const ended = new Promise<void>((resolve) => {
-      if (!replying(replica.current().lifecycle)) return resolve();
+    const ended = new Promise<SessionState>((resolve) => {
+      if (!replying(replica.current().lifecycle)) return resolve(replica.current());
       const stop = replica.onChange((state) => {
         if (replying(state.lifecycle)) return;
         stop();
-        resolve();
+        // Kept as it stopped: a queued message starts at once and clears how this reply ended.
+        resolve(state);
       });
     });
     if (replica.current().lifecycle === 'working' && !(await cancelTurn()).success) {
       throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
     }
-    await ended;
-    return workEndKind(sessionId, replica.current()) !== 'stop';
+    return workEndKind(sessionId, await ended) !== 'stop';
   } finally {
     void replica.dispose();
   }

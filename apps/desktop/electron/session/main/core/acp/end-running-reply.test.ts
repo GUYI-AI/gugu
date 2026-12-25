@@ -68,6 +68,20 @@ describe('a restart of a replying session', () => {
     await expect(endRunningReply('s1', async () => { ended(outcome); return { success: true }; })).resolves.toBe(cut);
   });
 
+  it.each([
+    ['finished by itself', 'end_turn', false],
+    ['was cancelled', 'cancelled', true],
+  ] as const)('a reply that %s is told apart from the queued message that starts right after it', async (_how, stopReason, cut) => {
+    apply({ type: 'WorkStarted' });
+    apply({ type: 'PromptQueued', prompt: { id: 'q1', text: 'next', origin: 'manual', createdAt: 1, updatedAt: 1 } });
+    await expect(endRunningReply('s1', async () => {
+      ended({ kind: 'stopped', stopReason });
+      apply({ type: 'WorkStarted' });
+      return { success: true };
+    })).resolves.toBe(cut);
+    expect(state()).toMatchObject({ lifecycle: 'working', lastTurnOutcome: 'none', queuedPrompts: [] });
+  });
+
   it('leaves an idle session alone, whatever its last reply ended with', async () => {
     apply({ type: 'WorkStarted' });
     ended({ kind: 'stopped', stopReason: 'cancelled' });
