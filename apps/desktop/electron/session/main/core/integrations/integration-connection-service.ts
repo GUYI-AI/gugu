@@ -703,11 +703,8 @@ export class IntegrationConnectionService {
           capabilities,
         };
       }
-      if (result.credentials
-        && !(await integrationCredentialStore.compareAndSwapAccount(integrationId, account, result.credentials))) {
-        // Disconnected or authorized again during the check: this result is about credentials that are gone.
-        return { connected: false, error: 'The connection changed during this check.', capabilities };
-      }
+      // A check only reads: writing the record back made two checks at once refuse each other. Disconnected meanwhile: not connected.
+      if (!(await integrationCredentialStore.getAccount(integrationId, account.accountId))) return { connected: false, capabilities };
       return {
         connected: true,
         displayName: result.displayName,

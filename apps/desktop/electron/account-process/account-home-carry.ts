@@ -2,8 +2,8 @@ import { constants, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { chmod, cp, lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { agentOwnerUserId, readDeviceRuntimeOwner, type LocalAgentRecord } from '@gugu/core'
-import { AGENT_HOMES_DIRNAME } from '@gugu/session-core/agents/plugins'
 import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers'
+import { HOME, homePath } from '@gugu/core/local/state/localData'
 
 /**
  * @@@account-home-carry - An account's process keeps its agents, their sign-ins and its private data in its own home
@@ -13,14 +13,8 @@ import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers'
  * Before an account's process first starts, the window carries over what of the machine's home is the account's:
  * - the roster rows it owns (or, unrecorded, the rows of the account the machine last ran for), with the sign-in
  *   (`runtime-sessions/<agent>.json`) of each;
- * - everything else, but what belongs to the machine (launchers, bridges, packages, devices), the caches, which can run to
- *   gigabytes and are fetched again on demand (`file-store`, `file-cache`, `attachments`, `device-reads`,
- *   `project-files`; the account closure counts the last three as caches too, desktop-account-closure.ts), and another
- *   account's own folder (`private/password-vault/v1/<owner>`, `file-revisions/<account>`).
- *   `integration-tools` is carried: it holds the command-line tools the person connected with their sign-ins, which the
- *   account's agents find through its launchers; left behind, every tool would have to be connected again.
- * `agent-homes` is not carried: it is one per harness, not per account, and account processes use the machine's where it
- * is (config-root.ts @@@agent-homes-shared).
+ * - everything else, but what the one list of local data says is not an account's (`HOME`, local/state/localData.ts), and
+ *   another account's own folder (`private/password-vault/v1/<owner>`, `file-revisions/<account>`).
  * A file is copied only where the account's home has none, and appears there whole (copied to `PARTIAL`, the carry's one
  * file of its own at the top of that home, then renamed), so a carry cut short runs again to the same end, and whatever
  * is in the account's home already stays. The marker written last says the carry is done; the machine's home is left as
@@ -30,9 +24,8 @@ import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers'
  */
 const MARKER = '.machine-home-carried'
 const PARTIAL = '.machine-home-carrying'
-const MACHINE = new Set([AGENT_HOMES_DIRNAME, 'agents', 'bin', 'acp-bridges', 'cache', 'capability-packages', 'devices', 'device-runtime-owner.json',
-  'auth.json', 'engine-pids', 'desktop-user-data-path', 'agents.json', 'runtime-sessions', MARKER, PARTIAL,
-  'file-store', 'file-cache', 'attachments', 'device-reads', 'project-files'])
+// The roster and the sign-ins are carried agent by agent, below.
+const MACHINE = new Set<string>([...Object.entries(HOME).filter(([, owner]) => owner !== 'account').map(([name]) => name), MARKER, PARTIAL])
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PER_ACCOUNT = [path.join('private', 'password-vault', 'v1'), 'file-revisions']
 
@@ -113,11 +106,11 @@ export async function carryMachineHome(machineHome: string, accountHome: string,
   let agents = 0, bytes = 0
   mkdirSync(accountHome, { recursive: true, mode: 0o700 })
   if (existsSync(machineHome) && path.resolve(machineHome) !== path.resolve(accountHome)) {
-    const machineRoster = readRoster(path.join(machineHome, 'agents.json'))
+    const machineRoster = readRoster(homePath(machineHome, 'agents.json'))
     if (machineRoster) {
       const lastOwner = readDeviceRuntimeOwner({ ...process.env, GUGU_HOME: machineHome })
       const ours = machineRoster.agents.filter(agent => (agentOwnerUserId(agent) || lastOwner) === accountId)
-      const file = path.join(accountHome, 'agents.json')
+      const file = homePath(accountHome, 'agents.json')
       const own = readRoster(file) ?? { ...machineRoster, agents: [] }
       const kept = new Set(own.agents.map(agent => agent.gugu_user_id))
       const added = ours.filter(agent => !kept.has(agent.gugu_user_id))
@@ -126,7 +119,7 @@ export async function carryMachineHome(machineHome: string, accountHome: string,
       for (const agent of ours) {
         const signIn = path.join('runtime-sessions', `${agent.gugu_user_id}.json`)
         if (!existsSync(path.join(machineHome, signIn))) continue
-        mkdirSync(path.join(accountHome, 'runtime-sessions'), { recursive: true, mode: 0o700 })
+        mkdirSync(homePath(accountHome, 'runtime-sessions'), { recursive: true, mode: 0o700 })
         await carry(machineHome, accountHome, accountId, signIn)
       }
     }

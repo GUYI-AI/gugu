@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.text.Layout;
+import android.text.Spanned;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.widget.TextView;
@@ -41,6 +42,17 @@ final class NativeRichTextView extends TextView {
         invalidate();
     }
 
+    private NativeRichText.Height paragraphAt(int offset) {
+        return ((Spanned) getText()).getSpans(offset, offset + 1, NativeRichText.Height.class)[0];
+    }
+
+    /** Lines that broke further than the page's push the text down: scroll the paragraph at an offset back to its place there. */
+    void scrollToPlace(int offset) {
+        NativeRichText.Height paragraph = paragraphAt(offset);
+        int top = getLayout().getLineBottom(getLayout().getLineForOffset(paragraph.from)) - paragraph.height;
+        scrollTo(0, Math.max(0, top - paragraph.top));
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         Layout layout = getLayout();
         if (layout != null) {
@@ -48,8 +60,8 @@ final class NativeRichTextView extends TextView {
             canvas.translate(getTotalPaddingLeft(), getTotalPaddingTop());
             for (Block block : blocks) {
                 int first = layout.getLineForOffset(block.start), last = layout.getLineForOffset(block.end - 1);
-                float top = layout.getLineTop(first) - block.top;
-                float bottom = layout.getLineBottom(last) - block.spacing + block.bottom;
+                float top = layout.getLineBottom(first) - paragraphAt(block.start).height - block.top;
+                float bottom = layout.getLineBottom(last) + block.bottom;
                 blockPaint.setColor(block.color);
                 canvas.drawRoundRect(block.left, top, getWidth() - getTotalPaddingLeft() - getTotalPaddingRight() - block.right,
                         bottom, block.radius, block.radius, blockPaint);
@@ -61,12 +73,12 @@ final class NativeRichTextView extends TextView {
 
     private static final class Block {
         final int start, end, color;
-        final float left, right, top, bottom, radius, spacing;
+        final float left, right, top, bottom, radius;
         Block(JSONObject value, float scale) throws JSONException {
             start = value.getInt("start"); end = value.getInt("end"); color = NativeRichText.color(value.getJSONObject("background"));
             left = NativeRichText.nonnegative(value, "insetLeft") * scale; right = NativeRichText.nonnegative(value, "insetRight") * scale;
             top = NativeRichText.nonnegative(value, "paddingTop") * scale; bottom = NativeRichText.nonnegative(value, "paddingBottom") * scale;
-            radius = NativeRichText.nonnegative(value, "radius") * scale; spacing = NativeRichText.nonnegative(value, "trailingSpacing") * scale;
+            radius = NativeRichText.nonnegative(value, "radius") * scale;
         }
     }
 }

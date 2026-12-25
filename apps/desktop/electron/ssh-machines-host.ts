@@ -2,7 +2,6 @@
 // the device links, the tunnel IPC, and the install and uninstall IPC. main.ts calls installSshMachines exactly where
 // this code used to stand, so every listener, IPC handler and log line still happens at the same point of its load.
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
 import {
   listDevices,
   type DeviceTableClient,
@@ -33,6 +32,7 @@ import {
   sshTargetOf,
   type SshMachineStore,
 } from './server/ssh-machines'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 interface SshMachinesDeps {
   /** main.ts `SERVER_MODE`. */
@@ -105,7 +105,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
           appPath: app.getAppPath(),
         })),
         // known_hosts 与 frpc 配置放共享连接那个目录(短、只有本用户进得去、路径没有空格);Windows 没有就放数据目录。
-        stateDir: () => sshControlDir() ?? join(app.getPath('userData'), 'tunnel'),
+        stateDir: () => sshControlDir() ?? dataPath(app.getPath('userData'), 'tunnel'),
         controlPath: terminalControlPath,
         log: (message, fields) => tunnelLog.info(fields ?? {}, message),
       })

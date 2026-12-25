@@ -14,6 +14,7 @@ import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
 import { isAccountSessionDir } from '../../../shared/session-layout'
 import { deviceKind } from '../../../shared/device-kind'
 import { launcherFact } from '../../../shared/launcher-facts'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -81,7 +82,7 @@ class HeadlessApp extends EventEmitter {
   // file-logger 只在 app.setAppLogsPath 存在时才初始化文件落点;替身缺它 → 无头宿主的结构化日志
   // 静默丢失(2026-09-04 排"反复重连"时发现:连接建立/关闭一条都没落)。默认 <userData>/logs。
   setAppLogsPath(target?: string): void {
-    const resolved = target ? path.resolve(target) : path.join(userDataDir(), 'logs')
+    const resolved = target ? path.resolve(target) : dataPath(userDataDir(), 'logs')
     fs.mkdirSync(resolved, { recursive: true })
     this.logsPath = resolved
   }
@@ -126,7 +127,7 @@ let cachedKey: Buffer | null = null
  */
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey
-  const keyPath = path.join(userDataDir(), 'task-host-secret.key')
+  const keyPath = dataPath(userDataDir(), 'task-host-secret.key')
   if (fs.existsSync(keyPath)) {
     cachedKey = fs.readFileSync(keyPath)
   } else {

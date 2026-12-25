@@ -36,6 +36,7 @@ import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { withServerClock } from '@gugu/core/shared/serverClock'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
 import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
+import { homePath } from '@gugu/core/local/state/localData'
 
 // Protocol membership is decided by the shared protocol table, so adding a
 // protocol never means editing a literal union in this file.
@@ -564,7 +565,7 @@ type AccessLedgerEntry = {
 const ACCESS_LEDGER_DIR = 'platform-access'
 
 function accessLedgerDir(): string {
-  return join(resolveGuguHome(process.env), ACCESS_LEDGER_DIR)
+  return homePath(resolveGuguHome(process.env), ACCESS_LEDGER_DIR)
 }
 
 function accessLedgerPath(accessSessionId: string): string {

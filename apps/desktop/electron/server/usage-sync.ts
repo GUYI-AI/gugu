@@ -1,11 +1,11 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { replaceUsageDeviceRows, type UsageRowsClient } from '@gugu/core/cloud/usageDaily'
 import { createUsageSync, USAGE_FIRST_DELAY_MS, USAGE_SYNC_INTERVAL_MS, type UsageSyncDependencies, type UsageSyncState } from '@gugu/core/shared/usage/sync'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** Account data lives in its own userData directory, never in the server supervisor. */
 function usageSyncStateStore(userData: string): Pick<UsageSyncDependencies, 'readState' | 'writeState'> {
-  const file = join(userData, 'usage-sync.json')
+  const file = dataPath(userData, 'usage-sync.json')
   return {
     readState(key) {
       // 这一格只是本地的同步水位。坏内容(半截、根本不是对象)从空水位重来 ——

@@ -11,6 +11,7 @@ import { accountProcessModeOn, type AccountProcessHome } from '../../shared/acco
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -301,14 +302,14 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
 // absent (renamed into place), so a carry cut short runs again. A sealed key that no longer opens (the keychain was reset)
 // fails this account's start loudly, as it did before: the credentials it encrypted are gone with it.
 export function carrySealedKey(userData: string, accountId: string): void {
-  const sealed = path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
+  const sealed = dataPath(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
   if (!existsSync(sealed)) return
-  const keyFile = path.join(accountDirectory(userData, accountId), 'task-host-secret.key')
+  const keyFile = dataPath(accountDirectory(userData, accountId), 'task-host-secret.key')
   if (!existsSync(keyFile)) {
     writeFileSync(`${keyFile}.next`, Buffer.from(safeStorage.decryptString(readFileSync(sealed)), 'base64'), { mode: 0o600 })
     renameSync(`${keyFile}.next`, keyFile)
   }
-  rmSync(path.join(userData, 'page-sign-ins', `${accountId}.enc`), { force: true })
+  rmSync(dataPath(userData, 'page-sign-ins', `${accountId}.enc`), { force: true })
   rmSync(sealed)
 }
 

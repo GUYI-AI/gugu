@@ -5,3 +5,5 @@ export const modelRoute: ModelRoute = {
   launchSelection: (selection) => selection,
   requireCredential: () => {},
 };
+
+export { ownAccounts } from './ownAccounts';

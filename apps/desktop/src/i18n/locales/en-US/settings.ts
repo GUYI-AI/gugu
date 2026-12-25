@@ -279,14 +279,14 @@ export default {
       },
       "unreachable": {
         "status": "Reconnecting",
-        "title": "Reconnecting to the workstation",
+        "title": "Reconnecting to the device",
         "body": "Your agent will sync here when the connection returns.",
         "action": "Retry now"
       },
       "signInRequired": {
         "status": "Sign-in needed",
         "title": "Sign in to SSH",
-        "body": "The workstation needs you to sign in again before your agent can reconnect.",
+        "body": "This device needs you to sign in over SSH again before your agent can reconnect.",
         "action": "Sign in"
       },
       "hostKeyChanged": {
@@ -355,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "Unreachable",
-        "title": "Cannot reach the workstation",
+        "title": "Cannot reach the device",
         "body": "Check the network or power on the remote device. Your agent stays here.",
         "action": "Reconnect"
       },
@@ -982,7 +982,7 @@ export default {
       "rolledBack": "Update rolled back",
       "rolledBackHint": "{{version}} failed to run; rolled back to {{restored}}.",
       "serverTooOld": "Needs an update",
-      "serverTooOldHint": "Update Gugu on the device to use these features."
+      "serverTooOldHint": "Update Gugu on the device to use all of its features."
     },
     "offline": "Offline",
     "online": "Online",
