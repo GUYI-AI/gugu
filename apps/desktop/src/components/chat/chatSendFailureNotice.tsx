@@ -36,20 +36,25 @@ function fileLabel(file: File, t: TFunction<'messaging'>): string {
   return t('composer.failedFileLabel', { kind: t(`composer.failedFileKind.${kind}`), name: file.name })
 }
 
-/** The caller passes only uncommitted batch entries; repeated filenames remain separate files. */
-export function chatSendFailureNotice(files: File[], error: unknown, t: TFunction<'messaging'>): TransientNoticeSpec {
+/** The caller passes only uncommitted batch entries; repeated filenames remain separate files. `unreturned`: words that
+ *  could not go back into the box, shown so they are not lost. */
+export function chatSendFailureNotice(files: File[], error: unknown, t: TFunction<'messaging'>, unreturned?: string): TransientNoticeSpec {
   const guidance = chatSendFailureReason(error, t)
-  if (files.length === 0) return { tier: 'error', title: t('composer.sendFailed', { guidance }) }
-  if (files.length === 1) return { tier: 'error', title: t('composer.fileSendFailed', { file: fileLabel(files[0], t), guidance }) }
+  const words = unreturned ? <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words select-text">{unreturned}</p> : undefined
+  if (files.length === 0) return { tier: 'error', title: t('composer.sendFailed', { guidance }), description: words }
+  if (files.length === 1) return { tier: 'error', title: t('composer.fileSendFailed', { file: fileLabel(files[0], t), guidance }), description: words }
   return {
     tier: 'error',
     title: t('composer.filesSendFailed', { count: files.length, guidance }),
     // @@@measured-once - sonner sizes a notice from its title and description when they change, so the list is
     // shown from the start (scrolling inside its own cap); content that grows later would spill out of the card.
     description: (
-      <ul className="max-h-40 overflow-y-auto break-all">
-        {files.map((file, index) => <li key={index}>{fileLabel(file, t)}</li>)}
-      </ul>
+      <>
+        {words}
+        <ul className="max-h-40 overflow-y-auto break-all">
+          {files.map((file, index) => <li key={index}>{fileLabel(file, t)}</li>)}
+        </ul>
+      </>
     ),
   }
 }
