@@ -871,6 +871,8 @@ export async function migrateOwnedHarnessAccounts(
   const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: CopyUpgradeSignIn) => {
     let result: RestoredTerminal = { relogin: null, terminalNeedsSignIn: false };
     try {
+      // This step puts another sign-in in use: whose the present one is comes first (@@@claude-slot-claim).
+      await ensureNative(providerId);
       await prepareMigration(providerId);
       result = await restore();
       if (owned && result.relogin !== selected) {
