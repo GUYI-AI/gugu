@@ -11,7 +11,7 @@ import { replica, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
 import { platform } from '@/platform'
 import './phone-notification-setup.css'
-import { missingNotification, type NotificationStep, type PhoneMaker } from './notificationStep'
+import { backgroundStart, missingNotification, type NotificationRows, type PhoneMaker } from './notificationStep'
 import { nativePhoneActions } from '../phone-device/nativePhoneActions'
 import { PhoneNotificationSetup } from './PhoneNotificationSetup'
 import { usePhoneMaker } from './usePhoneMaker'
@@ -63,14 +63,14 @@ function useRowActions(silent: boolean, maker: PhoneMaker | null, states: States
   return { failed, allow, openStyle, openBackground }
 }
 
-/** Everything a message needs from this phone, in one place. Each row says what really happens and opens where it is changed; what is missing opens its page of the first-run guide. */
+/** Everything a message needs from this phone, in one place. Each row says what really happens and opens where it is changed; what is missing opens the first-run page with that one row. */
 export function PhoneNotificationRows() {
   const { t } = useTranslation('settings'), k = (key: string) => t(`devices.phoneActions.notify.rows.${key}`)
   const { chatSound } = useDevicePreferences(), silent = !chatSound
   const maker = usePhoneMaker()
   const { states, refresh } = useSystemPermissionStates(['notifications', 'batteryOptimization'])
   const reading = useReplica(phoneNotificationStyle, [silent]), style = reading.state === 'value' ? reading.value : undefined
-  const [guide, setGuide] = useState<NotificationStep | null>(null)
+  const [guide, setGuide] = useState<NotificationRows | null>(null)
   useEffect(() => { if (!guide) { void refresh(); void phoneNotificationStyle.refresh() } }, [guide, refresh])
   const { failed, allow, openStyle, openBackground } = useRowActions(silent, maker, states, refresh)
   const value = rowValues(states, style, maker), refused = value.allowed === false
@@ -79,8 +79,8 @@ export function PhoneNotificationRows() {
     title={k(id)} description={id === 'banner' || id === 'background' ? k(`${id}Text`) : undefined} onClick={open}
     control={<><span className="gg-settings-row-value">{shown ? k(shown) : '…'}</span><ChevronRight className="size-4" aria-hidden="true" /></>} />
   const change = () => { void (refused ? allow() : openStyle()) }
-  const banner = () => { if (refused || value.banner === 'on') change(); else if (value.banner) setGuide('banner') }
-  const background = () => { if (value.background === 'on') void openBackground(); else if (value.background) setGuide('background') }
+  const banner = () => { if (refused || value.banner === 'on') change(); else if (value.banner) setGuide({ notify: 'banner' }) }
+  const background = () => { if (value.background === 'on') void openBackground(); else if (value.background && maker) setGuide({ bg: backgroundStart(maker) }) }
   // Sound is Gugu's own switch, but the system can keep it quiet: then it is off, and turning it on goes there.
   const muted = chatSound && (refused || style?.sounds === false)
   return <>
@@ -92,6 +92,6 @@ export function PhoneNotificationRows() {
     {platform.androidNotificationSettings && row('vibration', value.vibration, change)}
     {failed && <SettingsNote role="alert" tone="danger">{t('settings.permissions.settingsUnreachable', { ns: 'main', name: t('settings.permissions.notifications', { ns: 'main' }) })}</SettingsNote>}
     {guide && maker && <Sheet onClose={() => setGuide(null)} ariaLabel={k('guide')} titleId="phone-agent-setup-heading" fullScreenMobile focusFrame testId="phone-notify-guide">
-      <PhoneNotificationSetup start={guide} maker={maker} single onDone={() => setGuide(null)} /></Sheet>}
+      <PhoneNotificationSetup start={guide} maker={maker} onDone={() => setGuide(null)} /></Sheet>}
   </>
 }

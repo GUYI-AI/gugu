@@ -2,11 +2,16 @@ import { androidNotificationProblem } from '@/lib/diagnostics/notificationDiagno
 import { platform } from '@/platform'
 
 /**
- * What a message needs to arrive, one page each and only what is still missing.
- * ask: the system has not been asked. blocked: it refused. banner: it does not drop down. background: the phone may freeze Gugu once it is left.
- * seen, changed: this phone does not tell, so the person does.
+ * What a message needs to arrive, one row each on one page; only what is still missing is listed.
+ * notify: 'ask' the system has not been asked; 'blocked' it refused; 'banner' it does not drop down; 'seen' this phone does
+ * not tell, so the person does.
+ * bg, the phone may freeze Gugu once it is left: 'ask' Android's own box; 'go' the maker's own page; 'back' the person has
+ * been there and says whether it is done.
  */
-export type NotificationStep = 'ask' | 'blocked' | 'banner' | 'seen' | 'background' | 'changed'
+export interface NotificationRows {
+  notify?: 'ask' | 'blocked' | 'banner' | 'seen' | 'on'
+  bg?: 'ask' | 'go' | 'back' | 'on'
+}
 
 const key = (installId: string) => `gugu.phoneNotificationSetup.v1:${encodeURIComponent(installId)}`
 /** Permission belongs to the phone, not the account: once per installation, whoever signs in. */
@@ -48,7 +53,12 @@ export async function missingBackground(maker: PhoneMaker): Promise<boolean> {
   return !maker.tellsBackground || await platform.checkSystemPermission('batteryOptimization') !== 'granted'
 }
 
-/** The page to open on; null: everything was given, and there is nothing to show. */
-export async function firstNotificationStep(silent: boolean, maker: PhoneMaker): Promise<NotificationStep | null> {
-  return await missingNotification(silent) ?? (!maker.tellsBanner ? 'seen' : await missingBackground(maker) ? 'background' : null)
+/** The background row as it starts: Android's own box, or the way to the maker's page. */
+export const backgroundStart = (maker: PhoneMaker): 'ask' | 'go' => maker.opens === 'box' ? 'ask' : 'go'
+
+/** The rows to open the page with; null: everything was given, and there is nothing to show. */
+export async function firstNotificationRows(silent: boolean, maker: PhoneMaker): Promise<NotificationRows | null> {
+  const notify = await missingNotification(silent) ?? (maker.tellsBanner ? undefined : 'seen')
+  const bg = await missingBackground(maker) ? backgroundStart(maker) : undefined
+  return notify || bg ? { ...(notify && { notify }), ...(bg && { bg }) } : null
 }

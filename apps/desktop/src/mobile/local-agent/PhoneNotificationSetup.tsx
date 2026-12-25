@@ -4,112 +4,144 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useDevicePreferences } from '@/lib/devices/devicePreferences'
 import { openAndroidNotificationSettings, sendTestNotification } from '@/lib/diagnostics/notificationDiagnostics'
-import { askAlertPermissionNow, changeSystemPermission, useSystemPermissionStates } from '@/lib/devices/systemPermissions'
+import { askAlertPermissionNow, changeSystemPermission } from '@/lib/devices/systemPermissions'
+import { Check } from '@/lib/icons'
 import { rendererLogger } from '@/lib/log'
 import { platform } from '@/platform'
 import { nativePhoneActions } from '../phone-device/nativePhoneActions'
 import { NotificationPicture } from './NotificationPicture'
-import { missingBackground, missingNotification, type NotificationStep, type PhoneMaker } from './notificationStep'
+import { missingBackground, missingNotification, type NotificationRows, type PhoneMaker } from './notificationStep'
 import '../phone-device/phone-device.css'
 import './phone-notification-setup.css'
 
-/** Whether the background page's next tap is Android's own box. A maker with its own switch: the exemption is still asked for, once, and the maker's page is the tap after. */
-function useExemptionBox(maker: PhoneMaker) {
-  const { states } = useSystemPermissionStates(['batteryOptimization']), [asked, setAsked] = useState(false)
-  const box = maker.opens === 'box' || (!asked && !!states.batteryOptimization && states.batteryOptimization !== 'granted')
-  const ask = () => { setAsked(true); return changeSystemPermission('batteryOptimization', 'prompt') }
-  return [box, ask] as const
-}
+const ids = ['notify', 'bg'] as const
+type Id = typeof ids[number]
+interface Act { id: string; label: string; run: () => void }
 
-function mainLabel(step: NotificationStep, maker: PhoneMaker, box: boolean) {
-  if (step === 'ask') return 'askMain'
-  if (step !== 'background') return 'open'
-  if (box) return 'allowMain'
-  return maker.opens === 'app' ? 'open' : 'openSettings'
-}
+/** How long the last tick stays before the page leaves by itself. */
+const DONE_HOLD_MS = 900
 
-/** The first page of "Set up this phone", what a message needs to arrive: notifications on, their banner, and Gugu kept running in the background. The system's own box opens only from its button.
- * single: opened from one row in settings, so it ends with that one. */
-export function PhoneNotificationSetup({ start, maker, single = false, onDone }: { start: NotificationStep; maker: PhoneMaker; single?: boolean; onDone: () => void }) {
-  const { t } = useTranslation('settings'), k = (key: string) => t(`devices.phoneActions.notify.${key}`)
-  const silent = !useDevicePreferences().chatSound, ios = !!platform.readBannerStyle
-  const [step, setStep] = useState(start), [busy, setBusy] = useState(false)
-  const away = useRef(false)
-  const [box, askBox] = useExemptionBox(maker)
+/** The phone's side of each row: what its buttons do, and what is read again after the person comes back from settings. */
+function useNotificationRows(start: NotificationRows, maker: PhoneMaker) {
+  const silent = !useDevicePreferences().chatSound
+  const [rows, setRows] = useState(start), [busy, setBusy] = useState(false)
+  const away = useRef<Id | null>(null)
+  const put = (next: NotificationRows) => setRows(current => ({ ...current, ...next }))
 
   async function run(action: () => Promise<unknown>) {
     if (busy) return
     setBusy(true)
     try { await action() } catch (error) { rendererLogger('actions/PhoneNotificationSetup').error({ error }, 'action failed') } finally { setBusy(false) }
   }
-  const background = async () => { if (!single && await missingBackground(maker)) setStep('background'); else onDone() }
-  /** Without notifications the background is of no use; with them, a skipped banner still leaves it to ask. */
-  const later = () => run(async () => {
-    if (step !== 'background' && step !== 'changed' && await platform.checkSystemPermission('notifications') === 'granted') await background()
-    else onDone()
-  })
-  /** On to what is still missing. A phone that cannot tell about its banner gets a test, and the person is asked. */
+  /** A phone that cannot tell about its banner gets a test, and the person is asked. */
+  async function test() { put({ notify: (await sendTestNotification(silent)).kind === 'accepted' ? 'seen' : 'blocked' }) }
   async function look() {
     const missing = await missingNotification(silent)
-    if (missing) return setStep(missing === 'ask' ? 'blocked' : missing)
-    if (maker.tellsBanner) return background()
+    if (missing) return put({ notify: missing === 'ask' ? 'blocked' : missing })
+    if (maker.tellsBanner) return put({ notify: 'on' })
     await test()
   }
-  async function test() { setStep((await sendTestNotification(silent)).kind === 'accepted' ? 'seen' : 'blocked') }
-  // Already allowed, on a phone that cannot tell about its banner: the page opens on the question, so the test goes with it.
+  // Already allowed, on a phone that cannot tell about its banner: the row opens on the question, so the test goes with it.
   const sent = useRef(false)
-  useEffect(() => { if (start === 'seen' && !sent.current) { sent.current = true; void test() } }, [start]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (start.notify === 'seen' && !sent.current) { sent.current = true; void run(test) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const turnOn = () => run(async () => {
+  const allowNotifications = () => run(async () => {
     await askAlertPermissionNow()
     await look()
   })
-  const openSettings = () => run(async () => {
-    away.current = true
-    if (platform.androidNotificationSettings) await openAndroidNotificationSettings(silent, step === 'blocked' ? 'app-disabled' : null)
+  const openNotificationSettings = () => run(async () => {
+    away.current = 'notify'
+    if (platform.androidNotificationSettings) await openAndroidNotificationSettings(silent, rows.notify === 'blocked' ? 'app-disabled' : null)
     else await platform.openSystemPermissionSettings('notifications')
   })
   const allowBackground = () => run(async () => {
-    if (maker.opens !== 'box' && !box) { away.current = true; await nativePhoneActions.openSettings({ target: maker.opens }); return }
-    await askBox()
-    if (!await missingBackground(maker)) onDone()
+    await changeSystemPermission('batteryOptimization', 'prompt')
+    if (!await missingBackground(maker)) put({ bg: 'on' })
   })
+  const openMakerPage = () => run(async () => {
+    if (maker.opens === 'box') return
+    away.current = 'bg'
+    await nativePhoneActions.openSettings({ target: maker.opens })
+  })
+  /** The maker's switch cannot be read, so the person's word ticks the row; Android's exemption is asked for with it. */
+  const sayDone = () => run(async () => {
+    if (await platform.checkSystemPermission('batteryOptimization') !== 'granted') await changeSystemPermission('batteryOptimization', 'prompt')
+    put({ bg: 'on' })
+  })
+
   // Back from the system's settings: look again without a tap.
-  const returned = async () => {
-    if (step !== 'background') await look()
-    else if (await missingBackground(maker)) setStep('changed') // 'granted' where it can be read, otherwise the person's word
-    else onDone()
+  const returned = () => {
+    const from = away.current
+    away.current = null
+    if (from === 'bg') put({ bg: 'back' })
+    else if (from === 'notify') void run(look)
   }
   const back = useRef(returned)
   useEffect(() => { back.current = returned })
-  useEffect(() => platform.subscribeAppForeground(() => {
-    if (!away.current) return
-    away.current = false
-    void run(() => back.current())
-  }, error => { rendererLogger('actions/PhoneNotificationSetup').error({ error }, 'cannot watch the return to Gugu') }), []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => platform.subscribeAppForeground(() => back.current(),
+    error => { rendererLogger('actions/PhoneNotificationSetup').error({ error }, 'cannot watch the return to Gugu') }), [])
 
-  const asks = step === 'seen' ? { no: () => setStep('banner'), yes: () => { void run(background) } }
-    : step === 'changed' ? { no: () => setStep('background'), yes: onDone } : null
-  const main = step === 'banner' || step === 'blocked' ? openSettings : step === 'background' ? allowBackground : turnOn
-  const label = mainLabel(step, maker, box)
+  const buttons = (id: Id): Act[] => {
+    if (id === 'bg') {
+      if (rows.bg === 'ask') return [{ id: 'allow', label: 'allowMain', run: () => void allowBackground() }]
+      const go: Act = { id: 'open', label: 'open', run: () => void openMakerPage() }
+      return rows.bg === 'back' ? [go, { id: 'done', label: 'changedYes', run: () => void sayDone() }] : [go]
+    }
+    if (rows.notify === 'ask') return [{ id: 'allow', label: 'allowMain', run: () => void allowNotifications() }]
+    if (rows.notify === 'seen') return [
+      { id: 'no', label: 'seenNo', run: () => put({ notify: 'banner' }) },
+      { id: 'yes', label: 'seenYes', run: () => put({ notify: 'on' }) },
+    ]
+    return [{ id: 'open', label: 'open', run: () => void openNotificationSettings() }]
+  }
+  return { rows, busy, buttons }
+}
+
+/** "Set up this phone", what a message needs to arrive: one page, one row for each thing still missing when it opened. A row
+ * is ticked where it stands, and the page leaves once all are. The system's own box opens only from a row's button. */
+export function PhoneNotificationSetup({ start, maker, onDone }: { start: NotificationRows; maker: PhoneMaker; onDone: () => void }) {
+  const { t } = useTranslation('settings'), k = (key: string) => t(`devices.phoneActions.notify.${key}`)
+  const { rows, busy, buttons } = useNotificationRows(start, maker)
+  const listed = ids.filter(id => rows[id])
+  const next = listed.find(id => rows[id] !== 'on')
+  const finish = useRef(onDone)
+  useEffect(() => { finish.current = onDone })
+  useEffect(() => {
+    if (next) return
+    const timer = setTimeout(() => finish.current(), DONE_HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [next])
+
+  const line = (id: Id): string | null => {
+    // A maker's way stays under its row once ticked: the rows keep their heights.
+    if (id === 'bg') return maker.id ? k(`maker.${maker.id}.how`) : null
+    const notify = rows.notify
+    return notify === 'blocked' || notify === 'banner' || notify === 'seen' ? k(`line.${notify}`) : null
+  }
   return (
-    <div className="gg-phone-setup gg-phone-notify" data-testid="phone-notification-setup" data-step={step}>
-      <Button variant="ghost" className="gg-phone-notify-later" data-testid="phone-notify-later" disabled={busy} onClick={() => { void later() }}>{k('later')}</Button>
+    <div className="gg-phone-setup gg-phone-notify" data-testid="phone-notification-setup">
+      <Button variant="ghost" className="gg-phone-notify-later" data-testid="phone-notify-later" onClick={onDone}>{k('later')}</Button>
       <div className="gg-phone-setup-body">
-        <NotificationPicture step={step} ios={ios} maker={maker} />
-        <div className="gg-phone-notify-words" role="status">
-          <h2 id="phone-agent-setup-heading" className="gg-phone-setup-heading">{k(`${step}Title`)}</h2>
-          {step !== 'changed' ? <p>{k(step === 'banner' && ios ? 'bannerTextIos' : `${step}Text`)}{maker.id && step === 'background' && `\n${k(`maker.${maker.id}.how`)}`}</p>
-            : maker.id && <p>{k(`maker.${maker.id}.check`)}</p>}
-          {step === 'seen' && <Button variant="ghost" disabled={busy} data-testid="phone-notify-again" onClick={() => { void run(test) }}>{k('again')}</Button>}
+        <div className="gg-phone-notify-top">
+          <NotificationPicture key={rows.notify === 'on' ? 'on' : 'off'} />
+          <h2 id="phone-agent-setup-heading" className="gg-phone-setup-heading">{k('askTitle')}</h2>
         </div>
+        <div role="status">{listed.map(id => {
+          const acts = rows[id] === 'on' ? null : buttons(id), small = line(id)
+          return (
+            <div key={id} className="gg-phone-notify-item" data-testid={`phone-notify-item-${id}`} data-value={rows[id]}>
+              <span><b>{k(id === 'bg' ? 'backgroundRow' : 'notifyRow')}</b>{small && <small>{small}</small>}</span>
+              <div className="gg-phone-notify-acts" data-wide={(id === 'bg' && !!maker.id) || rows[id] === 'seen' || undefined}>
+                {acts ? acts.map((act, index) => (
+                  // Black for one button on the page: the last one of the first row that is not ticked.
+                  <Button key={act.id} variant={id === next && index === acts.length - 1 ? 'primary' : 'secondary'} disabled={busy}
+                    data-testid={`phone-notify-${id}-${act.id}`} onClick={act.run}>{k(act.label)}</Button>
+                )) : <i className="gg-phone-notify-tick" role="img" aria-label={k('rows.on')}><Check size={14} /></i>}
+              </div>
+            </div>
+          )
+        })}</div>
       </div>
-      <div className="gg-phone-setup-footer"><div className="gg-phone-setup-navigation">
-        {asks ? <>
-          <Button variant="secondary" data-testid="phone-notify-no" onClick={asks.no}>{k(`${step}No`)}</Button>
-          <Button variant="primary" disabled={busy} data-testid="phone-notify-yes" onClick={asks.yes}>{k(`${step}Yes`)}</Button>
-        </> : <Button variant="primary" disabled={busy} data-testid="phone-notify-main" onClick={() => { void main() }}>{k(label)}</Button>}
-      </div></div>
     </div>
   )
 }

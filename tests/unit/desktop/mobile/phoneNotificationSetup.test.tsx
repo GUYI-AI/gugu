@@ -23,15 +23,18 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetup', () =>
 vi.mock('../../../../apps/desktop/src/components/ui/Sheet', () => ({ Sheet: ({ children }: { children: ReactNode }) => createElement('section', { role: 'dialog' }, children) }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'reader' } }) }))
 import { PhoneAgentSetupGate } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupGate'
-import { firstNotificationStep, phoneMaker } from '../../../../apps/desktop/src/mobile/local-agent/notificationStep'
+import { firstNotificationRows, phoneMaker } from '../../../../apps/desktop/src/mobile/local-agent/notificationStep'
 import { requestAlertPermissionOnce } from '../../../../apps/desktop/src/lib/devices/systemPermissions'
 
 const active: Array<ReturnType<typeof createReactHarness>> = []
 let owner = 0
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const step = () => byId('phone-notification-setup')?.dataset.step
+const value = (row: 'notify' | 'bg') => byId(`phone-notify-item-${row}`)?.dataset.value
 const until = (id: string) => waitForCondition(() => !!byId(id), id)
-const onStep = (name: string) => waitForCondition(() => step() === name, `step ${name}`)
+const rowIs = (row: 'notify' | 'bg', state: string) => waitForCondition(() => value(row) === state, `${row} ${state}`)
+const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid^="phone-notify-item-"]')].map(row => `${row.dataset.testid!.split('-').pop()}:${row.dataset.value}`)
+// The one black button of the page.
+const black = () => [...document.querySelectorAll<HTMLElement>('[data-testid^="phone-notify-"][data-variant="primary"]')].map(button => button.dataset.testid)
 const tap = async (id: string) => { await clickElement(byId(id)!) }
 const comeBack = async () => act(async () => { for (const listener of [...phone.foreground]) listener() })
 async function open() {
@@ -50,57 +53,66 @@ afterEach(() => { for (const h of active.splice(0)) h.cleanup() })
 
 describe('what a phone still needs for a message to arrive', () => {
   it.each([
-    ['OPPO', { notifications: 'prompt' }, 'ask'],
-    ['OPPO', { notifications: 'blocked' }, 'blocked'],
-    ['OPPO', { importance: 3 }, 'banner'],
-    ['OPPO', { battery: 'prompt' }, 'background'],
-    ['google', { battery: 'prompt' }, 'background'],
+    ['google', { notifications: 'prompt', battery: 'prompt' }, { notify: 'ask', bg: 'ask' }],
+    ['OPPO', { notifications: 'blocked' }, { notify: 'blocked', bg: 'go' }],
+    ['google', { importance: 3 }, { notify: 'banner' }],
+    ['google', { battery: 'prompt' }, { bg: 'ask' }],
     ['google', {}, null],
-    // A maker's own switch is not what the exemption reports: an exempt phone is still shown its page.
-    ['OPPO', {}, 'background'],
-    ['OnePlus', {}, 'background'],
+    // A maker's own switch is not what the exemption reports: an exempt phone is still shown its row.
+    ['OPPO', {}, { bg: 'go' }],
+    ['OnePlus', {}, { bg: 'go' }],
     // Makers not checked on a real phone are asked once about what the system reports for them.
-    ['Xiaomi', {}, 'seen'],
-  ] as const)('%s with %o starts at %s', async (brand, state, expected) => {
+    ['Xiaomi', {}, { notify: 'seen', bg: 'go' }],
+  ] as const)('%s with %o lists %o', async (brand, state, expected) => {
     Object.assign(phone, state)
-    expect(await firstNotificationStep(false, phoneMaker(brand))).toBe(expected)
+    expect(await firstNotificationRows(false, phoneMaker(brand))).toEqual(expected)
   })
 })
 
 describe('the first-run notification page', () => {
-  it('asks only from its button, walks to what is missing, then hands over to the agent guide, once per installation', async () => {
-    phone.notifications = 'prompt'; phone.battery = 'prompt'
-    const h = await open(); await onStep('ask')
+  it('lists what is missing on one page, asks only from a button, ticks each row and leaves by itself, once per installation', async () => {
+    phone.brand = 'google'; phone.notifications = 'prompt'; phone.battery = 'prompt'
+    const h = await open(); await rowIs('notify', 'ask')
+    expect(rows()).toEqual(['notify:ask', 'bg:ask'])
+    expect(black()).toEqual(['phone-notify-notify-allow'])
     expect(byId('agent-guide')).toBeNull()
     // A chat opened underneath does not put the system's box over the page.
     requestAlertPermissionOnce()
     await act(async () => {})
     expect(phone.request).not.toHaveBeenCalled()
-    await tap('phone-notify-main'); await onStep('background')
+    await tap('phone-notify-notify-allow'); await rowIs('notify', 'on')
     expect(phone.request).toHaveBeenCalledExactlyOnceWith('notifications')
-    // Android's own box first; the maker's page is the next tap.
+    expect(rows()).toEqual(['notify:on', 'bg:ask'])
+    expect(black()).toEqual(['phone-notify-bg-allow'])
     phone.request.mockImplementation(async () => { phone.battery = 'granted'; return 'granted' })
-    await tap('phone-notify-main')
+    await tap('phone-notify-bg-allow'); await rowIs('bg', 'on')
     expect(phone.request).toHaveBeenLastCalledWith('batteryOptimization')
-    expect(phone.openPage).not.toHaveBeenCalled()
-    expect(step()).toBe('background')
-    await tap('phone-notify-main')
-    expect(phone.openPage).toHaveBeenCalledExactlyOnceWith({ target: 'app' })
-    await comeBack(); await onStep('changed')
-    await tap('phone-notify-yes'); await until('agent-guide')
+    await until('agent-guide')
     expect(byId('phone-notification-setup')).toBeNull()
     h.cleanup()
     // Another account on the same phone: nothing is asked again.
     await open(); await until('agent-guide')
     expect(byId('phone-notification-setup')).toBeNull()
   })
-  it('goes on to the maker\'s page when Android\'s box is refused', async () => {
+  it('opens the maker\'s page from its row and takes the person\'s word, asking for Android\'s exemption with it', async () => {
     phone.battery = 'prompt'
     phone.request.mockImplementation(async () => 'prompt')
-    await open(); await onStep('background')
-    await tap('phone-notify-main'); await tap('phone-notify-main')
-    expect(phone.request).toHaveBeenCalledExactlyOnceWith('batteryOptimization')
+    await open(); await rowIs('bg', 'go')
+    expect(rows()).toEqual(['bg:go'])
+    await tap('phone-notify-bg-open')
     expect(phone.openPage).toHaveBeenCalledExactlyOnceWith({ target: 'app' })
+    expect(phone.request).not.toHaveBeenCalled()
+    await comeBack(); await rowIs('bg', 'back')
+    expect(byId('phone-notify-bg-open')).not.toBeNull()
+    expect(black()).toEqual(['phone-notify-bg-done'])
+    await tap('phone-notify-bg-done'); await until('agent-guide')
+    expect(phone.request).toHaveBeenCalledExactlyOnceWith('batteryOptimization')
+  })
+  it('asks for no box when the person says done and the exemption is already given', async () => {
+    await open(); await rowIs('bg', 'go')
+    await tap('phone-notify-bg-open'); await comeBack(); await rowIs('bg', 'back')
+    await tap('phone-notify-bg-done'); await until('agent-guide')
+    expect(phone.request).not.toHaveBeenCalled()
   })
   it('shows nothing when everything is already given', async () => {
     phone.brand = 'google'
@@ -108,17 +120,27 @@ describe('the first-run notification page', () => {
     expect(byId('phone-notification-setup')).toBeNull()
     expect(phone.request).not.toHaveBeenCalled()
   })
-  it('opens the channel page for a banner that is off, and moves on by itself on return', async () => {
+  it('opens the channel page for a banner that is off, and ticks the row on return', async () => {
     phone.importance = 3; phone.brand = 'google'
-    await open(); await onStep('banner')
-    await tap('phone-notify-main')
+    await open(); await rowIs('notify', 'banner')
+    await tap('phone-notify-notify-open')
     expect(phone.openChannel).toHaveBeenCalledExactlyOnceWith(false, false)
     phone.importance = 4
-    await comeBack(); await until('agent-guide')
+    await comeBack(); await rowIs('notify', 'on'); await until('agent-guide')
   })
-  it('can be put off, and does not return', async () => {
+  it('asks the person on a phone that cannot tell about its banner', async () => {
+    phone.brand = 'Xiaomi'
+    await open(); await rowIs('notify', 'seen')
+    expect(phone.show).toHaveBeenCalledTimes(1)
+    await tap('phone-notify-notify-no'); await rowIs('notify', 'banner')
+    await tap('phone-notify-notify-open'); await comeBack(); await rowIs('notify', 'seen')
+    await tap('phone-notify-notify-yes'); await rowIs('notify', 'on')
+    expect(rows()).toEqual(['notify:on', 'bg:go'])
+  })
+  it('can be put off as a whole, and does not return', async () => {
     phone.notifications = 'blocked'
-    const h = await open(); await onStep('blocked')
+    const h = await open(); await rowIs('notify', 'blocked')
+    expect(rows()).toEqual(['notify:blocked', 'bg:go'])
     await tap('phone-notify-later'); await until('agent-guide')
     h.cleanup()
     await open(); await until('agent-guide')

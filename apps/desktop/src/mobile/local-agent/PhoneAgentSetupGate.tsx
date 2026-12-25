@@ -14,7 +14,7 @@ import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 import { retryPhoneHostPublication } from './phoneHostPublication'
 import { PhoneAgentSetup } from './PhoneAgentSetup'
 import { PhoneNotificationSetup } from './PhoneNotificationSetup'
-import { finishNotificationSetup, firstNotificationStep, notificationSetupDone, type NotificationStep } from './notificationStep'
+import { finishNotificationSetup, firstNotificationRows, notificationSetupDone, type NotificationRows } from './notificationStep'
 import { usePhoneMaker } from './usePhoneMaker'
 import { holdAlertPermissionAsk } from '@/lib/devices/systemPermissions'
 import { useDevicePreferences } from '@/lib/devices/devicePreferences'
@@ -110,7 +110,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   </PhoneInstallationContext.Provider>
 
   function renderPage() {
-    if (notify.page) return <PhoneNotificationSetup start={notify.page.step} maker={notify.page.maker} onDone={notify.finish} />
+    if (notify.page) return <PhoneNotificationSetup start={notify.page.rows} maker={notify.page.maker} onDone={notify.finish} />
     if (!currentSetup) return renderUnavailable()
     return <PhoneAgentSetup
       key={`${ownerId}:${currentSetup.installId}`}
@@ -160,31 +160,31 @@ function useNotificationPage(installation: string | null, unreadable: boolean) {
   const installId = phoneAsksNotifications() ? installation : null
   const maker = usePhoneMaker()
   const silent = !useDevicePreferences().chatSound
-  const [decided, setDecided] = useState<{ installId: string; step: NotificationStep | null } | null>(null)
+  const [decided, setDecided] = useState<{ installId: string; rows: NotificationRows | null } | null>(null)
   // Already gone through on this installation: known in the same render, so the usual start waits for nothing.
   const done = !!installId && notificationSetupDone(installId)
   useEffect(() => {
     if (!installId || !maker || done) return
     let current = true
     const decide = async () => {
-      const step = await firstNotificationStep(silent, maker)
+      const rows = await firstNotificationRows(silent, maker)
       if (!current) return
-      if (!step) finishNotificationSetup(installId)
-      setDecided({ installId, step })
+      if (!rows) finishNotificationSetup(installId)
+      setDecided({ installId, rows })
     }
     void decide().catch(error => {
       rendererLogger('actions/PhoneAgentSetupGate').error({ error: error }, 'cannot read what notifications still need')
-      if (current) setDecided({ installId, step: null })
+      if (current) setDecided({ installId, rows: null })
     })
     return () => { current = false }
   }, [installId, maker, done]) // eslint-disable-line react-hooks/exhaustive-deps
-  const step = done ? null : decided && decided.installId === installId ? decided.step : undefined
-  const held = phoneAsksNotifications() && (installId ? step !== null : !unreadable)
+  const rows = done ? null : decided && decided.installId === installId ? decided.rows : undefined
+  const held = phoneAsksNotifications() && (installId ? rows !== null : !unreadable)
   useEffect(() => { holdAlertPermissionAsk(held) }, [held])
   const finish = () => {
     if (!installId) return
     finishNotificationSetup(installId)
-    setDecided({ installId, step: null })
+    setDecided({ installId, rows: null })
   }
-  return { pending: !!installId && step === undefined, page: step && maker ? { step, maker } : null, finish }
+  return { pending: !!installId && rows === undefined, page: rows && maker ? { rows, maker } : null, finish }
 }
