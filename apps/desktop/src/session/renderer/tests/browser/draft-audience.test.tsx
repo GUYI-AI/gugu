@@ -9,7 +9,8 @@ import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
-import { ChatStoreProvider, useDraftAttachmentsStore, useDraftMentionsStore, useDraftQuotesStore, useDraftWhispersStore, useTextDraftStore } from '@/store/chatContext'
+import { writeChatDraft } from '@/store/chatDraftStorage'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftStores } from '@/store/chatContext'
 import { chat, chatStore, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
@@ -28,7 +29,7 @@ vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
 
-const identitiesById = { peer: displayIdentity('peer', { display_name: 'Bo' }) }
+const identitiesById = { peer: displayIdentity('peer', { display_name: 'Bo' }), cy: displayIdentity('cy', { display_name: 'Cy' }) }
 const sendMessage = vi.fn(async (): Promise<string | undefined> => undefined)
 const sendAttachments = vi.fn(async (): Promise<string | undefined> => undefined)
 let cases = 0, open: (chatId: string) => void
@@ -37,8 +38,9 @@ let cases = 0, open: (chatId: string) => void
 function Panel({ mobile, main }: { mobile: boolean; main: string }) {
   const [chatId, setChatId] = useState(main)
   open = setChatId
-  const drafts = { ...useTextDraftStore('user-1'), ...useDraftMentionsStore('user-1'), ...useDraftQuotesStore('user-1'), ...useDraftWhispersStore('user-1'), ...useDraftAttachmentsStore() }
-  const messages = chatId === main ? [message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', content: 'for you only', is_whisper: true, to_user_ids: ['user-1'] })] : []
+  const drafts = { ...useDraftStores('user-1'), ...useDraftAttachmentsStore() }
+  const messages = chatId === main ? [message({ id: `${main}-from-bo`, chat_id: main, sender_user_id: 'peer', content: 'for you only', is_whisper: true, to_user_ids: ['user-1'] }),
+    message({ id: `${main}-from-cy`, chat_id: main, seq: 2, sender_user_id: 'cy', content: 'for everyone' })] : []
   const surface = <ChatAreaPanel mobile={mobile} />
   return <ChatStoreProvider value={{ ...chatStore(), ...drafts, identitiesById, messages, sendMessage, sendAttachments, activeChatId: chatId, activeChat: chat({ id: chatId, kind: 'group', name: chatId }) }}>
     {mobile ? <PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>{surface}</PhoneViewportShell> : surface}
@@ -63,8 +65,10 @@ const editor = () => document.querySelector<HTMLElement>('[contenteditable="true
 const whisperBar = () => document.querySelector('[data-testid="composer-whisper"]')?.textContent ?? ''
 const quoteBar = () => document.querySelector('[data-testid="composer-quote"], [data-testid="phone-composer-quote"]')?.textContent ?? ''
 
-async function replyToTheWhisper() {
-  const bubble = document.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!
+const bubbleOf = (text: string) => [...document.querySelectorAll<HTMLElement>('[data-testid="message-bubble-action-target"]')].find(one => one.textContent!.includes(text))!
+
+async function replyToTheWhisper(text = 'for you only') {
+  const bubble = bubbleOf(text)
   bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: bubble.getBoundingClientRect().top + 8 }))
   const item = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(one => one.textContent!.trim() === '回复')
   await until('the menu offers reply', () => !!item())
@@ -72,8 +76,9 @@ async function replyToTheWhisper() {
   await until('the reply is in the draft', () => !!quoteBar())
 }
 
-async function whisperFromTheMemberCard() {
-  const avatar = () => document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.messageAvatarProfileButton}"]`)
+/** `nth`: whose avatar, in the order the two spoke. */
+async function whisperFromTheMemberCard(nth = 0) {
+  const avatar = () => document.querySelectorAll<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.messageAvatarProfileButton}"]`)[nth]
   await until('the sender has a card', () => !!avatar())
   await userEvent.click(avatar()!)
   const action = () => [...document.querySelectorAll<HTMLElement>('button')].find(one => one.textContent!.trim() === '悄悄话')
@@ -170,4 +175,85 @@ it('keeps the phone’s way out of a whisper clear of the quote’s ×', async (
   const name = document.querySelector<HTMLElement>('[data-testid="composer-whisper"] .gg-one-line-quote-name')!
   await new Promise(done => setTimeout(done, 100))
   expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth)
+})
+
+async function restart(main: string) {
+  await new Promise(done => setTimeout(done, 600))
+  unmount()
+  await mount(false, main)
+  await until('the words are back', () => editor()?.textContent?.includes('留着') === true)
+}
+const cancelQuote = () => userEvent.click(page.getByRole('button', { name: '取消回复' }))
+const goPublic = () => userEvent.click(page.getByRole('button', { name: '改为公开发送' }))
+
+async function sent(words: string) {
+  await send(false)
+  await until('it is sent', () => sendMessage.mock.calls.length > 0)
+  expect(sendMessage.mock.calls.at(-1)).toEqual([words, expect.anything()])
+  return (sendMessage.mock.calls.at(-1) as unknown as [string, { isWhisper?: boolean; toUserIds?: string[]; replyToMessageId?: string }])[1]
+}
+
+it('goes to whom the draft was last changed to, after a restart', async () => {
+  const main = `changed-${++cases}`
+  await mount(false, main)
+  await replyToTheWhisper()
+  await write('留着')
+  await cancelQuote()
+  await whisperFromTheMemberCard(1)
+  await restart(main)
+  expect(whisperBar()).toContain('悄悄话给 Cy')
+  expect(quoteBar()).toBe('')
+  const options = await sent('留着')
+  expect(options).toMatchObject({ isWhisper: true, toUserIds: ['cy'] })
+  expect(options.replyToMessageId).toBeFalsy()
+})
+
+it.each(['whisper', 'quote'] as const)('stays without the %s that was taken off, after a restart', async what => {
+  const main = `off-${++cases}`
+  await mount(false, main)
+  if (what === 'whisper') await whisperFromTheMemberCard()
+  else await replyToTheWhisper('for everyone')
+  await write('留着')
+  if (what === 'whisper') await goPublic()
+  else await cancelQuote()
+  await restart(main)
+  expect(whisperBar()).toBe('')
+  expect(quoteBar()).toBe('')
+  const options = await sent('留着')
+  expect(options.isWhisper).toBeFalsy()
+  expect(options.replyToMessageId).toBeFalsy()
+})
+
+it('does not come back onto the next words once sent', async () => {
+  const main = `spent-${++cases}`
+  await mount(false, main)
+  // A quote and a chosen recipient together: taking one off leaves a stored entry that still has the other.
+  await replyToTheWhisper('for everyone')
+  await whisperFromTheMemberCard(1)
+  await write('留着')
+  expect(await sent('留着')).toMatchObject({ isWhisper: true, toUserIds: ['cy'], replyToMessageId: `${main}-from-cy` })
+  sendMessage.mockClear()
+  await new Promise(done => setTimeout(done, 600))
+  unmount()
+  await mount(false, main)
+  expect(whisperBar()).toBe('')
+  expect(quoteBar()).toBe('')
+  await write('下一条')
+  const options = await sent('下一条')
+  expect(options.isWhisper).toBeFalsy()
+  expect(options.replyToMessageId).toBeFalsy()
+})
+
+it('is still a whisper when the stored draft was dropped over the cap and typed on', async () => {
+  const main = `dropped-${++cases}`
+  await mount(false, main)
+  await replyToTheWhisper()
+  await write('留')
+  // Thirty-two newer drafts push this one out of the table.
+  act(() => { for (let i = 0; i < 32; i++) writeChatDraft('user-1', `${main}-newer-${i}`, { text: 'x' }) })
+  // No second click: two this close select the word.
+  await userEvent.keyboard('着')
+  await restart(main)
+  expect(whisperBar()).toContain('悄悄话给 Bo')
+  expect(await sent('留着')).toMatchObject({ isWhisper: true, toUserIds: ['peer'], replyToMessageId: `${main}-from-bo` })
 })

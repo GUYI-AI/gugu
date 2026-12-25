@@ -4,7 +4,6 @@ import { clearViewState, readPanelEntries, readViewState, writeViewState, type V
 import { viewStateCache } from '../session/renderer/lib/stores/view-state-cache'
 
 // #2383 群聊 / 私聊的输入框草稿(文字 + 选中的 @ + 引用和悄悄话对象)落在本机,按账号隔离:整页重载、重启后还在;发出或清空后删掉。
-// 文字和它发给谁存在同一条记录里:字还在、可见范围没了,下一次发送就会变成公开(privacy)。
 // 存在视图状态表里(lib/viewStateTable,面板 `draft`,条数和大小有上限,见 view-state-models.ts),账号的界面画出来之前就读好了。
 // 排队的附件是 File,存不进去,只在内存里跟着会话切换走(#1872),重载后不在。
 const log = rendererLogger('chat/draft-storage')
@@ -80,8 +79,9 @@ export function writeChatDraft(accountId: string | null, chatId: string, patch: 
   const draft = draftOf(accountId, chatId)
   const stored = readViewState<Entry>(draft)
   const next = { text: '', mentions: [] as StoredDraftMention[], ...stored, ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) } as Entry
-  if (!next.quote) delete next.quote
-  if (!next.whisperTo) delete next.whisperTo
+  // The table merges: a field leaves the stored entry only when the patch names it as undefined.
+  next.quote ||= undefined
+  next.whisperTo ||= undefined
   if (!next.text && !next.mentions.length && !next.quote && !next.whisperTo) clearViewState(draft)
   else if (JSON.stringify(next) !== JSON.stringify({ text: '', mentions: [], ...stored })) writeViewState<Entry>(draft, next)
 }
