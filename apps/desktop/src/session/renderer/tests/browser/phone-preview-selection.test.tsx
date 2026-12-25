@@ -158,7 +158,7 @@ it.each([...actions, ...collapse, ...webkit, 'sheet-drag-cite', 'sheet-drag-comm
       return
     }
     await act(async () => userEvent.click(button('send')!))
-    const input = document.querySelector<HTMLInputElement>('[data-annotation-editor] input')!
+    const input = document.querySelector<HTMLTextAreaElement>('[data-annotation-editor] textarea')!
     await act(async () => userEvent.keyboard('check'))
     if (action === 'sheet-back') {
       await act(async () => { input.blur(); pressBack() })

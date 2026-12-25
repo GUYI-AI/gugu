@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { useBackLayer } from '@/components/ui/sheetStack';
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport';
 import type { AnnotationConversation } from '@shared/browser-annotation';
-import { AnnotationEditor } from './annotation-editor';
+import { cn } from '@renderer/utils/utils';
+import { annotationAboveClass, AnnotationEditor } from './annotation-editor';
 import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotationSelection } from './session-annotations';
 
 /**
@@ -70,14 +71,17 @@ function SelectionLine({ line }: { line: Line }) {
     doc.addEventListener('wheel', outside, true);
     return () => { doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('wheel', outside, true); };
   }, [line]);
-  const { box } = line, width = Math.min(320, Math.max(0, box.width - 16));
-  return <div data-occludes-browser-page data-selection-line className="gugu-skin fixed" style={{
+  const { box } = line, width = line.placement === 'bottom' ? Math.min(560, window.innerWidth - 16) : Math.min(320, Math.max(0, box.width - 16));
+  const above = Math.max(0, Math.min(line.at.top, box.bottom) - box.top - 16);
+  return <div className={cn('gugu-skin fixed', annotationAboveClass)} style={{
     zIndex: 'var(--z-popover)', width,
     ...(line.placement === 'bottom' ? { left: (window.innerWidth - width) / 2, bottom: `calc(${inset}px + max(8px, env(safe-area-inset-bottom)))` } : {
       left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),
-      top: Math.max(box.top + 8, Math.min(line.at.top - 48, box.bottom - 48)),
+      top: box.top + 8, height: above,
     }),
   }}>
-    <AnnotationEditor number={line.number} onCancel={() => close(line)} onSave={(text) => { line.save(text); close(line); }} />
+    <div data-occludes-browser-page data-selection-line>
+      <AnnotationEditor number={line.number} needsText onCancel={() => close(line)} onSave={(text) => { line.save(text); close(line); }} />
+    </div>
   </div>;
 }
