@@ -191,7 +191,7 @@ export function createAccountProcessHost(
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
     /** A voice call of a session of the account on screen, told to its process; false while signed out. */
-    announceVoiceCall: (sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> =>
+    announceVoiceCall: (sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> =>
       current === null ? Promise.resolve(false) : processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) }),
     /** What happened to the computer, told to every account's process (account-ready.ts AccountWindowCalls). */
     deviceSlept: processes.deviceSlept,

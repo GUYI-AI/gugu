@@ -22,7 +22,7 @@ export type DesktopControlAnswers = {
   /** A fresh sign-in for the window's page of this account (design §2). */
   'page-sign-in': () => Promise<{ accessToken: string; refreshToken: string }>
   /** A voice call of one of its sessions (account-ready.ts VoiceCallAnnouncement), and whether the session took it. */
-  'voice-call': (command: object) => Promise<{ delivered: boolean }>
+  'voice-call': (command: object) => Promise<{ delivered: boolean | 'replaced' }>
   /** The computer was asleep (the command's `since`, `until`, `source`). */
   'device-slept': (command: object) => Promise<object>
   /** The computer woke up. */

@@ -3,7 +3,7 @@ import { rendererLogger } from '@/lib/log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import { type RealtimeVoiceCommand, type RealtimeVoiceEvent, type VoiceCallPreferences, type VoiceCallAudio } from '../../../../../../shared/agent-voice-call'
+import { type RealtimeVoiceCommand, type RealtimeVoiceEvent, type VoiceCallPreferences, type VoiceCallAudio, type VoiceCallEnd } from '../../../../../../shared/agent-voice-call'
 import { RealtimeMicrophoneGate, UtteranceDetector, joinPcm, wavBase64 } from './audio'
 import { readableSentences, type SpokenText } from './readable-sentences'
 import type { VoiceCallTransport } from './voice-call-transport'
@@ -30,7 +30,7 @@ interface CallOptions {
   realtimeInstructions?: string
   singleVoicePrompt?: string
   send: (text: string, id: string) => Promise<unknown>
-  error: (message: 'mic' | 'micDenied' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
+  error: (message: 'mic' | 'micDenied' | 'connect' | 'realtimeFailed' | VoiceCallEnd | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
   activity: (level: number, doing: CallDoing) => void
   realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
@@ -191,8 +191,8 @@ export class AgentVoiceCall {
     return { kind: 'session-unavailable' }
   }
 
-  private realtimeClosed(reason?: 'idleLimit' | 'durationLimit'): void {
-    if (reason !== 'idleLimit' && reason !== 'durationLimit') return this.connectionLost('provider-closed')
+  private realtimeClosed(reason?: VoiceCallEnd): void {
+    if (!reason) return this.connectionLost('provider-closed')
     this.options.error(reason)
     this.close()
   }
@@ -314,12 +314,12 @@ export class AgentVoiceCall {
 
   private setActive(active: boolean): Promise<boolean> {
     const busy = this.answering() || this.playing.size > 0
-    return this.options.transport.request<boolean | 'idleLimit' | 'durationLimit'>({
+    return this.options.transport.request<boolean | VoiceCallEnd>({
       ...(active && busy ? { busy: true } : {}),
       type: 'state', id: this.id, sessionId: this.options.sessionId, active,
       ...(active && this.options.singleVoicePrompt ? { prompt: this.options.singleVoicePrompt } : {}),
     }).then(result => {
-      if (result === 'idleLimit' || result === 'durationLimit') {
+      if (typeof result === 'string') {
         if (!this.closed) { this.options.error(result); this.close() }
         return false
       }
