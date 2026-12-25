@@ -1,3 +1,4 @@
+import { subscribeLocale } from '@/i18n/runtime'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 import { IOSAgentError, iosHostFailure, sameIOSBinding, type IOSAgentClient, type IOSHostState } from './iosAgentClient'
@@ -43,7 +44,10 @@ export class IOSHostRuntimeStore {
   /** Detaching subscriptions withdraws the projection; A owns native retirement. */
   start(): () => void {
     if (++this.subscribers === 1) {
-      this.stopSource = this.owner.subscribe(() => this.synchronize())
+      const stopOwner = this.owner.subscribe(() => this.synchronize())
+      // The host says things itself, in the language its configuration names.
+      const stopLocale = subscribeLocale(() => { this.configured = null; this.synchronize(true) })
+      this.stopSource = () => { stopOwner(); stopLocale() }
       this.synchronize()
     }
     let attached = true
