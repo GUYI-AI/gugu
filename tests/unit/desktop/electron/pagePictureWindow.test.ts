@@ -1,6 +1,9 @@
 /** Accounts in their own processes: the window draws the pictures an account's Agent asks for (page-picture-window.ts). */
+import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { createPagePictureAnswer, pagePicturesInWindow, type CheckScope, type PagePictures } from '../../../../apps/desktop/electron/page-picture-window'
+
+vi.mock('node:crypto', async (load) => { const real = await load<typeof import('node:crypto')>(); return { ...real, randomUUID: vi.fn(real.randomUUID) } })
 
 const result = { width: 400, contentHeight: 120, height: 120, consoleMessages: [], picture: { mimeType: 'image/jpeg', data: 'aa' } }
 const html = { html: '<p>x</p>', width: 400, appearance: 'light' as const }
@@ -9,10 +12,10 @@ const live = () => new AbortController().signal
 
 function setup(window: Partial<PagePictures>) {
   const drawn: PagePictures = { look: vi.fn(async () => ({ label: 'look', mimeType: 'image/jpeg', data: 'bb' }) as never), html: vi.fn(async () => result), card: vi.fn(async () => result), ...window }
-  const answer = createPagePictureAnswer(drawn)
+  const { answer, accountGone } = createPagePictureAnswer(drawn)
   // As over the link: only what JSON carries, for the account the link names.
   const over = (account: string) => pagePicturesInWindow(async (ask) => JSON.parse(JSON.stringify(await answer(JSON.parse(JSON.stringify(ask)), account) ?? null)))
-  return { drawn, answer, account: over('a') }
+  return { drawn, answer, accountGone, account: over('a') }
 }
 
 describe('pictures of pages for an account process', () => {
@@ -37,6 +40,49 @@ describe('pictures of pages for an account process', () => {
     expect(checkScope.mock.calls).toEqual([['chat-1', 'file-1'], ['chat-2', 'file-2']])
     expect(seen).toEqual(['agent-1', { status: 'fulfilled', value: { chatId: 'resolved-chat-1', itemId: 'file-1' } },
       { status: 'rejected', reason: expect.objectContaining({ message: 'not a chat of this session' }) }])
+  })
+
+  // The card is drawn a fixed while after it loads, whether or not its files were answered for.
+  const drawnBeforeTheAnswer = () => {
+    const late = Promise.withResolvers<{ chatId: string; itemId: string }>(), asked = Promise.withResolvers<void>()
+    const rig = setup({ card: async (_request, _agent, _signal, checkScope) => { void checkScope('chat-1', 'file-1').catch(() => undefined); void checkScope('chat-1', 'file-2').catch(() => undefined); return result } })
+    const checkScope = vi.fn<CheckScope>(() => { asked.resolve(); return late.promise })
+    return { ...rig, late, asked: asked.promise, checkScope }
+  }
+
+  it.each([['allowed', { chatId: 'chat-1', itemId: 'file-1' }], ['refused', new Error('not a chat of this session')]])('keeps a picture drawn before its file was %s', async (_how, said) => {
+    const { account, late, asked, checkScope, answer } = drawnBeforeTheAnswer()
+    const drawing = account.card(card, 'agent-1', live(), checkScope)
+    await asked
+    if (said instanceof Error) late.reject(said); else late.resolve(said)
+    expect(await drawing).toEqual(result)
+    // Drawn already: the second file is not asked about.
+    expect(checkScope).toHaveBeenCalledOnce()
+    const id = vi.mocked(randomUUID).mock.results.at(-1)!.value as string
+    await expect(answer({ op: 'scope', id }, 'a')).rejects.toThrow('not being drawn')
+  })
+
+  it.each(['stopped', 'left by a lost link'])('keeps no picture that was %s before its file was answered', async (how) => {
+    const { account, late, asked, checkScope, answer, accountGone } = drawnBeforeTheAnswer(), call = new AbortController()
+    const drawing = account.card(card, 'agent-1', call.signal, checkScope), ended = expect(drawing).rejects.toThrow(how === 'stopped' ? 'the call ended' : 'not being drawn')
+    await asked
+    const id = vi.mocked(randomUUID).mock.results.at(-1)!.value as string
+    accountGone('b')
+    if (how === 'stopped') call.abort(new Error('the call ended')); else accountGone('a')
+    await expect(answer({ op: 'scope', id }, 'a')).rejects.toThrow('not being drawn')
+    late.resolve({ chatId: 'chat-1', itemId: 'file-1' })
+    await ended
+  })
+
+  it('stops what is still being drawn when the account\'s link is lost, and nothing of another account', async () => {
+    const signals: AbortSignal[] = []
+    const { answer, accountGone } = setup({ html: (_request, signal) => { signals.push(signal); return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true })) } })
+    const mine = answer({ op: 'draw', id: 'd-a', request: html }, 'a'), other = answer({ op: 'draw', id: 'd-b', request: html }, 'b')
+    accountGone('a')
+    await expect(mine).rejects.toThrow('stopped')
+    expect(signals.map(signal => signal.aborted)).toEqual([true, false])
+    accountGone('b')
+    await expect(other).rejects.toThrow('stopped')
   })
 
   it('says why a picture could not be drawn', async () => {

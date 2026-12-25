@@ -39,9 +39,14 @@ export function pagePicturesInWindow(call: (ask: Ask) => Promise<unknown>): Page
       while (!('result' in said)) {
         const { chatId, itemId } = said.scope
         const answer = await card!.checkScope(chatId, itemId).then((scope) => ({ scope }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
+        signal.throwIfAborted()
         said = await call({ op: 'scope', id, ...answer }) as Said
       }
       return said.result
+    } catch (error) {
+      // Whatever ended it here, nobody comes for the picture any more.
+      stop()
+      throw error
     } finally {
       signal.removeEventListener('abort', stop)
     }
@@ -63,15 +68,32 @@ type Drawing = {
   result: Promise<HtmlPreviewResult>
 }
 
-/** The window's end. `account` is the one its link names. Every drawing ends by itself (its page has 20 seconds to load). */
+/**
+ * The window's end. `account` is the one its link names. A picture is often done before a file's question is answered: it
+ * is kept for the call that brings the answer, and goes when it is handed over, stopped, or its account's link is lost.
+ */
 export function createPagePictureAnswer(pictures: PagePictures) {
   const drawings = new Map<string, Drawing>()
-  const next = (id: string, drawing: Drawing): Promise<Said> => {
+  const end = (id: string, drawing: Drawing) => {
+    drawings.delete(id)
+    drawing.controller.abort()
+  }
+  const next = async (id: string, drawing: Drawing): Promise<Said> => {
     drawing.waiting = Promise.withResolvers<Said>()
     if (drawing.questions.length) drawing.waiting.resolve({ scope: drawing.questions[0]!.scope })
-    return Promise.race([drawing.waiting.promise, drawing.result.then((result) => ({ result })).finally(() => drawings.delete(id))])
+    let asked = false
+    try {
+      const said = await Promise.race([drawing.waiting.promise, drawing.result.then((result) => ({ result }))])
+      asked = 'scope' in said
+      return said
+    } finally {
+      if (!asked) drawings.delete(id)
+    }
   }
-  return async (params: unknown, account: string): Promise<unknown> => {
+  const accountGone = (account: string): void => {
+    for (const [id, drawing] of drawings) if (drawing.account === account) end(id, drawing)
+  }
+  const answer = async (params: unknown, account: string): Promise<unknown> => {
     const ask = params as Ask
     if (ask.op === 'look') return pictures.look()
     if (ask.op === 'draw') {
@@ -84,6 +106,9 @@ export function createPagePictureAnswer(pictures: PagePictures) {
         return question.answer.promise
       }
       drawing.result = 'card' in ask.request ? pictures.card(ask.request, ask.agentId ?? '', controller.signal, checkScope) : pictures.html(ask.request, controller.signal)
+      // A picture that is done asks nothing more: the next call takes it.
+      const done = () => { questions.length = 0 }
+      void drawing.result.then(done, done)
       drawings.set(ask.id, drawing)
       return next(ask.id, drawing)
     }
@@ -93,7 +118,7 @@ export function createPagePictureAnswer(pictures: PagePictures) {
       throw new Error('This picture is not being drawn')
     }
     if (ask.op === 'stop') {
-      drawing.controller.abort()
+      end(ask.id, drawing)
       return null
     }
     const question = drawing.questions.shift()
@@ -101,4 +126,5 @@ export function createPagePictureAnswer(pictures: PagePictures) {
     else question?.answer.reject(new Error(ask.error ?? 'Not allowed'))
     return next(ask.id, drawing)
   }
+  return { answer, accountGone }
 }

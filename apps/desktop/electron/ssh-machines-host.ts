@@ -131,7 +131,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
     }
     // The pages an account process has drawn here, in hidden windows of this one (page-picture-window.ts).
     const pictures = async () => (await import('./html-render-preview')).pagePictures
-    const answerPagePicture = createPagePictureAnswer({
+    const pagePictureAnswers = createPagePictureAnswer({
       look: () => state.emdashBridge!.emdashLookPicture(),
       html: async (...asked) => (await pictures()).html(...asked),
       card: async (...asked) => (await pictures()).card(...asked),
@@ -169,11 +169,12 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         answerWindowCall: (method: string, params: unknown, account: string) => {
           if (method === DEVICE_ACTIONS_WINDOW_CALL) return windowDeviceActions().accounts.answer(params, account)
           if (!state.emdashBridge) throw new Error('The session module is not loaded')
-          if (method === PAGE_PICTURE_WINDOW_CALL) return answerPagePicture(params, account)
+          if (method === PAGE_PICTURE_WINDOW_CALL) return pagePictureAnswers.answer(params, account)
           return state.emdashBridge.answerWindowCall(method, params, account)
         },
         accountLinkLost: (account: string) => {
           windowDeviceActions().accounts.accountGone(account)
+          pagePictureAnswers.accountGone(account)
           state.emdashBridge?.accountLinkLost(account)
         },
       } : {}),
