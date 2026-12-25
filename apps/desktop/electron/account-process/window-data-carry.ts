@@ -42,6 +42,9 @@ const accountsIn = async (windowData: string) => (await namesIn(dataPath(windowD
 /** A record of the carry's own, or null: none yet, or damaged. */
 const recordAt = <T>(file: string): T | null => { try { return readJson(file) as T } catch { return null } }
 
+/** Only what is not there is false: what cannot be read throws, and never counts as missing. */
+const there = (file: string): boolean => statSync(file, { throwIfNoEntry: false }) !== undefined
+
 /** When a folder was made; null where the disk does not say. */
 const madeAt = (folder: string): number | null => statSync(folder, { throwIfNoEntry: false })?.birthtimeMs || null
 
@@ -57,14 +60,15 @@ function accountsBefore(windowData: string): Before | null {
  * Kept once, when this build first starts and before anyone signs in: the accounts this computer has, and when the first of
  * them had a process (null: they have them from now on). From then on an account's folder does not say it is an older one.
  * Made again at a later start only where there is none to read. An account that came in between is not in it: either one
- * has had a process by then, or its folder, made for a process that never ran, has no sessions database.
+ * has had a process by then, or its folder, made for a process that never ran, has no sessions database. Where one of the
+ * folders cannot be read there is no list: it would take that account for a new one, or a new one for older.
  * Says whether the one signed in is in it for that alone: it has no folder yet, its sessions being still the shared ones.
  */
 export function keepAccountsBefore(windowData: string, signedIn: string): boolean {
   const file = dataPath(windowData, BEFORE)
   if (Array.isArray(recordAt<Before>(file)?.accounts)) return false
-  const folder = dataPath(windowData, 'accounts'), folders = existsSync(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
-  const homes = folders.map(id => path.join(folder, id, 'home')).filter(home => existsSync(path.join(home, MARKER)))
+  const folder = dataPath(windowData, 'accounts'), folders = there(folder) ? readdirSync(folder).filter(name => ACCOUNT_ID.test(name)) : []
+  const homes = folders.map(id => path.join(folder, id, 'home')).filter(home => there(path.join(home, MARKER)))
   const since = homes.length ? Math.min(...homes.map(home => Math.min(carriedAt(home), madeAt(home) ?? Infinity))) : null
   const accounts = folders.filter(id => databaseIn(path.join(folder, id)))
   const bySignIn = signedIn !== '' && !folders.includes(signedIn)
@@ -74,7 +78,7 @@ export function keepAccountsBefore(windowData: string, signedIn: string): boolea
   return bySignIn
 }
 
-const databaseIn = (accountData: string) => [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME].map(name => path.join(accountData, name)).find(name => existsSync(name))
+const databaseIn = (accountData: string) => [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME].map(name => path.join(accountData, name)).find(there)
 
 function readDatabase<T>(accountData: string, read: (db: Database.Database, has: (table: string) => boolean) => T): T | null {
   const file = databaseIn(accountData)
@@ -85,8 +89,9 @@ function readDatabase<T>(accountData: string, read: (db: Database.Database, has:
   } finally { db.close() }
 }
 
-/** Whether the account used this computer while its accounts' sessions ran in the window. Any one sign says so; one that
- * cannot be read says nothing. Null: none does, and which accounts were here before is not known. */
+/** Whether the account used this computer while its accounts' sessions ran in the window. Any one sign says so. Null: none
+ * does, and one could not be read, or which accounts were here before is not known. An account without a sessions database
+ * is new all the same, and is marked so before its process makes one: a list made later would have it among the older. */
 export function usedBefore(windowData: string, machineHome: string, accountId: string): boolean | null {
   const before = accountsBefore(windowData), { accounts, since } = before ?? { accounts: [], since: null }
   const signs = [
@@ -102,7 +107,11 @@ export function usedBefore(windowData: string, machineHome: string, accountId: s
         && db.prepare("SELECT 1 FROM sessions WHERE datetime(created_at) < datetime(?, 'unixepoch')").get(since / 1000) !== undefined),
     ],
   ]
-  return signs.some(sign => { try { return sign() } catch { return false } }) || (before ? false : null)
+  let unread = false
+  const attempt = (sign: () => boolean | undefined | null) => { try { return sign() } catch { unread = true; return false } }
+  if (signs.some(attempt)) return true
+  const isNew = before !== null || attempt(() => !databaseIn(dataPath(windowData, 'accounts', accountId)))
+  return isNew && !unread ? false : null
 }
 
 type Reading = { bytes: number, stamps: Map<string, string>, largest: { file: string, size: number } }

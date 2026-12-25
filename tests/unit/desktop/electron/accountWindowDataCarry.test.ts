@@ -103,7 +103,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   // A case that failed leaves its folder locked, and the next run could not clear it.
-  for (const folder of ['app-sources', 'apps', path.join('harness-connections', 'claude')]) chmodSync(path.join(root, folder), 0o700)
+  for (const folder of ['accounts', path.join('accounts', A), 'app-sources', 'apps', path.join('harness-connections', 'claude')]) chmodSync(path.join(root, folder), 0o700)
   rmSync(root, { recursive: true, force: true })
 })
 const asRoot = process.platform === 'win32' || process.getuid?.() === 0
@@ -439,6 +439,80 @@ describe('bringing what the window kept into an account', () => {
         await start(C); await start(A); await start(B)
         expect([apps(C).length, apps(A).length, apps(B).length]).toEqual([0, 5, 5])
       })
+
+      describe('at one launch, and is made again at the next', () => {
+        // Another folder stands for another launch: what this file's earlier ones found is of the first.
+        const launch = (signedIn: string) => {
+          const before = root
+          root = `${root}-next`; machine = path.join(root, 'machine')
+          renameSync(before, root)
+          keepAccountsBefore(root, signedIn)
+        }
+        const accounts = (mode: number) => chmodSync(path.join(root, 'accounts'), mode)
+        const marks = (id: string) => ['.window-data-carried', path.join('home', '.machine-home-carried')].filter(name => existsSync(path.join(account(id), name)))
+        /** The new account's first start, and what its process made then. */
+        const newAccountRuns = async () => {
+          mkdirSync(account(C), { recursive: true })
+          await start(C)
+          store(C, [{ id: 'new', at: '2026-12-25 00:00:00' }])
+        }
+        const allButTheNewOne = async () => {
+          for (const id of [C, A, B]) await start(id)
+          expect([apps(C).length, apps(A).length, apps(B).length]).toEqual([0, 5, 5])
+          expect(existsSync(path.join(account(C), 'home', 'file-store'))).toBe(false)
+        }
+
+        it.skipIf(asRoot)('the accounts could not be read, then a new one signed in and ran: it is still a new one', async () => {
+          rmSync(list()); accounts(0o300)
+          expect(() => launch(A)).toThrow('EACCES')
+          accounts(0o700)
+          await newAccountRuns()
+          launch(C)
+          await allButTheNewOne()
+        })
+
+        it.each(['damaged', 'gone'])('the list was there, then %s before a new one signed in and ran: it is still a new one', async (how) => {
+          launch(A)
+          if (how === 'gone') rmSync(list()); else write('{', list())
+          await newAccountRuns()
+          launch(C)
+          await allButTheNewOne()
+        })
+
+        it.skipIf(asRoot)('an older account could not be read, nor when it signed in: nothing is brought or marked until it can', async () => {
+          rmSync(list()); chmodSync(account(A), 0o600)
+          expect(() => launch(A)).toThrow('EACCES')
+          expect(usedBefore(root, machine, A)).toBeNull()
+          await expect(start(A)).rejects.toThrow('EACCES')
+          chmodSync(account(A), 0o700)
+          expect([marks(A), apps(A)]).toEqual([[], []])
+          launch(A)
+          await allButTheNewOne()
+        })
+
+        it.skipIf(asRoot)('the accounts could not be read, but could when an older one signed in: it gets everything at the next', async () => {
+          rmSync(list()); accounts(0o300)
+          expect(() => launch(A)).toThrow('EACCES')
+          accounts(0o700)
+          expect(await start(A)).toBeNull()
+          expect([marks(A), apps(A)]).toEqual([[], []])
+          launch(A)
+          await allButTheNewOne()
+        })
+      })
+
+      it.skipIf(asRoot)('is not made without an account that cannot be read, which would then count as new', () => {
+        rmSync(list()); chmodSync(account(A), 0o600)
+        expect(() => keepAccountsBefore(root, B)).toThrow('EACCES')
+        expect(existsSync(list())).toBe(false)
+      })
+    })
+
+    it.skipIf(asRoot)('not known of an account whose sessions cannot be read, though the list is there', () => {
+      write({ accounts: [], since: Date.now() }, root, 'accounts-before.json')
+      expect(usedBefore(root, machine, A)).toBe(true)
+      chmodSync(path.join(account(A), 'gugu4.db'), 0)
+      expect(usedBefore(root, machine, A)).toBeNull()
     })
 
     it('an account signed in at the first start whose sessions are still the shared ones, and says so', () => {
