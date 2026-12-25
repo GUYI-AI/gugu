@@ -45,6 +45,7 @@ import {
   type PhoneOsState,
 } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog'
 import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider'
+import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
 import { phoneDeviceId, phoneInstallId } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
@@ -225,6 +226,29 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     const reply = await host.handleCall(call('location.current', { confirmed: true }))
     expect(reply.result).toMatchObject({ ok: false, code: 'os_permission' })
     expect((reply.result as { message: string }).message).toContain('去授权')
+  })
+
+  it('英文界面下,要问人的那几句是英文,里面没有中文', async () => {
+    const before = getLocaleSnapshot().preference
+    setLocalePreference('en-US')
+    try {
+      const { host } = setup({ current: ALL_ON })
+      const asked = async (action: string, args: Record<string, unknown>) => {
+        const { result } = await host.handleCall(call(action, args, `${action}:${JSON.stringify(args)}`))
+        expect(result).toMatchObject({ ok: false, code: 'needs_confirmation' })
+        return (result as { confirm: { question: string } }).confirm.question
+      }
+      const questions = [
+        await asked('calendar.events.create', { title: 'Lunch', start: '2026-10-16', all_day: true }),
+        await asked('calendar.events.update', { event_id: '1', title: 'Dinner', location: 'Home', description: 'x', start: '2026-10-16T10:00:00+08:00', end: '2026-10-16T11:00:00+08:00' }),
+        await asked('calendar.events.delete', { event_id: '1' }),
+        await asked('location.current', {}),
+        ...await Promise.all(['off', 'priority', 'alarms', 'silent'].map((mode) => asked('dnd.set', { mode }))),
+      ]
+      expect(questions[0]).toBe('Create "Lunch" (2026-10-16, all day) in the phone\'s calendar?')
+      for (const question of questions) expect(question).not.toMatch(/\p{Script=Han}|[「」]/u)
+      expect(new Set(questions).size).toBe(questions.length)
+    } finally { setLocalePreference(before) }
   })
 
   it('取定位不带 confirmed ⇒ needs_confirmation 带着要问人的那一句;带了才真去取', async () => {

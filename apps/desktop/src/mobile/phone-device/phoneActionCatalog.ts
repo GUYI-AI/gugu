@@ -40,6 +40,8 @@ import { localDate, localDayStartMs } from './phoneTime'
 import { localIso, pad, utcOffsetOf } from './phoneTime'
 import { phoneCalendarEventView } from './phoneCalendarView'
 import { normalizePhoneActionArguments } from './phoneActionArguments'
+import { hostText, type HostCatalog } from '../../../shared/host-localization'
+import type { DeviceActionOutcome } from '@gugu/core/cloud/deviceActionHost'
 
 /** 授权分组:设置里一组一个开关(按「连接器」授权的粒度)。 */
 export const PHONE_ACTION_GROUPS = ['calendar', 'contacts', 'location', 'notifications', 'alarm', 'health', 'sms', 'recordings', 'photos'] as const
@@ -65,6 +67,9 @@ export class PhoneActionFailure extends Error {
   }
 }
 
+/** The questions in the App language: this catalog also runs outside the page, where there is no i18n. */
+export type PhoneQuestions = HostCatalog['phoneQuestions']
+
 export interface PhoneActionDefinition {
   name: string
   group: PhoneActionGroup
@@ -75,7 +80,7 @@ export interface PhoneActionDefinition {
   input_schema: Record<string, unknown>
   requires: PhoneRequirement
   /** confirm = always 时:要人点头的那一句(参数不对就抛 invalid_args,❌ 拿坏参数去问人)。 */
-  confirmQuestion?: (args: Record<string, unknown>) => { question: string; details?: unknown }
+  confirmQuestion?: (args: Record<string, unknown>, text: PhoneQuestions) => { question: string; details?: unknown }
   run: (args: Record<string, unknown>) => Promise<unknown>
 }
 
@@ -171,18 +176,11 @@ function allDayOverlaps(event: NativeCalendarEvent, start: number, end: number):
   return utcDate(event.start_ms) <= lastDay && utcDate(event.end_ms) > firstDay
 }
 
-function describeWhen(args: Record<string, unknown>): string {
-  if (args.all_day === true) return typeof args.start === 'string' ? `${args.start} 全天` : '全天'
+function describeWhen(args: Record<string, unknown>, text: PhoneQuestions): string {
+  if (args.all_day === true) return typeof args.start === 'string' ? hostText(text.allDayOn, { date: args.start }) : text.allDay
   const start = parseInstant(args.start, 'start')
   const end = args.end === undefined || args.end === null ? null : parseInstant(args.end, 'end')
   return end === null ? localIso(start) : `${localIso(start)} – ${localIso(end)}`
-}
-
-const DND_NAMES: Record<DndMode, string> = {
-  off: '关闭勿扰',
-  priority: '勿扰(只放行重要的人和闹钟)',
-  alarms: '只响闹钟',
-  silent: '完全静音',
 }
 
 const isDndMode = (value: unknown): value is DndMode => value === 'off' || value === 'priority' || value === 'alarms' || value === 'silent'
@@ -262,9 +260,9 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
         calendar_id: { type: 'string', description: 'calendar.events.list 回的 calendar_id 不给;一般不用填' },
       }),
     },
-    confirmQuestion: (args) => {
+    confirmQuestion: (args, text) => {
       const title = requiredText(args, 'title')
-      return { question: `要在手机日历里建「${title}」(${describeWhen(args)})吗?` }
+      return { question: hostText(text.eventCreate, { title, when: describeWhen(args, text) }) }
     },
     run: async (args) => {
       const title = requiredText(args, 'title')
@@ -313,16 +311,16 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
         description: { type: 'string' },
       }),
     },
-    confirmQuestion: (args) => {
+    confirmQuestion: (args, text) => {
       requiredText(args, 'event_id')
       const changes: string[] = []
-      if (typeof args.title === 'string') changes.push(`标题改成「${args.title}」`)
-      if (args.start !== undefined) changes.push(`开始改到 ${localIso(parseInstant(args.start, 'start'))}`)
-      if (args.end !== undefined) changes.push(`结束改到 ${localIso(parseInstant(args.end, 'end'))}`)
-      if (typeof args.location === 'string') changes.push(`地点改成「${args.location}」`)
-      if (typeof args.description === 'string') changes.push('改备注')
+      if (typeof args.title === 'string') changes.push(hostText(text.changeTitle, { value: args.title }))
+      if (args.start !== undefined) changes.push(hostText(text.changeStart, { value: localIso(parseInstant(args.start, 'start')) }))
+      if (args.end !== undefined) changes.push(hostText(text.changeEnd, { value: localIso(parseInstant(args.end, 'end')) }))
+      if (typeof args.location === 'string') changes.push(hostText(text.changeLocation, { value: args.location }))
+      if (typeof args.description === 'string') changes.push(text.changeNotes)
       if (changes.length === 0) invalid('没有要改的字段')
-      return { question: `要改手机日历里的这条日程吗:${changes.join(',')}?`, details: { event_id: args.event_id } }
+      return { question: hostText(text.eventUpdate, { changes: changes.join(text.changeSeparator) }), details: { event_id: args.event_id } }
     },
     run: async (args) => {
       const eventId = requiredText(args, 'event_id')
@@ -352,7 +350,7 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
       required: ['event_id'],
       properties: withConfirmed({ event_id: { type: 'string' } }),
     },
-    confirmQuestion: (args) => ({ question: '要删掉手机日历里的这条日程吗?', details: { event_id: requiredText(args, 'event_id') } }),
+    confirmQuestion: (args, text) => ({ question: text.eventDelete, details: { event_id: requiredText(args, 'event_id') } }),
     run: async (args) => callNative(() => nativePhoneActions.calendarDelete({ event_id: requiredText(args, 'event_id') })),
   },
   {
@@ -389,7 +387,7 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
       type: 'object',
       properties: withConfirmed({ timeout_ms: { type: 'integer', minimum: 2000, maximum: 60000, default: 15000 } }),
     },
-    confirmQuestion: () => ({ question: '要读一下手机现在的位置吗?' }),
+    confirmQuestion: (_args, text) => ({ question: text.location }),
     run: async (args) => {
       const timeout = optionalInt(args, 'timeout_ms', 2000, 60000) ?? 15000
       const fix = await callNative(() => nativePhoneActions.locationCurrent({ timeout_ms: timeout }))
@@ -453,9 +451,9 @@ const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
       required: ['mode'],
       properties: withConfirmed({ mode: { type: 'string', enum: ['off', 'priority', 'alarms', 'silent'] } }),
     },
-    confirmQuestion: (args) => {
+    confirmQuestion: (args, text) => {
       if (!isDndMode(args.mode)) invalid('mode 只能是 off / priority / alarms / silent')
-      return { question: `要把手机改成「${DND_NAMES[args.mode]}」吗?` }
+      return { question: text.doNotDisturb[args.mode] }
     },
     run: async (args) => {
       if (!isDndMode(args.mode)) invalid('mode 只能是 off / priority / alarms / silent')
@@ -652,12 +650,25 @@ export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = PHONE_ACTION_DEFI
   ...action,
   run: (args: Record<string, unknown>) => action.run(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])),
   ...(action.confirmQuestion ? {
-    confirmQuestion: (args: Record<string, unknown>) => action.confirmQuestion!(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])),
+    confirmQuestion: (args: Record<string, unknown>, text: PhoneQuestions) =>
+      action.confirmQuestion!(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name]), text),
   } : {}),
 }))
 
 export function phoneActionByName(name: string): PhoneActionDefinition | undefined {
   return PHONE_ACTIONS.find((action) => action.name === name)
+}
+
+/** What a call has to ask the person first; null = nothing to ask, or the person already agreed. */
+export function phoneConfirmation(action: PhoneActionDefinition | undefined, args: Record<string, unknown>, text: PhoneQuestions): DeviceActionOutcome | null {
+  if (!action?.confirmQuestion || args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
+  try {
+    const confirm = action.confirmQuestion(args, text)
+    return { ok: false, code: 'needs_confirmation', message: confirm.question, confirm }
+  } catch (error) {
+    // 参数都不对,❌ 拿去问人。
+    return { ok: false, code: error instanceof PhoneActionFailure ? error.code : 'invalid_args', message: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {

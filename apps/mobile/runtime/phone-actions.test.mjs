@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { hostCatalog } from '../../desktop/shared/host-localization.ts'
 
-async function fixture(nativeOverride) {
+async function fixture(nativeOverride, language = 'zh-CN') {
   const ownerId = randomUUID()
   const agent = { agentUserId: randomUUID(), sessionId: randomUUID(), contextEpoch: randomUUID(), chatId: randomUUID() }
   const job = { id: randomUUID(), agentUserId: agent.agentUserId, route: { kind: 'chat', chatId: agent.chatId, sourceMessageId: randomUUID(), senderUserId: ownerId } }
@@ -12,7 +13,7 @@ async function fixture(nativeOverride) {
   const writes = []
   let revoked = false
   const api = await createPhoneActionRuntime({ ownerId, store,
-    cloud: { rpc: async (_schema, _name, args) => [{ id: args.p_message_id }] }, emit: () => {}, sendSession: async () => {}, getManifest: () => [],
+    cloud: { rpc: async (_schema, _name, args) => [{ id: args.p_message_id }] }, emit: () => {}, sendSession: async () => {}, getManifest: () => [], text: () => hostCatalog(language).phoneQuestions,
     nativeCall: async (name, args, _signal, metadata) => {
       if (nativeOverride) return nativeOverride(name, args, _signal, metadata)
       if (name === 'permissions.check' || name === 'permissions.preflight') return revoked ? { ok: false, code: 'not_granted', message: '撤权' } : { ok: true }
@@ -25,6 +26,23 @@ async function fixture(nativeOverride) {
   const args = { title: '会议', start: '2026-10-20T20:00:00+08:00', end: '2026-10-20T21:00:00+08:00' }
   return { ownerId, agent, job, state, writes, api, call, args, revoke: () => { revoked = true } }
 }
+
+test('the owner is asked in the App language', async () => {
+  for (const [language, title, until, names] of [
+    ['zh-CN', /^要在手机日历里建「会议」\(.+\)吗\?$/, /\n确认有效期至 /, ['允许这一次', '取消']],
+    ['en-US', /^Create "会议" \(.+\) in the phone's calendar\?$/, /\nYou can confirm until /, ['Allow once', 'Cancel']],
+  ]) {
+    const f = await fixture(undefined, language)
+    await f.call.execute('ask', { name: 'calendar.events.create', args: f.args })
+    const [asked] = f.api.settlements(f.agent)
+    assert.match(asked.title, title)
+    assert.match(asked.detail, until)
+    assert.deepEqual(asked.options.map((option) => option.name), names)
+    const remote = await f.api.runDeviceAction('calendar.events.create', f.args, { callId: 'remote' })
+    assert.equal(remote.code, 'needs_confirmation')
+    assert.match(remote.confirm.question, title)
+  }
+})
 
 test('models cannot manufacture approval and valid writes create a task settlement without sending a DM', async () => {
   const f = await fixture()

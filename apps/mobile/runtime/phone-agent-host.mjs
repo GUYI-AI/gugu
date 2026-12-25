@@ -23,6 +23,8 @@ import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { createPhoneSessionHost } from './phone-session-host.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
+import { phoneActionByName, phoneConfirmation } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
+import { hostCatalog } from '../../desktop/shared/host-localization.ts'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
 import { phoneFileTools } from './phone-agent-files.mjs'
@@ -262,6 +264,9 @@ function initializePhoneSessionSurfaces(host, tick) {
   })
 }
 
+/** A configuration saved before the App sent its language has none; the App sends one again within a heartbeat. */
+const phoneQuestions = (host) => hostCatalog(host.config.language ?? 'zh-CN').phoneQuestions
+
 function createPhoneDeviceActionProvider(host) {
   const { nativeCall, ownerId, emit } = host
   const provider = {
@@ -272,11 +277,7 @@ function createPhoneDeviceActionProvider(host) {
       if (!host.config.grants?.[entry.group]) return { ok: false, code: 'not_granted', message: 'The person has not granted this group in Gugu on the phone' }
       return entry.available ? { ok: true } : { ok: false, code: entry.unavailable_reason ?? 'not_granted', message: entry.unavailable_detail ?? 'This phone capability is unavailable right now' }
     },
-    preflight: (name, args) => {
-      const entry = provider.manifest().find((item) => item.name === name)
-      if (entry?.confirm === 'always' && args.confirmed !== true) return { ok: false, code: 'needs_confirmation', message: `Needs the person's confirmation: ${entry.title}`, confirm: { question: `要让手机「${entry.title}」吗？` } }
-      return null
-    },
+    preflight: (name, args) => phoneConfirmation(phoneActionByName(name), args, phoneQuestions(host)),
     run: async (action, args, context) => {
       if (host.actions) return host.actions.runDeviceAction(action, args, context)
       const result = await nativeCall('device.action', { action, args, callId: context.callId, caller: context.caller }, context.signal, { ownerId, sessionId: stableId('device-action', context.callId) })
@@ -377,7 +378,7 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
   try {
     await host.cloud.start()
     host.authenticated = true
-    host.actions = await actionFactory({ ownerId, store, cloud: host.cloud, nativeCall, sendSession: host.sendSession, emit, getManifest: provider.manifest })
+    host.actions = await actionFactory({ ownerId, store, cloud: host.cloud, nativeCall, sendSession: host.sendSession, emit, getManifest: provider.manifest, text: () => phoneQuestions(host) })
     await host.heartbeat()
     await host.models.recover()
     await restorePhoneHostAgents(host)
