@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
-import type { CredentialInput } from '../../../apps/desktop/electron/password-vault/contracts'
+import { VaultError, type CredentialInput } from '../../../apps/desktop/electron/password-vault/contracts'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { hash } from '../../../apps/desktop/electron/password-vault/schema'
 import { VaultSync, syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 const login = (name: string, password: string): CredentialInput => ({ origin: `https://${name}.example`, account: name, password })
-type App = { vault: LocalPasswordVault; sync: VaultSync; ended: string[]; stop(): Promise<void> }
+type App = { vault: LocalPasswordVault; sync: VaultSync; ended: string[]; storage: { ready(): Promise<void> }; stop(): Promise<void> }
 const code = (work: Promise<unknown>) => work.then(() => 'saved', (error: { code?: string }) => error.code)
 const reference = async ({ vault }: App, name: string) => (await vault.list(person)).find(item => item.origin === `https://${name}.example`)!.reference
 const passwords = async ({ vault }: App) => (await vault.syncExport(person)).map(item => `${item.name || item.account}=${item.password}`).sort()
@@ -31,13 +31,13 @@ async function computer() {
   const wrapping = randomBytes(32), deviceId = randomUUID(), cloud = passwordCloud(), here = join(base, 'here'), copy = join(base, 'copy')
   const keys = { verifyPerson: async () => {}, wrap: async (bytes: Buffer, binding: string) => JSON.stringify(seal(wrapping, bytes, binding)), unwrap: async (wrapped: string, binding: string) => unseal(wrapping, JSON.parse(wrapped), binding) }
   const start = (files = here, published: () => Promise<void> = async () => {}): App => {
-    const port: { sync?: VaultSync } = {}, ended: string[] = []
-    const vault = new LocalPasswordVault({ root: join(files, owner), accountId: owner, installationBinding: 'here', assertLocalPerson() {}, assertOwnedLocalAgent() {}, assertPrivateStorageReady: async () => {},
+    const port: { sync?: VaultSync } = {}, ended: string[] = [], storage = { ready: async () => {} }
+    const vault = new LocalPasswordVault({ root: join(files, owner), accountId: owner, installationBinding: 'here', assertLocalPerson() {}, assertOwnedLocalAgent() {}, assertPrivateStorageReady: () => storage.ready(),
       acquireFeatureGuard: async () => ({ status: 'ready', signal: new AbortController().signal, assertCurrent() {} }), invalidate: async event => { ended.push(event.reason) }, keys,
       sync: { publish: async change => { await port.sync!.publish(change); await published() }, opened: id => port.sync!.opened(id), wrote: id => port.sync!.wrote(id) } })
     const sync = port.sync = new VaultSync({ root: syncDirectory(files, owner), ownerId: owner, deviceId, keys, changed() {}, rpc: cloud.rpc,
       vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
-    const app = { vault, sync, ended, stop: async () => { await vault.dispose(); await sync.close() } }
+    const app = { vault, sync, ended, storage, stop: async () => { await vault.dispose(); await sync.close() } }
     running.push(app)
     return app
   }
@@ -138,6 +138,20 @@ describe('a synced vault whose files are swapped', () => {
     await next.sync.refresh()
     expect(await rename(next, 'a')).toBe('saved')
     expect(await cloudHolds()).toEqual(['b=b-old', 'renamed=a-new'])
+  })
+  it.each([['an edit', 'STORAGE_FAILED'], ['an edit', 'UNAVAILABLE'], ['who may use it', 'STORAGE_FAILED'], ['who may use it', 'UNAVAILABLE']] as const)('is merged again when the cloud has %s and the write here failed (%s), without a restart', async (what, failure) => {
+    const { here, start, cloudHolds } = await computer(), agent = { subject: `agent:${randomUUID()}`, level: 'read' as const }
+    let broken = true
+    const app: App = start(here, async () => { if (broken) app.storage.ready = async () => { throw new VaultError(failure) } }); await app.sync.refresh()
+    const failed = what === 'an edit' ? await edit(app, 'a', 'a-new') : await code(app.vault.setGrants(person, await reference(app, 'a'), [agent]))
+    expect(failed).toBe(what === 'an edit' ? 'STORAGE_FAILED' : failure)
+    broken = false; app.storage.ready = async () => {}
+    // At once, on the older copy that is open here.
+    expect(await rename(app, 'a')).toBe('SYNCING')
+    await app.sync.refresh()
+    expect(await rename(app, 'a')).toBe('saved')
+    expect(await cloudHolds()).toEqual(['b=b-old', `renamed=${what === 'an edit' ? 'a-new' : 'a-old'}`])
+    expect((await app.vault.list(person)).find(item => item.name === 'renamed')!.grants).toEqual(what === 'an edit' ? [] : [agent])
   })
 })
 
