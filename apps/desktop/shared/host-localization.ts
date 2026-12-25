@@ -331,13 +331,6 @@ const HOST_CATALOG = {
       callIdTaken: 'call_id 已被这台设备上的另一次调用占用,换一个 call_id 再试',
       expired: '这次调用到这台设备时已经过了最晚开始时刻,没有执行',
     },
-    // The same for a phone.
-    phoneActions: {
-      noSuchAction: '这台手机没有「{action}」这个动作',
-      notConnected: '用户没在手机上的咕咕里连上这一组(我的 → 这台手机)',
-      failed: '执行失败:{reason}',
-      registeredOnly: '手机只执行已登记的设备动作',
-    },
     // What a device action asks the person before it goes ahead. An agent relays the sentence as it is.
     deviceQuestions: {
       separator: '、',
@@ -806,12 +799,6 @@ const HOST_CATALOG = {
       incomplete: 'The request is incomplete: call_id, action and deadline_at are required.',
       callIdTaken: 'Another call on this device already uses this call_id. Try again with a new one.',
       expired: 'This call reached the device after its latest start time, so it was not run.',
-    },
-    phoneActions: {
-      noSuchAction: 'This phone has no action "{action}".',
-      notConnected: 'This group is not connected in Gugu on the phone (Me → This phone).',
-      failed: 'Could not do this: {reason}',
-      registeredOnly: 'The phone only runs its registered device actions.',
     },
     deviceQuestions: {
       separator: ', ',

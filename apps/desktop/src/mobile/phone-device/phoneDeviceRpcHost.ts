@@ -40,12 +40,12 @@ export function createPhoneDeviceRpcHost(input: {
       const request = parseDeviceRpcRequest(payload)
       if (!alive || !request || request.type.endsWith(':reply') || request.user_id !== input.userId) return
       if (request.type !== DEVICE_RPC_ATTACH) {
-        await refuse(request, 'client_outdated', copy().phoneHost.callerOutdated)
+        await refuse(request, 'client_outdated', '请更新发起调用的那台电脑上的咕咕')
         return
       }
       const args = request.payload as { asker?: unknown; protocol?: unknown } | null
       if (!args || typeof args.asker !== 'string' || !DEVICE_RPC_ASKER_ID.test(args.asker) || typeof args.protocol !== 'number' || args.protocol < MIN_CLIENT_PROTOCOL) {
-        await refuse(request, 'client_outdated', copy().phoneHost.callerInvalid)
+        await refuse(request, 'client_outdated', '发起调用的一端版本太旧或连接信息无效,请更新那台电脑上的咕咕')
         return
       }
       const id = args.asker
@@ -65,7 +65,7 @@ export function createPhoneDeviceRpcHost(input: {
             current.lastAsked = Date.now()
             const result = Promise.resolve({ error: call.type === 'device.action' || call.type === 'device.action.result_ack'
               ? deviceScopeError(hostText(copy().deviceActionCaller.otherDevice, { id: input.deviceId }))
-              : { code: 'unknown_method', message: copy().phoneActions.registeredOnly } })
+              : { code: 'unknown_method', message: '手机只执行已登记的设备动作' } })
             void result.then(async (reply) => {
               if (alive && peers.get(id) === current) await send(await current.topic, createDeviceRpcReplyEnvelope(call.type, call.request_id, reply))
             }).catch((error: unknown) => input.warn(String(error)))

@@ -60,6 +60,7 @@
 
     { "file": "apps/desktop/src/mobile/phone-device/phoneActionCatalog.ts", "class": "D", "reason": "Phone device-action tool descriptions, argument validation errors and confirmation questions, read by the calling agent." },
     { "file": "apps/desktop/src/mobile/phone-device/phoneDataActions.ts", "class": "D", "reason": "Phone data-action tool descriptions and validation errors, read by the calling agent." },
+    { "file": "apps/desktop/src/mobile/phone-device/phoneActionProvider.ts", "class": "D", "reason": "Device-action errors and confirmation questions returned to the calling agent." },
     { "file": "apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost.ts", "class": "D", "reason": "RPC errors returned to the calling computer's agent." },
     { "file": "apps/desktop/src/mobile/phone-device/phoneHealth.ts", "class": "D", "reason": "Exercise names inside health data returned to the agent." },
     { "file": "apps/desktop/src/mobile/local-agent/phoneAgentWebAction.ts", "class": "D", "reason": "Device-action outcome messages returned to the phone agent." },
