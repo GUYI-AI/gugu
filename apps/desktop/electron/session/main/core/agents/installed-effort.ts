@@ -52,9 +52,10 @@ function tableOf(providerId: string, binary: Binary, read: () => Promise<string>
     },
   );
   if (!held) {
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    table.inTime = Promise.race([answer, new Promise<undefined>((resolve) => { deadline = setTimeout(resolve, ANSWER_MS); })])
-      .finally(() => clearTimeout(deadline));
+    table.inTime = new Promise((resolve) => {
+      const deadline = setTimeout(() => resolve(undefined), ANSWER_MS);
+      void answer.then((levels) => { clearTimeout(deadline); resolve(levels); });
+    });
   }
   return table;
 }
