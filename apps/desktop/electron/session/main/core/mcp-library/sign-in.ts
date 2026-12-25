@@ -1,6 +1,7 @@
 import { accessTokenExpiresSoon, mcpOAuthCredentialsSchema, type McpOAuthCredentials } from '@gugu/session-plugins/integrations';
 import { refreshMcpCredentials, McpReauthorizationRequiredError } from '@main/core/integrations/mcp-oauth-flow';
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store';
+import { unreadableAsNone } from '@main/core/secrets/secret-unreadable';
 
 // The tokens of the connectors signed in on the web, one record per library entry, sealed like every app secret.
 
@@ -15,7 +16,7 @@ export async function forgetSignIn(name: string): Promise<void> {
 }
 
 async function readSignIn(name: string, url: string): Promise<McpOAuthCredentials> {
-  const stored = await encryptedAppSecretsStore.getSecret(secretKey(name));
+  const stored = await encryptedAppSecretsStore.getSecret(secretKey(name)).catch(unreadableAsNone);
   const parsed = stored ? mcpOAuthCredentialsSchema.safeParse(JSON.parse(stored)) : null;
   // Tokens go only to the address they were given for.
   if (!parsed?.success || parsed.data.serverUrl !== url) throw new McpReauthorizationRequiredError();
