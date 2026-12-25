@@ -215,3 +215,49 @@ it('closes every page the Agent holds when the view is closed', async () => {
   await render();
   await vi.waitFor(() => expect(besidePane.pane.closed).toEqual(['one', 'two']));
 });
+
+it.each([['computer', 'browser'], ['browser', 'computer']] as const)('with the %s tab closed, only its small window goes and the %s stays', async (closed, kept) => {
+  state.model = new LiveWindowModel('desktop');
+  const context = { conversationId: 'task', deviceId: 'local', sessionId: 'task', agentId: 'agent', privateAgentChat: true, shown: true };
+  const observe = (activity: number) => state.model.observe(context, (['browser', 'computer'] as const).map(kind => ({ ...context, id: kind, kind, title: kind,
+    status: 'operating' as const, size: { width: 1280, height: 900 }, activity: kind === closed ? activity : 1 })));
+  state.model.activate(context);
+  observe(2);
+  host = document.body.appendChild(document.createElement('div'));
+  host.className = 'gugu-skin emlight'; host.style.cssText = 'position:relative;width:1000px;height:800px';
+  root = createRoot(host);
+  const render = () => act(async () => root!.render(<DesktopLiveWindowConversation kind="acp-chat"><div /></DesktopLiveWindowConversation>));
+  const tabs = { browser: { tabId: 'page', kind: 'browser', isActive: false, resource: { browserId: 'agent-page' } },
+    computer: { tabId: 'screen', kind: 'computer-use.preview', isActive: false } };
+  const front = { tabId: 'notes', kind: 'file', isActive: true };
+  const shown = () => { const { visible, sources } = state.model.getSnapshot(); return visible ? sources.map(source => source.kind) : []; };
+  besidePane.pane.resolvedTabs = [tabs.browser, tabs.computer, front];
+  await render();
+  expect(shown()).toEqual(['browser', 'computer']);
+  besidePane.pane.resolvedTabs = [tabs[kept], front];
+  await render();
+  await vi.waitFor(() => expect(shown()).toEqual([kept]));
+  // The Agent's next step on the closed one does not bring it back, and the other tab stays.
+  await act(async () => observe(3));
+  await render();
+  expect(shown()).toEqual([kept]);
+  expect(besidePane.pane.closed).toEqual([]);
+  expect(host.querySelector('[data-live-window]')).not.toBeNull();
+  // Its tab opened again does.
+  besidePane.pane.resolvedTabs = [tabs.browser, tabs.computer, front];
+  await render();
+  await vi.waitFor(() => expect(shown()).toEqual(['browser', 'computer']));
+});
+
+it('opens with one click after one source was closed and the other ended', () => {
+  const model = new LiveWindowModel('desktop');
+  const context = { conversationId: 'task', deviceId: 'local', sessionId: 'task', agentId: 'agent', privateAgentChat: true, shown: true };
+  const source = (kind: 'browser' | 'computer') => ({ ...context, id: kind, kind, title: kind, status: 'operating' as const, size: null });
+  model.activate(context);
+  model.observe(context, [source('browser'), source('computer')]);
+  model.dispatch({ type: 'close', kind: 'computer' });
+  model.observe(context, [source('computer')]);
+  expect(model.getSnapshot().visible).toBe(false);
+  model.dispatch({ type: 'toggle-window' });
+  expect(model.getSnapshot().visible).toBe(true);
+});
