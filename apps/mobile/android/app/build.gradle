@@ -197,10 +197,6 @@ android {
 
 if (guguCn) {
     ["debug", "release"].each { android.sourceSets.getByName(it).manifest.srcFile 'src/cn/AndroidManifest.xml' }
-    // 国内版第一版不带手机内嵌的智能体:它的服务已从清单拿掉,Node 运行时(压缩后约 32MB)也不进包,
-    // 商店也会把包里带的可执行运行时当热更新看。
-    android.packagingOptions.jniLibs.excludes += '**/libgugu_node.so'
-    android.aaptOptions.ignoreAssetsPattern += ':!agent-runtime'
 }
 
 // A combined build must never let a release consume debug-only HTTP settings.
