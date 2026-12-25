@@ -33,7 +33,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   document.body.append(root);
   const states: string[] = [];
   const painted: Array<{ sequence: number; width: number; height: number } | null> = [];
-  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, decorations, pageCaption: (page, phase) => browserPageActionCaption(locale, page, phase), state: state => states.push(state), painted: frame => painted.push(frame) });
+  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, ...(decorations ? { decorations: (page, phase) => browserPageActionCaption(locale, page, phase) } : {}), state: state => states.push(state), painted: frame => painted.push(frame) });
   close = view.close;
   const canvas = document.createElement('canvas');
   canvas.width = 640; canvas.height = 480;
@@ -77,20 +77,20 @@ describe('shared projection surface in Chromium', () => {
     expect(legacy.root.querySelector('[data-projection-presentation]')).toBeNull();
     await legacy.view.close(); await s.view.close();
   });
-  it.each([['en-US', 'Clicking'], ['zh-CN', '正在点击']])('writes a page action in the viewer\'s language (%s), whatever the host wrote', async (locale, caption) => {
+  it.each([['en-US', 'Clicking'], ['zh-CN', '正在点击']])('writes a page action in the viewer\'s language (%s)', async (locale, caption) => {
     const s = await setup(false, false, true, locale);
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
     const target = { id: 'page-1', revision: 1 }, frame = { sequence: 1, width: 640, height: 480, target };
     s.emit({ type: 'state', generation: 'a', sourceId: 'source', state: 'connecting' });
     s.emit({ type: 'frame', generation: 'a', frame: { ...frame, mime: 'image/png', data: canvas.toDataURL().split(',')[1]! } });
     s.emit({ type: 'presentation', sourceId: 'source', generation: 'a', revision: 1,
-      presentation: { frame, action: { id: 'call-1', label: 'the host\'s words', phase: 'running', page: 'click' } } });
+      presentation: { frame, action: { id: 'call-1', phase: 'running', page: 'click' } } });
     const shown = () => s.root.querySelector('[data-projection-action]')?.textContent;
     await vi.waitFor(() => expect(shown()).toBe(caption));
-    // An action this viewer does not know keeps the host's words.
+    // Words the producer wrote are shown as they came: an App's, or those of a computer that does not send action names yet.
     s.emit({ type: 'presentation', sourceId: 'source', generation: 'a', revision: 2,
-      presentation: { frame, action: { id: 'call-2', label: 'the host\'s words', phase: 'running', page: 'fold' as 'click' } } });
-    await vi.waitFor(() => expect(shown()).toBe('the host\'s words'));
+      presentation: { frame, action: { id: 'call-2', label: 'Sorting the table', phase: 'running' } } });
+    await vi.waitFor(() => expect(shown()).toBe('Sorting the table'));
     await s.view.close();
   });
   it('keeps real two-finger viewing and moved touches local, and sends a stationary touch only after release', async () => {

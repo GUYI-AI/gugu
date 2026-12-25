@@ -10,7 +10,6 @@ import { agentBrowserStateOf } from './agent-browser-state';
 import { heldTaskPage } from './held-task-page';
 import { isExternalHttpUrl } from './browser-window-open';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { appPresentation } from '../app-pages/bridge-host';
 
 function sendPointer(page: WebContents, params: Record<string, unknown>): void {
   const zoom = page.getZoomFactor();
@@ -50,7 +49,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   private readonly changed = () => this.emit('state');
   private readonly destroyed = () => this.emit('destroyed');
 
-  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page, () => appPresentation().locale); }
+  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page); }
 
   get surface(): WebContents { return this.page; }
 

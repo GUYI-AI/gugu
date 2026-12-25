@@ -173,8 +173,7 @@ export class LiveWindowConversation {
         picture.viewPainted = false;
         let mounted: Awaited<ReturnType<typeof mountProjection>>;
         try { mounted = await mountProjection(host, next, picture.descriptor.id, {
-          decorations: true,
-          pageCaption: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
+          decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
           interactive: false,
           localTouchViewing: this.model.platform === 'phone' && picture.source.kind === 'computer',
           state: state => {

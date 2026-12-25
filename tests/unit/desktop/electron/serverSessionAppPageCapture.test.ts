@@ -4,7 +4,7 @@ import { SessionAppPageCapture, type ScreencastFrame } from '../../../../apps/de
 import type { SessionAppPageScreenFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-browser';
 
 function fixture() {
-  const model = new BrowserPageFeedback(() => 'zh-CN'), frames: SessionAppPageScreenFrame[] = [];
+  const model = new BrowserPageFeedback(), frames: SessionAppPageScreenFrame[] = [];
   const state = { live: true, stopReply: Promise.resolve() as Promise<void>, startError: null as Error | null };
   const send = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
     if (method === 'Page.stopScreencast') return state.stopReply;
@@ -55,7 +55,7 @@ describe('the page picture is Chrome\'s screencast', () => {
       // The viewer writes the caption in its own language, so the picture says which action it is.
       f.model.dispatched('Input.insertText', { text: 'a' }, new Promise(() => {}));
       f.paint(); f.paint();
-      expect(f.frames.at(-1)?.feedback?.action).toMatchObject({ page: 'type', phase: 'running' });
+      expect(f.frames.at(-1)?.feedback?.action).toEqual({ id: expect.any(String), page: 'type', phase: 'running' });
     } finally { f.capture.stop(); }
   });
 

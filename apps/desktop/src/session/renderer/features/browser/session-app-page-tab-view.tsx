@@ -68,8 +68,7 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
       if (id === current) resource.setPage(page);
     });
     void mountProjection(host, root.current, `${resource.deviceId}:${resource.sessionId}`, {
-      decorations: true,
-      pageCaption: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
+      decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
       state: (next) => { if (!gone) setState(next); },
       painted: (next) => { if (!gone) setFrame(next); },
       error: () => setState('closed'),

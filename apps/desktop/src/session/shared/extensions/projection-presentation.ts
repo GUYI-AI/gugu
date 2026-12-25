@@ -5,9 +5,11 @@ export type ProjectionPresentation = {
   frame: ProjectionPicture & { target: ProjectionTarget };
   targetLabel?: string;
   cursor?: { x: number; y: number; click?: string };
-  /** `page`: one of the host's own browser page actions; the viewer writes it in its own language in place of `label`. */
-  action?: { id: string; label: string; phase: 'running' | 'done' | 'failed' | 'paused'; page?: ProjectionPageAction };
+  action?: ProjectionAction;
 };
+/** An App's own words for what it is doing, or one of the host's browser page actions, which the viewer writes in its language. */
+export type ProjectionAction = { id: string; label: string; phase: 'running' | 'done' | 'failed' | 'paused' } | ProjectionHostAction;
+export type ProjectionHostAction = { id: string; page: ProjectionPageAction; phase: 'running' | 'done' };
 export const PROJECTION_PAGE_ACTIONS = ['operate', 'move', 'scroll', 'click', 'type', 'key', 'navigate', 'reload', 'view'] as const;
 export type ProjectionPageAction = typeof PROJECTION_PAGE_ACTIONS[number];
 export type ProjectionPresentationPacket = {
@@ -52,12 +54,10 @@ export function projectionPresentation(raw: unknown): ProjectionPresentation | n
   }
   if (value.action !== undefined) {
     const action = object(value.action);
-    if (!text(action.id, 128) || !text(action.label, 200)
-      || !['running', 'done', 'failed', 'paused'].includes(action.phase as string)) throw new Error('Invalid projection presentation action');
-    // An action a newer host names and this viewer does not know keeps its label.
-    const page = PROJECTION_PAGE_ACTIONS.find(known => known === action.page);
-    admitted.action = { id: action.id, label: action.label, phase: action.phase as NonNullable<ProjectionPresentation['action']>['phase'],
-      ...(page ? { page } : {}) };
+    const { id, label, phase } = action, page = PROJECTION_PAGE_ACTIONS.find(known => known === action.page);
+    if (text(id, 128) && page && (phase === 'running' || phase === 'done')) admitted.action = { id, page, phase };
+    else if (text(id, 128) && text(label, 200) && (phase === 'running' || phase === 'done' || phase === 'failed' || phase === 'paused')) admitted.action = { id, label, phase };
+    else throw new Error('Invalid projection presentation action');
   }
   return admitted;
 }

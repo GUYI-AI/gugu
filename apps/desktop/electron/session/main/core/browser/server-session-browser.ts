@@ -9,7 +9,6 @@ import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginOutcome } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { FALLBACK_LOCALE } from '../../../../../shared/locale';
 import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { isExternalHttpUrl } from './browser-window-open';
@@ -194,9 +193,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
   }
-  // A headless server has no person's language to read: viewers write the captions in theirs, and one too old for that
-  // shows the product default.
-  readonly feedback = browserPageFeedback(this, () => FALLBACK_LOCALE);
+  readonly feedback = browserPageFeedback(this);
   private session: string | null = null;
   private readonly children = new Set<string>();
   private readonly native = new EventEmitter();
