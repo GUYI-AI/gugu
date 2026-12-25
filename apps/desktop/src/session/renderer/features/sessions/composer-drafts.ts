@@ -18,7 +18,9 @@ export interface PendingCreationMessage {
   text: string;
 }
 
-export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
+/** What was picked in the box for the task being written. */
+type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'folderSelection'>;
+export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string; picks: DraftPicks };
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
 /**
@@ -127,15 +129,26 @@ export class ComposerDraft {
   /**
    * The task this draft became exists: the handed-over turn, its picks and its card's files went with it. A new box opens
    * on 通用 and on the default folder, which is checked against what is usable now (a picked one is not re-checked).
+   * A pick that is no longer the one sent was made for the next task, while this one was being created: it stays.
    */
-  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.permissionMode = null; this.folderSelection = undefined; this.cardFiles.clear(); }
+  completeHandoff(sent: DraftPicks): void {
+    this.handoff = null;
+    if (this.sessionView === sent.sessionView) this.sessionView = null;
+    if (this.permissionMode === sent.permissionMode) this.permissionMode = null;
+    if (this.folderSelection === sent.folderSelection) this.folderSelection = undefined;
+    this.cardFiles.clear();
+  }
+
+  get picks(): DraftPicks {
+    return { sessionView: this.sessionView, permissionMode: this.permissionMode, folderSelection: this.folderSelection };
+  }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;
   }
 
   take(): SubmittedComposerDraft {
-    const submitted = { prompt: this.prompt, pending: this.pending };
+    const submitted = { prompt: this.prompt, pending: this.pending, picks: this.picks };
     this.prompt = '';
     this.pending = [];
     return submitted;
@@ -157,7 +170,7 @@ export class ComposerDraft {
       return false;
     }));
     this.failedCreationInput = null;
-    this.completeHandoff();
+    this.completeHandoff(submitted.picks);
   }
 }
 
