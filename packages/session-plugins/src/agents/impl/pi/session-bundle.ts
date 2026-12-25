@@ -353,7 +353,7 @@ function childEnv(
     };
   });
   if (mcpServers.length > 0) {
-    env[GUGU_PI_MCP_SERVERS_ENV] = JSON.stringify(mcpServers);
+    env[GUGU_PI_MCP_SERVERS_ENV] = JSON.stringify(mcpServers.map((server, index) => ({ ...server, fromGugu: bundle.mcpServers[index]!.owner !== 'user' })));
   }
   if (promptValue) env[GUGU_PI_SYSTEM_PROMPT_ENV] = promptValue;
   return env;

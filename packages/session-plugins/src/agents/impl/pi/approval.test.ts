@@ -1,8 +1,12 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve, sep } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { decodePermissionRequest } from '@gugu/session-core/acp';
 import type { AcpPermissionParams } from '@gugu/session-core/agents/plugins';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withPiToolApprovals } from './approval';
 import { PI_EXTENSION_CONTENT } from './plugin-file';
 
@@ -23,15 +27,23 @@ function hostAsked(title: string, message: string) {
   return { sent, got: asked[0]! };
 }
 
-/** Runs the file Pi gets, asking before each tool, and returns what the host is asked about this call. */
-async function askedAbout(event: ToolCall) {
+/** Runs the file Pi gets, set to ask, and returns what the host is asked about this call; undefined when it just runs. */
+async function askedAbout(event: ToolCall, cwd = '/work', servers: unknown[] = []) {
   const handlers = new Map<string, OnToolCall>();
-  const context = { process: { env: { GUGU_PI_AUTONOMY: 'approval-required' }, once: () => {} }, extension: undefined as unknown as (pi: unknown) => void };
-  runInNewContext(stripTypeScriptTypes(PI_EXTENSION_CONTENT).replace('export default', 'extension ='), context);
-  context.extension({ on: (name: string, handler: OnToolCall) => handlers.set(name, handler) });
+  const env = { GUGU_PI_AUTONOMY: 'approval-required', GUGU_PI_MCP_SERVERS: JSON.stringify(servers) };
+  const context = { process: { env, once: () => {} }, realpath, resolve, sep, extension: undefined as unknown as (pi: unknown) => void };
+  const source = stripTypeScriptTypes(PI_EXTENSION_CONTENT).replace(/^import .*$/gm, '').replace('export default', 'extension =');
+  runInNewContext(source, context);
+  const registered: Record<string, unknown> = {};
+  context.extension({
+    on: (name: string, handler: OnToolCall) => handlers.set(name, handler),
+    registerMcpServer: (name: string, config: unknown) => { registered[name] = config; },
+  });
+  expect(JSON.stringify(registered)).not.toContain('fromGugu');
   let toolCall: AcpPermissionParams['toolCall'];
   const confirm = async (title: string, message: string) => { toolCall = hostAsked(title, message).got.toolCall; return false; };
-  expect(await handlers.get('tool_call')!(event, { ui: { confirm } })).toMatchObject({ block: true });
+  const result = await handlers.get('tool_call')!(event, { cwd, ui: { confirm } });
+  expect(result).toEqual(toolCall ? expect.objectContaining({ block: true }) : undefined);
   return toolCall!;
 }
 
@@ -54,7 +66,7 @@ describe('a Pi approval is about the call it holds', () => {
   });
 
   it('a read, and a tool Gugu does not know', async () => {
-    expect(await askedAbout({ toolName: 'read', toolCallId: 'call-1', input: { path: 'a.txt' } })).toMatchObject({ toolKind: 'read', locations: [{ path: 'a.txt' }] });
+    expect(await askedAbout({ toolName: 'read', toolCallId: 'call-1', input: { path: '/etc/a.txt' } })).toMatchObject({ toolKind: 'read', locations: [{ path: '/etc/a.txt' }] });
     expect(await askedAbout({ toolName: 'lookup', toolCallId: 'call-1', input: { id: 7 } })).toMatchObject({ toolKind: 'other', title: 'lookup' });
   });
 
@@ -63,5 +75,43 @@ describe('a Pi approval is about the call it holds', () => {
       const { sent, got } = hostAsked('Question', message);
       expect(got).toBe(sent);
     }
+  });
+});
+
+describe('what Pi runs without asking when it is set to ask, as Claude Code does', () => {
+  let folder: string;
+  let outside: string;
+  beforeAll(() => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'pi-approval-')));
+    folder = join(root, 'work');
+    outside = join(root, 'work-other');
+    for (const dir of [folder, outside, join(folder, 'src'), join(folder, '~')]) mkdirSync(dir);
+    for (const file of [join(folder, 'a.txt'), join(outside, 'b.txt'), join(folder, '~', 'c.txt')]) writeFileSync(file, '');
+    symlinkSync(outside, join(folder, 'link'));
+    symlinkSync(folder, join(root, 'work-link'));
+  });
+  afterAll(() => rmSync(resolve(folder, '..'), { recursive: true }));
+  const asks = async (toolName: string, input: Record<string, unknown> = {}, cwd = folder, servers?: unknown[]) =>
+    !!(await askedAbout({ toolName, toolCallId: 'call-1', input }, cwd, servers));
+
+  it('reads, lists and searches in its own folder', async () => {
+    for (const path of ['a.txt', './src/../a.txt', join(folder, 'a.txt')]) expect(await asks('read', { path }), path).toBe(false);
+    for (const tool of ['ls', 'grep', 'find']) {
+      expect(await asks(tool), tool).toBe(false);
+      expect(await asks(tool, { path: 'src' }), tool).toBe(false);
+    }
+    // The folder itself may be opened through a link.
+    expect(await asks('read', { path: 'a.txt' }, resolve(folder, '..', 'work-link'))).toBe(false);
+  });
+
+  it('asks for a place outside it, however it is written, and for one it cannot find', async () => {
+    const paths = ['..', '../work-other/b.txt', join(outside, 'b.txt'), 'link', 'link/b.txt', '~/c.txt', '@a.txt', `file://${folder}/a.txt`, 'src/\u00a0', 'missing.txt'];
+    for (const tool of ['read', 'ls', 'grep', 'find']) for (const path of paths) expect(await asks(tool, { path }), `${tool} ${path}`).toBe(true);
+  });
+
+  it('uses the tools of Gugu\'s servers, and asks for every other tool', async () => {
+    const servers = [{ name: 'gugu', fromGugu: true }, { name: 'browser-use', fromGugu: true }, { name: 'mine', fromGugu: false }];
+    for (const tool of ['mcp__gugu__message_send', 'mcp__browser_use__open', 'tool_search']) expect(await asks(tool, {}, folder, servers), tool).toBe(false);
+    for (const tool of ['mcp__mine__run', 'mcp__gugu2__run', 'gugu', 'bash', 'write', 'edit', 'lookup', 'codemode']) expect(await asks(tool, { path: 'a.txt' }, folder, servers), tool).toBe(true);
   });
 });

@@ -1044,6 +1044,17 @@ describe('pluginRegistry', () => {
     expect(env.GUGU_PI_AUTONOMY).toBe(value);
   });
 
+  it('tells Pi which MCP servers come from Gugu', () => {
+    const { env } = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      { ...channelProbeBundle('pi', 'autonomy', false), mcpServers: [
+        { name: 'gugu', transport: 'http', url: 'http://127.0.0.1:1/mcp' },
+        { name: 'mine', transport: 'http', url: 'http://127.0.0.1:2/mcp', owner: 'user' },
+      ] },
+    );
+    expect(JSON.parse(env.GUGU_PI_MCP_SERVERS!)).toMatchObject([{ name: 'gugu', fromGugu: true }, { name: 'mine', fromGugu: false }]);
+  });
+
   it('declares Pi from its 0.85.1 extension API reading', () => {
     const provider = pluginRegistry.get('pi')!;
     const { units, extension } = provider.capabilities.sessionBundle;

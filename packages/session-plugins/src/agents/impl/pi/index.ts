@@ -133,7 +133,7 @@ const plugin = definePlugin(
         },
       },
     },
-    // Pi itself never asks. In the chat panel Gugu's extension asks before each tool, set at launch through
+    // Pi itself never asks. In the chat panel Gugu's extension asks before a tool (./plugin-file.ts says which), set at launch through
     // `GUGU_PI_AUTONOMY` (./session-bundle.ts `units.autonomy`); the terminal does not get it.
     autoApprove: {
       kind: 'supported',
