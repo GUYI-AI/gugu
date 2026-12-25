@@ -158,6 +158,9 @@
 /* In the phone app it hangs under the page's own header, 52px high (phone-header-chrome.css): it stays until answered, and
    over the header it held the Back button (gugu-dev#2069). */
 :root[data-phone-root] .gugu-notice-deck { top: calc(env(safe-area-inset-top, 0px) + 52px + 8px); right: 12px; }
+/* The messages page pins a second row under its header: the filter, and on the notification list the way back,
+   which is the taller one and ends 92px down. */
+:root[data-phone-root] [data-under-pinned-row] > .gugu-notice-deck { top: calc(env(safe-area-inset-top, 0px) + 92px + 8px); }
 /* 后面还有:底下露出一张(或两张)卡的边。 */
 .gugu-notice-deck-peek,
 .gugu-notice-deck-peek::before {

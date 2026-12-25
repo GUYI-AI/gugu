@@ -41,14 +41,11 @@ export function InstallProgressTrack({ ratio, compact = false, className = 'mt-1
 export function InstallProgressRow({
   progress,
   onCancel,
-  compact = false,
-  label
+  compact = false
 }: {
   progress: AgentInstallProgress | null
   onCancel: () => void
   compact?: boolean
-  /** The caller's own line in place of the measured progress text (first run says why Gugu installs its own copy). */
-  label?: string
 }) {
   const { translate } = useSessionMessages()
   const [cancelRequested, setCancelRequested] = useState(false)
@@ -62,8 +59,7 @@ export function InstallProgressRow({
   return (
     <>
       <div className="flex min-h-9 items-center gap-3">
-        {/* 调用方给了 label（首装说明为什么要装咕咕自己那份）就显示 label；否则实测读数优先，
-            这一拍还没有读数时才退回「正在下载…」。
+        {/* 实测读数优先，这一拍还没有读数时才退回「正在下载…」。
             ❌ 不给一个「正在安装…」了事 —— 那正是 owner 说的「提心吊胆，等半天」。 */}
         <div className="min-w-0 text-xs/5 text-foreground-muted">
           <p className="m-0" data-testid="install-progress-heading">
@@ -73,7 +69,7 @@ export function InstallProgressRow({
                 {ratio != null && `${metadataSeparator()}${installPercent(ratio)}%`}
               </>
             ) : (
-              (label ?? line?.text ?? translate('agentsPage.installingToGuguHome'))
+              (line?.text ?? translate('agentsPage.installingToGuguHome'))
             )}
           </p>
           {compact && line?.detail && <p className="m-0">{line.detail}</p>}

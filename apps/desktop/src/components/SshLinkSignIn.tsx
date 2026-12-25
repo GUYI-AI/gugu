@@ -128,7 +128,6 @@ function MachineNotice({ machine, problem, linkRead, prompt }: { machine: Device
   function card(shown: SshLinkNotice): NoticeSpec {
     const confirmableUpdate = !ssh && update?.state === 'ready' && canRestartServerUpdate(update, machine.capabilities) ? update : null
 
-    const dismiss = () => setDismissed(shown.reason)
     const askRestart = () => {
       const question = { busyAgents: null }
       setConfirmRestart(question)
@@ -179,7 +178,7 @@ function MachineNotice({ machine, problem, linkRead, prompt }: { machine: Device
       ? confirmRestart
         ? { label: t('devices.link.confirmRestart'), onClick: () => void restartNow(), busy: confirmRestart.busyAgents === null, onCard: true, testId: 'ssh-link-update-confirm-now' }
         : { label: t('devices.link.updateNow'), onClick: askRestart, onCard: true, testId: 'ssh-link-update-now' }
-      : recover ? { label: shown.reason === 'hostKeyChanged' ? t('devices.recovery.hostKeyChanged.action') : translate('remoteHost.ssh.settings'), onClick: () => { dismiss(); openDeviceRecovery(shown.deviceId) }, testId: 'ssh-link-recover' }
+      : recover ? { label: shown.reason === 'hostKeyChanged' ? t('devices.recovery.hostKeyChanged.action') : translate('remoteHost.ssh.settings'), onClick: () => { persistentNotices.close(`ssh-link:${shown.deviceId}`); openDeviceRecovery(shown.deviceId) }, testId: 'ssh-link-recover' }
         : shown.reason === 'updateFailed' && !reinstall ? { label: t('devices.link.retryUpdate'), onClick: retryUpdate, testId: 'ssh-link-upgrade-retry' }
           : undefined
     return {

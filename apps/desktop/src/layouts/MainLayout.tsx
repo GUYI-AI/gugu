@@ -1143,7 +1143,7 @@ function renderMainShell(view: ShellView) {
   const {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, sessionHostAvailable,
     openSettingsSection, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen,
+    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen, tabBarVisible,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile, pagerTab === 'team' && !phoneChatShown && !phoneLayerOpen)
   const desktopSessionHost = !mobile && sessionHostAvailable
@@ -1170,7 +1170,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
-      {mobile && <><NoticeDeckSlot /><UpdateBanner /></>}
+      {mobile && <><NoticeDeckSlot tab={pagerTab} atRoot={tabBarVisible} /><UpdateBanner /></>}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.

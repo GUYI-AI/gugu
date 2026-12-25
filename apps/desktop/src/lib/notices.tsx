@@ -296,7 +296,8 @@ interface PersistentStore {
   unwatch?: () => void
   troubleAt?: number
 }
-type OffDeck = { entry: string; by: string | null; matter?: string | null }
+/** `inPlace`: off the deck only because a place is showing it, so it is back on the deck when that place goes. */
+type OffDeck = { entry: string; by: string | null; matter?: string | null; inPlace?: boolean }
 const PERSISTENT = Symbol.for('gugu.notice.persistent')
 const OFF_DECK_KEY = 'gugu.notices.offDeck.v1'
 function persistent(): PersistentStore {
@@ -311,10 +312,10 @@ function readOffDeck(): Map<string, OffDeck> {
   } catch { return new Map() }
 }
 /** Off the deck or back on it: the card's own state, kept on this device so a closed card stays closed. */
-function setOffDeck(key: string, entryKey: string | null, matter?: string): void {
+function setOffDeck(key: string, entryKey: string | null, matter?: string, inPlace?: boolean): void {
   const { offDeck } = persistent()
   if (entryKey === null ? !offDeck.delete(key) : offDeck.get(key)?.entry === entryKey) return
-  if (entryKey !== null) offDeck.set(key, { entry: entryKey, by: replicaAccount().id, matter })
+  if (entryKey !== null) offDeck.set(key, { entry: entryKey, by: replicaAccount().id, matter, inPlace })
   try { localStorage.setItem(OFF_DECK_KEY, JSON.stringify([...offDeck].map(([k, v]) => [k, v.entry, v.by, v.matter]))) } catch { /* The window keeps it. */ }
 }
 function refresh(): void {
@@ -349,8 +350,9 @@ function showPersistent(notice: Notice): string {
   if (changed || current.tier !== notice.tier) logIfRead({ ...notice, key })
   // 离开卡片叠的,同一件事还在原样往前走(进度在动、说明在变)就还不在卡片叠上;这个窗口里换了说法 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是新的事:它回到卡片叠上。铃铛里那一条照旧。认不认得一条只看 key。
-  // Shown where it is decided (`shownInline`): never on the deck, one entry in the bell. Once it is not, it is a deck card.
-  if ((current?.shownInline && !notice.shownInline) || (notice.matter === undefined ? current && changed : !notice.waiting && isAnother(offDeck.get(key)?.matter, notice.matter))) setOffDeck(key, null)
+  // Shown where it is decided (`shownInline`): never on the deck, one entry in the bell. Once it is not, it is a deck
+  // card, unless the person had already put it away.
+  if ((offDeck.get(key)?.inPlace && !notice.shownInline) || (notice.matter === undefined ? current && changed : !notice.waiting && isAnother(offDeck.get(key)?.matter, notice.matter))) setOffDeck(key, null)
   const next: LiveNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq }
   publish(current ? live.map((entry) => (entry === current ? next : entry)) : [...live, next])
   if (notice.shownInline && !offDeck.has(key)) putInBell(key, false)
@@ -367,7 +369,7 @@ function putInBell(key: string, read: boolean): void {
   const { bell } = notice
   addEntry({ key: entryKey, kind: 'card', at, read, title: bell?.name ?? noticeText(notice.title) ?? '',
     detail: bell?.what, link: notice.link, tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
-  setOffDeck(key, entryKey, notice.matter)
+  setOffDeck(key, entryKey, notice.matter, notice.shownInline)
   refresh()
 }
 
@@ -394,7 +396,7 @@ export const persistentNotices = {
   /** 用户在卡片上点了「以后再说」:这条离开卡片叠,铃铛里记一条未读、计数,还能处理。 */
   defer(key: string): void { putInBell(key, false) },
   /** 用户在卡片上点了 ✕:看过了。铃铛里记一条已读、不计数;同一件事再来不再回到卡片叠。 */
-  close(key: string): void { putInBell(key, true) },
+  close(key: string): void { if (!persistent().offDeck.has(key)) putInBell(key, true) },
   /** 在铃铛里点开了一张卡,卡身本身就是要做的事(一个提问、一张表):回到卡片叠的最前面,摆到人面前。 */
   reopen(key: string): void {
     const { live, offDeck } = persistent()

@@ -171,13 +171,32 @@ it('on a phone the deck hangs under the page header, so Back and the title stay 
   }
 })
 
+it('on a phone the card stays under the row the messages page pins below its header', async () => {
+  await page.viewport(390, 800)
+  document.documentElement.dataset.phoneRoot = ''
+  try {
+    harness = createReactHarness()
+    const shell = (tab: string, atRoot: boolean) => <><NoticeHost /><div style={{ position: 'fixed', inset: 0 }}><NoticeDeckSlot tab={tab} atRoot={atRoot} /></div></>
+    await harness.render(shell('chats', true))
+    await act(async () => { notify({ key: 'card-edge', title: '群文件存储空间快满了', tier: 'warning', ongoing: true }) })
+    const top = () => document.querySelector<HTMLElement>('[data-testid="notice-deck"]')!.getBoundingClientRect().top
+    expect(top()).toBeCloseTo(100, 0)
+    await harness.render(shell('chats', false))
+    expect(top()).toBeCloseTo(60, 0)
+    await harness.render(shell('partners', true))
+    expect(top()).toBeCloseTo(60, 0)
+  } finally {
+    delete document.documentElement.dataset.phoneRoot
+  }
+})
+
 it('on a phone a menu of the shell opens over the card', async () => {
   await page.viewport(390, 800)
   document.documentElement.dataset.phoneRoot = ''
   try {
     harness = createReactHarness()
     await harness.render(<><NoticeHost />
-      <div style={{ position: 'fixed', inset: 0 }}><NoticeDeckSlot />
+      <div style={{ position: 'fixed', inset: 0 }}><NoticeDeckSlot tab="partners" atRoot />
         <div role="menu" style={{ position: 'fixed', top: 56, right: 12, width: 250, height: 200, zIndex: 'var(--z-menu)', background: 'white' }} />
       </div></>)
     await act(async () => { notify({ key: 'card-edge', title: '群文件存储空间快满了', tier: 'warning', ongoing: true }) })

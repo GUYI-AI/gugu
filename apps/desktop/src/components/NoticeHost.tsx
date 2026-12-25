@@ -129,8 +129,8 @@ function subscribeDeckSlot(listener: () => void): () => void {
 const readDeckSlot = () => deckSlot
 
 /** Where the phone shell has the deck drawn, so that it shares a stacking order with the shell's popups. */
-export function NoticeDeckSlot() {
-  return <div ref={setDeckSlot} className="contents" />
+export function NoticeDeckSlot({ tab, atRoot }: { tab: string; atRoot: boolean }) {
+  return <div ref={setDeckSlot} className="contents" data-under-pinned-row={(atRoot && tab === 'chats') || undefined} />
 }
 
 /** 右上角那一叠:还在卡片上的常驻通知(没收进铃铛的),露最新的一张,「‹ 1/N ›」翻其余,后面的卡从底下露出边来。 */
