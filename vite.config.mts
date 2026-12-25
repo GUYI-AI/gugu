@@ -100,9 +100,6 @@ const viteOwnsElectronProcess =
 // @@@gugu-tier - build-time deployment tier; `pnpm build:beta` sets GUGU_TIER=beta. Inlined into the
 // main and renderer bundles as __GUGU_TIER__: the home and external link scheme share this tier.
 const guguTier = process.env.GUGU_TIER ?? 'production'
-// @@@region - `GUGU_REGION=cn` builds the mainland China edition (packages/core/src/shared/region.ts).
-const guguRegion = process.env.GUGU_REGION ?? ''
-if (guguRegion !== '' && guguRegion !== 'cn') throw new Error(`Unknown GUGU_REGION '${guguRegion}' — expected cn or unset`)
 const guguBuildDistribution = process.env.GUGU_BUILD_DISTRIBUTION ?? 'local'
 if (guguBuildDistribution !== 'local' && guguBuildDistribution !== 'published') {
   throw new Error(
@@ -169,7 +166,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
     ...bakedSupabaseDefine,
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
-    __GUGU_REGION__: JSON.stringify(guguRegion),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
     __GUGU_PRODUCT_EVENTS_HOST__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_HOST ?? ''),
@@ -406,7 +402,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       },
       // The preload decides which trusted bridges exist (e.g. Settings → 密码 in Beta). Without the tier it reads
       // `typeof __GUGU_TIER__` at runtime, gets undefined, and silently withholds every Beta-only bridge.
-      define: { __GUGU_TIER__: JSON.stringify(guguTier), __GUGU_REGION__: JSON.stringify(guguRegion) },
+      define: { __GUGU_TIER__: JSON.stringify(guguTier) },
       plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
@@ -425,7 +421,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       resolve: {
         alias: workspaceAliases,
       },
-      define: { __GUGU_TIER__: JSON.stringify(guguTier), __GUGU_REGION__: JSON.stringify(guguRegion) },
+      define: { __GUGU_TIER__: JSON.stringify(guguTier) },
       plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
@@ -712,7 +708,6 @@ export default defineConfig(({ command }) => ({
   define: {
     ...bakedSupabaseDefine,
     __GUGU_TIER__: JSON.stringify(guguTier),
-    __GUGU_REGION__: JSON.stringify(guguRegion),
     __APP_VERSION__: JSON.stringify(appVersion),
     __GUGU_CHANGELOG_URLS__: JSON.stringify(changelogUrls),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
