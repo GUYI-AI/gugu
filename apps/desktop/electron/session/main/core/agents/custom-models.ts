@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
@@ -604,8 +604,9 @@ export async function selectedCustomModelEndpoint(providerId: string, ref: Custo
 }
 
 /**
- * A session's recorded effort as a launch passes it on: `null` when its custom model does not offer it here (Persistent
- * after a move to a CLI or a connection without it, or a level unchecked since), so the word never reaches the CLI.
+ * A session's recorded effort as a launch passes it on. When its custom model does not offer it here (Persistent after a
+ * move to a CLI or a connection without it, or a level unchecked since), a level the model does offer is named instead:
+ * passing none leaves a resumed thread on the one codex recorded for it. `null` only when the model offers none.
  */
 export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string): Promise<string | null> {
   if (!ref.modelId) return effort;
@@ -614,7 +615,16 @@ export async function customModelArmedEffort(providerId: string, ref: CustomMode
   const entry = meta?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
   const converted = Boolean(meta && matchForHarness(providerId, { ...meta, keySaved: true }, ref.modelId).matched.converted);
   const [entryWithCatalog] = await launchEntries(providerId, await enrichModelEntries([entry]), converted);
-  return customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(effort) ? effort : null;
+  const levels = customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort);
+  if (levels?.includes(effort)) return effort;
+  // Persistent is never chosen for the person.
+  return customModelDefaultEffort(entryWithCatalog, levels) ?? levels?.find((level) => level !== 'persistent') ?? null;
+}
+
+/** Whether a saved connection has a model with Persistent: then what the installed CLI names decides what sessions get. */
+export async function hasPersistentCustomModel(): Promise<boolean> {
+  const rows = await registry.listAccounts(namespace);
+  return rows.some((row) => row.meta?.customModel?.models.some(({ persistent }) => persistent));
 }
 
 /** Whether a new session on this custom model may start with Fast: the same rule the composer offers it by. */

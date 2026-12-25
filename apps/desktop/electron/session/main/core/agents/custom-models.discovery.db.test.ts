@@ -472,15 +472,25 @@ it('refuses to start on a key that cannot be decrypted, by its reason, until the
   await expect(resolveCustomModel('codex', 's')).rejects.toThrow(/^LOCKED$/);
 });
 
-it('passes a recorded effort on only while the custom model offers it to the installed CLI', async () => {
+it('passes on a level the custom model offers to the installed CLI, never one it does not', async () => {
   state.cliNamesDeclared = true;
   const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
-    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'relay', efforts: ['high'], persistent: true }] });
-  const ref = { kind: 'custom' as const, connectionId: saved.id, modelId: 'relay' };
-  expect(await customModelArmedEffort('codex', ref, 'persistent')).toBe('persistent');
-  expect(await customModelArmedEffort('codex', ref, 'high')).toBe('high');
-  expect(await customModelArmedEffort('codex', ref, 'max')).toBeNull();
+    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [
+      { id: 'relay', efforts: ['high'], persistent: true },
+      { id: 'chosen', efforts: ['low', 'high'], defaultEffort: 'high', persistent: true },
+      { id: 'stale-default', efforts: ['low'], defaultEffort: 'max' },
+      { id: 'only', efforts: [], persistent: true },
+    ] });
+  const armed = (modelId: string, effort: string) =>
+    customModelArmedEffort('codex', { kind: 'custom', connectionId: saved.id, modelId }, effort);
+  expect(await armed('relay', 'persistent')).toBe('persistent');
+  expect(await armed('relay', 'high')).toBe('high');
+  // Not offered, no default: the first level; with a default: the default, unless it is not offered either.
+  expect(await armed('relay', 'max')).toBe('high');
+  expect(await armed('chosen', 'max')).toBe('high');
+  expect(await armed('stale-default', 'high')).toBe('low');
   state.cliNamesDeclared = false;
-  expect(await customModelArmedEffort('codex', ref, 'persistent')).toBeNull();
-  expect(await customModelArmedEffort('codex', ref, 'high')).toBe('high');
+  expect(await armed('relay', 'persistent')).toBe('high');
+  expect(await armed('chosen', 'persistent')).toBe('high');
+  expect(await armed('only', 'persistent')).toBeNull();
 });
