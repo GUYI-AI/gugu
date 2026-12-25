@@ -325,9 +325,11 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   }
 
   private onDocument(value: unknown): void {
-    const frame = value as { id?: string; parentId?: string; url?: string; urlFragment?: string } | undefined;
+    const frame = value as { id?: string; parentId?: string; url?: string; urlFragment?: string; unreachableUrl?: string } | undefined;
     if (!frame || frame.parentId || frame.id !== this.mainFrame) return;
-    this.url = (frame.url ?? '') + (frame.urlFragment ?? '');
+    // An address that did not open: Chrome shows its own error document and names the address apart. As in Electron, the
+    // page is at that address; taken for the error document's, the agent's lease was revoked and the tab stayed unusable.
+    this.url = frame.unreachableUrl ?? (frame.url ?? '') + (frame.urlFragment ?? '');
     this.feedback.invalidate();
     this.emit('did-navigate', {}, this.url);
     void this.readHistory();
