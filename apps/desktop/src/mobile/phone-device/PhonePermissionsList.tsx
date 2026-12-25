@@ -68,7 +68,7 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
   }
   const feedback = [error, readFailed || system.failed ? t('phonePermissions.partialReadFailed') : null].filter(Boolean).join('；')
   const trailing = (text: string) => <><span className="gg-settings-row-value">{text}</span><ChevronRight className="size-4" aria-hidden="true" /></>
-  return <div className="gg-phone-capabilities" data-testid="phone-permissions-list"><SettingsGroup title="咕咕" presentation="navigation">
+  return <div className="gg-phone-capabilities" data-testid="phone-permissions-list"><SettingsGroup title={t('phonePermissions.appGroup')} presentation="navigation">
     {systemRows.map(({ permission, labelKey }) => {
       const state = system.states[permission]
       const text = state === 'granted' ? t('phonePermissions.on') : state === 'unreadable' || system.failed ? t('phonePermissions.unreadable') : state ? t('phonePermissions.off') : '…'

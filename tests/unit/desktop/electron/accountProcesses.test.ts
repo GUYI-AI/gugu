@@ -853,6 +853,30 @@ describe('the window following its sign-in', () => {
     }
   })
 
+  it('tells the page the account\'s data is being moved once that takes long, until it is done; not another account\'s', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    const homes: unknown[] = []
+    const host = createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, () => undefined, (home) => homes.push(home))
+    try {
+      await host.accountChanged()
+      const before = homes.length
+      vi.useFakeTimers()
+      await host.movingData(A, async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await vi.advanceTimersByTimeAsync(10_000)
+      await host.movingData(B, async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      expect(homes.slice(before).filter(home => (home as { moving?: true }).moving)).toEqual([])
+      await expect(host.movingData(A, async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(host.home()).toMatchObject({ accountId: A, moving: true })
+        throw new Error('the disk')
+      })).rejects.toThrow('the disk')
+      expect(host.home()).not.toHaveProperty('moving')
+    } finally {
+      vi.useRealTimers()
+      await host.stopAll()
+    }
+  })
+
   // The start that failed is tried again, so what the page asked waits for it: told that no process comes, the page's own
   // start read nothing, and stayed empty once the process served.
   it('keeps the account\'s process coming while a start that failed is tried again', async () => {

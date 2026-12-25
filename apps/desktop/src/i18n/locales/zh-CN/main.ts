@@ -969,6 +969,7 @@ export default {
       "title": "无法连接服务器"
     },
     "settings": "设置",
+    "accountDataMoving": "正在把这个账号的数据搬到新位置，只搬这一次，可能要几分钟。",
     "accountDataFailed": "无法读取这个账号在这台电脑上的数据。",
     "accountDataRetry": "重试",
     "accountDataSignOut": "回到登录页",
