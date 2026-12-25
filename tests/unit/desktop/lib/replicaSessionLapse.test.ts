@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { followRendererSession, queryClient, refreshFailure, replica } from '@/lib/replica'
 
 // A session can end without a sign-out (expired, revoked, the account disabled). The person's values wait for their
@@ -85,6 +85,34 @@ it.each([
   await old
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(profile.peek()).toMatchObject({ state: 'value', value: 'kept', error: null })
+})
+
+// A holder (`hold`) does not follow the account as a surface does: nothing but the cache itself reads for it again.
+it('reads again for a holder whose first read was on its way when the session ended', async () => {
+  signIn()
+  answer = () => new Promise(() => undefined)
+  const release = profile.hold()
+
+  lapse()
+  answer = async () => 'second'
+  signIn()
+  await vi.waitFor(() => expect(profile.peek()).toMatchObject({ state: 'value', value: 'second' }))
+  release()
+})
+
+it('reads again for a holder whose refresh the ended session was refused', async () => {
+  signIn()
+  answer = async () => 'first'
+  const release = lasting.hold()
+  await vi.waitFor(() => expect(lasting.peek()).toMatchObject({ state: 'value', value: 'first' }))
+  answer = refused
+  await expect(lasting.reread()).rejects.toThrow('unauthenticated')
+
+  lapse()
+  answer = async () => 'second'
+  signIn()
+  await vi.waitFor(() => expect(lasting.peek()).toMatchObject({ state: 'value', value: 'second', error: null }))
+  release()
 })
 
 it('keeps what was read for the same person', async () => {
