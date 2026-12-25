@@ -17,13 +17,17 @@ import type { WindowAppearance } from '../foundation/window-appearance'
  * one for every time after. The offline first start is one such failure: it gets its sign-in grant once the network is back.
  */
 const START_AGAIN_MS = [1_000, 5_000, 30_000]
+/** A process stopped is killed after a few seconds: one that is still there after this long is told to the person who waits for it. */
+const ENDING_TOLD_MS = 15_000
+/** A voice call is said again every few seconds, and is over when it has not been for this long (agent-voice-call). */
+const VOICE_CALL_LEASE_MS = 15_000
 /** A process that served this long and then ended starts the row afresh. */
 const STEADY_MS = 60_000
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the
- * window. A new account starts (or reuses) its process, the one before keeps running; when the window signs out, that
- * account signs out (`leave`); quitting stops them all. The window's device id is the one the account's process reported.
+ * window. One account's process runs at a time: switching stops the one before, then starts the new one's; when the
+ * window signs out, that account signs out (`leave`); quitting stops them all. The window's device id is the one the account's process reported.
  */
 export function createAccountProcessHost(
   processes: AccountProcesses,
@@ -39,12 +43,34 @@ export function createAccountProcessHost(
   /** How long a process that serves gets to report its device row before nothing waits for it any more. */
   deviceWaitMs = ACCOUNT_READY_TIMEOUT_MS,
   startAgainMs: readonly number[] = START_AGAIN_MS,
+  endingToldMs = ENDING_TOLD_MS,
 ) {
   let current: string | null = null
   /** The account whose process serves now (its `ready` came), with its socket; null while none of the current one does. */
   let serving: { accountId: string; socket: string } | null = null
   /** The account whose process was asked for and is not home yet: not serving, or serving with no device row reported. */
   let comingUp: string | null = null
+  /** The processes of the accounts left, until they have ended (never rejects); null when there is none. */
+  let ending: Promise<void> | null = null
+  const endFirst = (end: Promise<unknown>) => {
+    const all: Promise<void> = Promise.all([ending, end]).then(() => { if (ending === all) ending = null })
+    ending = all
+  }
+  let endingTold: ReturnType<typeof setTimeout> | undefined
+  /** Starts the account's process once those of the accounts left have ended, however long that takes; the person is told when it is long. */
+  const startAfterEnding = async (account: string): Promise<void> => {
+    clearTimeout(endingTold)
+    if (ending) {
+      const told = endingTold = setTimeout(() => { if (current === account) failed(account, new PreviousAccountRunningError()) }, endingToldMs)
+      told.unref()
+      await ending
+      clearTimeout(told)
+      if (current !== account) return
+    }
+    await start(account)
+  }
+  /** The voice calls of the account on screen: the session, and until when it goes on unless said again. */
+  const calls = new Map<string, { sessionId: string; until: number }>()
   let deviceDeadline: ReturnType<typeof setTimeout> | null = null
   const stopComingUp = () => {
     comingUp = null
@@ -52,10 +78,9 @@ export function createAccountProcessHost(
     deviceDeadline = null
   }
   /**
-   * @@@account-process-again - Accounts whose process is to run, from their first start to their sign-out: how many times
+   * @@@account-process-again - Accounts whose process is to run, from their first start until they are left: how many times
    * in a row it ended or failed, whether the person was told (once per row), and the start to come. One that ended by
-   * itself is started again whichever account is shown (its agents answer in the background too); one that failed to
-   * start is tried again only while shown, as its grant comes from the window's sign-in. Until then it is still coming up:
+   * itself or failed to start is started again. Until then it is still coming up:
    * what the page asked at its own start waits and is answered (told that it will not be home, the page asks no more and
    * stays empty once it is).
    */
@@ -116,7 +141,7 @@ export function createAccountProcessHost(
      * signed-in account signs out — recorded first (a record that cannot be written fails the sign-out here, and the
      * window stays as it is), then its process stops and a sign-out process removes its sign-in (account-processes.ts).
      * That part holds up nothing: one that fails is shown to the person (`failed`) and done before the account runs
-     * again; one stopped by quitting is no failure. Switching to another account leaves the one before running.
+     * again; one stopped by quitting is no failure. Switching to another account signs none out (`accountChanged`).
      */
     leave(nextUserId: string | null): Promise<void> {
       const previous = current
@@ -130,30 +155,38 @@ export function createAccountProcessHost(
       forget(previous)
       current = null
       serving = null
+      calls.clear()
       stopComingUp()
       publish()
-      signingOut.catch((error: unknown) => {
+      endFirst(signingOut.catch((error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(previous, error)
-      })
+      }))
       return Promise.resolve()
     },
     /**
      * Called on every change of the window's sign-in (renewals included), at once: a new account's process starts (one
      * stopped by a later change before it served is that change, not a failure); a start that fails is shown to the
-     * person (`failed`), is tried again (@@@account-process-again) and holds up nothing.
+     * person (`failed`), is tried again (@@@account-process-again) and holds up nothing. The account before is stopped
+     * first and has ended when the new one starts (`startAfterEnding`): they share this computer's harnesses and their sign-ins.
      */
     accountChanged(): Promise<void> {
       const next = accountId()
       if (next === current) return Promise.resolve()
+      const previous = current
       current = next
       serving = null
       stopComingUp()
       comingUp = next
       publish()
+      if (previous !== null) {
+        forget(previous)
+        calls.clear()
+        endFirst(processes.stop(previous))
+      }
       if (next === null) return Promise.resolve()
       // A start of its own, now: not the one to come.
       forget(next)
-      return start(next)
+      return startAfterEnding(next)
     },
     /**
      * Its process served and ended by itself (a crash): it is home no more, and is started again (@@@account-process-again).
@@ -191,8 +224,20 @@ export function createAccountProcessHost(
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
     /** A voice call of a session of the account on screen, told to its process; false while signed out. */
-    announceVoiceCall: (sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> =>
-      current === null ? Promise.resolve(false) : processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) }),
+    announceVoiceCall(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
+      if (current === null) return Promise.resolve(false)
+      if (active) calls.set(callId, { sessionId, until: Date.now() + VOICE_CALL_LEASE_MS })
+      else calls.delete(callId)
+      return processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) })
+    },
+    /** The sessions leaving the account on screen (or quitting) would interrupt: the working ones, and one on a call. */
+    async busySessions(): Promise<string[]> {
+      if (current === null) return []
+      const onCall = [...calls.values()].filter((call) => call.until > Date.now()).map((call) => call.sessionId)
+      return [...new Set([...await processes.busySessions(current), ...onCall])]
+    },
+    /** Before the account on screen is left: the name of a session whose Claude terminal could not be stopped, or null. */
+    stopTerminals: (): Promise<string | null> => current === null ? Promise.resolve(null) : processes.stopTerminals(current),
     /** What happened to the computer, told to every account's process (account-ready.ts AccountWindowCalls). */
     deviceSlept: processes.deviceSlept,
     hostResumed: processes.hostResumed,
@@ -210,6 +255,12 @@ export function createAccountProcessHost(
   }
 }
 
+/** The process of the account left has not ended yet: the next one's starts when it has. */
+export class PreviousAccountRunningError extends Error {
+  override readonly name = 'PreviousAccountRunningError'
+  constructor() { super('The process of the account before has not ended yet') }
+}
+
 /**
  * Why the account cannot run, on the window: a sheet, never a synchronous modal (sessionpage/fatal-boot.ts says why).
  * Without a window the log line (account process failed to start) is all there is.
@@ -225,11 +276,9 @@ export function showAccountProcessFailure(
   const win = window()
   if (!win || win.isDestroyed()) return
   const text = copy()
-  void dialogApi.showMessageBox(win, {
-    type: 'error',
-    message: text.title,
-    detail: error instanceof Error ? error.message : String(error),
-  }).catch(() => undefined)
+  void dialogApi.showMessageBox(win, error instanceof PreviousAccountRunningError
+    ? { type: 'warning', message: text.previousRunning.title, detail: text.previousRunning.detail }
+    : { type: 'error', message: text.title, detail: error instanceof Error ? error.message : String(error) }).catch(() => undefined)
 }
 
 /**

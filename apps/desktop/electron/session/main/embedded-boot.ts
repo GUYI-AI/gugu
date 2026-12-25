@@ -648,6 +648,7 @@ export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
+export { sessionsLeavingInterrupts, stopTerminalsBeforeLeaving } from './core/sessions/account-leave'
 
 /** Refresh the account heartbeat at authorization boundaries, without waiting
  * for the periodic report. The connection service belongs to this bundle. */
