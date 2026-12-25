@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, customModelSentEffort, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
@@ -621,10 +621,7 @@ export async function customModelArmedEffort(providerId: string, ref: CustomMode
   const entry = meta?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
   const converted = Boolean(meta && matchForHarness(providerId, { ...meta, keySaved: true }, ref.modelId).matched.converted);
   const [entryWithCatalog] = await launchEntries(providerId, await enrichModelEntries([entry]), converted);
-  const levels = customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort);
-  if (levels?.includes(effort)) return effort;
-  // Persistent is never chosen for the person.
-  return customModelDefaultEffort(entryWithCatalog, levels) ?? levels?.find((level) => level !== 'persistent') ?? null;
+  return customModelSentEffort(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort, effort);
 }
 
 /** Whether a saved connection has a model with Persistent: then what the installed CLI names decides what sessions get. */

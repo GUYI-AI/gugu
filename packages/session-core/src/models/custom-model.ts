@@ -207,6 +207,31 @@ export function customModelDefaultEffort(
   return entry?.defaultEffort && levels?.includes(entry.defaultEffort) ? entry.defaultEffort : undefined;
 }
 
+/** The levels that think, lowest first; off (`none`, `off`) is deliberately not one. */
+const THINKING_LADDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+/**
+ * The level a session on this model runs at when `recorded` is asked for: what a start sends and what a stopped chat
+ * shows. A recorded level the model cannot be given (unchecked since, or Persistent on a CLI that does not name it)
+ * becomes the chosen default, else High, else the highest below High, else the lowest above it. Thinking is never
+ * switched off, and Persistent never chosen, for the person. Null: the model offers no levels.
+ */
+export function customModelSentEffort(
+  entry: Parameters<typeof customModelEfforts>[0] & Parameters<typeof customModelDefaultEffort>[0],
+  harnessEffort: HarnessEffort | undefined,
+  recorded: string,
+): string | null {
+  const levels = customModelEfforts(entry, harnessEffort);
+  if (!levels) return null;
+  if (levels.includes(recorded)) return recorded;
+  const high = THINKING_LADDER.indexOf('high') + 1;
+  return customModelDefaultEffort(entry, levels)
+    ?? THINKING_LADDER.slice(0, high).reverse().find((level) => levels.includes(level))
+    ?? THINKING_LADDER.slice(high).find((level) => levels.includes(level))
+    ?? levels.find((level) => level !== PERSISTENT)
+    ?? null;
+}
+
 /** The protocols whose requests can carry `service_tier`. */
 export const FAST_PROTOCOLS: readonly ModelProtocol[] = ['openai-chat-completions', 'openai-responses'];
 

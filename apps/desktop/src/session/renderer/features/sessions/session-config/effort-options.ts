@@ -1,4 +1,4 @@
-import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelSentEffort, customModelServedEntry, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { platformEffortFacts, resolveCreateEfforts, type CreateEffortsInput } from '@shared/core/agents/create-efforts';
 import { platformOptionId } from '@shared/platform-model-id';
 import { metadataSeparator } from '@/i18n/format'
@@ -82,4 +82,20 @@ export function localizeEffortOptions(options: Options | null, translate: Transl
     };
   }
   return localized;
+}
+
+/**
+ * A custom model's recorded level as a chat that is not running shows it: the one its start will send
+ * (`customModelSentEffort`, the rule the launch uses), which is another one when the model cannot be given this.
+ */
+export function shownCustomEffort(input: {
+  customModels: readonly CustomModelConnection[] | undefined;
+  ref: CustomModelRef;
+  agent: Parameters<typeof customModelServedEntry>[2];
+  effortCapability: Parameters<typeof customModelSentEffort>[1];
+  recorded: string;
+}): string | undefined {
+  const connection = input.customModels?.find(({ id }) => id === input.ref.connectionId);
+  const entry = customModelServedEntry(connection?.models.find(({ id }) => id === input.ref.modelId), connection, input.agent);
+  return customModelSentEffort(entry, input.effortCapability, input.recorded) ?? undefined;
 }

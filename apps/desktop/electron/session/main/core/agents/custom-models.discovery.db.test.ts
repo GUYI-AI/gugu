@@ -11,6 +11,8 @@ import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unr
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { shownCustomEffort } from '../../../../../src/session/renderer/features/sessions/session-config/effort-options';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, cliNamesDeclared: true }));
 // The installed CLI's model table is what decides whether it may be handed a declared-only level.
@@ -493,6 +495,26 @@ it('passes on a level the custom model offers to the installed CLI, never one it
   expect(await armed('relay', 'persistent')).toBe('high');
   expect(await armed('chosen', 'persistent')).toBe('high');
   expect(await armed('only', 'persistent')).toBeNull();
+});
+
+it('shows a chat that is not running the level its start will send', async () => {
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [
+      { id: 'relay', efforts: ['low', 'medium', 'high'], persistent: true },
+      { id: 'shallow', efforts: ['low', 'medium'], persistent: true },
+    ] });
+  const codex = pluginRegistry.get('codex')!;
+  for (const names of [true, false]) {
+    state.cliNamesDeclared = names;
+    // What a page holds: the saved connections, and the agent list's levels (declared-only ones the CLI names).
+    const customModels = await listCustomModels();
+    const effortCapability = names ? codex.capabilities.effort : { ...codex.capabilities.effort, declaredOnlyOptions: {} };
+    for (const modelId of ['relay', 'shallow']) for (const recorded of ['persistent', 'xhigh', 'medium']) {
+      const ref = { kind: 'custom' as const, connectionId: saved.id, modelId };
+      expect(shownCustomEffort({ customModels, ref, agent: codex, effortCapability, recorded }))
+        .toBe(await customModelArmedEffort('codex', ref, recorded) ?? undefined);
+    }
+  }
 });
 
 it('starts Pi with the readable models while another saved key cannot be read', async () => {
