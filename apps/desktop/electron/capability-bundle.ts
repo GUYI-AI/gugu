@@ -1187,7 +1187,7 @@ ${guguToolNamingLine(providerId, surface, carriesGuguMcp)}${SESSION_SPAWN_ROUTIN
 /** Said only to a session in the sandbox: its commands fail there in words of their own, such as npm's 403 "security policy". */
 function sandboxBlock(sessionId: string | undefined): string {
   return sessionId && sessionSandbox(sessionId) ? `<gugu_sandbox>
-You run in Gugu's sandbox. Your commands have no internet (npm install, pip install, git clone and git push fail, often with a 403) and can read and write only the project folder; programs installed in the home folder are missing. Do not retry or work around this. When you need a dependency installed or something fetched or pushed, ask the person to do it. session_open_in_tab is off: say where a file is instead.
+You run in Gugu's sandbox. Your commands have no internet (npm install, pip install, git clone and git push fail, often with a 403) and can read and write only the project folder; programs installed in the home folder are missing. Do not retry or work around this. When you need a dependency installed or something fetched or pushed, ask the person to do it. session_open_in_tab is off: say where a file is instead. If this project is a git worktree whose repository is outside it, git does not work here; ask the person to commit from outside.
 </gugu_sandbox>
 ` : ''
 }
