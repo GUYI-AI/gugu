@@ -245,7 +245,7 @@ async function connectionsIn(root: string): Promise<string[]> {
 async function keepInPlace(paths: ClaudeAuthSlotPaths, targetId: string): Promise<void> {
   const live = await readAccount(paths.nativeGlobalConfig);
   const recorded = await readLiveState(paths);
-  if (live || recorded && recorded.account !== paths.account) {
+  if (live || (recorded ? recorded.account !== paths.account : paths.homes)) {
     await recordLiveState(paths, { connectionId: targetId, identity: live?.identity ?? '' });
   }
 }
@@ -419,12 +419,16 @@ async function finishPendingSwap(paths: ClaudeAuthSlotPaths): Promise<void> {
     }
     if (state.identity) {
       log.warn('An interrupted Claude sign-in switch could not be finished: its saved sign-in is not the recorded one', { connectionId: state.connectionId });
-      if (liveText !== null) await backUp(paths.backupDir, liveText, await readAccount(paths.nativeGlobalConfig));
+      await backUpLive(paths, liveText);
     }
     await putLive(paths, liveText, null, null);
     await recordLiveState(paths, { ...state, identity: '' });
   });
 }
+
+const backUpLive = async (paths: ClaudeAuthSlotPaths, liveText: string | null): Promise<void> => {
+  if (liveText !== null) await backUp(paths.backupDir, liveText, await readAccount(paths.nativeGlobalConfig));
+};
 
 /**
  * @@@claude-slot-claim - 这个咕咕账号的进程在用到 Claude 之前认领活动根。活动根已经是它的就不动;是别的账号的,就把那份
@@ -456,10 +460,18 @@ async function retireNative(paths: ClaudeAuthSlotPaths, home: string, isOthers: 
   await mergeAccount(configAt(root), null, paths.lockRetries ?? DEFAULT_LOCK_RETRIES);
 }
 
+/** 升级前最后在用的咕咕账号:窗口启动时、还没人登录之前记下的(desktop-startup-maintenance.ts @@@claude-last-account);不知道 = 空。 */
+async function lastAccountBefore(paths: ClaudeAuthSlotPaths): Promise<string> {
+  const kept = await readJson(paths.liveStateFile).catch(() => null);
+  return typeof kept?.lastAccount === 'string' ? kept.lastAccount : '';
+}
+
 /**
  * 从前每个存放目录里各有一条记录,不写咕咕账号。只在新记录还没有时认一次:
- * 和活动根里的 Claude 账号对得上的那条就是主人。原生登录与另一个咕咕账号的连接是同一个
- * Claude 账号的原生登录不再用(另存副本),要用就重新登录。
+ * - 和活动根里的 Claude 账号对得上的那条就是主人,几条都对得上取最新的。
+ * - 各账号有自己的目录、而且不止一个账号时:一条都对不上,活动根里的归升级前最后在用的账号(它用的本来就是这份);
+ *   不知道是谁,就另存副本、活动根留成没登录。保管着的原生登录说不出是谁的,也另存副本,要用就重新登录。
+ * - 账号共用一个目录时照旧共用原生登录,只有与另一个咕咕账号的连接是同一个 Claude 账号的不再用。
  */
 async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: readonly string[]): Promise<void> {
   const { homes } = paths;
@@ -476,19 +488,34 @@ async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: re
     records.push({ home, state: { ...state, account: accountOf(home, state.connectionId) },
       rank: [Number(state.identity === live?.identity), Number(state.connectionId !== NATIVE), (await stat(file)).mtimeMs] });
   }
-  // 没有记录 = 从没换过,活动根里就是现在这个账号的原生登录。
+  const last = await lastAccountBefore(paths);
+  const several = list.length > 1 || !!last && last !== paths.account && list[0]?.root !== homes.shared;
   const newest = records.sort((a, b) => b.rank[0]! - a.rank[0]! || b.rank[1]! - a.rank[1]! || b.rank[2]! - a.rank[2]!)[0];
-  if (!newest) return;
-  const elsewhere = async (home: ClaudeSignInHome, identity: string) => {
+  const held = several && live && newest?.state.identity !== live.identity ? undefined : newest;
+  // 只有一个账号又没有记录 = 从没换过,活动根里就是它的原生登录。
+  if (!held && !several) return;
+  const elsewhere = async (home: ClaudeSignInHome | undefined, identity: string) => {
     for (const other of list) {
-      const id = other.root !== home.root || mixed ? await connectionOf(other.root, identity) : null;
+      const id = other.root !== home?.root || mixed ? await connectionOf(other.root, identity) : null;
       if (id) return { account: accountOf(other, id), connectionId: id };
     }
     return null;
   };
-  for (const home of list) await retireNative(paths, home.root, async (identity) => await elsewhere(home, identity) !== null);
-  const owner = live && newest.state.connectionId === NATIVE ? await elsewhere(newest.home, live.identity) : null;
-  await recordLiveState(paths, owner && live ? { ...owner, identity: live.identity } : newest.state);
+  const recordedNative = (home: ClaudeSignInHome, identity: string) => records.some(({ home: { root }, state }) =>
+    root === home.root && state.connectionId === NATIVE && state.identity === identity);
+  for (const home of list) {
+    await retireNative(paths, home.root, async (identity) => several && !recordedNative(home, identity) || await elsewhere(home, identity) !== null);
+  }
+  const owner = live && (held?.state.connectionId ?? NATIVE) === NATIVE
+    ? await elsewhere(held?.home, live.identity) ?? (!held && last ? { account: last, connectionId: NATIVE } : null) : null;
+  if (owner && live) return recordLiveState(paths, { ...owner, identity: live.identity });
+  if (held) return recordLiveState(paths, held.state);
+  if (!live) return;
+  await underSwapLocks(paths, paths.vaultRoot(NATIVE), async () => {
+    const liveText = await paths.store.read(native(paths));
+    await backUpLive(paths, liveText);
+    await putLive(paths, liveText, null, null);
+  });
 }
 
 /** 活动根里的登录存回它主人的保管目录;那里已经有更新的就不动。 */

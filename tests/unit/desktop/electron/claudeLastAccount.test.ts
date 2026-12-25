@@ -1,0 +1,40 @@
+// Before the page signs anyone in, the window's first start keeps which account this computer was used by, once, for the
+// account that later claims Claude's sign-in in use (desktop-startup-maintenance.ts @@@claude-last-account).
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+let home = ''
+vi.mock('electron', () => ({ app: { requestSingleInstanceLock: () => true, getPath: () => path.join(home, 'userData'), quit: () => {} } }))
+beforeEach(() => { home = mkdtempSync(path.join(tmpdir(), 'claude-last-')); vi.stubEnv('GUGU_HOME', home) })
+afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }) })
+
+const kept = () => path.join(home, 'agent-homes', 'claude', 'live-account.json')
+const signedIn = (account: string) => writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ user_id: account }))
+const start = async () => (await import('../../../../apps/desktop/electron/desktop-startup-maintenance')).acquireDesktopInstance(false)
+
+it('keeps the account signed in at the first start, and no later one', async () => {
+  mkdirSync(path.dirname(kept()), { recursive: true })
+  signedIn('A')
+  await start()
+  signedIn('B')
+  await start()
+  expect(JSON.parse(readFileSync(kept(), 'utf8'))).toEqual({ lastAccount: 'A' })
+})
+
+it('keeps none when nobody is signed in, and nothing where Claude never ran', async () => {
+  await start()
+  expect(existsSync(kept())).toBe(false)
+  mkdirSync(path.dirname(kept()), { recursive: true })
+  await start()
+  expect(JSON.parse(readFileSync(kept(), 'utf8'))).toEqual({ lastAccount: '' })
+})
+
+it('leaves the record of whose sign-in is in use as it is', async () => {
+  mkdirSync(path.dirname(kept()), { recursive: true })
+  writeFileSync(kept(), '{"account":"A","connectionId":"native","identity":"ann"}')
+  signedIn('B')
+  await start()
+  expect(readFileSync(kept(), 'utf8')).toContain('"account":"A"')
+})

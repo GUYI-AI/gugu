@@ -180,6 +180,96 @@ describe('records kept by earlier builds', () => {
     expect(await at(live())).toBe('ann a1');
   });
 
+  // What the window keeps at its first start (desktop-startup-maintenance.ts @@@claude-last-account).
+  const lastUsedBy = async (account: string) => writeFile(record(), JSON.stringify({ lastAccount: account }));
+  const native = (account: string) => claimClaudeSlot(paths(account), account === 'A' ? A : B, 'native');
+
+  it.each(['A', 'B'])('leaves a terminal sign-in nobody recorded with the account used last, %s opening first', async (first) => {
+    await put(live(), 'ann', 'a3', 8);
+    await lastUsedBy('A');
+    for (const account of first === 'A' ? ['A', 'B'] : ['B', 'A']) {
+      await native(account);
+      expect(await at(live())).toBe(account === 'A' ? 'ann a3' : 'signed out');
+    }
+    await native('A');
+    expect(await at(live())).toBe('ann a3');
+  });
+
+  it.each(['A', 'B'])('leaves one that is no record\'s with the account used last, and each recorded one with its own, %s opening first', async (first) => {
+    await put(live(), 'ann', 'a3', 8);
+    await put(vaultOf('B', 'b-work'), 'bob', 'b1');
+    await earlier(homeOf('B', true), { connectionId: 'b-work', identity: 'bob' }, 1000);
+    await lastUsedBy('A');
+    for (const account of first === 'A' ? ['A', 'B', 'A'] : ['B', 'A', 'B']) {
+      await (account === 'A' ? native('A') : claimB());
+      expect(await at(live())).toBe(account === 'A' ? 'ann a3' : 'bob b1');
+    }
+  });
+
+  it.each(['A', 'B'])('uses no kept terminal sign-in that no record says is the account\'s, and keeps a copy, %s opening first', async (first) => {
+    await put(live(), 'bob', 'b3', 8);
+    await put(vaultOf('B', 'b-work'), 'bob', 'b1');
+    await put(vaultOf('B', 'native'), 'ann', 'a9', 9);
+    await earlier(homeOf('B', true), { connectionId: 'b-work', identity: 'bob' }, 1000);
+    await lastUsedBy('B');
+    for (const account of first === 'A' ? ['A', 'B'] : ['B', 'A']) {
+      await (account === 'A' ? native('A') : claimB());
+      expect(await at(live())).toBe(account === 'A' ? 'signed out' : 'bob b3');
+    }
+    await claimB();
+    await expect(activateClaudeAccount(paths('B'), B, 'native', 'b-work')).rejects.toThrow('no saved sign-in');
+    expect(await readdir(join(homeOf('B', true), 'unrecognized-sign-ins'))).toHaveLength(1);
+  });
+
+  it('leaves a terminal sign-in with the account used last when only another one has a directory yet', async () => {
+    const onlyB = { ...paths('B'), homes: { ...paths('B').homes!, list: async () => [{ account: 'B', root: homeOf('B', true) }] } };
+    await put(live(), 'ann', 'a3', 8);
+    await lastUsedBy('A');
+    await claimClaudeSlot(onlyB, B, 'native');
+    expect(await at(live())).toBe('signed out');
+    expect(await at(join(shared(), 'managed-native/.claude'))).toBe('ann a3');
+  });
+
+  it('keeps a terminal sign-in the account\'s own record names', async () => {
+    await put(live(), 'cara', 'c3', 8);
+    await put(vaultOf('A', 'a-work'), 'cara', 'c1');
+    await put(vaultOf('B', 'native'), 'bob', 'b1');
+    await earlier(homeOf('A', true), { connectionId: 'a-work', identity: 'cara' }, 2000);
+    await earlier(homeOf('B', true), { connectionId: 'native', identity: 'bob' }, 1000);
+    await lastUsedBy('A');
+    await native('B');
+    expect(await at(live())).toBe('bob b1');
+    await claimA();
+    expect(await at(live())).toBe('cara c3');
+  });
+
+  it('uses none whose account cannot be told, and keeps a copy', async () => {
+    await put(live(), 'ann', 'a3', 8);
+    await lastUsedBy('');
+    await native('B');
+    expect(await at(live())).toBe('signed out');
+    expect(await readdir(join(homeOf('B', true), 'unrecognized-sign-ins'))).toHaveLength(1);
+    await native('A');
+    expect(await at(live())).toBe('signed out');
+  });
+
+  it('changes nothing for the only account, and what it signs in to later stays its own', async () => {
+    const only = { ...paths('A'), homes: { ...paths('A').homes!, list: async () => [{ account: 'A', root: homeOf('A', true) }] } };
+    await put(live(), 'ann', 'a3', 8);
+    await put(vaultOf('A', 'native'), 'ann', 'a1');
+    await claimClaudeSlot(only, A, 'native');
+    expect([await at(live()), await at(vaultOf('A', 'native'))]).toEqual(['ann a3', 'ann a1']);
+    // Not signed in to Claude yet: what it signs in to in a terminal afterwards is its own.
+    await rm(join(dir, 'agent-homes'), { recursive: true });
+    await rm(vaultOf('A', 'native'), { recursive: true });
+    await claimClaudeSlot(only, A, 'native');
+    await put(live(), 'amy', 'm1', 8);
+    await native('B');
+    expect(await at(live())).toBe('signed out');
+    await native('A');
+    expect(await at(live())).toBe('amy m1');
+  });
+
   it('leaves the live sign-in with the account that selected it before it had a directory of its own', async () => {
     await put(live(), 'ann', 'a3', 8);
     await earlier(shared(), { connectionId: 'a-work', identity: 'ann' }, 1000);
