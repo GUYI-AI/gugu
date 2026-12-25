@@ -52,7 +52,7 @@ export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], ma
   const t = i18n.getFixedT(null, 'main')
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
   notify({
-    key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t('firstInstallImport.description'),
+    key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t(CN_BUILD ? 'firstInstallImport.descriptionWithoutModels' : 'firstInstallImport.description'),
     ongoing: true,
     action: { label: () => t('settings.dataImport.action'), onClick: () => {
       openAgentHomeImportPage(machine)
@@ -69,8 +69,6 @@ export function holdFirstInstallImportNotices(accountId: string): void {
 }
 
 export function watchFirstInstallImportNotices(accountId: string): () => void {
-  // China build: there is no import to offer.
-  if (CN_BUILD) return () => {}
   let pending = false
   try { pending = localStorage.getItem(pendingKey(accountId)) !== null } catch { /* Nothing was held. */ }
   if (!pending) return watchNow(accountId)

@@ -73,7 +73,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
     }
     if (!delivery.canSubmit) return
 
-    const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
+    const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, whisperId: whisperTarget?.userId })
     // Its quotation is already as short as it goes: the comment itself is longer than a message holds. The draft stays.
     // A longer review is one send all the same: the outbox delivers it as several messages (chatOutboxWiring).
     const oversized = annotations?.find(row => !annotationFitsMessage(row))

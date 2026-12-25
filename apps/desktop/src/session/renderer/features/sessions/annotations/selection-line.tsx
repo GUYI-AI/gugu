@@ -1,9 +1,10 @@
-import { useContext, useEffect, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackLayer } from '@/components/ui/sheetStack';
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport';
 import type { AnnotationConversation } from '@shared/browser-annotation';
-import { AnnotationEditor } from './annotation-editor';
+import { cn } from '@renderer/utils/utils';
+import { annotationAboveClass, AnnotationEditor } from './annotation-editor';
 import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotationSelection } from './session-annotations';
 
 /**
@@ -13,22 +14,25 @@ import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotatio
  * is open the words it is about stay marked (`marked`): its input takes the page's own selection away, and the person would
  * no longer see what they are writing about.
  */
-type Line = { placement: 'selection' | 'bottom'; id: string; at: DOMRect; box: DOMRect; within: HTMLElement; container: HTMLElement | null; marked?: Range; number: number; save: (text: string) => void };
+type Line = { placement: 'selection' | 'bottom'; id: string; words: () => DOMRect; box: DOMRect; within: HTMLElement; container: HTMLElement | null; marked?: Range; number: number; save: (text: string) => void };
 let lines: readonly Line[] = [];
 const listeners = new Set<() => void>();
 const changed = (next: readonly Line[]) => { lines = next; for (const listener of listeners) listener(); };
 
 /**
  * A comment on part of a message or a file, kept inside `within`; one per element. `at` is the selected range (marked while
- * the box is open), or only a place (this window's px) when the selection is the system's or another frame's.
+ * the box is open); where the selection is the system's or another frame's, the element holding it, or only a place (this
+ * window's px).
  */
-export function openCommentLine(conversation: AnnotationConversation, at: Range | DOMRect, within: HTMLElement,
+export function openCommentLine(conversation: AnnotationConversation, at: Range | Element | DOMRect, within: HTMLElement,
   selection: Omit<MessageAnnotationSelection, 'annotation'> | Omit<FileAnnotationSelection, 'annotation'>, container: HTMLElement | null = null,
   placement: Line['placement'] = 'selection'): void {
   const draft = sessionAnnotations.forConversation(conversation);
   const marked = 'startContainer' in at ? at : undefined;
+  // A range or an element can be read again after the page moves; a bare place cannot.
+  const words = 'getBoundingClientRect' in at ? () => at.getBoundingClientRect() : () => at;
   changed([...lines.filter((current) => current.within !== within), { id: crypto.randomUUID(), placement,
-    at: marked ? marked.getBoundingClientRect() : at as DOMRect, box: within.getBoundingClientRect(), marked, within, container, number: draft.nextAnnotationNumber,
+    words, box: within.getBoundingClientRect(), marked, within, container, number: draft.nextAnnotationNumber,
     save: (text) => { if (text) draft.add({ ...selection, annotation: text }); } }]);
 }
 
@@ -61,6 +65,24 @@ export function SelectionLineLayer() {
 function SelectionLine({ line }: { line: Line }) {
   const viewport = useContext(PhoneViewportContext);
   const inset = viewport?.viewportHeight ? Math.max(0, window.innerHeight - viewport.viewportOffsetTop - viewport.viewportHeight) : 0;
+  // The box's input raises the phone's keyboard, which shortens the page and moves the words. A list scrolls to its end a
+  // while after that, so with the keyboard up the words are read again on every scroll too.
+  const [at, setAt] = useState(line.words);
+  useEffect(() => {
+    const doc = line.within.ownerDocument;
+    let frame = 0;
+    const read = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = line.words();
+        // A row the list has dropped measures as nothing: keep the last place.
+        if (next.width || next.height) setAt(next);
+      });
+    };
+    read();
+    if (inset) doc.addEventListener('scroll', read, true);
+    return () => { cancelAnimationFrame(frame); doc.removeEventListener('scroll', read, true); };
+  }, [line, inset]);
   useBackLayer(() => close(line), line.placement === 'bottom');
   useEffect(() => line.marked && mark(line.marked), [line]);
   useEffect(() => {
@@ -70,14 +92,18 @@ function SelectionLine({ line }: { line: Line }) {
     doc.addEventListener('wheel', outside, true);
     return () => { doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('wheel', outside, true); };
   }, [line]);
-  const { box } = line, width = Math.min(320, Math.max(0, box.width - 16));
-  return <div data-occludes-browser-page data-selection-line className="gugu-skin fixed" style={{
+  const { box } = line, width = line.placement === 'bottom' ? Math.min(560, window.innerWidth - 16) : Math.min(320, Math.max(0, box.width - 16));
+  // The foot of the box stands above the words and above the keyboard: `box` was measured before the keyboard came up.
+  const above = Math.max(0, Math.min(at.top, box.bottom, inset ? window.innerHeight - inset : Infinity) - box.top - 16);
+  return <div className={cn('fixed', annotationAboveClass)} style={{
     zIndex: 'var(--z-popover)', width,
     ...(line.placement === 'bottom' ? { left: (window.innerWidth - width) / 2, bottom: `calc(${inset}px + max(8px, env(safe-area-inset-bottom)))` } : {
-      left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),
-      top: Math.max(box.top + 8, Math.min(line.at.top - 48, box.bottom - 48)),
+      left: Math.max(box.left + 8, Math.min(at.left, box.right - width - 8)),
+      top: box.top + 8, height: above,
     }),
   }}>
-    <AnnotationEditor number={line.number} onCancel={() => close(line)} onSave={(text) => { line.save(text); close(line); }} />
+    <div data-occludes-browser-page data-selection-line className="gugu-skin">
+      <AnnotationEditor number={line.number} needsText onCancel={() => close(line)} onSave={(text) => { line.save(text); close(line); }} />
+    </div>
   </div>;
 }

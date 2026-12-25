@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clickElement, createNode, createReactHarness, message } from '../../../support/testHarness'
+import { chatStore, clickElement, createNode, createReactHarness, displayIdentity, message } from '../../../support/testHarness'
+import { ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
 import { addShape, newDocument } from '../../../../apps/desktop/src/components/imageAnnotate/annotateModel'
 import { useAnnotateActions } from '../../../../apps/desktop/src/components/imageAnnotate/useAnnotateActions'
 import { AnnotateDoneMenu } from '../../../../apps/desktop/src/components/imageAnnotate/AnnotateDoneMenu'
@@ -102,6 +103,12 @@ describe('annotation completion', () => {
     expect(calls.draft).toHaveBeenCalledWith({ ...await calls.compose.mock.results[0].value, whisperTo: peer })
     expect(calls.draft.mock.calls[0][0]).not.toHaveProperty('quote')
     expect(calls.done).toHaveBeenCalledOnce()
+  })
+  it('sends the owner of one end back to their own Agent, privately', async () => {
+    calls.original.mockResolvedValue(message({ id: 'original', chat_id: 'group', is_whisper: true, sender_user_id: 'theirs', to_user_ids: ['my-agent'] }))
+    await harness.render(createNode(ChatStoreProvider, { value: chatStore({ identitiesById: { 'my-agent': displayIdentity('my-agent', { type: 'agent', owner_user_id: 'me' }) } }) }, createNode(Probe)))
+    await act(async () => { await actions.putInComposer() })
+    expect(calls.draft).toHaveBeenCalledWith({ ...await calls.compose.mock.results[0].value, whisperTo: 'my-agent' })
   })
   it('leaves a public source public: no audience, no quote', async () => {
     calls.original.mockResolvedValue(message({ id: 'original', chat_id: 'group', to_user_ids: ['agent'], is_whisper: false }))

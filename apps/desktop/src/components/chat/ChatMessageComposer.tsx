@@ -39,6 +39,7 @@ import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import type { ChatMessageComposerProps } from './chatComposerModels'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
 import { DraftNotification } from './DraftNotification'
@@ -63,13 +64,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const chosen = chatId ? draftWhispers[chatId] : undefined
   const whisperTo = chosen || undefined
   const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
+    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId),
     toUserIds: whisperTo ? [whisperTo] : [],
     whisper: whisperTo ? true : chosen === false ? false : undefined })
   const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
   const aliases = useContactAliases()
   const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? identitiesById[privatePeer]?.display_name ?? quoteContent?.senderName ?? privatePeer, aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, identitiesById, quoteContent?.senderName, aliases])
+    ?? identitiesById[privatePeer]?.display_name ?? privatePeer, aliases[privatePeer]) } : null,
+  [privatePeer, groupMembers, identitiesById, aliases])
   const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, quoteContent ? false : null) }, [quoteContent, chatId, setDraftWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')

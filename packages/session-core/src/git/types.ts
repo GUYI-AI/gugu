@@ -1,11 +1,10 @@
+import type { BranchAction, BranchActionError, BranchActionOutcome, LocalBranchState } from './local-branches';
 import type { Result } from '@gugu/session-shared';
 import type { IDisposable, Lease, Unsubscribe } from '@gugu/session-shared';
 import type { LiveValue } from '../lib';
 import type {
   CloneRepositoryError,
   CommitError,
-  CreateBranchError,
-  DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
   GitCommandError,
@@ -67,13 +66,6 @@ export type GitRepoSnapshot = {
 export type SubscribedSnapshot<Snapshot> = {
   snapshot: Snapshot;
   unsubscribe: Unsubscribe;
-};
-
-export type CreateBranchOptions = {
-  name: string;
-  from?: string;
-  syncWithRemote?: boolean;
-  remote?: string;
 };
 
 export type FetchPrForReviewOptions = {
@@ -139,24 +131,9 @@ export interface IGitRepository extends IDisposable {
   /** Repository git operations. */
   getDefaultBranch(remote?: string): Promise<string>;
   fetch(remote?: string): Promise<Result<{ sequences: GitSequences }, FetchError>>;
-  addRemote(
-    name: string,
-    url: string
-  ): Promise<Result<{ sequences: GitSequences }, GitCommandError>>;
-  createBranch(
-    options: CreateBranchOptions
-  ): Promise<Result<{ sequences: GitSequences }, CreateBranchError>>;
-  deleteBranch(
-    branch: string,
-    force?: boolean
-  ): Promise<Result<{ sequences: GitSequences }, DeleteBranchError>>;
   fetchPrForReview(
     options: FetchPrForReviewOptions
   ): Promise<Result<{ sequences: GitSequences }, FetchPrForReviewError>>;
-  publishBranch(
-    branchName: string,
-    remote?: string
-  ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>>;
   readBlobAtRef(ref: string, filePath: string): Promise<string | null>;
 }
 
@@ -195,6 +172,12 @@ export interface IGitWorktree extends IDisposable {
   commit(message: string): Promise<Result<{ hash: string; sequences: GitSequences }, CommitError>>;
   push(remote?: string): Promise<Result<{ output: string; sequences: GitSequences }, PushError>>;
   pull(): Promise<Result<{ output: string; sequences: GitSequences }, PullError>>;
+  readBranchState(base: string): Promise<LocalBranchState>;
+  /** The checkouts of this repository, this one included. */
+  listWorktreeRoots(): Promise<string[]>;
+  changeBranch(
+    action: BranchAction
+  ): Promise<Result<BranchActionOutcome & { sequences: GitSequences }, BranchActionError>>;
 }
 
 export interface IGitRuntime extends IDisposable {

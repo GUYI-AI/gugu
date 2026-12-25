@@ -75,7 +75,7 @@ function SignIn({ name, server, onSuccess, onClose }: Omit<Props, 'host'>) {
       <DialogHeader showCloseButton={false}>
         <DialogTitle>{translate('integrations.connectTitleFor', { name })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-1">
+      <DialogContentArea>
         <p className="text-sm text-foreground-muted">
           {translate(waiting ? 'integrations.browserAuthWaiting' : 'integrations.browserAuthDescription', { name })}
         </p>
@@ -84,7 +84,7 @@ function SignIn({ name, server, onSuccess, onClose }: Omit<Props, 'host'>) {
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>{translate('common.cancel')}</Button>
         <ConfirmButton onClick={() => void start()} disabled={waiting} data-testid="directory-sign-in">
-          {waiting ? <LoadingIndicator size="inline" className="mr-2" /> : <ExternalLink className="mr-2 h-4 w-4" />}
+          {waiting ? <LoadingIndicator size="inline" /> : <ExternalLink />}
           {translate(error ? 'integrations.browserAuthRetry' : 'integrations.browserAuthAction')}
         </ConfirmButton>
       </DialogFooter>

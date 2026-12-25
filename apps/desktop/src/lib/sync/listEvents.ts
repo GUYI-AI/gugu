@@ -1,4 +1,3 @@
-import { hiddenSenders } from '../hiddenSenders'
 /**
  * @@@list-events - what each event of my list's channels writes into the table. `user:<me>` carries my seats, my list and
  * my direct conversations; `chat:<group>:head` carries a group's public messages, its topics' and their names.
@@ -23,12 +22,6 @@ export const rosterKey = (chatId: string): string => `roster:${chatId}`
 /** Why a conversation left my list, as the server says it. What that means for its stored messages is access.ts's. */
 const OUT_REASONS: readonly string[] = ['left', 'removed', 'archived', 'closed', 'offline'] satisfies OutReason[]
 
-/** @@@safety: a message from someone this person blocked calls nobody here. */
-function calling<C>(preview: Record<string, unknown> | null, call: C): C | null {
-  const sender = preview?.sender_user_id
-  return typeof sender === 'string' && hiddenSenders().has(sender) ? null : call
-}
-
 /** Whom a head's message calls: `*` for everyone, or user ids. */
 function callsMe(calls: unknown, viewerId: string, what: string): boolean {
   if (!Array.isArray(calls) || calls.some(id => typeof id !== 'string')) throw new Error(`${what} requires calls`)
@@ -48,7 +41,7 @@ export function readHeadEvent(groupId: string, event: string, payload: unknown, 
     const preview = readPreview(raw.preview, `${what} preview`)
     return only(head, { kind: 'message', id, message: {
       id: text(raw, 'message_id', what), seq: count(raw, 'seq', what), head_seq, mine: raw.sender_user_id === viewerId,
-      call: calling(preview, callsMe(raw.calls, viewerId, what) ? 'explicit' as const : null), whisper: false, send_group_id: optionalText(preview, 'send_group_id'), preview,
+      call: callsMe(raw.calls, viewerId, what) ? 'explicit' : null, whisper: false, send_group_id: optionalText(preview, 'send_group_id'), preview,
     } })
   }
   if (event !== 'row') throw new Error(`unknown head channel event: ${event}`)
@@ -106,10 +99,9 @@ export function readUserEvent(event: string, payload: unknown, viewerId: string)
       // A direct conversation's message from the other side, or a whisper to me anywhere.
       const row = record(raw.row, `${what} row`), reason = text(raw, 'reason', what)
       if (!['named', 'reply', 'everyone', 'peer'].includes(reason)) throw new Error(`${what} has an unknown reason: ${reason}`)
-      const preview = readPreview(raw.preview, `${what} preview`)
       return only({ kind: 'message', id, message: {
-        id: text(row, 'id', what), seq: count(row, 'seq', what), head_seq: null, mine: false, call: calling(preview, reason === 'peer' ? 'peer' as const : 'explicit' as const),
-        whisper: row.is_whisper === true, send_group_id: optionalText(row, 'send_group_id'), preview,
+        id: text(row, 'id', what), seq: count(row, 'seq', what), head_seq: null, mine: false, call: reason === 'peer' ? 'peer' : 'explicit',
+        whisper: row.is_whisper === true, send_group_id: optionalText(row, 'send_group_id'), preview: readPreview(raw.preview, `${what} preview`),
       } })
     }
     // A whisper I sent changes nothing in the list; any other `sent` is my agent's message for me.

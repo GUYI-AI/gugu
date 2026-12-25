@@ -16,7 +16,6 @@ import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AgentProfilePane } from './AgentProfilePane'
-import { AgentSharePane } from './AgentSharePane'
 import { useAuth } from '../../store/auth'
 import { ChevronLeft, ChevronRight, FileText, Plug } from '@/lib/icons'
 import { AgentWebhookPane } from './AgentWebhookPane'
@@ -131,7 +130,6 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       const detailTitle = {
         profile: t('settings.nav.profile'),
         instructions: instructionsHeading ?? t('settings.nav.instructions'),
-        'share-act': t('settings.nav.share'),
         tasks: t('settings.nav.tasks'),
         aimodel: t('settings.nav.aiModel'),
         webhooks: messaging('group.webhooks.title'),
@@ -204,7 +202,6 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       const entries: ReadonlyArray<{ tab: AgentSettingsTab; label: string }> = [
         { tab: 'profile', label: t('settings.nav.profile') },
         ...(ownsAgent ? [{ tab: 'instructions' as const, label: t('settings.nav.instructions') }] : []),
-        { tab: 'share-act', label: t('settings.nav.share') },
         { tab: 'tasks', label: t('settings.nav.tasks') },
         { tab: 'aimodel', label: t('settings.nav.aiModel') },
         ...(ownsAgent ? [{ tab: 'webhooks' as const, label: messaging('group.webhooks.title') }] : []),
@@ -242,20 +239,6 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
           data-testid="agent-settings-instructions" onClick={() => selectTab('instructions')}>
           <FileText size={16} />{t('settings.nav.instructions')}
         </Button>}
-
-        <button {...tabProps('share-act')}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
-            <g fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5">
-              <path d="M4 12a8 8 0 1 0 16 0"/>
-              <path strokeLinejoin="round" d="M12 14V4m0 0l3 3m-3-3L9 7"/>
-            </g>
-          </svg>
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-if">
-            <path fill="currentColor" fillRule="evenodd" d="M8.845 7.905a.75.75 0 0 0 1.06 0l1.72-1.72v8.19a.75.75 0 0 0 1.5 0v-8.19l1.72 1.72a.75.75 0 1 0 1.06-1.06l-3-3a.75.75 0 0 0-1.06 0l-3 3a.75.75 0 0 0 0 1.06" clipRule="evenodd"/>
-            <path fill="currentColor" d="M12.375 20.375a8 8 0 0 0 8-8h-3.75c-.943 0-1.414 0-1.707.293s-.293.764-.293 1.707a2.25 2.25 0 0 1-4.5 0c0-.943 0-1.414-.293-1.707s-.764-.293-1.707-.293h-3.75a8 8 0 0 0 8 8"/>
-          </svg>
-          {t('settings.nav.share')}
-        </button>
 
         <button {...tabProps('tasks')}>
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" className="gg-as-il">
@@ -312,10 +295,6 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         <div className={cx(agentSettingsPaneClass(activeTab === 'profile'), 'gg-as-pane-profile')}>
           <AgentProfilePane {...paneProps} />
         </div>
-        <div className={agentSettingsPaneClass(activeTab === 'share-act')}>
-          <AgentSharePane {...paneProps} />
-        </div>
-
         <div className={agentSettingsPaneClass(activeTab === 'tasks')}>
           <AgentTasksPane {...paneProps} />
         </div>

@@ -97,8 +97,8 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  * state, never another identity's face). Names and faces are resolved on this device from the identity directory and
  * are never part of what a push provider is sent.
  */
-/** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
-export type NotificationTap = { chatId: string | null; unread?: true }
+/** A tap on a system notification: the conversation it opens (on Android's message card holding several, the newest one's) and the message, when the notification knows it. */
+export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
@@ -202,7 +202,7 @@ export interface AppPlatform {
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
   androidNotificationSettings?: {
     read(silent: boolean): Promise<{ enabled: boolean; importance?: number }>
     open(silent: boolean, appWide: boolean): Promise<void>
@@ -246,8 +246,6 @@ export interface AppPlatform {
   readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
   /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
   listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
-  prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
-  finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   /**
    * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
    * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。

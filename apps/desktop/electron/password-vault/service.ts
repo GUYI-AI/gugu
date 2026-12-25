@@ -366,6 +366,29 @@ export class LocalPasswordVault {
       })
     }).finally(() => feature?.release())
   }
+  /** password_run, for the trusted host only, after the person's approval of that one run: one saved value, named by
+   * `name` (`password`, `account` or a field's id). */
+  releaseForRun(reference: CredentialReference, name: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string> {
+    let feature: VaultFeatureOperation | undefined
+    return this.run(async () => {
+      const held = feature = await this.feature('use')
+      return this.#file.disk.withFeature(held, async () => {
+        await held.wait(() => this.gates()); await held.wait(() => this.open(held))
+        const { key, document, epoch } = this.unlocked(), payload = this.#file.payload(document, key)
+        try {
+          const item = this.check(reference, payload)
+          held.assertCurrent(); this.current(epoch)
+          const value = name === 'password' ? item.password : name === 'account' ? item.account : item.fields.find(field => field.id === name)?.value
+          if (!value) throw new VaultError('STALE_REFERENCE')
+          await this.record({ id: randomUUID(), action: 'use', source: 'local-person', decision: 'allow-once', outcome: 'completed', agentId: audit.agentId,
+            sessionId: audit.sessionId, requestId: audit.requestId, credential: { id: item.id, version: item.version }, origin: item.origin })
+          return value
+        } finally {
+          for (const item of payload.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' }
+        }
+      })
+    }).finally(() => feature?.release())
+  }
   /** For the trusted approval/browser coordinator only. This method never accepts passwords or raw errors. */
   appendAudit(input: AuditInput, { effectPossible }: { effectPossible: boolean }): Promise<AuditReceipt> {
     let validated: AuditInput

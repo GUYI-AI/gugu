@@ -10,7 +10,7 @@ export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';
-export { journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
+export { JournalUnreachableError, journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
 export { ReadBounds } from './sources/tail-reader';
 export { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalSource, type JournalTurnBody, type JournalV2Line, type UndoneFills } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';

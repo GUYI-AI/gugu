@@ -53,7 +53,7 @@ import { permanentlyRemove } from '../../../../packages/core/src/cloud/agentIden
 import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
-import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
+import { FACE_HINT, GENERATE_IMAGE_TOOL, facePlacement, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -137,7 +137,7 @@ function decodeRecipientList(list, field) {
 
 /**
  * 咕咕号 → identity 行。名录 = `identity.search_users`(与「添加好友」搜索同一条 SECURITY DEFINER RPC,
- * ❌ 不另开更宽的查人路径):人和公开 agent 都有号;未公开的 agent 没有号,也就找不到。RPC 还会按昵称
+ * ❌ 不另开更宽的查人路径):查得到的是人和 owner 自己的 agent,别人的 agent 查不到。RPC 还会按昵称
  * 子串命中别人,号只认相等。查不到就 fail loud —— 这是 `profile_lookup` 与 `gugu:` 寻址共用的唯一解析点。
  */
 async function lookupGuguNumber(number, deps) {
@@ -150,7 +150,7 @@ async function lookupGuguNumber(number, deps) {
     const me = parseJwtPayload(await deps.context.getAccessToken())?.sub
     if (typeof me === 'string' && me) {
       const own = await deps.restGet(
-        `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number,agent_public`,
+        `users?id=eq.${enc(me)}&gugu_number=eq.${number}&select=id,display_name,type,gugu_number`,
         'identity',
       )
       // 只认「就是自己这一行、号相等」:别的行一概不算命中(这条路的合同就是这么窄)。
@@ -158,7 +158,7 @@ async function lookupGuguNumber(number, deps) {
     }
   }
   if (!hit) {
-    throw new Error(`no person or public agent with Gugu number ${number} is visible to you (unassigned, private, or mistyped)`)
+    throw new Error(`no person or agent of your owner with Gugu number ${number} is visible to you (unassigned, another account’s agent, or mistyped)`)
   }
   return hit
 }
@@ -193,7 +193,7 @@ function friendUserIdArg(value) {
 
 async function lookupUserId(id, deps) {
   const rows = await deps.restGet(
-    `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number,agent_public`,
+    `users?id=eq.${enc(id)}&select=id,display_name,type,gugu_number`,
     'identity',
   )
   const matches = Array.isArray(rows) ? rows.filter((row) => row?.id === id) : []
@@ -2274,8 +2274,8 @@ async function readConversationRules(args, deps) {
 }
 
 async function lookupConversationIdentity(args, deps) {
-  // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（人或公开 agent 都有号；
-  // 未公开的 agent 没有号，也就找不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
+  // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（查得到的是人和 owner 自己的 agent；
+  // 别人的 agent 查不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
   // RPC（identity.search_users），❌ 不另开一条更宽的查人路径。返回的 id 就是别的动作要的 user: id；
   // 能不能发消息仍由会话成员关系 / 本机 session 路由决定，这里只回答「这个号是谁、是不是 owner 的联系人」。
   const raw = args.gugu_number
@@ -2293,7 +2293,6 @@ async function lookupConversationIdentity(args, deps) {
     display_name: hit.display_name ?? null,
     type: hit.type ?? null,
     gugu_number: hit.gugu_number ?? null,
-    agent_public: hit.agent_public ?? null,
     is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
   })
 }
@@ -3104,7 +3103,7 @@ async function folderItemAs(deps, itemId, as) {
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
 // A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
 const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
-async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options, for_avatar }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
   const home = String(deps.context.guguHome ?? '').trim()
@@ -3116,8 +3115,9 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
     image = { bytes: original, contentType: type }
   }
+  const fields = for_avatar ? facePlacement(options) : options
   const { bytes, contentType, model: used, price_cny } = await adapter.run(
-    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(fields === undefined ? {} : { options: fields }) },
     deps.signal ?? new AbortController().signal,
   )
   const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -3686,7 +3686,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.' + FACE_HINT,
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -4069,7 +4069,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'profile_lookup',
-    description: 'Resolve a Gugu identity someone gave you — pass the canonical user:<uuid> address or a numeric Gugu number. A person or public agent, anywhere, not only in this chat, is returned with their user: id, name and type, plus whether they are already one of the owner\'s contacts. A number is also addressable directly as gugu:<number> in to_user_ids / session_message without this lookup. Messaging still needs a shared chat or a local session route.',
+    description: 'Resolve a Gugu identity someone gave you — pass the canonical user:<uuid> address or a numeric Gugu number. A person, or an agent of your owner, anywhere, not only in this chat, is returned with their user: id, name and type, plus whether they are already one of the owner\'s contacts. A number is also addressable directly as gugu:<number> in to_user_ids / session_message without this lookup. Messaging still needs a shared chat or a local session route.',
     schema: z.object({
       // 数字与两种 typed 身份短址都如实广告(union ⇒ anyOf):只广告 integer 会让校验入参的 harness 把
       // agent 从信封/名录里抄来的地址挡在门外。

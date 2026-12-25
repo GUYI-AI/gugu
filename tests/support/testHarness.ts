@@ -211,7 +211,7 @@ export function chat(overrides: Partial<ChatItem>): ChatItem {
 export function displayIdentity(id: string, overrides: Partial<DisplayIdentity> = {}): DisplayIdentity {
   return {
     id, type: 'human', display_name: id, avatar: null, gugu_number: null, bio: null,
-    owner_user_id: null, agent_public: null, desired_status: null, device_id: null,
+    owner_user_id: null, desired_status: null, device_id: null,
     category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
     ...overrides,
   }
@@ -341,7 +341,7 @@ export function contact(overrides: Partial<ContactUser>): ContactUser {
 
 /** A contact whose profile was read too (@@@contact-profile). */
 export function contactWithProfile(overrides: Partial<ContactWithProfile>): ContactWithProfile {
-  return { bio: null, agent_public: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
+  return { bio: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
 }
 
 export function contactsStore(overrides: Partial<ContactsContextValue> = {}): ContactsContextValue {
@@ -376,7 +376,6 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     renameGroup: vi.fn(async () => {}),
     deleteGroup: vi.fn(async () => {}),
     updateContactAlias: vi.fn(async () => {}),
-    setAgentPublic: vi.fn(async () => {}),
     setAgentDesiredStatus: vi.fn(async () => {}),
     updateAgentProfile: vi.fn(async () => {}),
     uploadAgentAvatar: vi.fn(async () => {}),

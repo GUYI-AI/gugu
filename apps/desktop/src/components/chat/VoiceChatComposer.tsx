@@ -46,5 +46,6 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
     editorOptions={{ ...props.editorOptions, ...(active() ? { clearOnSubmit: false } : {}) }}
     onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? (text, chord) => send(text, true, chord) : undefined}
     voice={voiceOffered ? { ...voice, button: voiceButton,
-      start: () => { leaveKeyboardDown(); voice.start() }, stop: () => { leaveKeyboardDown(); voice.stop() }, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } } : undefined} />
+      start: () => { leaveKeyboardDown(); voice.start() }, stop: () => { leaveKeyboardDown(); voice.stop() },
+      dismiss: () => { leaveKeyboardDown(); voice.dismiss?.() }, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } } : undefined} />
 }

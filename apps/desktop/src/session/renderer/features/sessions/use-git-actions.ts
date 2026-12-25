@@ -2,14 +2,12 @@ import { useMutation } from '@tanstack/react-query';
 import { getGitRepositoryStore } from '@renderer/features/projects/stores/project-selectors';
 import {
   getSessionGitWorktreeStore,
-  getSessionPageStore,
 } from '@renderer/features/sessions/stores/session-selectors';
 import { runGitFetch, runGitPublishBranch, runGitPull, runGitPush } from './git-action-handlers';
 
 export function useGitActions(projectId: string, sessionId: string) {
   const git = getSessionGitWorktreeStore(projectId, sessionId)!;
   const repository = getGitRepositoryStore(projectId)!;
-  const workspaceId = getSessionPageStore(projectId, sessionId)?.workspaceId ?? undefined;
 
   const hasUpstream = git?.isBranchPublished;
 
@@ -26,7 +24,7 @@ export function useGitActions(projectId: string, sessionId: string) {
   });
 
   const gitPublishMutation = useMutation({
-    mutationFn: () => runGitPublishBranch({ repository, branchName: git.branchName, workspaceId }),
+    mutationFn: () => runGitPublishBranch(git),
   });
 
   return {

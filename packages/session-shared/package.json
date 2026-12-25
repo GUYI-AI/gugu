@@ -10,6 +10,7 @@
   ],
   "exports": {
     "./content-menu": "./src/content-menu.ts",
+    "./voice-level": "./src/voice-level.ts",
     "./canonical-path": "./src/canonical-path.ts",
     "./animation-visibility.css": "./src/animation-visibility.css",
     "./ask-card.css": "./src/ask-card.css",

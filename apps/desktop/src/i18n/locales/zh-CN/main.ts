@@ -4,6 +4,7 @@ export default {
     "reload": "重新加载"
   },
   "firstInstallImport": {
+    "descriptionWithoutModels": "从这台电脑导入规则、技能和 MCP 服务器",
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
     "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
@@ -209,7 +210,7 @@ export default {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
     "guguChanged": "咕咕已修改",
-    "bothChanged": "两处均已修改 · 勾选以本机版本覆盖",
+    "bothChanged": "两处均已修改，勾选以本机版本覆盖",
     "userAdded": "本机新增",
     "userDeleted": "本机已删除 · 咕咕中保留"
   }
@@ -295,7 +296,7 @@ export default {
       "other": "其他"
     },
     "otherPlaceholder": "简要描述你的职业",
-    "helpImprove": "帮助改进咕咕：出错时自动发送错误摘要，不含对话和文件内容",
+    "helpImprove": "帮助改进咕咕：自动发送错误摘要和使用步骤，不含对话和文件内容",
     "helpImproveFailed": "设置保存失败，请重试。",
     "installLocalOutdated": "本机 {{command}} {{version}} 版本过低，正在另行安装…",
     "installLocalBroken": "本机 {{command}} 不可用，正在另行安装…",
@@ -582,6 +583,12 @@ export default {
     "emailMissingAt": "邮箱地址需要包含 @",
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
     "cnAgree": "我已满 18 周岁，同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
+    "cnConsent": {
+      "title": "服务条款与隐私政策",
+      "agree": "同意并继续",
+      "signOut": "退出登录",
+      "failed": "没保存成功，请重试。"
+    },
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
     "sessionExpired": "登录已失效，请重新登录。",
@@ -763,7 +770,7 @@ export default {
       "terminal": "允许以终端（TUI）模式启动智能体",
       "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
-      "helpImproveDescription": "出错时自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间），不含对话和文件内容。",
+      "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、引擎是否装好、智能体是否建成、用时），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
       "trayBadge": "托盘角标",
       "trayBadgeAria": "在托盘图标上显示未读数",
@@ -860,7 +867,7 @@ export default {
       "importAll": "全部导入",
       "syncTitle": "同步设置",
       "autoSync": "自动同步",
-      "syncDescription": "启用后自动导入新增内容，已有内容的更新由你确认。",
+      "syncDescription": "启用后自动导入新增内容；只在本机改过的终端配置直接更新，其他已有内容的更新由你确认。",
       "syncPrerequisite": "导入任意应用的数据后可开启",
       "syncScope": "同步范围",
       "customize": "自定义",
@@ -985,7 +992,6 @@ export default {
       "title": "无法连接服务器"
     },
     "settings": "设置",
-    "shareSubtitle": "智能体，咕咕号 {{number}}",
     "accountDataFailed": "无法读取这个账号在这台电脑上的数据。",
     "accountDataRetry": "重试",
     "accountDataSignOut": "回到登录页",
@@ -1021,7 +1027,6 @@ export default {
       "scanCameraPermissionDenied": "相机权限被拒绝",
       "scanFailed": "扫码失败：{{reason}}",
       "scanUnknownFailure": "扫码器无法启动",
-      "shareUnavailable": "此智能体暂无可分享的身份",
       "taskCreated": "智能体已创建",
       "unownedAgentDm": "他人的智能体不能私聊，请在共享群聊中与它协作"
     },
