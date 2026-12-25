@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { createAgentSession, SessionManager, SettingsManager, DefaultResourceLoader, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createPhonePiObserver } from './phone-agent-live.mjs'
 import { createRefusedCallGuard } from './phone-tool-loop.mjs'
+import { phoneText } from './phone-text.mjs'
 
 const turns = new Map()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -10,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export function cancelTurn(sessionId) {
   const turn = turns.get(sessionId)
   if (!turn) return false
-  turn.controller.abort(new Error('任务已取消'))
+  turn.controller.abort(new Error(phoneText().taskCancelled))
   void turn.session?.abort()
   return true
 }

@@ -41,6 +41,8 @@ final class GuguAgentRuntime {
         builder.environment().put("PI_PACKAGE_DIR", runtime.getPath());
         builder.environment().put("GUGU_AGENT_HOME", home.getPath());
         builder.environment().put("TZ", java.util.TimeZone.getDefault().getID());
+        // The host can start before the App has sent its language.
+        builder.environment().put("GUGU_SYSTEM_LANGUAGES", context.getResources().getConfiguration().getLocales().toLanguageTags());
         // Asset preparation can outlive the first check. Serialize the final launch
         // with the native closure seal; prepare never waits for drain under this lock.
         synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {

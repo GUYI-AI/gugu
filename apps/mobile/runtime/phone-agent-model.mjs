@@ -35,16 +35,16 @@ export function createPhoneModelAccess(cloud, store, warn) {
       let model
       let expiresAt
       try {
-        if (access.protocol !== protocol) throw new Error('平台模型返回了手机智能体不支持的协议')
+        if (access.protocol !== protocol) throw new Error(phoneText().modelProtocol)
         const relayUrl = required(access.relay_url, 'relay_url').replace(/\/$/, '')
         const apiKey = required(access.token, 'token')
         // The issuer returns the relay root (which may have a /gateway prefix), while
         // OpenAI SDKs require the protocol's /v1 base, exactly as on desktop.
         const { OPENAI_BASE_URL: baseUrl } = platformModelAccessEnv(protocol, relayUrl, apiKey)
         model = { baseUrl, apiKey, model: required(access.model, 'model'), contextWindow: access.context_window ?? undefined }
-        if (new URL(model.baseUrl).protocol !== 'https:') throw new Error('平台模型地址必须使用 HTTPS')
+        if (new URL(model.baseUrl).protocol !== 'https:') throw new Error(phoneText().modelNotHttps)
         expiresAt = Date.parse(required(access.expires_at, 'expires_at'))
-        if (!Number.isFinite(expiresAt) || expiresAt <= serverNow()) throw new Error('平台模型票据有效期无效')
+        if (!Number.isFinite(expiresAt) || expiresAt <= serverNow()) throw new Error(phoneText().modelTicketInvalid)
       } catch (error) { await settle(id); throw error }
       let stopped = false
       let timer = null
@@ -52,7 +52,7 @@ export function createPhoneModelAccess(cloud, store, warn) {
       const renew = () => {
         renewal = cloud.modelAccess({ action: 'renew', session_id: id }).then((next) => {
           const nextExpiry = Date.parse(required(next.expires_at, 'expires_at'))
-          if (!Number.isFinite(nextExpiry) || nextExpiry <= serverNow()) throw new Error('平台模型续期有效期无效')
+          if (!Number.isFinite(nextExpiry) || nextExpiry <= serverNow()) throw new Error(phoneText().modelRenewalInvalid)
           expiresAt = nextExpiry
           if (!stopped) arm()
         }).catch((error) => {
@@ -78,3 +78,4 @@ export function createPhoneModelAccess(cloud, store, warn) {
 import { platformModelAccessEnv } from '../../../packages/core/src/local/agent/modelAccess.ts'
 // Ticket expiries are on the backend's clock (`@@@server-clock`); phone-agent-cloud's answers tune it.
 import { serverNow } from '../../../packages/core/src/shared/serverClock.ts'
+import { phoneText } from './phone-text.mjs'
