@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActionFamily, FamilyDeps } from '../../../../apps/desktop/electron/device-actions/catalog'
 import { ok } from '../../../../apps/desktop/electron/device-actions/catalog'
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 import { MacScriptPermissionError } from '../../../../apps/desktop/electron/device-actions/mac-scripts'
 import { NativeCallError } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
@@ -16,6 +17,7 @@ import { createExtrasFamily } from '../../../../apps/desktop/electron/device-act
 let dir: string
 
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-dap-'))
 })
 

@@ -989,6 +989,7 @@ export default {
       "title": "Cannot connect to the server"
     },
     "settings": "Settings",
+    "accountDataMoving": "Moving this account's data to its new place. This happens once and can take a few minutes.",
     "accountDataFailed": "Couldn't read this account's data on this computer.",
     "accountDataRetry": "Try again",
     "accountDataSignOut": "Back to sign-in",

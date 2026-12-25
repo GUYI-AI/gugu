@@ -7,7 +7,7 @@ import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provid
 import { providerAccounts, sessions } from '@main/db/schema';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
-import { SecretUnreadableError } from '@main/core/secrets/secret-unreadable';
+import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';

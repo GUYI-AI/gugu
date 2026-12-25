@@ -36,7 +36,7 @@ import { runAppAction } from './mcp/app-tool-host'
 import { registerGuguGuideTools } from './mcp/gugu-guide-tool'
 import { registerGuguHtmlPreviewTool } from './mcp/gugu-html-preview-tool'
 import { registerGuguComputerTools } from './mcp/gugu-computer-tool'
-import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
+import { agentHomesHome, type ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { GUGU_LISTED_TOOLS, registerGuguCatalogTools, type CatalogTool } from './mcp/gugu-catalog-tools'
 import { registerGuguAppSearchTool, type AppSearchHit } from './mcp/gugu-app-search-tool'
 import { buildAgentIdentityBlock } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -215,6 +215,8 @@ export type GuguMcpContext = GuguMcpContextBase & (
       anonKey: string
       agentId: string
       guguHome: string
+      /** The computer's Gugu home, where it is not the account's own (`agentHomesHome`). */
+      machineHome?: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       canReadOwnedStickerLibrary?: (signal?: AbortSignal) => Promise<boolean>
       getEditionToolAuth?: (signal: AbortSignal) => Promise<RuntimeAuth | null>
@@ -544,6 +546,7 @@ export async function buildSocialBridge(
       anonKey,
       agentId: agentUserId,
       guguHome: resolveGuguHome(context.env),
+      machineHome: agentHomesHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
       ...(deps.readExecution ? { readExecution: deps.readExecution } : {}),
