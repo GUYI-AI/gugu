@@ -14,7 +14,8 @@ import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 
 /**
  * Turning on what runs agents on this phone, for a task that is to start here; the phone is a machine once it is ready.
- * `deviceId` null: this device runs none, or which phone it is is not known. `start`: how the last turning on goes.
+ * `deviceId` null: this device runs none, or which phone it is is not known. `failed`: it is on and will not get ready.
+ * `start`: how the last turning on goes.
  */
 export function usePhoneAgentSwitch() {
   const { t } = useTranslation('settings', { keyPrefix: 'devices.phoneActions.host' })
@@ -35,6 +36,7 @@ export function usePhoneAgentSwitch() {
   }))
   return {
     deviceId: offered ? deviceId : null,
+    failed,
     start: start && { error: start.error ?? (failed ? t('failed') : null), words: t('starting') },
     reset: () => setStart(null),
     /** false: the person said no, or it could not be turned on (said in `start`). */

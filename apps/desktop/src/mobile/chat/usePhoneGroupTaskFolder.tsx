@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { mountFolder } from '@/lib/groups/groupMounts'
@@ -70,6 +70,9 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const [picker, setPicker] = useState<{ submit: boolean } | null>(null)
   const [browsed, setBrowsed] = useState<FolderPlace | null>(null)
   const pending = useRef<string | null>(null)
+  // The phone was said to have failed: what waited for it goes with the next press, ❌ by itself if the phone comes up later.
+  const { deviceId: myPhone, failed } = thisPhone
+  useEffect(() => { if (failed && myPhone && pending.current === phoneKey(myPhone)) pending.current = null }, [failed, myPhone])
   const folders = browsed && !places.some(folder => sameFolder(folder, browsed)) ? [...places, browsed] : places
 
   const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones)

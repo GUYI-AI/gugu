@@ -140,6 +140,38 @@ it.each([
   await clickElement(send())
   expect(io.restart).toHaveBeenCalledTimes(1)
   expect(io.create).not.toHaveBeenCalled()
+  io.phone = { link: { state: 'connecting' }, host: null }; await draw()
+  await phoneReady()
+  await until('sent', () => made.mock.calls.length === 1)
+  expect(io.create).toHaveBeenCalledTimes(1)
+})
+
+it('said to have failed, then the phone comes up without a press: not sent by itself, the next press sends', async () => {
+  card(); await draw()
+  await until('the send', () => !!send() && !send().disabled)
+  await clickElement(send())
+  await until('starting', () => !!part('phone-agent-starting'))
+  io.phone = { link: { state: 'error' }, host: null }; await draw()
+  await until('the failure', () => part('phone-agent-starting')?.textContent === '手机智能体启动失败')
+  io.phone = { link: { state: 'online' }, host: { ownerId: OWNER, status: 'ready', ready: true } }
+  await phoneReady()
+  await until('ready', () => !send().disabled)
+  expect(io.create).not.toHaveBeenCalled()
+  expect(composerDrafts.get(KEY)).toBe('做一个主页')
+  await clickElement(send())
+  await until('sent', () => made.mock.calls.length === 1)
+})
+
+it('left while the phone starts, and back once it is ready: not sent by itself', async () => {
+  card(); await draw()
+  await until('the send', () => !!send() && !send().disabled)
+  await clickElement(send())
+  await until('starting', () => !!part('phone-agent-starting'))
+  await h.render(createNode('div'))
+  await phoneReady()
+  await until('ready', () => !!send() && !send().disabled)
+  expect(io.create).not.toHaveBeenCalled()
+  expect(composerDrafts.get(KEY)).toBe('做一个主页')
 })
 
 it('no card: this phone is not chosen for the person; the send asks, and picking it there turns it on', async () => {
