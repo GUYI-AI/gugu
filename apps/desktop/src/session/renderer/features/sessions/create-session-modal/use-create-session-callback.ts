@@ -327,6 +327,7 @@ export function useCreateSessionCallback({
   const createSessionNow = useCallback(async (cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
     const input = submission?.input ?? initialSession;
     const submittedPrompt = input.prompt;
+    const picks = submission?.draft.picks ?? draft?.picks;
 
     const retry = pendingMessage();
     if (retry) {
@@ -336,7 +337,7 @@ export function useCreateSessionCallback({
           finishSubmission(submission);
           setPendingMessage(null);
           input.setPrompt((current) => retainNewerInput(retry.prompt, current));
-          draft?.completeHandoff();
+          if (picks) draft?.completeHandoff(picks);
           onCreated?.({ projectId: retry.projectId, sessionId: retry.sessionId });
           navigate('session', { projectId: retry.projectId, sessionId: retry.sessionId });
           onClose();
@@ -506,7 +507,7 @@ export function useCreateSessionCallback({
       if (!submission) input.setPrompt((current) => retainNewerInput(submittedPrompt, current));
       finishSubmission(submission);
       setDeliveryError(null);
-      draft?.completeHandoff();
+      if (picks) draft?.completeHandoff(picks);
       createTeamMembers(createInput, expert, selectedProjectId);
       const cardLost = agentCardChatId && provisionFailed();
       onCreated?.(card && !cardLost ? { ...destination, cardId: card.id } : destination);

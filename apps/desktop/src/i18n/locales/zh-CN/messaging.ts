@@ -15,7 +15,7 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
-    "pigeonPack": "鸽子表情包",
+    "pigeonPack": "咕咕表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
