@@ -8,7 +8,7 @@ import { nativeFailure } from './nativePhoneActions'
 import type { DeviceActionManifestEntry } from '@gugu/core/shared/deviceActions'
 import type { DeviceActionCallRecord, DeviceActionPermit, DeviceActionProvider } from '@gugu/core/cloud/deviceActionHost'
 import { getLocaleSnapshot } from '@/i18n'
-import { hostCatalog } from '../../../shared/host-localization'
+import { hostCatalog, hostText } from '../../../shared/host-localization'
 import {
   phoneConfirmation,
   PhoneActionFailure,
@@ -28,6 +28,7 @@ interface PhoneActionProviderDeps {
   record?: (entry: DeviceActionCallRecord) => void
 }
 
+const copy = () => hostCatalog(getLocaleSnapshot().resolvedLocale)
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export function createPhoneActionProvider(deps: PhoneActionProviderDeps): DeviceActionProvider {
@@ -35,9 +36,9 @@ export function createPhoneActionProvider(deps: PhoneActionProviderDeps): Device
     manifest: deps.manifest,
     permit: (name): DeviceActionPermit => {
       const action = deps.action(name)
-      if (!action) return { ok: false, code: 'unknown_action', message: `这台手机没有「${name}」这个动作` }
+      if (!action) return { ok: false, code: 'unknown_action', message: hostText(copy().phoneActions.noSuchAction, { action: name }) }
       if (!deps.granted(action.group)) {
-        return { ok: false, code: 'not_granted', message: '用户没在手机上的咕咕里连上这一组(我的 → 这台手机)' }
+        return { ok: false, code: 'not_granted', message: copy().phoneActions.notConnected }
       }
       const os = deps.os()
       if (!os) return { ok: true }
@@ -46,17 +47,17 @@ export function createPhoneActionProvider(deps: PhoneActionProviderDeps): Device
       // 合同里的 unsupported 指「咕咕太旧不认协议」;手机做不了(没有时钟 App)归执行失败,原因写在 message 里。
       return { ok: false, code: met.reason === 'os_permission' ? 'os_permission' : 'execution_failed', message: met.detail }
     },
-    preflight: (name, args) => phoneConfirmation(deps.action(name), args, hostCatalog(getLocaleSnapshot().resolvedLocale).phoneHost.questions),
+    preflight: (name, args) => phoneConfirmation(deps.action(name), args, copy().phoneHost.questions),
     run: async (name, args) => {
       const action = deps.action(name)
-      if (!action) return { ok: false, code: 'unknown_action', message: `这台手机没有「${name}」这个动作` }
+      if (!action) return { ok: false, code: 'unknown_action', message: hostText(copy().phoneActions.noSuchAction, { action: name }) }
       try {
         return { ok: true, data: await action.run(args) }
       } catch (error) {
         if (error instanceof PhoneActionFailure || error instanceof PhoneDataFailure) return { ok: false, code: error.code, message: error.message }
         const failure = nativeFailure(error)
         if (failure.code === 'os_permission' || failure.code === 'invalid_args') return { ok: false, code: failure.code, message: failure.message }
-        return { ok: false, code: 'execution_failed', message: `执行失败:${errorText(error)}` }
+        return { ok: false, code: 'execution_failed', message: hostText(copy().phoneActions.failed, { reason: errorText(error) }) }
       }
     },
     ...(deps.record ? { record: deps.record } : {}),

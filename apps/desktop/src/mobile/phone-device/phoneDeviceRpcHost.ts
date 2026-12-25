@@ -3,6 +3,10 @@ import type { JoinDeviceTopic, DeviceTopic } from '@gugu/core/cloud/deviceRpcAtt
 import { createDeviceRpcReplyEnvelope, deviceRpcAskerChannelName, parseDeviceRpcRequest, DEVICE_RPC_ATTACH, DEVICE_RPC_ASKER_ID, DEVICE_RPC_ALIVE, DEVICE_RPC_DETACHED } from '@gugu/core/cloud/deviceRpcProtocol'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { deviceScopeError } from '@gugu/core/shared/deviceActions'
+import { getLocaleSnapshot } from '@/i18n'
+import { hostCatalog, hostText } from '../../../shared/host-localization'
+
+const copy = () => hostCatalog(getLocaleSnapshot().resolvedLocale)
 
 /** Phones use the same protocol-9 attach handshake as computers. A result only goes to its asking endpoint. */
 export function createPhoneDeviceRpcHost(input: {
@@ -36,18 +40,18 @@ export function createPhoneDeviceRpcHost(input: {
       const request = parseDeviceRpcRequest(payload)
       if (!alive || !request || request.type.endsWith(':reply') || request.user_id !== input.userId) return
       if (request.type !== DEVICE_RPC_ATTACH) {
-        await refuse(request, 'client_outdated', '请更新发起调用的那台电脑上的咕咕')
+        await refuse(request, 'client_outdated', copy().phoneHost.callerOutdated)
         return
       }
       const args = request.payload as { asker?: unknown; protocol?: unknown } | null
       if (!args || typeof args.asker !== 'string' || !DEVICE_RPC_ASKER_ID.test(args.asker) || typeof args.protocol !== 'number' || args.protocol < MIN_CLIENT_PROTOCOL) {
-        await refuse(request, 'client_outdated', '发起调用的一端版本太旧或连接信息无效,请更新那台电脑上的咕咕')
+        await refuse(request, 'client_outdated', copy().phoneHost.callerInvalid)
         return
       }
       const id = args.asker
       let peer = peers.get(id)
       if (!peer) {
-        const host = createDeviceActionHost({ provider: input.provider, publishEvent: async (event) => {
+        const host = createDeviceActionHost({ provider: input.provider, say: (text, values = {}) => hostText(copy().deviceActionHost[text], values), publishEvent: async (event) => {
           const current = peers.get(id)
           if (!alive || !current || current.host !== host) throw new Error('手机设备频道已关闭')
           current.lastAsked = Date.now()
@@ -60,8 +64,8 @@ export function createPhoneDeviceRpcHost(input: {
             if (!alive || !current || current.host !== host || !call || call.user_id !== input.userId || call.type.endsWith(':reply')) return
             current.lastAsked = Date.now()
             const result = Promise.resolve({ error: call.type === 'device.action' || call.type === 'device.action.result_ack'
-              ? deviceScopeError(input.deviceId)
-              : { code: 'unknown_method', message: '手机只执行已登记的设备动作' } })
+              ? deviceScopeError(hostText(copy().deviceActionCaller.otherDevice, { id: input.deviceId }))
+              : { code: 'unknown_method', message: copy().phoneActions.registeredOnly } })
             void result.then(async (reply) => {
               if (alive && peers.get(id) === current) await send(await current.topic, createDeviceRpcReplyEnvelope(call.type, call.request_id, reply))
             }).catch((error: unknown) => input.warn(String(error)))

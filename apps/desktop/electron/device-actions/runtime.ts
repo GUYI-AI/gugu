@@ -91,6 +91,7 @@ export { nativeComponentsDir } from '../foundation/mac-native'
 function deviceActionCalls(actions: ComputerActions, input: { deviceId(): Promise<string>; log: Log }): Omit<DeviceActionsRuntime, 'macHelper' | 'onCapabilityChanged'> {
   let localSink: ((payload: unknown) => void) | null = null
   const host: DeviceActionHost = createDeviceActionHost({
+    say: (text, values = {}) => hostText(hostCopy().deviceActionHost[text], values),
     provider: actions.provider,
     publishEvent: (payload) => localSink?.(payload),
     log: input.log,
@@ -105,7 +106,7 @@ function deviceActionCalls(actions: ComputerActions, input: { deviceId(): Promis
       [DEVICE_ACTION_RPC_TYPE]: async (payload, ctx) => {
         const action = (payload as { action?: unknown } | null)?.action
         if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, { publishEvent: ctx.publishEvent })
-        return { error: deviceScopeError(await input.deviceId()) }
+        return { error: deviceScopeError(hostText(hostCopy().deviceActionCaller.otherDevice, { id: await input.deviceId() })) }
       },
       // Only stops re-sending a finished result of a call that also came from another device.
       [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload, true),
