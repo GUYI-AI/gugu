@@ -232,10 +232,19 @@ describe('private encrypted audit and failure receipts', () => {
     const { vault, dependencies } = await fixture(); await setup(vault); await vault.lock()
     const directory = join(dependencies.root, hash(owner), 'audit'), files = await readdir(directory)
     await writeFile(join(directory, files[0]), '{broken', { mode: 0o600 })
-    await expect(vault.readAudit(person)).rejects.toBeInstanceOf(VaultError)
+    expect(await vault.readAudit(person)).toHaveLength(files.length - 1)
     expect(() => vault.clearAudit(stranger)).toThrow(VaultError)
     await vault.clearAudit(person)
     expect((await vault.readAudit(person)).map(record => record.action)).toEqual(['clear'])
+  })
+  it('does not write a record over a damaged one of the same id, and other damaged ones keep nothing from being saved', async () => {
+    const { vault, dependencies } = await fixture(); await setup(vault)
+    const input = event(); expect((await vault.appendAudit(input, { effectPossible: false })).status).toBe('recorded')
+    const directory = join(dependencies.root, hash(owner), 'audit'), own = (await readdir(directory)).find(file => file.includes(input.id))!
+    await writeFile(join(directory, own), '{broken', { mode: 0o600 })
+    await vault.save(person, randomUUID(), canaryInput())
+    expect((await vault.appendAudit(input, { effectPossible: false })).status).toBe('unavailable')
+    expect(await readFile(join(directory, own), 'utf8')).toBe('{broken')
   })
   it('prunes the exact 90-day window and preserves new encrypted records', async () => {
     let time = 1_800_000_000_000
@@ -244,6 +253,20 @@ describe('private encrypted audit and failure receipts', () => {
     await vault.appendAudit(event(), { effectPossible: false })
     const records = await vault.readAudit(person)
     expect(records.length).toBe(1); expect(records[0].action).toBe('request')
+  })
+  it('shows and cleans up its own records among those of another vault, which stay', async () => {
+    let time = 1_800_000_000_000
+    const mine = await fixture({ now: () => time }), other = await fixture({ now: () => time }); await setup(mine.vault); await setup(other.vault)
+    const records = (one: typeof mine) => join(one.dependencies.root, hash(owner), 'audit'), [theirs] = await readdir(records(other))
+    // One sorts before every record of ours, one after.
+    const copies = [theirs!.replace(/^\d{13}/, '1500000000000'), theirs!.replace(/^\d{13}/, String(time + 1))]
+    for (const copy of copies) await writeFile(join(records(mine), copy), await readFile(join(records(other), theirs!)), { mode: 0o600 })
+    await mine.vault.appendAudit(event(), { effectPossible: false })
+    expect((await mine.vault.readAudit(person)).map(record => record.action)).toEqual(['setup', 'request'])
+    time += RETENTION_MS + 2
+    await mine.vault.appendAudit(event(), { effectPossible: false })
+    expect((await mine.vault.readAudit(person)).map(record => record.action)).toEqual(['request'])
+    expect(await readdir(records(mine))).toEqual(expect.arrayContaining(copies)); expect(await readdir(records(mine))).toHaveLength(3)
   })
   it('rejects page/error/query payloads rather than persisting them in encrypted or generic logs', async () => {
     const { vault } = await fixture(); await setup(vault)

@@ -68,7 +68,8 @@ const accounts = new PasswordAccountLifetime<Account>({
   },
   async dispose(value) {
     await value.pull.stop()
-    await value.vault.dispose()
+    // Closed even when its last record cannot be written (a full disk): ❌ kept, the account would get this closed one again.
+    await value.vault.dispose().catch(error => createLogger('password-vault').error({ code: error instanceof VaultError ? error.code : 'unknown' }, 'password vault closed without its last record'))
     await value.sync.close()
   },
   unavailable,

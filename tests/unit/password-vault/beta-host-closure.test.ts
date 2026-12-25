@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -12,7 +12,8 @@ import { SyncError, VaultSync, syncDirectory } from '../../../apps/desktop/elect
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 
-const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector }))
+const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector, logged: vi.fn() }))
+vi.mock('../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info() {}, warn() {}, debug() {}, error: h.logged }) }))
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (name: string, callback: (event: unknown, owner: unknown, command: unknown) => Promise<unknown>) => h.handlers.set(name, callback) } }))
 vi.mock('../../../apps/desktop/electron/password-vault/system-keys', () => ({ systemVaultKeyProtector: () => h.keys }))
 vi.mock('@gugu/core/local/state/agentFileBoundary', async original => ({ ...await original<typeof import('@gugu/core/local/state/agentFileBoundary')>(), protectedPrivateStorageStatus: async () => ({ status: 'ready' }) }))
@@ -22,7 +23,7 @@ vi.mock('../../../apps/desktop/electron/permissions/password-beta-access', () =>
 vi.mock('../../../apps/desktop/electron/session/main/core/sessions/password-beta-presentation', () => ({
   passwordGrantSubjects: () => [], passwordRequestPresentation: () => ({}),
 }))
-import { closePasswordVaultForAccountClosure, installPasswordBetaHost, PASSWORD_UI_CHANNEL } from '../../../apps/desktop/electron/password-vault/beta-host'
+import { closePasswordVaultForAccountClosure, installPasswordBetaHost, PASSWORD_UI_CHANNEL, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
 
 const owners: string[] = [], releases: Array<() => void> = []
 const mainFrame = {}, webContents = { mainFrame, send: vi.fn() }
@@ -96,6 +97,21 @@ describe('real beta-host disposal hook in native owner cleanup', () => {
   })
 })
 
+
+describe('an account that is left while its last usage record cannot be written', () => {
+  it('has its passwords again when it comes back, without a restart', async () => {
+    const f = host(), A = f.owner(), closed = vi.spyOn(VaultSync.prototype, 'close')
+    await passwordVaultOwnerChanged(A)
+    expect(await f.save()).toMatchObject({ ok: true })
+    const root = join(privatePasswordVaultDirectory(), A), audit = join(root, (await readdir(root)).find(name => name.length === 64)!, 'audit')
+    await rename(audit, `${audit}-away`); await writeFile(audit, '', { mode: 0o600 })
+    await passwordVaultOwnerChanged(null)
+    expect(closed).toHaveBeenCalled(); expect(h.logged).toHaveBeenCalledWith({ code: 'AUDIT_FAILED' }, 'password vault closed without its last record')
+    await rm(audit); await rename(`${audit}-away`, audit); await passwordVaultOwnerChanged(A)
+    expect(await f.snapshot()).toMatchObject({ ok: true, snapshot: { items: [expect.objectContaining({ origin: 'https://controlled.invalid' })] } })
+    expect(await f.save()).toMatchObject({ ok: true })
+  })
+})
 
 describe('native password commands', () => {
   it('returns the current snapshot without broadcasting another read and publishes after a successful save', async () => {
