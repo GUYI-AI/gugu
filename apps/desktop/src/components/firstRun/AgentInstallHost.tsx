@@ -10,7 +10,6 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { rpc } from '@renderer/lib/ipc'
 import { Button } from '../ui/Button'
 import { useNotice } from '@/lib/notices'
-import { reportProductEvent, startClock } from '@/lib/diagnostics/productEvents'
 import { valueOf } from '@/lib/replica'
 import { fetchAppSettingValue, getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client'
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
@@ -46,38 +45,26 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
 
   const run = async (id: AgentProviderId) => {
     let local: LocalCopy | undefined
-    let elapsed: (() => number) | undefined
-    const installed = (result: 'ok' | 'failed' | 'cancelled', reason?: string) => {
-      if (elapsed) reportProductEvent({ event: 'engine_install', engine: id, result, ...(reason ? { reason } : {}), duration_ms: elapsed() })
-    }
-    const fail = (error: string, reason: string) => {
-      installed('failed', reason)
-      update({ id, state: 'failed', local, error })
-    }
+    const fail = (error: string) => update({ id, state: 'failed', local, error })
     try {
       update({ id, state: 'checking' })
       local = await readLocalCopy(id)
-      reportProductEvent({ event: 'engine_checked', engine: id, result: local.kind })
       // A usable copy here stays the one in use: nothing is written, the selection stays auto, as Settings stores for a
       // local copy that is first on PATH. Anything else gets Gugu's own copy, without asking.
       if (local.kind === 'usable') return await ready(id)
       update({ id, state: 'installing', local })
-      elapsed = startClock()
       const result = await installation.installAsync({ id, method: 'mise' })
       if (!result.success) {
         // Cancel took it off the record first; a quit that stops the install leaves it there for the next start.
-        if (result.error.type === 'cancelled') { installed('cancelled'); return end(id) }
-        return fail(getAgentInstallErrorPresentation(result.error, { translate }).message, result.error.type)
+        if (result.error.type === 'cancelled') return end(id)
+        return fail(getAgentInstallErrorPresentation(result.error, { translate }).message)
       }
       const status = await rpc.agents.getAgentInstallationStatus(id)
       const managedReady = status?.used.kind === 'method' && status.used.method === 'mise'
         && status.installations.some((copy) => copy.provenance.ours && copy.provenance.kind === 'mise' && copy.status === 'available')
-      if (!managedReady) return fail(t('firstRun.harnessVerifyFailed'), 'verify_failed')
-      installed('ok')
-      elapsed = undefined
-      await ready(id)
+      return managedReady ? await ready(id) : fail(t('firstRun.harnessVerifyFailed'))
     } catch (error) {
-      fail(messageForUser(error), 'unknown')
+      fail(messageForUser(error))
     }
   }
   useEffect(() => {

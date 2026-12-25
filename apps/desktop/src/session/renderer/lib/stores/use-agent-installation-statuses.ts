@@ -2,6 +2,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
+import { reportProductEvent } from '@/lib/diagnostics/productEvents';
 import { refreshFailure, refreshTag, replicaAccount } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -262,11 +263,19 @@ export function useAgentInstallationStatuses({ inline = false } = {}) {
   const installMutation = useMutation<
     AgentInstallResult,
     Error,
-    { id: AgentProviderId; method?: InstallMethod; registry?: string }
+    { id: AgentProviderId; method?: InstallMethod; registry?: string },
+    number
   >({
     mutationKey: opKey('install', host.key),
     mutationFn: ({ id, method, registry }) =>
       agentsRpc.install(id, method, registry) as Promise<AgentInstallResult>,
+    onMutate: () => performance.now(),
+    onSettled: (result, _error, { id }, startedAt = performance.now()) => {
+      if (machine !== null) return;
+      const reason = result?.success ? undefined : result?.error?.type ?? 'unknown';
+      reportProductEvent({ event: 'engine_install', engine: id, result: !reason ? 'ok' : reason === 'cancelled' ? 'cancelled' : 'failed',
+        ...(reason && { reason }), duration_ms: performance.now() - startedAt });
+    },
     onSuccess: (result, vars) => {
       invalidate(vars.id);
       if (inline) return;

@@ -8,7 +8,6 @@ import { FullScreenLoader } from '../FullScreenLoader'
 import { enterFirstRun, firstRunDoneHere, rememberFirstRunDone } from '../../lib/firstRun'
 import type { AuthUser } from '../../store/auth'
 import { rendererLogger } from '../../lib/log'
-import { useStepTracker } from '../../lib/diagnostics/useProductEvents'
 import '../../i18n/registerMainCatalog'
 import { PhoneAgentSetupGate } from '../../mobile/local-agent/PhoneAgentSetupGate'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -50,18 +49,9 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
   )
 }
 
-/** Whatever page the first run shows is a step; the product, its tour and its films come after them. */
-function useFirstRunSteps(page: GateState['kind']) {
-  const waiting = page === 'loading' || page === 'unreadable'
-  const finished = page === 'done' || page === 'tour' || page === 'films'
-  const steps = useStepTracker('first_run', waiting || finished ? null : page)
-  useEffect(() => { if (finished) steps.end('completed') }, [finished, steps])
-}
-
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
   const [state, setState] = useState<GateState>({ kind: 'loading' })
-  useFirstRunSteps(state.kind)
   const tourRun = useRef(0)
   const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])

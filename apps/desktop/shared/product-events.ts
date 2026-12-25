@@ -1,20 +1,16 @@
 /**
  * Product events: the few hand-written steps that tell where a new user stops. This file is the whole outgoing contract.
- * Every event is rebuilt from the tables below just before it is kept and again before it is sent: a name, field or value
- * that is not listed never leaves the device. No message text, file name, path, email or name has a field here.
+ * Every event is rebuilt from the tables below before it is sent: a name, field or value that is not listed never leaves
+ * the device. No message text, file name, path, email or name has a field here.
  */
-const ENGINE_STATES = ['usable', 'outdated', 'broken', 'missing'] as const
-const STEP_ACTIONS = ['entered', 'completed', 'back', 'skipped'] as const
 const RESULTS = ['ok', 'failed', 'cancelled'] as const
 const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
 
-/** `flow`, `step`, `engine` and `reason` are short names written in the code, never text a person or a program produced. */
+/** `step`, `engine` and `reason` are short names written in the code, never text a person or a program produced. */
 export type ProductEvent =
   | { event: 'app_opened' }
-  | { event: 'onboarding_step'; flow: string; step: string; action: (typeof STEP_ACTIONS)[number]; duration_ms?: number }
-  | { event: 'engine_checked'; engine: string; result: (typeof ENGINE_STATES)[number] }
+  | { event: 'onboarding_step'; step: string }
   | { event: 'engine_install'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
-  | { event: 'engine_sign_in'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
   | { event: 'agent_first_turn'; result: (typeof TURN_RESULTS)[number]; reason?: string; first_reply_ms?: number; duration_ms?: number }
 
@@ -34,10 +30,8 @@ const result = (values: readonly string[]): Field => ({ required: true, read: on
 
 const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
   app_opened: {},
-  onboarding_step: { flow: name, step: name, action: result(STEP_ACTIONS), duration_ms: duration },
-  engine_checked: { engine: name, result: result(ENGINE_STATES) },
+  onboarding_step: { step: name },
   engine_install: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
-  engine_sign_in: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
   agent_create: { engine: optionalName, result: result(['ok', 'failed']), reason: optionalName, duration_ms: duration },
   agent_first_turn: { result: result(TURN_RESULTS), reason: optionalName, first_reply_ms: duration, duration_ms: duration },
 }
@@ -60,7 +54,7 @@ export function cleanProductEvent(input: unknown): CleanProductEvent | null {
 
 export interface ProductEventsDestination { url: string; key: string }
 
-/** Both come from the build. Either one missing or malformed means nothing is collected, kept or sent. */
+/** Both come from the build. Either one missing or malformed means nothing is collected or sent. */
 export function productEventsDestination(host: string, key: string): ProductEventsDestination | null {
   if (!/^phc_[A-Za-z0-9]{20,100}$/.test(key)) return null
   try {
@@ -70,27 +64,20 @@ export function productEventsDestination(host: string, key: string): ProductEven
   } catch { return null }
 }
 
-/** One event as it waits on disk. `scope` is the SHA-256 of the account id: the only identity that is kept or sent. */
-export interface PendingProductEvent extends CleanProductEvent {
-  id: string
-  scope: string
-  time: string
-  version: string
-  system: string
-  channel: string
-}
+/** `account` is the SHA-256 of the account id: the only identity that is sent. */
+export interface ProductEventStamp { id: string; account: string; time: string; version: string; system: string; channel: string }
 
 /** PostHog capture v1 (https://posthog.com/docs/api/capture-v1). No person profile is created and no location is looked up. */
-export function productEventsRequest(pending: readonly PendingProductEvent[], now: string): string {
+export function productEventRequest({ event, properties }: CleanProductEvent, stamp: ProductEventStamp): string {
   return JSON.stringify({
-    created_at: now,
-    batch: pending.map(row => ({
-      event: row.event,
-      uuid: row.id,
-      distinct_id: row.scope,
-      timestamp: row.time,
+    created_at: stamp.time,
+    batch: [{
+      event,
+      uuid: stamp.id,
+      distinct_id: stamp.account,
+      timestamp: stamp.time,
       options: { process_person_profile: false },
-      properties: { ...row.properties, app_version: row.version, os: row.system, channel: row.channel, source: 'desktop', $geoip_disable: true },
-    })),
+      properties: { ...properties, app_version: stamp.version, os: stamp.system, channel: stamp.channel, source: 'desktop', $geoip_disable: true },
+    }],
   })
 }

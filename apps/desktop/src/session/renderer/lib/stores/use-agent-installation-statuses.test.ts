@@ -200,6 +200,23 @@ describe('useAgentInstallationStatuses invalidate', () => {
     expect(availability.auth).toEqual({ kind: 'unknown' });
   });
 
+  it.each([
+    [null, { success: true, data: {} }, { result: 'ok' }],
+    [null, { success: false, error: { type: 'no-install-command', output: 'private words' } }, { result: 'failed', reason: 'no-install-command' }],
+    [null, { success: false, error: { type: 'cancelled' } }, { result: 'cancelled', reason: 'cancelled' }],
+    [null, undefined, { result: 'failed', reason: 'unknown' }],
+    ['server-a', { success: true, data: {} }, null],
+  ])('tells how an install on this computer ended (machine %s, %j)', async (machine, answer, told) => {
+    const eventSend = vi.fn();
+    window.electronAPI = { eventSend } as never;
+    try {
+      mocks.install.mockResolvedValue(answer);
+      await renderAvailability(machine);
+      await act(async () => { await api!.installAsync({ id: 'codex' }).catch(() => undefined); });
+      expect(eventSend.mock.calls).toEqual(told ? [['product-event:report', { event: 'engine_install', engine: 'codex', ...told, duration_ms: expect.any(Number) }]] : []);
+    } finally { delete (window as { electronAPI?: unknown }).electronAPI; }
+  });
+
   it('preserves an authentication read error after a successful install', async () => {
     await renderAvailability(null);
     mocks.refreshAuthStatus.mockRejectedValue(new Error('Authentication read failed'));

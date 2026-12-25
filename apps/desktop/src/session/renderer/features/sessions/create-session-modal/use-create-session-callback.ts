@@ -4,7 +4,7 @@ import { isCodexStartupFailure } from '../session-input-failure-copy';
 import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
-import { reportProductEvent, startClock } from '@/lib/diagnostics/productEvents';
+import { reportProductEvent } from '@/lib/diagnostics/productEvents';
 import { awaitFirstTurn } from '../first-turn-event';
 import { useCallback, useRef, useState } from 'react';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
@@ -452,9 +452,9 @@ export function useCreateSessionCallback({
     };
     let openedOptimistically = false;
     let requested = false;
-    const elapsed = startClock();
+    const startedAt = performance.now();
     const creationEnded = (result: 'ok' | 'failed', reason?: string) => reportProductEvent({ event: 'agent_create', result,
-      ...(input.provider ? { engine: input.provider } : {}), ...(reason ? { reason } : {}), duration_ms: elapsed() });
+      ...(input.provider ? { engine: input.provider } : {}), ...(reason ? { reason } : {}), duration_ms: performance.now() - startedAt });
     let created = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
@@ -521,7 +521,7 @@ export function useCreateSessionCallback({
       if (!openedOptimistically) onClose();
     }, (error: unknown) => {
       finishSubmission(submission, true);
-      if (!created) creationEnded('failed', creationFailureReason(error));
+      if (!created) creationEnded('failed', requested ? creationFailureReason(error) : 'engine-not-installed');
       if (openedOptimistically && !submission?.created) navigate('new-session');
       const disconnected = onHostLost && remoteErrorCode(error) === 'unreachable';
       const unsentInstall = disconnected && !requested;

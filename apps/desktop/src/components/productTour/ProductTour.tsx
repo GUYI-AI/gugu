@@ -12,7 +12,6 @@ import { findGroupBuildTarget, findGroupInsideTarget, findGroupResultTarget } fr
 import { useTranslation } from 'react-i18next'
 import { FIRST_AGENT_STEPS, INTERFACE_TOUR_STEPS, interfaceTourStep, rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
 import { rendererLogger } from '../../lib/log'
-import { useStepTracker } from '@/lib/diagnostics/useProductEvents'
 import { setTourOnScreen } from '../../lib/sidebarChatsBridge'
 import { isSheetOpen } from '../ui/sheetStack'
 import { TourBubble } from './TourBubble'
@@ -123,7 +122,6 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const { launch, result } = useProductTourRun(firstAgent ? chatId : undefined) ?? {}
   const targetLaunch = launch ?? initialLaunch
   const { step, build, afterSend, creating, preparing } = guidePosition(position, launch, result !== undefined, firstAgent)
-  const stepTracker = useStepTracker(standalone ? 'group_tour' : replay ? 'tour_replay' : 'first_tour', closed ? null : step)
   const interfaceStep = interfaceTourStep(step)
   const taskCopy = useLatestTourAction(t('group.inside.task.body'))
   const route = standalone && initialChatId ? steps.filter((at) => !GROUP_BUILD_STEPS.includes(at as never)) : steps
@@ -159,7 +157,6 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const exit = (status: 'skipped' | 'done', at = step) => {
     if (ended.current) return
     ended.current = true
-    stepTracker.end(status === 'done' ? 'completed' : 'skipped')
     if (chatId) readProductTourTask(chatId)?.clearPrefill?.()
     setClosed(true)
     persist(at, status)
