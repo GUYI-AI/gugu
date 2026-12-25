@@ -30,10 +30,33 @@ export function isSupportDm(chat: Conversation | null | undefined, support: Cust
   return !!support && chat?.kind === 'dm' && chat.id === support.chatId && chat.peer_user_id === support.serviceId
 }
 
-export function pendingQuestion(support: CustomerSupport | null, message: MessageItem) {
+function fromSupport(support: CustomerSupport | null, message: MessageItem): support is CustomerSupport {
   return !!support && message.chat_id === support.chatId && message.sender_user_id === support.serviceId
     && !message.is_mine && !message.retracted_at && !message.unreadable && message.content_type === 'text'
-    && support.questions.includes(message.id)
+}
+
+export function pendingQuestion(support: CustomerSupport | null, message: MessageItem) {
+  return fromSupport(support, message) && support.questions.includes(message.id)
+}
+
+export type SupportNotice =
+  | { kind: 'credits'; amount: number; invite: boolean }
+  | { kind: 'expired'; at: number }
+  | { kind: 'fixed'; at: number; words: string }
+
+// @@@support-notice-marker - `support-notice:<message id>:` in client_message_id, then `credits:<amount>:<invite|grant>`,
+// `expired:<seconds>` or `fixed:<seconds of the feedback>`, whose words are the quoted last line of the content. Read only
+// here, on what the support identity wrote in this account's own conversation with it. Everywhere else a message is its words.
+export function supportNotice(support: CustomerSupport | null, message: MessageItem): SupportNotice | null {
+  const head = `support-notice:${message.id}:`
+  if (!fromSupport(support, message) || !message.client_message_id?.startsWith(head)) return null
+  const payload = message.client_message_id.slice(head.length)
+  const credits = payload.match(/^credits:(\d+(?:\.\d+)?):(invite|grant)$/)
+  if (credits) return { kind: 'credits', amount: Number(credits[1]), invite: credits[2] === 'invite' }
+  const [, kind, seconds] = payload.match(/^(expired|fixed):(\d{1,12})$/) ?? []
+  if (!kind) return null
+  const at = Number(seconds) * 1000
+  return kind === 'expired' ? { kind, at } : { kind: 'fixed', at, words: message.content?.split('\n> ')[1] ?? '' }
 }
 
 // The server names the text message each submitted feedback starts with; a section opens there.

@@ -21,7 +21,7 @@ export default {
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
   },
-  "customerSupport": { "solved": "Solved", "unresolved": "Still not working", "newFeedback": "New feedback", "expired": "This question is no longer awaiting confirmation.", "failed": "Could not confirm this question. Please try again." },
+  "customerSupport": { "notice": { "credits": "Credits added", "expired": "Membership ended", "fixed": "Your issue is fixed", "creditsText": "+{{amount}} credits", "expiredText": "Your membership ended on {{date}}.", "fixedText": "The issue you reported on {{date}} is fixed: “{{words}}”", "invite": "Invite reward", "renew": "You can subscribe again at any time", "update": "Update to the latest version to get it", "seeCredits": "View credits", "seeMembership": "View membership" }, "solved": "Solved", "unresolved": "Still not working", "newFeedback": "New feedback", "expired": "This question is no longer awaiting confirmation.", "failed": "Could not confirm this question. Please try again." },
   "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {

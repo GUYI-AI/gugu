@@ -62,6 +62,11 @@ it('a message my agent has not taken yet is not the last one shown', async () =>
   expect(row('d')).toMatchObject({ last_message_preview: null, last_message_notice: null })
 })
 
+it('the list shows the words of a text message, a notice from the support identity included', async () => {
+  const { row } = await drawn((each) => { each.preview = { ...each.preview!, preview: 'hello', content_type: 'text', client_message_id: `support-notice:${each.preview!.id}:credits:5:grant` } as unknown as Preview })
+  expect(row('g')).toMatchObject({ last_message_preview: 'hello', last_message_notice: null })
+})
+
 it.each([
   ['a sticker', { content_type: 'attachment', is_sticker: true }, true],
   ['a file that is no sticker', { content_type: 'attachment', is_sticker: false }, undefined],
