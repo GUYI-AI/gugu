@@ -628,6 +628,10 @@ async function unlinkRegistries(home: ResolvedAgentHome, path: string, registrie
   return true;
 }
 
+/** Whether a record among `parts` names a path under `root`. */
+const names = (parts: readonly PluginPart[], root: string) => parts.some((part) => part.kind === 'record'
+  && JSON.stringify(part.value).includes(JSON.stringify(root + sep).slice(1, -1)));
+
 /**
  * @@@converted-plugins - an earlier import brought plugin records and no files. At the upgrade each plugin becomes an
  * ordinary record, once. Both sides the same: that is the baseline. Every file of Gugu's that records it still as
@@ -659,7 +663,8 @@ async function convertPlugins(
       agree(name, theirs);
     } else if (held.every((part) => part.kind !== 'record' || untouched.has(part.path))
       && !insidePlugin(home, name, repointed.plugins.get(name)!, edited)) agree(name, held);
-    else if (!theirs.length) marker.files[pluginItemId(name)] ??= pluginHash(held);
+    // One whose record names Gugu's own directories was made there, not removed from the terminal.
+    else if (!theirs.length && !names(held, home.publishedRoot ?? home.configRoot)) marker.files[pluginItemId(name)] ??= pluginHash(held);
   }
   // One whose files cannot be read is not held here either, and nothing is known of it.
   const unreadable = new Set(gugu.failures.map(({ path }) => path));

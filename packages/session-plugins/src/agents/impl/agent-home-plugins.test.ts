@@ -405,16 +405,21 @@ describe('plugins are one import item each', () => {
     expect((await json(home.configRoot, 'settings.json')).enabledPlugins).toEqual({ 'tool@market': true, 'own@gugu': true });
   });
 
-  it('follows without asking a marketplace update that upgraded no plugin', async () => {
+  it.each([false, true])('follows without asking a marketplace update that upgraded no plugin (Claude added one in Gugu: %s)', async (added) => {
     const home = await agentHome('claude'), user = home.userConfigRoot;
     await earlierImport(home);
+    // Claude's terminal UI registers its official marketplace by itself, in the same file.
+    if (added) await put(home.configRoot, 'plugins/known_marketplaces.json', { ...await json(home.configRoot, 'plugins/known_marketplaces.json'),
+      official: { installLocation: join(home.configRoot, 'plugins/marketplaces/official'), lastUpdated: '3' } });
     await put(user, 'plugins/known_marketplaces.json', { market: { installLocation: join(user, 'plugins/marketplaces/market'), lastUpdated: '2' } });
 
     expect(Object.values(await pluginStates(home))).not.toContain('bothChanged');
+    // What was added in Gugu is not something the terminal deleted.
+    expect(await pluginStates(home)).not.toHaveProperty('official');
     await follow(home);
 
     expect((await json(home.configRoot, 'plugins/known_marketplaces.json')).market.lastUpdated).toBe('2');
-    expect(await pluginStates(home)).toEqual({ market: 'unchanged', 'tool@market': 'unchanged' });
+    expect(await pluginStates(home)).toMatchObject({ market: 'unchanged', 'tool@market': 'unchanged' });
   });
 
   it('lists a plugin the terminal uninstalled as deleted there, where Gugu had changed its record', async () => {
