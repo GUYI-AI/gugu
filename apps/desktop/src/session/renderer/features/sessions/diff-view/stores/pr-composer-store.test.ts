@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PrComposerStore } from './pr-composer-store';
 
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { pullRequests: {} } }));
+vi.mock('@renderer/lib/ipc', () => ({
+  rpc: { pullRequests: { draftPullRequest: () => new Promise(() => {}), cancelPullRequestDraft: vi.fn() } },
+}));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@/lib/replica', () => ({ replica: (definition: unknown) => definition }));
 
@@ -49,6 +51,22 @@ describe('PrComposerStore showing', () => {
     store.openComposer('a');
     expect(store.showsOn('a', { hasPr: true, ownCommits: 0 })).toBe(true);
     expect(store.title).toBe('typed');
+  });
+
+  it('takes a stopped draft as a choice to write it oneself, and a close during one as no such choice', () => {
+    const writing = () => {
+      const store = new PrComposerStore();
+      store.openComposer('a');
+      const base = { type: 'remote', branch: 'main', remote: { name: 'origin', url: '' } } as const;
+      void store.draft({ projectId: 'p', workspaceId: 'w', sessionId: 's', base });
+      return store;
+    };
+    const stopped = writing();
+    stopped.stopDraft('p');
+    const closed = writing();
+    closed.close('p');
+    expect([stopped.requestId, stopped.draftStopped]).toEqual([null, true]);
+    expect([closed.requestId, closed.draftStopped]).toEqual([null, false]);
   });
 
   it('does not leave when another base is picked that already has the commits', () => {

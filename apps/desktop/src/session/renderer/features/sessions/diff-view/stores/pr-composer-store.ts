@@ -102,7 +102,7 @@ export class PrComposerStore {
 
   /** The typed text stays for the next time it is opened. */
   close(projectId: string): void {
-    this.stopDraft(projectId);
+    this.cancelDraft(projectId);
     this.open = false;
     this.closed = true;
     this.draftRequested = false;
@@ -203,11 +203,16 @@ export class PrComposerStore {
     return answer;
   }
 
+  /** The person stopped the draft: "Create" no longer drafts by itself. */
   stopDraft(projectId: string): void {
+    if (this.requestId) this.draftStopped = true;
+    this.cancelDraft(projectId);
+  }
+
+  private cancelDraft(projectId: string): void {
     const requestId = this.requestId;
     if (!requestId) return;
     this.requestId = null;
-    this.draftStopped = true;
     void rpc.pullRequests.cancelPullRequestDraft(projectId, requestId);
   }
 }

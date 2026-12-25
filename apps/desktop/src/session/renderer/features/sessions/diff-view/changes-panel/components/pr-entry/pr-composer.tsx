@@ -1,6 +1,6 @@
 // The pull request composer in the changes panel. Layout and interaction follow Orca's "New PR" composer
 // (stablyai/orca, MIT; rewritten with Gugu's components): inline fields, Draft / Stop beside the heading, one wide
-// primary button, and "Create" drafts first when nothing was written.
+// primary button. With nothing written, "Create" drafts and stops there, so the text is read before it goes out.
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown, GitBranch, GitPullRequest, Sparkles, Square, TriangleAlert, X } from '@/lib/icons';
@@ -30,9 +30,6 @@ import type { PullRequestDraft, PullRequestDraftError } from '@shared/core/pull-
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { formatPushErrorDetail } from '../../../../utils';
 import type { PrTarget } from './use-pr-target';
-
-/** AI is not available to this session: creating goes on with what the fields hold. */
-const NOTHING_TO_DRAFT_WITH: ReadonlySet<string> = new Set(['unsupported_harness', 'platform_no_model']);
 
 type CreateOutcome = Parameters<ReturnType<PrComposerStore['startCreating']>>[0];
 
@@ -150,21 +147,14 @@ export const PrComposer = observer(function PrComposer({
     if (requested) void draft();
   }, [requested]);
 
-  // Nothing typed and nothing drafted yet: "Create" writes it first. A failed or stopped draft ends that press, with
-  // its reason shown; the next one creates with what the fields hold. null = do not create.
-  const content = async () => {
-    const typed = { title: title.trim(), body: composer.body };
-    if (!draftable || composer.title !== null || composer.body || composer.draftError || composer.draftStopped) return typed;
-    const written = await draft();
-    if (!written) return null;
-    if ('title' in written) return written;
-    return NOTHING_TO_DRAFT_WITH.has(written.type) ? typed : null;
-  };
-
   const create = async (push: boolean) => {
     if (blocked || !base || !target.targetRepositoryUrl) return;
-    const written = await content();
-    if (!written) return;
+    // Nothing typed and nothing drafted yet: this press writes them and ends there, so model-written text is on screen
+    // before it goes out. After a failed or stopped draft the next press creates with what the fields hold.
+    if (draftable && composer.title === null && !composer.body && !composer.draftError && !composer.draftStopped) {
+      await draft();
+      return;
+    }
     const finish = composer.startCreating();
     let outcome: CreateOutcome = null;
     try {
@@ -176,8 +166,8 @@ export const PrComposer = observer(function PrComposer({
         repositoryUrl: target.targetRepositoryUrl,
         branchName,
         base: base.branch,
-        title: written.title,
-        body: written.body,
+        title: title.trim(),
+        body: composer.body,
         draft: composer.asDraft,
         translate,
       });
