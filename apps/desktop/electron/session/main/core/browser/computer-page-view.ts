@@ -76,6 +76,16 @@ function valueOf(reply: unknown): unknown {
   return result.value
 }
 
+/** `work`, waited for no longer than `signal`. */
+function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+    if (signal.aborted) stop()
+  })
+}
+
 /**
  * One borrowed page, worked by fixed commands. The page protocol stays in here: a script gets numbers, text and
  * pictures, never the debugger, and cannot name a command of its own. `allows` is what the page may show while it is held.
@@ -106,8 +116,9 @@ export function computerPageView(page: WebContents, options: {
   let interrupt: ((error: Error) => void) | undefined
   const asks = () => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
   let prepared: Promise<unknown> | undefined
-  const prepare = async (signal: AbortSignal) => {
-    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session, signal)
+  /** Sent at once and in this order, for as long as the page is held: no action's own end takes it away from the next. */
+  const prepare = () => {
+    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session)
     protocol.onMessage((method, params) => {
       if (method === 'Target.attachedToTarget') {
         const session = params.sessionId as string
@@ -123,13 +134,15 @@ export function computerPageView(page: WebContents, options: {
         interrupt?.(asks())
       }
     })
-    await protocol.send('Page.enable', {}, undefined, signal)
-    await reach()
-    if (options.touch) await protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, undefined, signal)
+    return Promise.all([protocol.send('Page.enable'), reach(),
+      ...(options.touch ? [protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })] : [])])
   }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
-    await (prepared ??= prepare(signal))
+    if (!prepared) { prepared = prepare(); prepared.catch(() => { /* Told to each action that waits for it. */ }) }
+    // While an address does not answer, Chrome does not answer Page.enable either. A goto is what leaves such an address,
+    // so it goes out behind the preparation without waiting for its answers, and waits for them before it says it opened.
+    if (action.kind !== 'navigate') await until(prepared, signal)
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     const answered = () => { if (leave && !leave.leaving()) dialog = leave = undefined }
     answered()
@@ -292,6 +305,7 @@ export function computerPageView(page: WebContents, options: {
       navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }
         if (errorText) throw new Error(`The page did not open: ${errorText}`)
+        await until(prepared!, signal)
       },
       history: async action => {
         if (action.go === 'reload') { await cdp('Page.reload'); return }
