@@ -79,7 +79,7 @@ export function PhoneNotificationRows() {
     title={k(id)} description={id === 'banner' || id === 'background' ? k(`${id}Text`) : undefined} onClick={open}
     control={<><span className="gg-settings-row-value">{shown ? k(shown) : '…'}</span><ChevronRight className="size-4" aria-hidden="true" /></>} />
   const change = () => { void (refused ? allow() : openStyle()) }
-  const banner = () => { if (refused || value.banner === 'on') change(); else if (value.banner) setGuide({ notify: 'banner' }) }
+  const banner = () => { if (refused || value.banner === 'on') change(); else if (value.banner) setGuide({ notify: value.banner === 'look' ? 'seen' : 'banner' }) }
   const background = () => { if (value.background === 'on') void openBackground(); else if (value.background && maker) setGuide({ bg: backgroundStart(maker) }) }
   // Sound is Gugu's own switch, but the system can keep it quiet: then it is off, and turning it on goes there.
   const muted = chatSound && (refused || style?.sounds === false)

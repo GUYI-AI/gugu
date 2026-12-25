@@ -24,6 +24,7 @@ vi.mock('../../../../apps/desktop/src/components/ui/Sheet', () => ({ Sheet: ({ c
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'reader' } }) }))
 import { PhoneAgentSetupGate } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupGate'
 import { firstNotificationRows, phoneMaker } from '../../../../apps/desktop/src/mobile/local-agent/notificationStep'
+import { PhoneNotificationRows } from '../../../../apps/desktop/src/mobile/local-agent/PhoneNotificationRows'
 import { requestAlertPermissionOnce } from '../../../../apps/desktop/src/lib/devices/systemPermissions'
 
 const active: Array<ReturnType<typeof createReactHarness>> = []
@@ -145,5 +146,24 @@ describe('the first-run notification page', () => {
     h.cleanup()
     await open(); await until('agent-guide')
     expect(byId('phone-notification-setup')).toBeNull()
+  })
+})
+
+describe('a row of My → Notifications opens the same page with that row alone', () => {
+  async function openRows() {
+    await freshReplicaAccount(`notify-owner-${++owner}`)
+    const h = createReactHarness(); active.push(h)
+    await h.render(createNode(PhoneNotificationRows))
+  }
+  it.each([
+    // Nothing says whether a banner shows on this phone, so the page asks; it never claims the banner is off.
+    ['Xiaomi', 4, 'look', 'seen'],
+    ['google', 3, 'off', 'banner'],
+  ])('%s with channel importance %i: the banner row reads %s and opens %s', async (brand, importance, shown, state) => {
+    Object.assign(phone, { brand, importance })
+    await openRows()
+    await waitForCondition(() => byId('phone-notify-row-banner')?.dataset.value === shown, `banner row ${shown}`)
+    await tap('phone-notify-row-banner'); await rowIs('notify', state)
+    expect(rows()).toEqual([`notify:${state}`])
   })
 })
