@@ -372,8 +372,11 @@ function selectCustomEndpoint(
   // An address can serve one model on its Anthropic path and another only on its OpenAI path. The list's own word on this
   // model picks the path; without it, or when the harness can use none of what it names, the harness's order decides.
   const served = input.modelId === undefined ? undefined : input.connection.modelProtocols?.[input.modelId];
-  return (chosen && supported.includes(chosen) ? find([chosen]) : undefined)
-    ?? find(supported.filter((protocol) => served?.includes(protocol))) ?? find(supported);
+  // Relays say `openai` for a channel that answers Responses too (new-api does so for every OpenAI channel), so it never
+  // moves a harness off a Responses path it speaks itself.
+  const responsesToo = served?.includes('openai-chat-completions') && direct.includes('openai-responses');
+  const named = supported.filter((protocol) => served?.includes(protocol) || (responsesToo && protocol === 'openai-responses'));
+  return (chosen && supported.includes(chosen) ? find([chosen]) : undefined) ?? find(named) ?? find(supported);
 }
 
 /** Resolve only within the provider addressing reported by this running custom session. */
