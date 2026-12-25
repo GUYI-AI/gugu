@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { realpath, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, realpath, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents';
@@ -13,6 +13,8 @@ import type {
 } from '@gugu/session-core/workspace-server/agent-config';
 import { providerAccountRegistry as registry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { db } from '@main/db/client';
+import { sessionDataAccountId } from '@main/db/session-data-dir';
+import { isAccountSessionDir } from '../../../../../shared/session-layout';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { SubscriptionSessionsBusyError } from '@main/core/sessions/subscription-sessions-busy';
@@ -21,7 +23,9 @@ import {
   copyClaudeUpgradeSignIn,
   restoreClaudeTerminalForMigration,
   claudeCredentialRoot,
+  claimClaudeSlot,
   claudeSignInSaved,
+  claudeVaultName,
   ensureClaudeVault,
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
@@ -102,12 +106,28 @@ function connectionView(row: { accountId: string; isDefault: boolean; meta?: { d
 }
 
 async function ensureNative(providerId: string): Promise<void> {
-  if (await registry.getAccount(namespace(providerId), 'native')) return;
-  await registry.upsertAccount({
-    providerId: namespace(providerId),
-    accountId: 'native',
-    meta: { harnessConnection: { kind: 'native' } },
+  if (!await registry.getAccount(namespace(providerId), 'native')) {
+    await registry.upsertAccount({
+      providerId: namespace(providerId),
+      accountId: 'native',
+      meta: { harnessConnection: { kind: 'native' } },
+    });
+  }
+  if (providerId === 'claude') await ownClaudeSlot();
+}
+
+let claudeSlotOwned: Promise<void> | undefined;
+/** Once per process, before anything reads or runs on Claude's live sign-in: it is this Gugu account's (@@@claude-slot-claim). */
+function ownClaudeSlot(): Promise<void> {
+  claudeSlotOwned ??= (async () => {
+    if (sessionDataAccountId() === null) return;
+    const selected = await defaultConnectionId('claude'), ids = await accountConnectionIds('claude');
+    await claimClaudeSlot(claudeSlotPaths(), ids, ids.includes(selected) ? selected : 'native');
+  })().catch((error: unknown) => {
+    claudeSlotOwned = undefined;
+    throw error;
   });
+  return claudeSlotOwned;
 }
 
 export async function listHarnessConnections(providerId: string): Promise<HarnessConnection[]> {
@@ -188,7 +208,7 @@ export async function beginCodexAccountLogin(input: CreateHarnessConnection): Pr
 
 async function assertCodexReauthenticationIdle(connectionId: string): Promise<void> {
   const { assertSubscriptionSessionsIdle, liveSessions } = await import('@main/core/sessions/subscription-migration');
-  const live = (await defaultConnectionId('codex')) === connectionId ? liveSessions('codex') : [];
+  const live = (await defaultConnectionId('codex')) === connectionId ? await liveSessions('codex') : [];
   assertSubscriptionSessionsIdle('codex', live, 'reauthenticate');
 }
 
@@ -520,7 +540,7 @@ export function harnessLoginConnectionId(providerId: string, connectionId: strin
 }
 
 function connectionHome(providerId: Provider, id: string): string {
-  return join(app.getPath('userData'), 'harness-connections', providerId, id === 'native' ? 'managed-native' : id);
+  return join(app.getPath('userData'), 'harness-connections', providerId, claudeVaultName(id));
 }
 
 /** 连接的保管目录:布局与用户根相同(`<连接 home>/.claude` / `.codex`),登录与用量读取以它为配置根。 */
@@ -578,9 +598,23 @@ function claudeSlotPaths(_env?: Record<string, string | undefined>): ClaudeAuthS
     nativeRoot, nativeGlobalConfig: join(nativeRoot, '.claude.json'), nativeSuffixed: true,
     vaultRoot: (id) => vaultRoot('claude', id),
     backupDir: join(app.getPath('userData'), 'harness-connections', 'claude', 'unrecognized-sign-ins'),
-    liveStateFile: join(app.getPath('userData'), 'harness-connections', 'claude', 'managed-live-account.json'),
-    store: claudeStore,
+    liveStateFile: join(dirname(nativeRoot), 'live-account.json'),
+    store: claudeStore, account: sessionDataAccountId() ?? '', homes: claudeSignInHomes(),
   };
+}
+
+/** An account's own process keeps its sign-ins in its own directory; without one, the accounts of this computer share the app's. */
+function claudeSignInHomes(): NonNullable<ClaudeAuthSlotPaths['homes']> {
+  const userData = app.getPath('userData'), account = sessionDataAccountId() ?? '';
+  const signIns = (directory: string) => join(directory, 'harness-connections', 'claude');
+  const accountsIn = (directory: string) => readdir(directory).then((names) => names.filter((name) => name !== 'signed-out'), () => []);
+  if (isAccountSessionDir(userData, account || null)) {
+    const accounts = dirname(userData);
+    return { shared: signIns(dirname(accounts)), mixed: async () => false,
+      list: async () => (await accountsIn(accounts)).map((name) => ({ account: name, root: signIns(join(accounts, name)) })) };
+  }
+  const shared = signIns(userData);
+  return { shared, list: async () => [{ account, root: shared }], mixed: async () => (await accountsIn(join(userData, 'accounts'))).length > 1 };
 }
 
 async function defaultConnectionId(providerId: Provider): Promise<string> {
@@ -858,7 +892,7 @@ export async function migrateOwnedHarnessAccounts(
   {
     const managed = claudeSlotPaths();
     const exported = Boolean(env.CLAUDE_CONFIG_DIR?.trim());
-    const previous = { ...managed, nativeRoot: formerRoot, nativeSuffixed: exported, vaultRoot: previousVaultRoot,
+    const previous = { ...managed, homes: undefined, nativeRoot: formerRoot, nativeSuffixed: exported, vaultRoot: previousVaultRoot,
       nativeGlobalConfig: exported ? join(formerRoot, '.claude.json') : join(homedir(), '.claude.json'),
       liveStateFile };
     return finish(() => restoreClaudeTerminalForMigration(previous, ids),

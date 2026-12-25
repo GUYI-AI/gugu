@@ -260,6 +260,9 @@ const HOST_CATALOG = {
       unreachable: '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。',
       modelNoAnswer: '模型请求未获得响应，请查看任务日志。',
     },
+    /** 换账号会停下正在跑的任务,先问:正文与重启更新同一句。 */
+    accountSwitch: { title: '切换账号？', restart: '切换', later: '取消' },
+    terminalStillRunning: { title: '账号没有切换', detail: '“{name}”里的 Claude 停不下来。请在它的终端里结束 Claude，再试一次。' },
     sessionPlatform: {
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
@@ -494,6 +497,8 @@ const HOST_CATALOG = {
       unreachable: 'Gugu could not reach the server, so this request got no answer. Check your network or proxy settings, then try again.',
       modelNoAnswer: 'The model request got no answer. See the task log for details.',
     },
+    accountSwitch: { title: 'Switch account?', restart: 'Switch', later: 'Cancel' },
+    terminalStillRunning: { title: 'The account was not switched', detail: 'Claude in “{name}” could not be stopped. End it in its terminal, then try again.' },
     sessionPlatform: {
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
@@ -525,7 +530,8 @@ export function hostText(template: string, values: Readonly<Record<string, strin
   })
 }
 
-export function updateRestartCopy(catalog: HostCatalog, count: number | null) {
-  const copy = catalog.updateRestart
-  return { ...copy, detail: count === null ? copy.unknown : (count === 1 ? copy.one : copy.other).replace('{count}', String(count)) }
+/** What stopping running tasks asks first: to restart into an update, or to switch accounts. `count` null: not known. */
+export function interruptCopy(catalog: HostCatalog, why: 'updateRestart' | 'accountSwitch', count: number | null) {
+  const { title, restart, later } = catalog[why], { unknown, one, other } = catalog.updateRestart
+  return { title, restart, later, detail: count === null ? unknown : (count === 1 ? one : other).replace('{count}', String(count)) }
 }

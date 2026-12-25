@@ -263,8 +263,8 @@ export interface AppPlatform {
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
-  /** The phone: the account shown is about to be left for another and stays signed in. */
-  leavePageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
+  /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
+  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

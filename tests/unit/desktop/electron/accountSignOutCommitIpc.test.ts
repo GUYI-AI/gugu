@@ -13,13 +13,14 @@ const own = { sender: webContents, senderFrame: webContents.mainFrame }
 beforeEach(() => handlers.clear())
 
 type Leave = (next: null) => Promise<void>
-async function register(leave: Leave | null, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a') {
+async function register(leave: Leave | null, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a', terminalsStopped = async () => true) {
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const forgetAccount = vi.fn(async () => {})
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: () => signedIn,
     humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave, pageSignIn: async () => ({ accessToken: 'a', refreshToken: 'r' }) }, pageSignIns: null,
+    terminalsStopped, mayLeaveAccount: async () => true,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},
   })
@@ -51,6 +52,15 @@ it('refuses another account, a failed decision, and another sender, clearing not
   await expect(handle({ sender: {}, senderFrame: {} }, 'account-a')).rejects.toThrow()
   const failing = await register(async () => { throw new Error('sign-out record not written') }, clear)
   await expect(failing.handle(own, 'account-a')).rejects.toThrow('sign-out record not written')
+  expect(clear).not.toHaveBeenCalled()
+})
+
+it('keeps the account signed in while one of its terminals would not stop', async () => {
+  const leave = vi.fn(async () => {})
+  const clear = vi.fn(async () => {})
+  const { handle } = await register(leave, clear, 'account-a', async () => false)
+  await expect(handle(own, 'account-a')).rejects.toThrow()
+  expect(leave).not.toHaveBeenCalled()
   expect(clear).not.toHaveBeenCalled()
 })
 

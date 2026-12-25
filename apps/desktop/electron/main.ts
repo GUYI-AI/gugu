@@ -326,6 +326,8 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
+import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
+import { interruptCopy } from '../shared/host-localization'
 import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
@@ -486,7 +488,14 @@ if (SERVER_MODE) {
     deviceSlept: sleep => recordDeviceSleep(sleep),
     // The shim's powerMonitor never fires on its own: whatever listens to it here hears the window's.
     hostResumed: () => { powerMonitor.emit('resume') },
+    busySessions: () => sessionBridge().sessionsLeavingInterrupts(),
+    stopTerminals: () => sessionBridge().stopTerminalsBeforeLeaving(),
   })
+}
+function sessionBridge() {
+  const bridge = loadEmdashBridge()
+  if (!bridge) throw new Error('The session host is not up')
+  return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
 // @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): each signed-in account's sessions in a
@@ -716,7 +725,14 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   showAuthExpiredNotification,
   serverAuth: () => state.serverAuth,
   serverDeviceRemovedHandler,
-  restartForAccount: () => SERVER_MODE ? exitOnSignal('SIGTERM', EXIT_RESTART) : scheduleDesktopRelaunch(relaunchLogger),
+  restartForAccount: () => {
+    if (SERVER_MODE) return void exitOnSignal('SIGTERM', EXIT_RESTART)
+    // The window has taken the other account already: only a terminal known to run on holds the restart up.
+    void terminalsStopped().catch((error: unknown) => {
+      relaunchLogger.error({ error: String(error) }, 'Terminals of the account left could not be stopped')
+      return true
+    }).then((stopped) => { if (stopped) scheduleDesktopRelaunch(relaunchLogger) })
+  },
 }))
 
 const { localCapabilities, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
@@ -938,7 +954,19 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
+/** Before an account is left: its Claude terminals stop. One that would not is said on the window, and the account is not left. */
+async function terminalsStopped(): Promise<boolean> {
+  const running = await (accountProcessHost ? accountProcessHost.stopTerminals() : sessionBridge().stopTerminalsBeforeLeaving())
+  if (running !== null) showTerminalStillRunning(state.mainWindow, hostCopy(), running)
+  return running === null
+}
 registerAccountSessionIpcHandlers({
+  terminalsStopped,
+  mayLeaveAccount: async () => {
+    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+    return terminalsStopped()
+  },
   state,
   accountId,
   humanAuthSessionIpc,
@@ -982,7 +1010,9 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  loadEmdashBridge,
+  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
+  busyAgents: async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
+    : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 

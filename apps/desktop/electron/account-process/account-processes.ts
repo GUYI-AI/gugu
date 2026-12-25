@@ -27,7 +27,7 @@ import type { ConfirmedSleep } from '../session/main/core/activity/confirmed-sle
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, appearance }`,
  * then `{ op: 'grant', grant }` when the process asks for one, `{ op: 'appearance', appearance }` whenever what the
  * window is drawn in changes (foundation/window-appearance.ts), and `{ op, id }` for what the window asks of it (a page
- * sign-in, a voice call, the computer's sleep and wake), answered by id on its report channel; its end stops the process. A sign-out is a process of its
+ * sign-in, a voice call, the computer's sleep and wake, what leaving the account needs), answered by id on its report channel; its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
@@ -95,9 +95,9 @@ type Proc = {
  */
 type PageSignInTokens = { accessToken: string; refreshToken: string }
 /** What the window asks of a serving process, and what it answers: the report of the same event and id. */
-const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed'] as const
+const QUESTIONS = ['page-sign-in', 'voice-call', 'device-slept', 'host-resumed', 'busy-sessions', 'stop-terminals'] as const
 type Question = (typeof QUESTIONS)[number]
-type Answer = { accessToken?: unknown; refreshToken?: unknown; delivered?: unknown; error?: unknown }
+type Answer = { accessToken?: unknown; refreshToken?: unknown; delivered?: unknown; sessions?: unknown; running?: unknown; error?: unknown }
 type Entry = Proc & {
   ready: Promise<RunningAccount>
   device: string | null
@@ -148,6 +148,8 @@ export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
 const VOICE_CALL_ANSWER_MS = 5_000
 /** A computer just woken is busy: its processes get this long to take what happened. */
 const NOTICE_ANSWER_MS = 30_000
+/** The person has pressed a button and waits to hear what is running. */
+const BUSY_ANSWER_MS = 10_000
 
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
@@ -315,6 +317,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return entry
   }
 
+  /** As `serving`, null when none runs or its start fails: a process that never served started nothing. */
+  const servingIfAny = (accountId: string): Promise<Entry | null> => liveRun(accountId) ? serving(accountId).catch(() => null) : Promise.resolve(null)
+
   /**
    * Tells every running process what happened to the computer, one still coming up once it serves. One that did not take
    * it is logged: nothing waits for this.
@@ -477,6 +482,24 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       const { delivered, error } = await ask(await serving(accountId), 'voice-call', VOICE_CALL_ANSWER_MS, call)
       if (typeof delivered !== 'boolean') throw new Error(`The account process did not take the voice call: ${String(error)}`)
       return delivered
+    },
+
+    /** The account's working sessions, which its process's end would interrupt. One that does not serve runs none. */
+    async busySessions(accountId: string): Promise<string[]> {
+      const entry = await servingIfAny(accountId)
+      if (!entry) return []
+      const { sessions, error } = await ask(entry, 'busy-sessions', BUSY_ANSWER_MS)
+      if (!Array.isArray(sessions)) throw new Error(`The account process could not count its sessions: ${String(error)}`)
+      return sessions as string[]
+    },
+
+    /** Before the account is left: its Claude terminals, which would outlive its process, stop. The name of one that would not, or null. */
+    async stopTerminals(accountId: string): Promise<string | null> {
+      const entry = await servingIfAny(accountId)
+      if (!entry) return null
+      const { running, error } = await ask(entry, 'stop-terminals', NOTICE_ANSWER_MS)
+      if (error !== undefined) throw new Error(`The account process could not stop its terminals: ${String(error)}`)
+      return typeof running === 'string' ? running : null
     },
 
     /** The computer was asleep: each account's process records it in its own activity, and stops counting it as idle. */

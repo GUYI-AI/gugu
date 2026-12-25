@@ -56,6 +56,7 @@ interface Window {
     listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>
     describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
     openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+    leavePageSignIn?: (next: unknown) => Promise<boolean>
     renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void

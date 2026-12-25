@@ -77,6 +77,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
     return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'session-a' } : {}) }) + '\\n')
   }
+  if (command.op === 'busy-sessions' || command.op === 'stop-terminals') {
+    fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
+    const file = path.join(input.directory, command.op + '.json')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { sessions: [], running: null }) }) + '\\n')
+  }
   if (command.op === 'appearance') return fs.appendFileSync(path.join(input.directory, 'appearances.log'), JSON.stringify(command.appearance) + '\\n')
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
@@ -538,6 +543,27 @@ describe('the window following its sign-in', () => {
     return import('../../../../apps/desktop/electron/account-process/account-process-host')
   }
 
+  it('says what leaving the account would interrupt, a session on a call too, and the terminal that would not stop', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let signedIn: string | null = null
+    const host = createAccountProcessHost(processes, () => signedIn, () => mint, () => undefined)
+    await expect(host.busySessions()).resolves.toEqual([])
+    await expect(host.stopTerminals()).resolves.toBeNull()
+    signedIn = A
+    await host.accountChanged()
+    await expect(host.busySessions()).resolves.toEqual([])
+    writeFileSync(path.join(dir(A), 'busy-sessions.json'), JSON.stringify({ sessions: ['session-a', 'other'] }))
+    await host.announceVoiceCall('session-a', true, 'call-1')
+    await host.announceVoiceCall('session-c', true, 'call-2')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other', 'session-c'])
+    await host.announceVoiceCall('session-c', false, 'call-2')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other'])
+    writeFileSync(path.join(dir(A), 'stop-terminals.json'), JSON.stringify({ running: 'Deploy' }))
+    await expect(host.stopTerminals()).resolves.toBe('Deploy')
+    writeFileSync(path.join(dir(A), 'busy-sessions.json'), JSON.stringify({ error: 'no database' }))
+    await expect(host.busySessions()).rejects.toThrow('no database')
+  })
+
   // The window's session page reaches the signed-in account's process as a machine, by the device
   // it reported, over the attach socket it reported ready with. Nothing else is a home: not another account's process.
   // While it comes up the home is the account with no device yet, so the page's first requests wait for it (a new
@@ -562,17 +588,15 @@ describe('the window following its sign-in', () => {
       expect(host.localAccount('device-of-someone-else')).toBeNull()
 
       // Switching straight to B (no leave: switching does not sign A out). At once on the change, before B's process
-      // has answered: A's process keeps running but is no longer the window's home.
+      // has answered: A's process is stopping and is no longer the window's home.
       signedIn = B
       const switching = host.accountChanged()
       expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
       expect(host.localSocket(homeA.deviceId!)).toBeNull()
-      // Still one of this computer's account processes: its window calls are answered (refused, as not shown).
-      expect(host.localAccount(homeA.deviceId!)).toBe(A)
       await switching
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-b-/))
       expect(host.localSocket(host.home()!.deviceId!)).toBe('/run/acct-b.sock')
-      expect(following.running().sort()).toEqual([A, B])
+      expect(following.running()).toEqual([B])
       expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, homeA, { accountId: B, deviceId: null, down: false }, host.home()])
 
       // Signed out: no home, and nothing coming.
@@ -584,23 +608,34 @@ describe('the window following its sign-in', () => {
     }
   })
 
-  it('starts each account it signs in to, keeps the one before running, and signs out the current one when the window does', async () => {
+  it('runs one account\'s process at a time: the one before has ended when the next starts, signed in still, and the current one signs out when the window does', async () => {
     const { createAccountProcessHost } = await hostModule()
     let signedIn: string | null = A
     const failures: unknown[] = []
     const host = createAccountProcessHost(processes, () => signedIn, () => mint, (_account, error) => failures.push(error))
     await host.accountChanged()
+    deps.env!.FAKE_STOP_MS = '150'
     signedIn = B
     await host.leave(B)
-    await host.accountChanged()
-    expect(processes.running().sort()).toEqual([A, B])
+    const switching = host.accountChanged()
+    expect(processes.running()).toEqual([A])
+    await switching
+    expect(processes.running()).toEqual([B])
+    expect(existsSync(path.join(dir(A), 'instance.lock'))).toBe(false)
+    // Away and back before the first stop is done: only the last account starts.
+    signedIn = A
+    const back = host.accountChanged()
+    signedIn = B
+    await Promise.all([back, host.accountChanged()])
+    expect(processes.running()).toEqual([B])
+    expect(starts(A)).toHaveLength(1)
     await host.leave(null)
     signedIn = null
     await host.accountChanged()
     await vi.waitFor(() => expect(existsSync(path.join(dir(B), 'signed-out.json'))).toBe(true))
     expect(existsSync(session(B))).toBe(false)
     // B's sign-out process is listed until it exits, a moment after its marker is written.
-    await vi.waitFor(() => expect(processes.running()).toEqual([A]))
+    await vi.waitFor(() => expect(processes.running()).toEqual([]))
     expect(existsSync(session(A))).toBe(true)
     expect(failures).toEqual([])
   })

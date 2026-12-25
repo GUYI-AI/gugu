@@ -22,6 +22,10 @@ interface AccountSessionIpcDeps {
   }
   /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
   accountProcesses: { leave(next: null): Promise<void>; pageSignIn(accountId: string): Promise<{ accessToken: string; refreshToken: string }> } | null
+  /** Stops the Claude terminals of the account on screen before it is left; false when one would not (the person is told). */
+  terminalsStopped: () => Promise<boolean>
+  /** Whether another account may be taken over the one on screen: asked when tasks are running. */
+  mayLeaveAccount: () => Promise<boolean>
   /** With accounts in their own processes: every signed-in account's page sign-in, kept for a switch. */
   pageSignIns: PageSignIns | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
@@ -46,18 +50,22 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (!fromOwnWindow(event)) throw new Error('A session is reported only from this computer’s own window')
     return collectSessionFeedback(context ?? {})
   })
+  type SessionMirror = Parameters<typeof writeHumanAuthSession>[0]
+  const keep = (mirror: SessionMirror) => deps.pageSignIns?.keep({ accountId: mirror.user_id, email: mirror.email ?? null, accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
   ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    const mirror = session as Parameters<typeof writeHumanAuthSession>[0]
+    const mirror = session as SessionMirror
     const written = await deps.humanAuthSessionIpc.write(mirror)
     // Kept for a switch back to this account (page-sign-ins.ts), each renewal too: after the write, so only a sign-in
     // the window took is kept.
-    deps.pageSignIns?.keep({ accountId: mirror.user_id, email: mirror.email ?? null, accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
+    keep(mirror)
     return written
   })
   // Signing out, or the session lost: the account leaves (account processes: recorded, its process stops), the mirror goes.
   const clear = async (reason: unknown) => {
     const leaving = deps.accountId()
+    // The sign-in is lost whether or not its terminals stop.
+    if (reason === 'lost' && deps.accountProcesses) await deps.terminalsStopped().catch((error: unknown) => createLogger('auth/sign-out').error({ error: String(error) }, 'Terminals of the account not stopped'))
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
     // Signed out or lost: no switch brings it back.
     if (leaving) deps.pageSignIns?.forget(leaving)
@@ -77,6 +85,7 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     if (!deps.accountProcesses) throw new Error('Accounts run in this window: its sign-out is not decided ahead')
     if (typeof ownerId !== 'string' || ownerId !== deps.accountId()) throw new Error('The account signing out is not the one signed in here')
+    if (!await deps.terminalsStopped()) throw new Error('A Claude terminal of this account is still running')
     await deps.accountProcesses.leave(null)
     return clear('signed-out').then(() => ({ cleanupFailed: null }), (error: unknown) => {
       createLogger('auth/sign-out').error({ error: String(error) }, 'Signed out; the window\'s sign-in mirror is still to be removed')
@@ -99,6 +108,14 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (typeof accountId !== 'string') throw new Error('Which account to open is not given')
     const signIn = deps.pageSignIns?.open(accountId)
     return signIn ? { access_token: signIn.accessToken, refresh_token: signIn.refreshToken } : null
+  })
+  // Every way another account is taken over the one shown asks here first (sessionCoordinator.acceptInteractiveSession).
+  // Not left: the sign-in just made is kept, so the switcher has it for later.
+  ipcMain.handle('page-sign-ins:leave', async (event, next: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (await deps.mayLeaveAccount()) return true
+    keep(next as SessionMirror)
+    return false
   })
   // The kept one no longer renews (design §2): the account's process, signed in on its own, grants the page a new one.
   ipcMain.handle('page-sign-ins:renew', async (event, accountId: unknown) => {
