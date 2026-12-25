@@ -160,7 +160,7 @@ export type ChatMessage = {
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
   conversationProcess?: Pick<TurnProcessItem, 'id' | 'live' | 'starting' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt'
-    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId'>;
+    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
   /**
    * View-only split of one agent-conversation reply (owner 0 号图): `head` draws the name and the
    * process line, each `body` only a bubble. The process steps go between them, so they never land
@@ -562,6 +562,8 @@ export type TurnProcessItem = {
   withBody?: boolean;
   /** 对话布局:过程行上写的「· N 步」(折在这条头下面的行数)。还没出回复、只有头的那一轮也要写(owner 0 号图「执行中 · 9m16s · 39 步」)。 */
   steps?: number;
+  /** What the agent said inside this line. Closed and on screen, the line has read them. */
+  foldedMessageIds?: readonly string[];
   /** No body to expand. A real turn can be running before its first step arrives. */
   placeholder?: boolean;
   /** No turn has opened for this prompt. */
