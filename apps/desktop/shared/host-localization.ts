@@ -153,6 +153,8 @@ const HOST_CATALOG = {
         expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
         invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
       },
+      /** 网页自己弹的对话框(session/main/core/browser/browser-page-dialogs.ts)。 */
+      pageDialog: { ok: '确定', cancel: '取消', leave: '离开', leaveTitle: '要离开此网站吗？', leaveDetail: '你所做的更改可能不会保存。' },
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -475,6 +477,26 @@ const HOST_CATALOG = {
       unreachable: '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。',
       modelNoAnswer: '模型请求未获得响应，请查看任务日志。',
     },
+    /** 经 SSH 装咕咕 server 时「查看详情」里的步骤行和失败原话(electron/server/ssh-install)。 */
+    sshInstall: {
+      logConnect: '── 连接 {machine} ──',
+      logDownload: '── 在 {machine} 上下载 ──',
+      logDesktopDownload: '── 该设备无法连接下载站,改由本机下载后传输 ──',
+      logService: '── 注册常驻服务 ──',
+      logLogin: '── 登录 ──',
+      needsFetcher: '安装失败:需要 curl 或 wget 其中之一',
+      noTempFile: '安装失败:建不了临时文件',
+      scriptDownloadFailed: '安装失败:下载安装脚本失败({url})',
+      versionMissing: '下载站上没有 {version} 这一版:{url}',
+      badManifest: '版本清单格式不对:{manifest}',
+      notAScript: '安装脚本内容不对',
+      emptyDownload: '下载站没有返回内容',
+      checksumMismatch: '包校验不通过(期望 {expected},实际 {actual})',
+      badVersion: '版本号格式不对',
+      badChecksum: '校验值格式不对',
+      badScript: '安装脚本里含有分隔行',
+      badCredential: '登录凭证格式不对',
+      },
     /** 换账号会停下正在跑的任务,先问:正文与重启更新同一句。 */
     accountSwitch: { title: '切换账号？', restart: '切换', later: '取消' },
     terminalStillRunning: {
@@ -619,6 +641,7 @@ const HOST_CATALOG = {
         expired: 'Your request to save a password expired without an answer. Request again if needed.',
         invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
       },
+      pageDialog: { ok: 'OK', cancel: 'Cancel', leave: 'Leave', leaveTitle: 'Leave site?', leaveDetail: 'Changes you made may not be saved.' },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
@@ -925,6 +948,25 @@ const HOST_CATALOG = {
       unreachable: 'Gugu could not reach the server, so this request got no answer. Check your network or proxy settings, then try again.',
       modelNoAnswer: 'The model request got no answer. See the task log for details.',
     },
+    sshInstall: {
+      logConnect: '── Connecting to {machine} ──',
+      logDownload: '── Downloading on {machine} ──',
+      logDesktopDownload: '── The device cannot reach the download site. Downloading here and sending it over ──',
+      logService: '── Registering the background service ──',
+      logLogin: '── Signing in ──',
+      needsFetcher: 'Installation failed: curl or wget is needed',
+      noTempFile: 'Installation failed: could not create a temporary file',
+      scriptDownloadFailed: 'Installation failed: could not download the install script ({url})',
+      versionMissing: 'The download site has no version {version}: {url}',
+      badManifest: 'Could not read the version information: {manifest}',
+      notAScript: 'The install script on the download site is not a script',
+      emptyDownload: 'The download site returned nothing',
+      checksumMismatch: 'The package does not match its checksum (expected {expected}, got {actual})',
+      badVersion: 'The version number is not valid',
+      badChecksum: 'The checksum is not valid',
+      badScript: 'The install script contains a reserved line',
+      badCredential: 'The sign-in credentials are not valid',
+      },
     accountSwitch: { title: 'Switch account?', restart: 'Switch', later: 'Cancel' },
     terminalStillRunning: {
       title: 'Still on the same account',

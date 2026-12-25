@@ -74,20 +74,24 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   const shownIn = !tabShown || !sourceTab ? null : sourceTab.kind === 'live-window' ? 'picture' : 'page';
   useEffect(() => { live.conversation.setSourceTab(shownIn); }, [live.conversation, shownIn]);
   // @@@one-switch - The view has one open/closed switch (the presentation mode); its tab only decides where it shows.
-  // Closing it anywhere closes it everywhere: a source tab the person closes closes the view (the small window does not
-  // take over), and closing the view (details card, header icon) closes its tabs. A source tab that comes up opens it.
+  // Closing it anywhere closes it everywhere: closing the last of its source tabs closes the view (the small window does
+  // not take over), and closing the view (details card, header icon) closes its tabs. The Agent may hold several pages,
+  // each in its own tab: closing one leaves the others. With the last tab of one kind gone while the other kind still has one,
+  // only that kind steps out. A source tab that comes up opens the view, or brings its kind back.
   const tabs = (['browser', 'computer'] as const).flatMap(kind => sourceTabs(layout, kind, tabOf(kind).kind));
   const open = !!live.presentation && live.presentation.mode !== 'closed';
   const tabKey = tabs.map(tab => tab.tabId).join('\n');
-  const seen = useRef({ tabIds: new Set(tabs.map(tab => tab.tabId)), open });
+  const seen = useRef({ tabs: new Map(tabs.map(tab => [tab.tabId, tab.source])), open });
   useEffect(() => {
-    const before = seen.current, tabIds = new Set(tabs.map(tab => tab.tabId));
-    seen.current = { tabIds, open };
+    const before = seen.current, kinds = new Set(tabs.map(tab => tab.source));
+    seen.current = { tabs: new Map(tabs.map(tab => [tab.tabId, tab.source])), open };
     // A source that ended closes the view by itself (model.ts); its tabs are then no longer the view's to close.
     if (before.open && !open) { if (live.headerSource) for (const tab of tabs) tab.pane.requestCloseTab(tab.tabId); return; }
-    const added = tabs.find(tab => !before.tabIds.has(tab.tabId));
-    if (!open && added) live.dispatch({ type: 'show-from-tool', kind: added.source });
-    else if (open && [...before.tabIds].some(id => !tabIds.has(id))) live.dispatch({ type: 'close' });
+    const added = tabs.find(tab => !before.tabs.has(tab.tabId) && (!open || !live.sources.some(source => source.kind === tab.source)));
+    if (added) live.dispatch({ type: 'show-from-tool', kind: added.source });
+    const gone = open ? [...new Set(before.tabs.values())].filter(kind => !kinds.has(kind)) : [];
+    if (gone.length && !kinds.size) live.dispatch({ type: 'close' });
+    else for (const kind of gone) live.dispatch({ type: 'close', kind });
   }, [tabKey, open]);
   return <div data-live-window-chat={chatTabId} className="contents">
     {live.visible && !tabShown && live.source && live.presentation && <DesktopLiveWindow

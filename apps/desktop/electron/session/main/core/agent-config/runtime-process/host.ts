@@ -32,7 +32,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, claudeConnectionSignedOut, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -364,6 +364,14 @@ export function withHostResolvedCli(
       if (status.success && status.data.kind === 'authenticated' && isCodexAccountDraft(providerId, connectionId)) {
         const settled = await connectionOperation(() => completeCodexAccountLogin(connectionId));
         if (!settled.success) return settled;
+      }
+      if (status.success && status.data.kind === 'unknown' && providerId === 'claude' && connectionId) {
+        // A keychain that cannot be read leaves it unknown.
+        const signedOut = await claudeConnectionSignedOut(connectionId).catch((error: unknown) => {
+          log.warn('Could not read whether a Claude connection has a saved sign-in', { error: String(error) });
+          return false;
+        });
+        if (signedOut) return ok({ kind: 'unauthenticated' as const });
       }
       return status;
     },
