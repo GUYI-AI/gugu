@@ -50,17 +50,23 @@ export class VaultFile {
     this.#installationPersisted = true
     return value
   }
+  /** Whether this account ever had a vault here, asked when vault.json is not there. The registration alone does not say:
+   * it is written first, and a process that stopped before vault.json was in place left it with nothing. That is a setup
+   * to do again, with nothing in it to lose. A finished vault has an audit directory beside vault.json, so one whose
+   * vault.json is gone is missing data. */
+  private async created(installation: Installation): Promise<boolean> {
+    return installation.owners.includes(this.owner) && (await this.disk.list(this.owner)).length > 0
+  }
   async assertEmpty(): Promise<Installation> {
     const installation = await this.installation(true)
     const bytes = await this.disk.read(this.path)
     if (bytes) { bytes.fill(0); throw new VaultError('ALREADY_EXISTS') }
-    if (installation.owners.includes(this.owner)) throw new VaultError('DATA_MISSING')
     return installation
   }
   async load(): Promise<VaultDocument> {
     const installation = await this.installation()
     const bytes = await this.disk.read(this.path)
-    if (!bytes) throw new VaultError(installation.owners.includes(this.owner) ? 'DATA_MISSING' : 'NOT_INITIALIZED')
+    if (!bytes) throw new VaultError(await this.created(installation) ? 'DATA_MISSING' : 'NOT_INITIALIZED')
     const document = parse(documentSchema, readJson(bytes))
     if (!installation.owners.includes(this.owner)) throw new VaultError('DATA_DAMAGED')
     if (document.owner !== this.owner) throw new VaultError('WRONG_ACCOUNT')
@@ -72,8 +78,7 @@ export class VaultFile {
   }
   async create(document: VaultDocument): Promise<void> {
     const installation = await this.assertEmpty()
-    // Record existence first. Partial setup must become DATA_MISSING, never silently an empty vault.
-    await this.disk.write('installation.json', serialize({ ...installation, owners: [...installation.owners, this.owner] }))
+    if (!installation.owners.includes(this.owner)) await this.disk.write('installation.json', serialize({ ...installation, owners: [...installation.owners, this.owner] }))
     await this.persist(document)
   }
   async persist(document: VaultDocument): Promise<void> { await this.disk.write(this.path, serialize(document)) }
