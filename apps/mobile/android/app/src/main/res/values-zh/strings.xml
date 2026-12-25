@@ -40,4 +40,6 @@
     <string name="phone_agent_error_connection">手机运行时连接已关闭</string>
     <string name="health_rationale_title">咕咕怎么用你的健康数据</string>
     <string name="health_rationale_body">这台手机上的任务智能体按你的需要读取已授权的健康数据，授权可随时撤销。</string>
+    <string name="share_target_open_with">发送到咕咕</string>
+    <string name="share_target_open_with_beta">发送到咕咕 Beta</string>
 </resources>

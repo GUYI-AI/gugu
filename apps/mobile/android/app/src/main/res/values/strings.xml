@@ -45,4 +45,6 @@
     <string name="phone_agent_error_not_exited">The phone agent did not stop.</string>
     <string name="phone_agent_error_configuration">Could not send the phone agent its settings.</string>
     <string name="phone_agent_error_connection">The connection to the phone agent closed.</string>
+    <string name="share_target_open_with">Send to Gugu</string>
+    <string name="share_target_open_with_beta">Send to Gugu Beta</string>
 </resources>
