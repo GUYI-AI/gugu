@@ -925,6 +925,7 @@ export default {
     },
     "attachment": "[Attachment]",
     "copied": "Copied",
+    "copiedFirstImage": "Copied the first image",
     "selectTextFailed": "Could not open text selection",
     "selectionClose": "Back",
     "forwarded": "↪ Forwarded",
