@@ -62,6 +62,16 @@ describe('pictures of pages for an account process', () => {
     await expect(answer({ op: 'scope', id }, 'a')).rejects.toThrow('not being drawn')
   })
 
+  it.each([
+    ['one process', 10, 60], ['one process', 60, 10], ['the account\'s own process', 10, 60], ['the account\'s own process', 60, 10],
+  ])('gives the picture in %s when it is drawn after %i ms and its file is answered for after %i ms', async (where, drawn, answered) => {
+    const after = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) }), read = vi.fn()
+    const rig = setup({ card: async (_request, _agent, _signal, checkScope) => { void checkScope('chat-1', 'file-1').then(read); await after(drawn); return result } })
+    const pictures = where === 'one process' ? rig.drawn : rig.account
+    expect(await pictures.card(card, 'agent-1', live(), async (chatId, itemId) => { await after(answered); return { chatId, itemId } })).toEqual(result)
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(where === 'one process' || answered < drawn ? 1 : 0))
+  })
+
   it.each(['stopped', 'left by a lost link'])('keeps no picture that was %s before its file was answered', async (how) => {
     const { account, late, asked, checkScope, answer, accountGone } = drawnBeforeTheAnswer(), call = new AbortController()
     const drawing = account.card(card, 'agent-1', call.signal, checkScope), ended = expect(drawing).rejects.toThrow(how === 'stopped' ? 'the call ended' : 'not being drawn')
@@ -79,8 +89,8 @@ describe('pictures of pages for an account process', () => {
     const { answer, accountGone } = setup({ html: (_request, signal) => { signals.push(signal); return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true })) } })
     const mine = answer({ op: 'draw', id: 'd-a', request: html }, 'a'), other = answer({ op: 'draw', id: 'd-b', request: html }, 'b')
     accountGone('a')
-    await expect(mine).rejects.toThrow('stopped')
     expect(signals.map(signal => signal.aborted)).toEqual([true, false])
+    await expect(mine).rejects.toThrow('stopped')
     accountGone('b')
     await expect(other).rejects.toThrow('stopped')
   })
