@@ -27,7 +27,6 @@ import { ProfileCardAction } from './ProfileCardAction'
 import { AliasInput } from './AliasInput'
 import { CN_BUILD } from '@gugu/core/shared/region'
 import { useAuth } from '../../store/auth'
-import { useIsBlocked } from '@/lib/safety'
 import { ProfileSafetyActions } from '../safety/SafetyActions'
 import { useIpRegionField } from '../safety/useSafety'
 
@@ -198,7 +197,6 @@ export function PersonContactProfileCard({
 }) {
   const { t } = useTranslation('contacts')
   const hasAlias = Boolean(contact.alias?.trim())
-  const blocked = useIsBlocked(contact.id)
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
@@ -222,7 +220,7 @@ export function PersonContactProfileCard({
       {CN_BUILD ? <IpRegionLine userId={contact.id} /> : null}
       <PersonAliasField contact={contact} />
       <div className={styles.actions}>
-        {blocked ? null : <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />}
+        <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />
         {CN_BUILD ? <ProfileSafetyActions person={{ id: contact.id, name: displayName(contact) }} isAgent={false} /> : null}
       </div>
     </div>

@@ -22,13 +22,12 @@ const CJK_GAP = new RegExp(`(?<=[${CJK}])\\s+(?=[${CJK}])`, 'g')
  *   that is only a code block by its first line of code.
  * `words` replaces the message's own words when the quote shows something else: an excerpt, or a system notice's text.
  */
-export function quoteLineText(t: TFunction<'messaging'>, quoted: { id: string; content: string | null | undefined; gone?: boolean; unloaded?: boolean; blocked?: boolean }, words?: string | null): {
+export function quoteLineText(t: TFunction<'messaging'>, quoted: { id: string; content: string | null | undefined; gone?: boolean; unloaded?: boolean }, words?: string | null): {
   card: NonNullable<ReturnType<typeof composerCardPreview>>['type'] | null
   text: string
 } {
   const gone = { card: null, text: t('quoteLine.gone') }
   const raw = quoted.content ?? ''
-  if (quoted.blocked) return { card: null, text: t('safety.hidden') }
   if (quoted.gone) return gone
   if (!raw.trim()) return quoted.unloaded ? { card: null, text: t('quoteLine.unloaded') } : gone
   if (words == null) {

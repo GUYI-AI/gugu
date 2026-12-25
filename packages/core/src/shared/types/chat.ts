@@ -156,10 +156,6 @@ export interface MessageItem {
   reply_to_sender_user_id?: string | null
   reply_to_content?: string | null
   retracted_at: string | null
-  /** China edition: hidden because this person blocked its sender; it reads as taken back (@@@safety). */
-  blocked?: true
-  /** China edition: the message it answers is from someone this person blocked. */
-  reply_blocked?: true
   created_at: string
   /** Absent = a body-only row (messages_view has no reactions); it does not speak for the reactions already known. */
   reactions?: ReactionGroup[]
