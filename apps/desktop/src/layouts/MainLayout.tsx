@@ -1112,12 +1112,13 @@ function renderShellWindowControls({
   )
 }
 
-function shellViewportGeometry(mobile: boolean): Pick<NonNullable<ComponentProps<typeof PhoneViewportShell>['style']>, 'height' | 'position' | 'left' | 'background' | 'paddingTop'> {
+/** `teamShown`: the team's tab is in view, and the status bar's strip takes the colour of its pages. */
+function shellViewportGeometry(mobile: boolean, teamShown: boolean): Pick<NonNullable<ComponentProps<typeof PhoneViewportShell>['style']>, 'height' | 'position' | 'left' | 'background' | 'paddingTop'> {
   return {
     height: mobile ? undefined : '100vh',
     position: mobile ? 'fixed' : undefined,
     left: mobile ? 0 : undefined,
-    background: mobile ? 'var(--ta-panel-bg)' : 'var(--shell-bg)',
+    background: mobile ? teamShown ? 'var(--phone-team-bg, var(--ta-panel-bg))' : 'var(--ta-panel-bg)' : 'var(--shell-bg)',
     paddingTop: mobile ? 'env(safe-area-inset-top)' : undefined,
   }
 }
@@ -1138,9 +1139,9 @@ function renderMainShell(view: ShellView) {
   const {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, sessionHostAvailable,
     openSettingsSection, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile, openContactRequests,
+    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen,
   } = view
-  const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
+  const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile, pagerTab === 'team' && !phoneChatShown && !phoneLayerOpen)
   const desktopSessionHost = !mobile && sessionHostAvailable
   return (
     <PhoneViewportShell mobile={mobile}
@@ -1443,7 +1444,7 @@ function InnerLayout({
   })
   // 手机底栏的格子:「消息 / 伙伴 / 我的」,有组织的账号多一格「团队」;桌面壳不变。
   // 引用要稳:分页器按它定位(useLayoutEffect 依赖 tabs),每次渲染换一个新数组就会在滑动 / 吸附途中被未读数一类的更新拽回当前页。
-  const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab, usePhoneTeamEntry() !== null)
+  const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab, usePhoneTeamEntry(mobile) !== null)
   const phoneChatPage = useRef<PhoneChatPageHandle>(null)
   const exitPhoneLayer = useCallback(() => navigateMobile(() => setActiveTab(phoneRootTab), 'pop'), [setActiveTab, phoneRootTab])
   const exitPhoneSessions = useCallback(() => navigateMobile(() => {

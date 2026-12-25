@@ -37,7 +37,7 @@ export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barR
   if (!viewport) throw new Error('Phone navigation requires its shell viewport')
   const { t } = useTranslation('main')
   const height = useNavHeight(viewport)
-  const team = usePhoneTeamEntry()
+  const team = usePhoneTeamEntry(true)
   // Colours follow the pager position every frame (settledTab.ts): Button's colour transition would lag a swipe and fade a tap.
   const entries = {
     chats: { label: t('shell.messagesMobile'), icon: <MessageCircle />, testId: AUTOMATION_TEST_IDS.mobileMessagesNav },

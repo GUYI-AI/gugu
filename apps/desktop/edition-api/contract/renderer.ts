@@ -17,11 +17,15 @@ export interface ManagedMenu {
 
 /** The organization as a tab of its own on the phone, between 伙伴 and 我的. */
 export interface PhoneTeamTab {
-  /** null for an account without an organization; `pending` is how many things wait for me there. */
-  useEntry: () => { label: string; pending: number } | null
+  /**
+   * null for an account without an organization; `pending` is how many things wait for me there. `shown`: the phone's
+   * shell is the one drawn. Elsewhere nothing reads the count, so it need not be fetched.
+   */
+  useEntry: (shown: boolean) => { label: string; pending: number } | null
   /**
    * The tab's page, kept mounted beside the other tabs. `active`: this tab is the one in view; a page left goes back to
    * its first page. `onPushedChange`: another of its pages covers the first one, and the shell puts the tab bar away.
+   * The status bar's strip above the page takes `--phone-team-bg`, if the edition sets it on the phone shell.
    */
   Page: ComponentType<{ active: boolean; onPushedChange: (pushed: boolean) => void }>
 }
